@@ -33,12 +33,17 @@ Module.add('carve',function() {
 		CLIMB: 42, CLIMB_GLOW: 43,
 		// an ossuary's walls, as in the catacombs of Paris (bonework): long bones stacked ends out,
 		// a band of skulls through them, and skulls laid in patterns
-		BONEWALL: 44, SKULLBAND: 45, SKULLS: 46 };
+		BONEWALL: 44, SKULLBAND: 45, SKULLS: 46,
+		// a locked door across a hall's end, and its middle block, with a huge keyhole (lockDoors)
+		DOOR: 47, KEYHOLE: 48 };
 	let MatName = Object.keys(Mat);
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
-	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER;
+	// A locked door is open to the walk check (check, steps): the story puts its key before it, and
+	// in play a key opens it (js/play.js, Play.unlock). Doors go in after everything that could
+	// mistake one for air (lockDoors, after the dressing).
+	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER || m == Mat.DOOR || m == Mat.KEYHOLE;
 	// Each light strength (js/room.js, Light) as a material, and whether it hangs on the wall a
 	// block above the floor or stands on the floor.
 	let LightMat = [ null,
@@ -71,6 +76,8 @@ Module.add('carve',function() {
 	let CommonThings = {
 		CLIMB:		'CLIMBING_STONE',
 		CLIMB_GLOW:	'CLIMBING_MOSS',
+		DOOR:		'LOCKED_DOOR',
+		KEYHOLE:	'LOCKED_DOOR_KEYHOLE',
 		BONEWALL:	'BONE_WALL',
 		SKULLBAND:	'SKULL_BAND',
 		SKULLS:		'SKULL_WALL',
@@ -333,11 +340,15 @@ Module.add('carve',function() {
 			return this.styleOf[key];
 		}
 
-		build() {
+		// options.lookAnyway: a failed walk check doesn't throw but is kept in problems, so the game
+		// can show it and still be played, to look at what's wrong (Ken, 30 Nov 2026: "let the
+		// problems surface as i look at it"). The tools leave it off: there it fails.
+		build(options) {
 			let t0 = Date.now();
 			let b = this.layout.bounds;
-			// The layout's open units, and a unit of rock round them on every side.
-			this.grid = new BlockGrid( (b.x0-1)*U, (b.y0-1)*U, (b.z0-1)*U, (b.w+2)*U, (b.d+2)*U, (b.h+2)*U );
+			// The layout's open units, and a unit of rock round them on every side, and more over and
+			// under them for the chasm's reach (js/rift.js).
+			this.grid = new BlockGrid( (b.x0-1)*U, (b.y0-1)*U, (b.z0-1)*U - Rift.margin, (b.w+2)*U, (b.d+2)*U, (b.h+2)*U + 2*Rift.margin );
 			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
 			this.unreachable = {};	// block key → why: places one can stand but isn't meant to reach
 			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
@@ -358,8 +369,16 @@ Module.add('carve',function() {
 			for( let id in this.layout.rooms ) this.lightRoom( this.layout.rooms[id] );
 			for( let id in this.layout.halls ) this.lightHall( this.layout.halls[id] );
 			for( let id in this.layout.rooms ) this.dressRoom( this.layout.rooms[id] );
+			this.lockDoors();
+			// The chasm through the whole dungeon (Ken, 30 Nov 2026), cut last (js/rift.js).
+			this.rift = new Rift( this ).cut();
 			this.findSpawn();
-			this.check();
+			this.problems = null;
+			try { this.check(); }
+			catch( e ) {
+				if( !(options && options.lookAnyway) ) throw e;
+				this.problems = e.message;
+			}
 			this.ms = Date.now() - t0;
 			return this;
 		}
@@ -969,8 +988,51 @@ Module.add('carve',function() {
 
 		// The keys on their plinths, as things to pick up (js/play.js): each key's name, and where it
 		// rests, on its plinth's top, in the world's coordinates.
+		// A locked door across each locked hall's end at the room it leads into (story.keyLocks:
+		// the main hall's far door; its key lies on a plinth at the end of a spur before it; Ken,
+		// 30 Nov 2026: "a door with a huge obvious keyhole blocks an exit farther into the dungeon
+		// than the key plinth"). It fills the row of the hall's last unit beside the room, every
+		// open block from its floor up, and its middle block bears the keyhole. The theme's lock
+		// (an iron gate, a jammed door) is its name for now; its look may follow it later.
+		lockDoors() {
+			this.doors = [];	// { lock, hall, blocks }
+			let g = this.grid;
+			for( let kl of this.story.keyLocks ) {
+				let hall = this.layout.halls[kl.hall];
+				if( !hall ) throw new Error( 'Carving: lock '+kl.id+'\'s hall '+kl.hall+' isn\'t in the layout' );
+				let end = this.layout.ends[kl.hall];
+				let last = hall.path[hall.path.length-1];
+				let door = this.layout.rooms[end.to].doors.find( d => d.hall == kl.hall );
+				if( !door ) throw new Error( 'Carving: lock '+kl.id+': room '+end.to+' has no door from hall '+kl.hall );
+				let sx = door.x - last.x, sy = door.y - last.y;
+				if( Math.abs(sx) + Math.abs(sy) != 1 || door.z != last.z ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+'\'s last unit ('+bk(last.x,last.y,last.z)+') isn\'t beside room '+end.to+'\'s door ('+bk(door.x,door.y,door.z)+')' );
+				if( last.stair ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+' ends in a stair at room '+end.to+', where no door can stand' );
+				let blocks = [];
+				for( let a=0 ; a<U ; ++a ) {
+					// The row's block a across: at the unit's side toward the room.
+					let x = last.x*U + ( sx > 0 ? U-1 : sx < 0 ? 0 : a );
+					let y = last.y*U + ( sy > 0 ? U-1 : sy < 0 ? 0 : a );
+					for( let z = last.z*U ; isOpen( g.get(x,y,z) ) ; ++z ) {
+						let middle = a == 1 && z == last.z*U+1;
+						g.set( x, y, z, middle ? Mat.KEYHOLE : Mat.DOOR );
+						blocks.push( [x,y,z] );
+					}
+				}
+				if( g.get( last.x*U + ( sx > 0 ? U-1 : sx < 0 ? 0 : 1 ), last.y*U + ( sy > 0 ? U-1 : sy < 0 ? 0 : 1 ), last.z*U+1 ) != Mat.KEYHOLE ) {
+					throw new Error( 'Carving: lock '+kl.id+'\'s door in hall '+kl.hall+' has no open block in its middle for the keyhole' );
+				}
+				this.doors.push( { lock: kl.id, hall: kl.hall, blocks: blocks } );
+			}
+		}
+
+		// What lies about to pick up (js/play.js): on each plinth a key, counted in the pack like
+		// gold (Ken, 30 Nov 2026: "tapping it should give a key, and that is also a countable
+		// resource like gold"), which opens any locked door; and beside it the story's named tool
+		// (a lever, a pickaxe), a thing to find (d3, accepted). An iron key would only be the key
+		// again, so none lies beside.
 		keyItems() {
 			let out = [];
+			let g = this.grid;
 			for( let id in this.layout.rooms ) {
 				let room = this.layout.rooms[id], columns = this.columns[id];
 				for( let l of room.dress.loot ) {
@@ -978,9 +1040,29 @@ Module.add('carve',function() {
 					let c = columns[ck(l.bx,l.by)];
 					if( !c ) throw new Error( 'Carving '+id+': the '+l.name+'\'s plinth at local ('+l.bx+','+l.by+') has no block column' );
 					let [x,y,z] = this.worldPos( [ c.x, c.y, c.feet ] );
-					out.push( { name: l.name, at: [ x+0.5, y+0.5, z+12/16 ] } );	// the plinth is 12/16 high (js/dataBlocks.js, PLINTH)
+					out.push( { name: 'key', at: [ x+0.5, y+0.5, z+12/16 ] } );	// the plinth is 12/16 high (js/dataBlocks.js, PLINTH)
+					if( l.name == 'iron key' ) continue;
+					// The tool on the floor beside: the first neighbouring column with floor under open
+					// air, else where one stands in the room (the plinth may stand alone, the chasm
+					// round it, and the tool is only to be found, so anywhere in the room will do).
+					let at = null;
+					for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]] ) {
+						let n = columns[ck(l.bx+dx,l.by+dy)];
+						if( !n || n.stair ) continue;
+						if( g.get(n.x,n.y,n.feet) == Mat.OPEN && g.get(n.x,n.y,n.feet+1) == Mat.OPEN && !isOpen( g.get(n.x,n.y,n.feet-1) ) ) { at = [n.x,n.y,n.feet]; break; }
+					}
+					if( !at ) at = this.standIn(room);
+					let [tx,ty,tz] = this.worldPos(at);
+					out.push( { name: l.name, at: [ tx+0.5, ty+0.5, tz ] } );
 				}
 			}
+			return out;
+		}
+
+		// The game world's blocks of each locked door, by lock id: [[x,y,z]...] (js/play.js).
+		doorBlocks() {
+			let out = {};
+			for( let d of this.doors ) out[d.lock] = d.blocks.map( b => this.worldPos(b) );
 			return out;
 		}
 
@@ -1052,13 +1134,25 @@ Module.add('carve',function() {
 		}
 		steps(x,y,z) {
 			let out = [];
+			let bottom = this.grid.z0;	// one drops any height (nothing hurts yet)
+			let beside = false;
 			for( let c of Compass ) {
 				if( !this.climbable(x+c.x,y+c.y,z) ) continue;
+				beside = true;
 				if( !this.solid(x,y,z+1) && this.climbable(x+c.x,y+c.y,z+1) ) out.push([x,y,z+1]);
 				else if( !this.solid(x,y,z+1) && this.standable(x+c.x,y+c.y,z+1) ) out.push([x+c.x,y+c.y,z+1]);
 			}
+			// Along the wall (js/body.js: one climbs along it as up it), to the place beside with
+			// climbable rock beside it too, round a corner of it included.
+			if( beside ) {
+				for( let d of Compass ) {
+					let nx = x+d.x, ny = y+d.y;
+					if( this.solid(nx,ny,z) || this.solid(nx,ny,z+1) ) continue;
+					if( Compass.some( e => this.climbable(nx+e.x,ny+e.y,z) ) ) out.push([nx,ny,z]);
+				}
+			}
 			if( !this.standable(x,y,z) ) {
-				for( let nz=z-1 ; nz>=z-12 ; --nz ) {
+				for( let nz=z-1 ; nz>=bottom ; --nz ) {
 					if( this.solid(x,y,nz) ) break;
 					if( this.standable(x,y,nz) ) { out.push([x,y,nz]); break; }
 				}
@@ -1070,11 +1164,24 @@ Module.add('carve',function() {
 					out.push([nx,ny,z+1]);
 					continue;
 				}
-				for( let nz=z ; nz>=z-12 ; --nz ) {
+				for( let nz=z ; nz>=bottom ; --nz ) {
 					if( this.solid(nx,ny,nz) || this.solid(nx,ny,nz+1) ) break;
 					if( this.standable(nx,ny,nz) ) {
 						out.push([nx,ny,nz]);
 						break;
+					}
+				}
+			}
+			// A leap (js/play.js, LeapReach 4): over a gap of one to three blocks of air, to a place to
+			// stand level or a block down, with headroom all the way (the arc rises 1.28).
+			if( !this.solid(x,y,z+2) ) {
+				for( let c of Compass ) {
+					for( let k=1 ; k<=3 ; ++k ) {
+						let gx = x+k*c.x, gy = y+k*c.y;
+						if( this.solid(gx,gy,z) || this.solid(gx,gy,z+1) || this.solid(gx,gy,z+2) || this.standable(gx,gy,z) ) break;
+						let lx = gx+c.x, ly = gy+c.y;
+						let land = [0,-1].find( dz => this.standable(lx,ly,z+dz) && !this.solid(lx,ly,z+dz+2) );
+						if( land !== undefined ) { out.push([lx,ly,z+land]); break; }
 					}
 				}
 			}
@@ -1175,9 +1282,10 @@ Module.add('carve',function() {
 		}
 
 		text() {
+			if( this.problems ) return this.problems+'\n  '+this.rift.text();
 			let g = this.grid, c = this.checked;
 			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
-				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', and all '+c.reached+' places to stand'+(c.balconyTops ? ' but '+c.balconyTops+' on balconies and tall props, which nothing climbs to' : '')+'; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '');
+				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', and all '+c.reached+' places to stand'+(c.balconyTops ? ' but '+c.balconyTops+' on balconies and tall props, which nothing climbs to' : '')+'; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '')+'\n  '+this.rift.text();
 		}
 
 		// The overview's cut (Ken, 29 Nov 2026: every room and hall cut in half, to see what it looks
@@ -1228,6 +1336,9 @@ Module.add('carve',function() {
 					out.push( [BlockType[id], sum] );
 				}
 				if( sum != 100 ) throw new Error( 'CarvePalettes: the mix for '+name+' adds up to '+sum+', not 100' );
+				for( let [b] of out ) {
+					if( !!b.notable != Rift.notable.includes( Mat[name] ) ) throw new Error( 'CarvePalettes: '+b.id+' (for '+name+') '+(b.notable ? 'is' : 'isn\'t')+' notable (js/dataBlocks.js) but '+name+' '+(b.notable ? 'isn\'t' : 'is')+' among the chasm\'s Notables (js/rift.js)' );
+				}
 				return out;
 			} ) );
 			let gone = cut ? this.cutAway(top) : null;
@@ -1255,6 +1366,8 @@ Module.add('carve',function() {
 
 	return {
 		Mat: Mat,
+		// What the chasm's cut shares (js/rift.js).
+		CarveParts: { U: U, Mat: Mat, MatName: MatName, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass },
 		CarvePalettes: CarvePalettes,
 		BlockGrid: BlockGrid,
 		Carving: Carving,

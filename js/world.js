@@ -527,7 +527,8 @@ class World extends Rect3d {
 return {
 	World: World,
 	VertexFloats: VertexFloats,
-	lightAt: lightAt		// a light level's brightness (js/play.js lights the things lying about by it)
+	lightAt: lightAt,		// a light level's brightness (js/play.js lights the things lying about by it)
+	LightFloor: LightFloor	// the unlit's brightness, which Renderer.brightness leaves be
 }
 
 });

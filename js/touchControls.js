@@ -2,10 +2,23 @@ Module.add('touchControls',function() {
 
 	// Touch controls for phones (Ken, 29 Nov 2026), beside the keyboard and mouse ones:
 	// the left half of the screen is a movement stick (touch, then drag), the right half looks
-	// around (drag), and buttons at the lower right toggle flying and go down. A tap on either
+	// around (drag), and a button at the lower right changes how one stands. A tap on either
 	// half (a short touch that barely moves) is a tap on the world (js/play.js, Play.tap): taking,
-	// or a leap, which is the jump (Ken, 30 Nov 2026: the Jump button is gone). While flying, Up
-	// (shown only then) rises and Down sinks; while walking, Down crouches.
+	// or a leap, which is the jump (Ken, 30 Nov 2026: the Jump button is gone).
+	//
+	// The posture button (Ken, 30 Nov 2026: "fly button can be removed. down button turns into a
+	// down arrow for crouch, modal. then down arrow with two heads, one midpoint on the line, for
+	// crawl, and then an up arrow for stand"): each tap takes the next posture and keeps it, and
+	// the button shows what the next tap does. Crawling where there's no room to stand, it crouches
+	// if there's room for that, and flashes red if there's none.
+
+	// The posture button's icons, by what a tap does next: a line with an arrowhead at its foot; the
+	// same with a second head half way down; a line with its head at the top.
+	let PostureIcons = {
+		crouch: '<path d="M12 3v18M5 14l7 7 7-7"/>',
+		crawl:  '<path d="M12 3v18M5 14l7 7 7-7M5 5l7 7 7-7"/>',
+		stand:  '<path d="M12 21V3M5 10l7-7 7 7"/>',
+	};
 
 	let TapSlop = 12;		// px a touch may move and still be a tap
 	let TapTime = 350;		// ms a tap may last
@@ -63,32 +76,50 @@ Module.add('touchControls',function() {
 			root.innerHTML =
 				'<div id="touchStick"><div id="touchKnob"></div></div>' +
 				'<div id="touchButtons">' +
-					'<button id="touchFly">Fly</button>' +
-					'<button id="touchUp">Up</button>' +
-					'<button id="touchDown">Down</button>' +
+					'<button id="touchPosture"><svg viewBox="0 0 24 24"></svg></button>' +
 				'</div>';
 			document.body.appendChild(root);
 			this.stickEl = document.getElementById('touchStick');
 			this.knobEl  = document.getElementById('touchKnob');
-			this.flyEl   = document.getElementById('touchFly');
-			this.upEl    = document.getElementById('touchUp');
-			this.hold( this.upEl, () => { this.body.up = 1; }, () => { this.body.up = 0; } );
-			this.hold( document.getElementById('touchDown'),
-				() => { if( this.body.collide === false ) this.body.up = -1; else this.body.crouch = true; },
-				() => { this.body.up = 0; this.body.crouch = false; } );
-			this.flyEl.addEventListener('touchstart', (event) => {
+			this.postureEl = document.getElementById('touchPosture');
+			this.postureShown = null;
+			this.postureEl.addEventListener('touchstart', (event) => {
 				event.preventDefault();
 				event.stopPropagation();
-				this.body.collide = this.body.collide === false;
-				this.body.velocity.z = 0;
-				this.showFly();
+				this.nextPosture();
 			}, { passive: false });
-			this.showFly();
+			this.frame();
 		}
 
-		showFly() {
-			this.flyEl.classList.toggle( 'on', this.body.collide === false );
-			this.upEl.style.display = this.body.collide === false ? '' : 'none';
+		// What a tap on the posture button does next, from how the body stands now.
+		postureNext() {
+			let b = this.body;
+			return b.crawl ? 'stand' : b.crouch ? 'crawl' : 'crouch';
+		}
+		nextPosture() {
+			let b = this.body, next = this.postureNext();
+			if( next == 'stand' ) {
+				// Out of a crawl: standing if there's room, else crouching if there's room for that.
+				let fits = b.fitAt( b.pos.x, b.pos.y, b.pos.z );
+				if( fits === null || fits == 'crawl' ) {
+					this.postureEl.animate( [ { background: 'rgba(230,40,40,0.8)' }, { background: '' } ], 400 );
+					return;
+				}
+				next = fits == 'stand' ? 'stand' : 'crouch';
+			}
+			b.crouch = next == 'crouch';
+			b.crawl = next == 'crawl';
+			if( b.crouch || b.crawl ) b.sprint = false;
+			this.frame();
+		}
+		// Each frame (index.html): the button's icon, if the body's posture changed (climbing over a
+		// wall's top crouches it, for one).
+		frame() {
+			let next = this.postureNext();
+			if( next == this.postureShown ) return;
+			this.postureShown = next;
+			this.postureEl.firstChild.innerHTML = PostureIcons[next];
+			this.postureEl.title = next;
 		}
 
 		hold(el,downFn,upFn) {

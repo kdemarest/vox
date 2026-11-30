@@ -43,6 +43,10 @@ Module.add('play',function() {
 	let PackSlots = 4;			// the pack's slots, to start (Ken)
 	let PackAngle = 30;			// degrees: a drag from the hand within this of the way to the pack puts in the pack
 	let PackFlick = 0.4;		// s: that quick, or let go on the pack
+	let ThrowRise = [ 0.3, 0.15 ];	// m a throw's arc rises over its line: this much, and this much more a metre thrown
+	let ThrowTime = [ 0.25, 0.05 ];	// s a throw takes: this much, and this much more a metre
+	let ThrowDrop = 0.15;		// s a throw stopped by a wall takes to drop to rest
+	let ThrowSteps = 16;		// the pieces of a throw's arc checked for blocks in its way
 	let ThingSize = 0.5;		// m across, a thing lying about, as Minecraft draws a dropped item
 	let ThingHover = 0.1;		// m it floats over what it rests on, bobbing ThingBob up and down
 	let ThingBob = 0.05;
@@ -251,7 +255,7 @@ Module.add('play',function() {
 	// Each thing one can pick up, by its name (the keys: js/story.js, StoryPlans' locks; gold and
 	// food), and its sprite.
 	let Things = {
-		'gold': 'gold', 'food': 'food',
+		'gold': 'gold', 'food': 'food', 'key': 'key',
 		'iron key': 'key', 'lever': 'lever', 'drain lever': 'drainLever', 'pickaxe': 'pickaxe',
 		'hammer': 'hammer', 'crowbar': 'crowbar', 'gate wheel': 'wheel', 'pull tab': 'tab',
 		'torch': 'torch', 'rope': 'rope',
@@ -328,16 +332,18 @@ Module.add('play',function() {
 		uniform sampler2D uSampler;
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;
+		uniform vec2 uBright;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
 		varying float vDist;
+		BRIGHTEN
 		void main() {
 			vec4 color = texture2D( uSampler, vTexCoord );
 			if( color.a < 0.5 ) discard;
-			float fog = smoothstep( uFogRange.x, uFogRange.y, vDist );
-			gl_FragColor = vec4( mix( color.rgb * vLight, uFogColor, fog ), 1.0 );
+			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );	// linear, as the blocks' (js/render.js)
+			gl_FragColor = vec4( mix( color.rgb * brighten( vLight, uBright ), uFogColor, fog ), 1.0 );
 		}
-	`;
+	`.replace( 'BRIGHTEN', BrightenSource );	// as bright as the blocks round it (js/render.js)
 	let ThingFloats = 8;	// x, y, z, u, v, and the light's r, g, b
 
 	class ThingDraw {
@@ -350,6 +356,7 @@ Module.add('play',function() {
 			this.uSampler = gl.getUniformLocation( p, 'uSampler' );
 			this.uFogColor = gl.getUniformLocation( p, 'uFogColor' );
 			this.uFogRange = gl.getUniformLocation( p, 'uFogRange' );
+			this.uBright = gl.getUniformLocation( p, 'uBright' );
 			this.aPos = gl.getAttribLocation( p, 'aPos' );
 			this.aTexCoord = gl.getAttribLocation( p, 'aTexCoord' );
 			this.aLight = gl.getAttribLocation( p, 'aLight' );
@@ -390,6 +397,7 @@ Module.add('play',function() {
 			gl.uniformMatrix4fv( this.uView, false, render.viewMatrix );
 			gl.uniform3fv( this.uFogColor, render.fog.color );
 			gl.uniform2f( this.uFogRange, render.fog.near, render.fog.far );
+			gl.uniform2f( this.uBright, 1 / render.brightness, LightFloor );
 			gl.activeTexture( gl.TEXTURE0 );
 			gl.bindTexture( gl.TEXTURE_2D, this.texture );
 			gl.uniform1i( this.uSampler, 0 );
@@ -481,13 +489,12 @@ Module.add('play',function() {
 		// in (null: never), and, lying about, where it rests (at) and its bob's phase.
 		thing(name,count,at,slot) {
 			spriteOf(name);		// one with no sprite says so now
-			return { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Math.random()*Math.PI*2 };
+			return { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Random.True.randomFloat*Math.PI*2 };	// the bob needn't repeat: true random
 		}
 
-		// What carries from dungeon to dungeon. Nothing saved yet (a first game) starts with
-		// nothing, and a full stomach.
+		// full food, nothing else, and a full stomach.
 		load() {
-			Object.assign( this, { food: 0, gold: 0, stomach: StomachFull, held: null, slots: new Array(PackSlots).fill(null) } );
+			Object.assign( this, { food: FoodMax, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(PackSlots).fill(null) } );	// a new game starts with full food (Ken, 30 Nov 2026)
 			let text;
 			try { text = window.localStorage.getItem(SaveKey); }
 			catch( e ) { window.voxShowError( 'Food, gold and the pack won\'t carry to the next dungeon: the browser\'s storage refused ('+e.message+')' ); return; }
@@ -497,11 +504,12 @@ Module.add('play',function() {
 				if( s[f] === undefined ) throw new Error( 'Play: the saved game (localStorage '+SaveKey+') lacks '+f+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 				this[f] = s[f];
 			}
+			if( s.keys !== undefined ) this.keys = s.keys;	// a game saved before keys were counted (30 Nov 2026) has none
 			for( let t of [ this.held, ...this.slots ] ) if( t ) spriteOf(t.name);
 		}
 		save() {
 			let strip = (t) => t && { name: t.name, count: t.count, slot: t.slot };
-			let s = { food: this.food, gold: this.gold, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip) };
+			let s = { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip) };
 			try { window.localStorage.setItem( SaveKey, JSON.stringify(s) ); }
 			catch( e ) { window.voxShowError( 'Saving food, gold and the pack failed: '+e.message ); }
 		}
@@ -578,6 +586,19 @@ Module.add('play',function() {
 			this.noticeEl.classList.add('show');
 		}
 		// A red dot where a tap couldn't do what it meant (Layout's miss).
+		// A debug aid (Ken, 1 Dec 2026: "put its canonical name on the top of the screen for me for a
+		// second, so i can refer to it"): what a tap fell on, its block type (js/dataBlocks.js) and
+		// where, or the thing's name, at the top of the screen for a second.
+		debugName(text) {
+			if( !this.debugEl ) {
+				this.debugEl = document.createElement('div');
+				this.debugEl.id = 'playDebugName';
+				document.body.appendChild(this.debugEl);
+			}
+			this.debugEl.textContent = text;
+			this.debugEl.getAnimations().forEach( a => a.cancel() );
+			this.debugEl.animate( [ { opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 } ], { duration: 1200, fill: 'forwards' } );
+		}
 		miss(x,y) {
 			let dot = document.createElement('div');
 			dot.className = 'playMiss';
@@ -591,7 +612,7 @@ Module.add('play',function() {
 		}
 
 		// ---------- the pack ----------
-		// The pack's page in the menu: food and gold, each an icon with its count, then the slots.
+		// The pack's page in the menu: food, gold and keys, each an icon with its count, then the slots.
 		packElement() {
 			let root = document.createElement('div');
 			root.className = 'pack';
@@ -602,7 +623,7 @@ Module.add('play',function() {
 			};
 			let counts = document.createElement('div');
 			counts.className = 'packCounts';
-			for( let [name,n] of [ ['food',this.food], ['gold',this.gold] ] ) {
+			for( let [name,n] of [ ['food',this.food], ['gold',this.gold], ['key',this.keys] ] ) {
 				let el = document.createElement('div');
 				el.className = 'packCount';
 				el.style.backgroundImage = 'url('+spriteURL(name)+')';
@@ -612,6 +633,12 @@ Module.add('play',function() {
 				if( name == 'food' ) tapped( el, () => this.eat(el) );
 				counts.appendChild(el);
 			}
+			let gear = document.createElement('button');
+			gear.className = 'packGear';
+			gear.textContent = '⚙';
+			gear.title = 'settings';
+			tapped( gear, () => this.menu.show('settings') );	// js/settings.js
+			counts.appendChild(gear);
 			root.appendChild(counts);
 			let slots = document.createElement('div');
 			slots.className = 'packSlots';
@@ -641,10 +668,11 @@ Module.add('play',function() {
 			this.save();
 			this.showPack();
 		}
-		// Where thing t would go in the pack, slot i being free too: 'food', 'gold', a slot's number,
-		// or null if there's no room.
+		// Where thing t would go in the pack, slot i being free too: 'food', 'gold', 'key', a slot's
+		// number, or null if there's no room.
 		packPlace(t,free) {
 			if( t.name == 'gold' ) return 'gold';
+			if( t.name == 'key' ) return 'key';
 			if( t.name == 'food' ) return this.food + t.count <= FoodMax ? 'food' : null;
 			let empty = (i) => !this.slots[i] || i === free;
 			if( t.slot !== null && empty(t.slot) ) return t.slot;
@@ -653,6 +681,7 @@ Module.add('play',function() {
 		}
 		stow(t,place) {
 			if( place == 'gold' ) this.gold += t.count;
+			else if( place == 'key' ) this.keys += t.count;
 			else if( place == 'food' ) this.food += t.count;
 			else { t.slot = place; t.at = null; this.slots[place] = t; }
 		}
@@ -708,6 +737,11 @@ Module.add('play',function() {
 		}
 		// A thing's middle, where it's drawn now.
 		middle(t,time) {
+			if( t.flight ) {
+				let p = this.flying( t.flight, time );
+				if( p ) return p;
+				t.flight = null;	// landed
+			}
 			return [ t.at[0], t.at[1], t.at[2] + ThingHover + ThingSize/2 + ThingBob*Math.sin( time*2 + t.phase ) ];
 		}
 		// Flies sprite from { x, y, scale } (CSS px) to the middle of the rect to, at scale toScale;
@@ -735,11 +769,13 @@ Module.add('play',function() {
 		// A tap on the canvas at x,y (CSS px).
 		tap(x,y) {
 			let [o,d] = this.rayAt(x,y);
+			this.tapAt = [x,y];		// where a leap that can't go shows its miss (leapToward)
 			if( this.useMode ) { this.use(o,d,x,y); return; }
 			let far = 40;
 			let hit = castRay( this.world, o, d, far );
 			let time = performance.now()/1000;
 			let near = this.thingOnRay( o, d, hit ? hit.t : far, time );
+			this.debugName( near ? 'thing: '+near.thing.name : hit ? hit.block.id+' ('+hit.x+','+hit.y+','+hit.z+')' : 'nothing within '+far+' m' );
 			if( near ) {
 				if( near.t <= Reach ) this.take( near.thing, time );
 				else this.leapToThing( near.thing );
@@ -750,6 +786,11 @@ Module.add('play',function() {
 				else this.leapBeside( hit.x, hit.y, hit.z );
 				return;
 			}
+			if( hit && hit.block.door ) {
+				if( hit.t <= Reach ) this.unlock( hit );
+				else this.leapToward( d );
+				return;
+			}
 			if( hit && hit.n && hit.n[2] == 1 && this.leapOnto( along(o,d,hit.t) ) ) return;
 			this.leapToward( d );
 		}
@@ -758,6 +799,7 @@ Module.add('play',function() {
 		thingOnRay(o,d,before,time) {
 			let best = null;
 			for( let t of this.things ) {
+				if( t.flight ) continue;	// a thing in the air can't be caught
 				let c = this.middle(t,time);
 				let w = [ c[0]-o[0], c[1]-o[1], c[2]-o[2] ];
 				let a = w[0]*d[0] + w[1]*d[1] + w[2]*d[2];
@@ -794,6 +836,23 @@ Module.add('play',function() {
 			this.flyToHand( t.name, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => { this.showHand(); this.notice( '+'+t.count+' '+t.name ); } );
 			this.save();
 		}
+		// A locked door: with a key in the pack, the key is spent and the whole door is gone, every
+		// door block touching the one tapped (Ken, 30 Nov 2026: "tapping it while keyCount>0 removes
+		// the door"); without, it says so.
+		unlock(hit) {
+			if( this.keys == 0 ) { this.notice( 'Locked: it needs a key, from a plinth' ); return; }
+			this.keys -= 1;
+			let todo = [ [hit.x,hit.y,hit.z] ], seen = {};
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z;
+				if( seen[k] || !this.world.getBlock(x,y,z).door ) continue;
+				seen[k] = true;
+				this.world.setBlock( x, y, z, BlockType.AIR );
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			this.notice( 'Unlocked'+( this.keys ? ': '+this.keys+' key'+(this.keys==1?'':'s')+' left' : '' ) );
+			this.save();
+		}
 		// The dungeon level of world height z: 1 at the entrance's level and above, one more for each
 		// level below it (Ken: a chest gives "gold equal to dungeon level").
 		levelOf(z) {
@@ -801,11 +860,11 @@ Module.add('play',function() {
 		}
 
 		// ---------- leaps ----------
-		// Whether a leap may start: on the ground, walking, not on a wall. In water a tap swims up.
+		// Whether a leap may start: on the ground or on a wall, walking. In water a tap swims up.
 		canLeap() {
 			let b = this.body;
 			if( b.inFluid ) { b.jump = true; return false; }
-			return b.collide !== false && !b.climb && b.onGround;
+			return b.collide !== false && ( b.climb || b.onGround );
 		}
 		// A leap landing on the very spot p (a block's top), if it's within LeapReach along the
 		// ground and a jump's height up, and one fits there. False if not.
@@ -815,6 +874,7 @@ Module.add('play',function() {
 			if( Math.hypot(dx,dy) > LeapReach || dz > b.leapHeight() - 0.1 ) return false;
 			if( !b.boxFree( p[0], p[1], p[2]+0.01, b.getHeadHeight() ) ) return false;
 			if( !this.canLeap() ) return true;		// it meant this spot, but one can't leap now
+			if( b.climb ) b.leaveWall( b.pos, false );	// off the wall, to where it was tapped (Ken, 30 Nov 2026)
 			b.leapTo( dx, dy, dz );
 			return true;
 		}
@@ -840,9 +900,12 @@ Module.add('play',function() {
 			if( this.leapOnto( t.at ) ) return;
 			this.leapToward( [ t.at[0]-this.body.pos.x, t.at[1]-this.body.pos.y, 0 ] );
 		}
-		// A leap along d's way on the ground, at the speed one moves, or, standing, StandingLeap.
+		// A leap along d's way on the ground, at the speed one moves, or, standing, StandingLeap. On
+		// a wall, a spot it can't leap onto stays where it is and shows a red dot where it was tapped
+		// (Ken, 30 Nov 2026: "if you cannot actually reach the spot, a red dot shows").
 		leapToward(d) {
 			let b = this.body;
+			if( b.climb && b.collide !== false ) { this.miss( this.tapAt[0], this.tapAt[1] ); return; }
 			let len = Math.hypot( d[0], d[1] );
 			let ux = len > 1e-6 ? d[0]/len : Math.sin(b.yaw), uy = len > 1e-6 ? d[1]/len : Math.cos(b.yaw);
 			if( !this.canLeap() ) return;
@@ -873,8 +936,59 @@ Module.add('play',function() {
 			let t = this.held;
 			this.held = null;
 			this.showHand();
-			this.putDown( t, p );
+			// It leaves from just in front of the eye, under the hand box.
+			let box = this.handEl.getBoundingClientRect();
+			let [ho,hd] = this.rayAt( box.left+box.width/2, box.bottom );
+			let near = castRay( this.world, ho, hd, 0.6 );
+			let from = along( ho, hd, near ? Math.max( 0, near.t-0.1 ) : 0.6 );
+			t.flight = this.arc( from, p, performance.now()/1000 );
+			this.putDown( t, t.flight.rest );
 			this.save();
+		}
+		// A throw's flight (Ken, 30 Nov 2026: "make the thrown object travel in an arc"): from the
+		// point from to a thing's middle resting at rest, up and down, its top under any ceiling.
+		// Where it meets a block on the way, it stops and drops from there. Starts at time t0 (s).
+		arc(from,rest,t0) {
+			let mid = (r) => [ r[0], r[1], r[2] + ThingHover + ThingSize/2 ];
+			let to = mid(rest);
+			let dist = Math.hypot( to[0]-from[0], to[1]-from[1], to[2]-from[2] );
+			let h = ThrowRise[0] + ThrowRise[1]*dist;
+			let m = along( from, [ (to[0]-from[0])/2, (to[1]-from[1])/2, (to[2]-from[2])/2 ], 1 );
+			let ceiling = castRay( this.world, m, [0,0,1], h+ThingSize );
+			if( ceiling ) h = Math.max( 0, Math.min( h, ceiling.t - ThingSize ) );
+			let f = { from: from, to: to, h: h, s1: 1, t0: t0, rest: rest, drop: null };
+			let prev = from;
+			for( let k=1 ; k<=ThrowSteps ; ++k ) {
+				let p = this.arcAt( f, k/ThrowSteps );
+				let seg = [ p[0]-prev[0], p[1]-prev[1], p[2]-prev[2] ], len = Math.hypot( ...seg );
+				let hit = len > 0 ? castRay( this.world, prev, seg.map( v => v/len ), len ) : null;
+				if( hit ) {
+					let stop = along( prev, seg.map( v => v/len ), Math.max( 0, hit.t-0.05 ) );
+					f.s1 = (k-1 + Math.max( 0, hit.t-0.05 )/len) / ThrowSteps;
+					f.rest = hit.n && hit.n[2] == 1 ? along( prev, seg.map( v => v/len ), hit.t ) : this.fall( stop );
+					f.drop = stop;
+					break;
+				}
+				prev = p;
+			}
+			f.seconds = ( ThrowTime[0] + ThrowTime[1]*dist ) * f.s1;
+			return f;
+		}
+		// The arc's point at s (0 its start, 1 its end).
+		arcAt(f,s) {
+			let p = along( f.from, [ f.to[0]-f.from[0], f.to[1]-f.from[1], f.to[2]-f.from[2] ], s );
+			p[2] += 4*f.h*s*(1-s);
+			return p;
+		}
+		// Where a thrown thing is at time (s), or null once it has landed.
+		flying(f,time) {
+			let u = time - f.t0;
+			if( u < f.seconds ) return this.arcAt( f, f.s1 * u/f.seconds );
+			let end = f.drop || this.arcAt( f, f.s1 );
+			let r = f.rest, z = r[2] + ThingHover + ThingSize/2;
+			let fallen = (u - f.seconds) / ThrowDrop;
+			if( !f.drop || fallen >= 1 ) return null;
+			return [ end[0] + (r[0]-end[0])*fallen, end[1] + (r[1]-end[1])*fallen, end[2] + (z-end[2])*fallen ];
 		}
 		// Where something let go at p comes to rest: on the first thing below that one can't walk
 		// through (it sinks through water).
@@ -911,7 +1025,7 @@ Module.add('play',function() {
 			for( let t of this.things ) {
 				let c = this.middle(t,now);
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
-				list.push( { sprite: spriteOf(t.name), c: c, turn: now*1.6 + t.phase, light: [ lightAt(L[0][i]), lightAt(L[1][i]), lightAt(L[2][i]) ] } );
+				list.push( { sprite: spriteOf(t.name), c: c, turn: now*(t.flight ? 9 : 1.6) + t.phase, light: [ lightAt(L[0][i]), lightAt(L[1][i]), lightAt(L[2][i]) ] } );
 			}
 		}
 		// A status on or off, with what's in its middle: hunger's word, or a timed one's clock, the

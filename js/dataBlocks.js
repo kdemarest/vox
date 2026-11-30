@@ -45,6 +45,8 @@ let BlockDataDefaults = {
 	light: null,			// [r,g,b], each 0..15: the light it gives off (js/voxelLight.js)
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
 	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
+	door: false,			// a locked door: a key opens it, every door block touching it at once (js/play.js, Play.unlock)
+	notable: false,			// it gives treasure (a chest, a key's plinth, a barrel): the chasm spares it (js/rift.js, Notable)
 	glowMask: false,		// its texture's alpha marks what glows: 255 lit as usual, 128 or less fully bright (js/render.js)
 };
 
@@ -147,6 +149,7 @@ BlockData.COLD_BRAZIER = {
 // Dressing (js/dress.js; js/carve.js, dressRoom and fillNiches): loot, the dead in their niches,
 // and rubble. Each texture is cropped to its shape, so a low block shows its texture's bottom rows.
 BlockData.CHEST = {
+	notable: true,
 	transparent: true,
 	indent: [ 0/16, 14/16, 1/16, 15/16, 1/16, 15/16 ],
 	textureStem: ['block/chest_side.png','block/chest_top.png','block/chest_side.png','block/chest_side.png','block/chest_side.png','block/chest_side.png'],
@@ -154,6 +157,7 @@ BlockData.CHEST = {
 
 // A key's plinth: its key rests on top, a thing to pick up (js/play.js; js/carve.js, keyItems).
 BlockData.PLINTH = {
+	notable: true,
 	transparent: true,
 	indent: [ 0/16, 12/16, 3/16, 13/16, 3/16, 13/16 ],
 	textureStem: ['block/polished_andesite.png','block/plinth_top.png','block/polished_andesite.png','block/polished_andesite.png','block/polished_andesite.png','block/polished_andesite.png'],
@@ -208,6 +212,7 @@ BlockData.TABLE = {
 };
 
 BlockData.BARREL = {
+	notable: true,
 	transparent: true,
 	indent: [ 0/16, 15/16, 2/16, 14/16, 2/16, 14/16 ],
 	textureStem: ['block/barrel_top.png','block/barrel_top.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png'],
@@ -348,6 +353,18 @@ BlockData.CLIMBING_MOSS = {
 	glowMask: true,
 	light: [ 7, 10, 7 ],
 	textureStem: ['block/climbing_moss.png'],
+};
+
+// A locked door across a hall's end (js/carve.js, lockDoors); a key opens it, the whole door at once
+// (js/play.js, Play.unlock). Its middle block bears the keyhole.
+BlockData.LOCKED_DOOR = {
+	door: true,
+	textureStem: ['block/locked_door.png'],
+};
+
+BlockData.LOCKED_DOOR_KEYHOLE = {
+	door: true,
+	textureStem: ['block/locked_door_keyhole.png'],
 };
 
 BlockData.MOSSY_ROCK = {

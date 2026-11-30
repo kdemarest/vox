@@ -633,29 +633,67 @@ def make():
             a[lip:lip + S, x, :3] *= 0.4                   # the shadow under its lip
             a[lip:lip + S, x, H] = 0.05
     T['climbing_stone'] = a
-    # the same with tufts of glowing moss, mostly under the ledges' lips: whitish green, and its
-    # alpha below 255 says it glows (js/dataBlocks.js, glowMask; js/render.js): 128 fully, the
-    # tufts' fringes half
+    # the same with glowing moss (Ken, 30 Nov 2026: "centered in its tile, and maybe more spidery,
+    # never cut off at an edge"): a small tuft in the middle with thin tendrils creeping out from it,
+    # forking, all well inside the tile; whitish green, and its alpha below 255 says it glows
+    # (js/dataBlocks.js, glowMask; js/render.js): 128 fully, the fringe beside it half
     r = rng('climbing_moss')
     a = a.copy()
+    grow = np.zeros((N, N), bool)
+    c = N / 2 - 0.5
+    reach = N / 2 - 3                                       # never within 3 px of an edge
     yy, xx = np.mgrid[0:N, 0:N]
-    for _ in range(4):
-        cy, cx = r.integers(0, N, 2)
-        dy = np.minimum(abs(yy - cy), N - abs(yy - cy))
-        dx = np.minimum(abs(xx - cx), N - abs(xx - cx))
-        d2 = dy ** 2 + (dx * 0.6) ** 2                      # tufts wider than tall
-        rad = r.uniform(0.8, 1.5) * S
-        core = d2 < rad * rad
-        fringe = (d2 < (rad + 0.7 * S) ** 2) & ~core
-        k = core.sum()
-        a[core, 0] = 190 + r.uniform(-20, 20, k)
-        a[core, 1] = 245 + r.uniform(-10, 10, k)
-        a[core, 2] = 200 + r.uniform(-20, 20, k)
-        a[core, 3] = 128
-        a[core, H] = np.maximum(a[core, H], 0.6) + r.uniform(0, 0.1, k)
-        a[fringe, :3] = a[fringe, :3] * 0.5 + np.array((150, 210, 160)) * 0.5
-        a[fringe, 3] = np.minimum(a[fringe, 3], 192)
+    grow |= (yy - c) ** 2 + (xx - c) ** 2 < (1.3 * S) ** 2  # the tuft
+    tips = [(c, c, r.uniform(0, 2 * np.pi), 1.0) for _ in range(7)]
+    while tips:
+        y, x, ang, life = tips.pop()
+        while life > 0:
+            ang += r.uniform(-0.6, 0.6)
+            y, x = y + np.sin(ang), x + np.cos(ang)
+            if (y - c) ** 2 + (x - c) ** 2 > reach * reach:
+                break
+            grow[int(round(y)), int(round(x))] = True
+            life -= r.uniform(0.03, 0.07)
+            if r.uniform() < 0.08:                          # a fork
+                tips.append((y, x, ang + r.choice((-1, 1)) * r.uniform(0.5, 1.0), life * 0.6))
+    fringe = np.zeros_like(grow)
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):     # beside it, not diagonally: thin
+        fringe |= np.roll(np.roll(grow, dy, 0), dx, 1)
+    fringe &= ~grow
+    k = grow.sum()
+    a[grow, 0] = 190 + r.uniform(-20, 20, k)
+    a[grow, 1] = 245 + r.uniform(-10, 10, k)
+    a[grow, 2] = 200 + r.uniform(-20, 20, k)
+    a[grow, 3] = 128
+    a[grow, H] = np.maximum(a[grow, H], 0.6) + r.uniform(0, 0.1, k)
+    a[fringe, :3] = a[fringe, :3] * 0.6 + np.array((150, 210, 160)) * 0.4
+    a[fringe, 3] = np.minimum(a[fringe, 3], 192)
     T['climbing_moss'] = a
+
+    # a locked door (js/carve.js, lockDoors): upright dark planks with two iron bands, studded;
+    # its middle block bears a brass plate with a huge keyhole, to be seen across a room (Ken,
+    # 30 Nov 2026: "a door with a huge obvious keyhole")
+    r = rng('locked_door')
+    a = planks(r, (96, 64, 38), (54, 36, 20), rows=4).transpose(1, 0, 2).copy()
+    for y in (3 * S, 12 * S):
+        a[y:y + S, :, :3] = (62, 62, 66)
+        a[y:y + S, :, H] = 0.85
+        for x in range(S, N, 4 * S):                        # the bands' studs
+            a[y:y + S, x:x + S, :3] = (120, 120, 126)
+            a[y:y + S, x:x + S, H] = 1.0
+    T['locked_door'] = a
+    a = a.copy()
+    yy, xx = np.mgrid[0:N, 0:N]
+    kplate = (abs(yy - 8 * S + 0.5) < 6 * S) & (abs(xx - 8 * S + 0.5) < 4.5 * S)
+    a[kplate, :3] = (200, 160, 60)
+    a[kplate, H] = 0.9
+    krim = kplate & ~((abs(yy - 8 * S + 0.5) < 5.5 * S) & (abs(xx - 8 * S + 0.5) < 4 * S))
+    a[krim, :3] = (140, 105, 35)
+    khole = ((yy - 6 * S) ** 2 + (xx - 8 * S + 0.5) ** 2 < (2 * S) ** 2) | \
+        ((yy >= 6 * S) & (yy < 12 * S) & (abs(xx - 8 * S + 0.5) < S + (yy - 6 * S) * 0.25))
+    a[khole, :3] = (12, 9, 6)
+    a[khole, H] = 0.0
+    T['locked_door_keyhole'] = a
 
     # a runner: deep red with a gold border down both edges (it runs along x or y, so all four)
     r = rng('runner')

@@ -51,6 +51,11 @@ Module.add('overview',function() {
 		// An action on page; label may be a function, asked each time the page shows. The menu
 		// closes when it's tapped.
 		add(page,label,fn) { this.lines(page).push( { label: label, fn: fn } ); }
+		// A page, empty, to add to (its first: a button shows it, or show).
+		addPage(name) {
+			if( this.pages[name] ) throw new Error( 'GameMenu: there is a page '+name+' already' );
+			this.pages[name] = [];
+		}
 		// A button on page that shows page to (made empty here).
 		link(page,label,to) {
 			this.pages[to] = this.pages[to] || [];

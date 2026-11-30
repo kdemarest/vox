@@ -49,8 +49,9 @@ Module.add('renderer',function(){
 		uniform sampler2D uNormals;	// the normal atlas: each texture's relief, where its colour is (x and y; BC5)
 		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
 		uniform vec3 uFogColor;
-		uniform vec2 uFogRange;		// fog begins at x, and hides everything by y
+		uniform vec2 uFogRange;		// fog begins at x and thickens evenly till it hides everything at y (linear)
 		uniform vec4 uWater;		// water's look (Renderer.water): clear, slant, hold, 1/(full-hold)
+		uniform vec2 uBright;		// brightness (Renderer.brightness): 1/brightness, and the light's floor
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
@@ -97,11 +98,22 @@ Module.add('renderer',function(){
 				float far = clamp( ( vDist - uWater.z ) * uWater.w, 0.0, 1.0 );
 				color.a *= mix( uWater.x, 1.0, clamp( slant + far, 0.0, 1.0 ) );
 			}
-			float fog = smoothstep( uFogRange.x, uFogRange.y, vDist );
-			vec3 lit = mix( color.rgb * vColor.rgb * relief, color.rgb, glow );
+			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
+			vec3 lit = mix( color.rgb * brighten( vColor.rgb, uBright ) * relief, color.rgb, glow );
 			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
 		}
 	`;
+	// Brightness (Ken, 30 Nov 2026: "pretty much everything needs to be much brighter, but ambient
+	// should not get a lot brighter"): a light's brightness above the unlit floor (b.y, World's
+	// LightFloor) raised to the power b.x, 1/brightness: the floor stays where it is, full light
+	// stays full, and all between rises, the dim most. Shared by the things lying about (js/play.js).
+	let BrightenSource = `
+		vec3 brighten( vec3 light, vec2 b ) {
+			vec3 above = clamp( ( light - b.y ) / ( 1.0 - b.y ), 0.0, 1.0 );
+			return mix( light, b.y + ( 1.0 - b.y ) * pow( above, vec3( b.x ) ), step( b.y, light ) );	// under the floor (shade, corners): as it was
+		}
+	`;
+	blockFragmentSource = blockFragmentSource.replace( 'void main() {', BrightenSource + '\n\t\tvoid main() {' );
 
 	// Each face's tangent frame, in the order of World's faceOf: up, down, front, back, left,
 	// right. T is the way its texture's u grows (the image's right), B the image's up (v shrinks:
@@ -212,8 +224,10 @@ Module.add('renderer',function(){
 			this.uSampler	= gl.getUniformLocation( program, "uSampler" );
 			this.uFogColor	= gl.getUniformLocation( program, "uFogColor" );
 			this.uFogRange	= gl.getUniformLocation( program, "uFogRange" );
-			// Underground: distance fades to near black, as torchlight would.
-			this.fog = { color: [ 0.02, 0.02, 0.03 ], near: 10, far: 40 };
+			// Underground: distance fades to near black, as torchlight would, evenly from the eye to
+			// far, in blocks (Ken, 30 Nov 2026: "linear fog on all shaders. 20 blocks is the default
+			// limit, tweakable in settings"; js/settings.js sets far).
+			this.fog = { color: [ 0.02, 0.02, 0.03 ], near: 0, far: 20 };
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
@@ -221,10 +235,14 @@ Module.add('renderer',function(){
 			this.uNormals	= gl.getUniformLocation( program, "uNormals" );
 			this.uRelief	= gl.getUniformLocation( program, "uRelief" );
 			this.uWater		= gl.getUniformLocation( program, "uWater" );
+			this.uBright	= gl.getUniformLocation( program, "uBright" );
+			// How bright light looks (BrightenSource): 1 as the flood lights it; more lifts all but
+			// the unlit floor. The pack's settings set it (js/settings.js).
+			this.brightness = 2.2;	// Ken, 30 Nov 2026: "pretty much everything needs to be much brighter"
 			// Water one sees into (the block shader): how much of its texture's alpha it keeps looking
 			// straight down (clear), how fast a slant thickens it (slant: 1 is thick at grazing, more
 			// sooner), and the distance in blocks it starts thickening at (hold) and is thick by (full).
-			this.water = { clear: 0.25, slant: 1.3, hold: 2, full: 10 };
+			this.water = { clear: 0.45, slant: 1.3, hold: 2, full: 10 };	// clear: 0.25 looked too clear (Ken, 30 Nov 2026)
 			for( let k of ['T','B','N'] ) {
 				gl.uniform3fv( gl.getUniformLocation( program, "uFace"+k ), FaceFrames[k] );
 			}
@@ -358,6 +376,7 @@ Module.add('renderer',function(){
 			gl.uniform1f( this.uRelief, this.relief );
 			let w = this.water;
 			gl.uniform4f( this.uWater, w.clear, w.slant, w.hold, 1 / (w.full - w.hold) );
+			gl.uniform2f( this.uBright, 1 / this.brightness, LightFloor );
 
 			gl.uniformMatrix4fv( this.uViewMat, false, this.viewMatrix );
 			gl.uniformMatrix4fv( this.uProjMat, false, this.projMatrix );
@@ -611,6 +630,7 @@ Module.add('renderer',function(){
 		OpenGl: OpenGl,
 		Renderer: Renderer,
 		ShaderSet: ShaderSet,
+		BrightenSource: BrightenSource,
 		pushQuad: pushQuad
 	}
 
