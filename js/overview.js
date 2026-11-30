@@ -10,6 +10,10 @@ Module.add('overview',function() {
 
 	let Bright = 11;	// the overview's least light level (0..15), so dark halls still show from above
 
+	// The menu (Ken, 30 Nov 2026): its button (☰, or the pack's icon when playing, setIcon) opens
+	// its first page, the pack (js/play.js) and Debug; the button again closes it, whatever page
+	// it's on. Debug's page holds the debug actions (the overview, Go to theme >). A page is its
+	// lines, made afresh each time it shows.
 	class GameMenu {
 		constructor() {
 			let root = document.createElement('div');
@@ -18,30 +22,65 @@ Module.add('overview',function() {
 			document.body.appendChild(root);
 			this.items = document.getElementById('gameMenuItems');
 			this.button = document.getElementById('gameMenuButton');
-			let toggle = (event) => {
-				event.preventDefault();
-				event.stopPropagation();
-				this.items.classList.toggle('open');
-			};
-			this.button.addEventListener( 'click', toggle );
-			this.button.addEventListener( 'touchstart', toggle, { passive: false } );
+			this.pages = { main: [] };
+			this.page = null;		// the page showing
+			this.onButton( this.button, () => this.isOpen() ? this.close() : this.show('main') );
 		}
-		// An item; label may be a function, asked each time the menu opens.
-		add(label,fn) {
-			let el = document.createElement('button');
-			let show = () => { el.textContent = typeof label == 'function' ? label() : label; };
-			show();
-			let go = (event) => {
-				event.preventDefault();
-				event.stopPropagation();
-				this.items.classList.remove('open');
-				fn();
-				show();
-			};
+		isOpen() { return this.items.classList.contains('open'); }
+		close() { this.items.classList.remove('open'); }
+		// A tap, by touch or mouse, on el does fn; the touch's own click doesn't do it again.
+		onButton(el,fn) {
+			let go = (event) => { event.preventDefault(); event.stopPropagation(); fn(); };
 			el.addEventListener( 'click', go );
 			el.addEventListener( 'touchstart', go, { passive: false } );
-			this.items.appendChild(el);
-			return el;
+		}
+		lines(page) {
+			if( !this.pages[page] ) throw new Error( 'GameMenu: no page '+page+' (add to it, or link to it, first)' );
+			return this.pages[page];
+		}
+		// The button shows the image at url instead of ☰.
+		setIcon(url) {
+			this.button.textContent = '';
+			this.button.classList.add('icon');
+			this.button.style.backgroundImage = 'url('+url+')';
+		}
+		// Lines of text on page, from fn (asked each time the page shows; it returns the lines).
+		text(page,fn) { this.lines(page).push( { text: fn } ); }
+		// An element on page, from fn (asked each time the page shows; it returns the element).
+		element(page,fn) { this.lines(page).push( { make: fn } ); }
+		// An action on page; label may be a function, asked each time the page shows. The menu
+		// closes when it's tapped.
+		add(page,label,fn) { this.lines(page).push( { label: label, fn: fn } ); }
+		// A button on page that shows page to (made empty here).
+		link(page,label,to) {
+			this.pages[to] = this.pages[to] || [];
+			this.lines(page).push( { label: label, to: to } );
+		}
+		show(page) {
+			let box = this.items;
+			box.textContent = '';
+			this.page = page;
+			for( let line of this.lines(page) ) {
+				if( line.make ) { box.appendChild( line.make() ); continue; }
+				if( line.text ) {
+					for( let t of line.text() ) {
+						let el = document.createElement('div');
+						el.className = 'stat';
+						el.textContent = t;
+						box.appendChild(el);
+					}
+					continue;
+				}
+				let el = document.createElement('button');
+				el.textContent = typeof line.label == 'function' ? line.label() : line.label;
+				this.onButton( el, () => {
+					if( line.to ) { this.show(line.to); return; }
+					this.close();
+					line.fn();
+				} );
+				box.appendChild(el);
+			}
+			box.classList.add('open');
 		}
 	}
 

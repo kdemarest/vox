@@ -80,6 +80,7 @@
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
+<script src="js/play.js" charset="utf-8"></script>
 <script src="js/game.js" type="text/javascript"></script>
 
 </head>
@@ -93,11 +94,6 @@
 
 <!-- Errors show here as well as in the console: on a phone there is no console to read. -->
 <div id="voxErrors"></div>
-
-<!-- Material selection -->
-<table id="materialSelector">
-	<tr></tr>
-</table>
 
 <!-- Initialisation code -->
 <script type="text/javascript">
@@ -302,30 +298,41 @@ RoomBrush
 	// Set up renderer
 	var render = new Renderer( window.openGl );
 	render.setWorld( world, 8 );
-	render.setPerspective( 60, 0.01, 200 );
+	render.setPerspective( 70, 0.01, 200 );	// 70° high, as Minecraft's default (Ken, 30 Nov 2026)
 	// The block textures, all at once: two compressed atlases (tools/makeTextures.py).
 	await render.loadBlockAtlas();
 	
 	// Create new local player
 	let player = new Player();
 	player.body.setWorld( world );
-	player.viewMaterial.setMaterialSelector( "materialSelector" );
 	player.body.collide = true;					// walk; G (or the Fly button) flies
 	player.body.yaw = startYaw;					// facing the way on
 	window.player = player;						// for poking at in the console
 	window.render = render;						// and the renderer (render.relief = 0 turns the relief off, to compare)
 
 	let canvas = document.getElementById('renderSurface');
-	let controls = new PlayerControls(canvas,player.body);
-	let touchControls = new TouchControls(canvas,player.body);
-
-	// The menu: the overview of the layers' dungeon, cut in half to see it whole.
+	// The menu (js/overview.js): the pack, and Debug: the overview of the layers' dungeon, cut in
+	// half to see it whole, and a new dungeon of a theme.
 	let menu = new GameMenu();
+	// Playing (js/play.js): things to take, throw and use, chests and barrels, food, gold, the pack,
+	// statuses. The Wright builds no chests or keys, so it plays without.
+	let play = carving ? new Play( render, world, player.body, carving, menu ) : null;
+	window.play = play;
+	// A tap on the world (a click: at the screen's middle, the pointer locked) is play's.
+	let tapWorld = (x,y) => { if( play ) play.tap(x,y); };
+	let controls = new PlayerControls(canvas,player.body,tapWorld);
+	let touchControls = new TouchControls(canvas,player.body,tapWorld);
+	menu.link( 'main', 'Debug', 'debug' );
 	let overview = null;
 	if( carving ) {
 		overview = new Overview( render, world, carving, player );
-		menu.add( () => overview.on ? 'Back to the game' : 'Overview', () => overview.toggle() );
+		menu.add( 'debug', () => overview.on ? 'Back to the game' : 'Overview', () => overview.toggle() );
 		window.overview = overview;
+	}
+	// A random dungeon of a theme: the page again, with that plan and no seed (Ken, 30 Nov 2026).
+	menu.link( 'debug', 'Go to theme >', 'theme' );
+	for( let name of Object.keys(StoryPlans) ) {
+		menu.add( 'theme', name, () => { if( play ) play.save(); location.search = '?plan='+name; } );
 	}
 
 	// The reticle's class: while climbing, which way w climbs (js/body.js, climbUp); set only when
@@ -350,6 +357,7 @@ RoomBrush
 		}
 
 		// Update local player
+		if( play ) play.frame();
 		player.body.update();
 		showReticle( !player.body.climb ? '' : player.body.climbUp ? 'climbUp' : 'climbDown' );
 		

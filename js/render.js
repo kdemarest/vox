@@ -16,7 +16,7 @@ Module.add('renderer',function(){
 		uniform vec3 uFaceB[6];		// the image's up,
 		uniform vec3 uFaceN[6];		// and out of the face
 		attribute vec3 aPos;
-		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask)
+		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into
 		attribute vec2 aTexCoord;
 		attribute vec3 aLight;		// which way the light comes from (World.lightDirection)
 		varying vec4 vColor;
@@ -24,14 +24,21 @@ Module.add('renderer',function(){
 		varying vec3 vLight;		// that direction in the face's frame: x right, y up, z out
 		varying float vDist;
 		varying float vGlowMask;
+		varying float vWater;		// 1 on water one sees into
+		varying vec3 vViewPos;		// the vertex, and its face's way out, in the eye's frame
+		varying vec3 vViewNormal;
 		void main() {
 			vec4 viewPos = uViewMatrix * ( uModelMatrix * vec4( aPos, 1.0 ) );
 			gl_Position = uProjMatrix * viewPos;
 			vColor = aColor;
 			vTexCoord = aTexCoord;
 			int f = int( aColor.a + 0.5 );
+			vWater = 0.0;
+			if ( f >= 16 ) { f -= 16; vWater = 1.0; }
 			vGlowMask = 0.0;
 			if ( f >= 8 ) { f -= 8; vGlowMask = 1.0; }
+			vViewPos = viewPos.xyz;
+			vViewNormal = ( uViewMatrix * ( uModelMatrix * vec4( uFaceN[f], 0.0 ) ) ).xyz;
 			vLight = vec3( dot( aLight, uFaceT[f] ), dot( aLight, uFaceB[f] ), dot( aLight, uFaceN[f] ) );
 			vDist = length( viewPos.xyz );
 		}
@@ -43,11 +50,15 @@ Module.add('renderer',function(){
 		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;		// fog begins at x, and hides everything by y
+		uniform vec4 uWater;		// water's look (Renderer.water): clear, slant, hold, 1/(full-hold)
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
 		varying float vDist;
 		varying float vGlowMask;
+		varying float vWater;
+		varying vec3 vViewPos;
+		varying vec3 vViewNormal;
 		void main() {
 			// The texture, tinted by the vertex's light (js/world.js, vertexColor), fading into fog.
 			vec4 color = texture2D( uSampler, vec2( vTexCoord.s, vTexCoord.t ) );
@@ -76,6 +87,15 @@ Module.add('renderer',function(){
 				float bumpy = Ambient + (1.0-Ambient) * max( dot( n, l ), 0.0 );
 				float even = Ambient + (1.0-Ambient) * max( l.z, 0.0 );
 				relief = mix( 1.0, clamp( bumpy / even, 0.3, 2.0 ), min( side, 1.0 ) * uRelief );
+			}
+			// Water as Canopy's sea draws it (can/layout/web/surface.js, SEA_FRAGMENT; Ken, 30 Nov
+			// 2026): nearly clear looking straight down into it from close by, thicker the more
+			// slantwise one looks across it, and with distance, up to its texture's alpha.
+			if ( vWater > 0.5 ) {
+				float straight = abs( dot( normalize( -vViewPos ), normalize( vViewNormal ) ) );
+				float slant = clamp( 1.0 - uWater.y * straight, 0.0, 1.0 );
+				float far = clamp( ( vDist - uWater.z ) * uWater.w, 0.0, 1.0 );
+				color.a *= mix( uWater.x, 1.0, clamp( slant + far, 0.0, 1.0 ) );
 			}
 			float fog = smoothstep( uFogRange.x, uFogRange.y, vDist );
 			vec3 lit = mix( color.rgb * vColor.rgb * relief, color.rgb, glow );
@@ -200,6 +220,11 @@ Module.add('renderer',function(){
 			this.aLight		= gl.getAttribLocation( program, "aLight" );
 			this.uNormals	= gl.getUniformLocation( program, "uNormals" );
 			this.uRelief	= gl.getUniformLocation( program, "uRelief" );
+			this.uWater		= gl.getUniformLocation( program, "uWater" );
+			// Water one sees into (the block shader): how much of its texture's alpha it keeps looking
+			// straight down (clear), how fast a slant thickens it (slant: 1 is thick at grazing, more
+			// sooner), and the distance in blocks it starts thickening at (hold) and is thick by (full).
+			this.water = { clear: 0.25, slant: 1.3, hold: 2, full: 10 };
 			for( let k of ['T','B','N'] ) {
 				gl.uniform3fv( gl.getUniformLocation( program, "uFace"+k ), FaceFrames[k] );
 			}
@@ -221,6 +246,7 @@ Module.add('renderer',function(){
 			// loadBlockAtlas() before anything is drawn.
 			this.colourAtlas = null;
 			this.normalAtlas = null;
+			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
 
 			// Create canvas used to draw name tags
 			var textCanvas = this.textCanvas = document.createElement( "canvas" );
@@ -330,6 +356,8 @@ Module.add('renderer',function(){
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
 			gl.uniform1f( this.uRelief, this.relief );
+			let w = this.water;
+			gl.uniform4f( this.uWater, w.clear, w.slant, w.hold, 1 / (w.full - w.hold) );
 
 			gl.uniformMatrix4fv( this.uViewMat, false, this.viewMatrix );
 			gl.uniformMatrix4fv( this.uProjMat, false, this.projMatrix );
@@ -351,7 +379,23 @@ Module.add('renderer',function(){
 						this.drawBuffer( chunks[i].bSolid );
 				}
 
-				//this.drawBuffer( this.bEntities );
+				// The things lying about (js/play.js), after the solid blocks and before the
+				// see-through ones, so water in front of them covers them. They use their own
+				// program; this one's state comes back after.
+				if( this.drawThings ) {
+					gl.disableVertexAttribArray( this.aPos );
+					gl.disableVertexAttribArray( this.aColor );
+					gl.disableVertexAttribArray( this.aTexCoord );
+					gl.disableVertexAttribArray( this.aLight );
+					this.drawThings( this );
+					gl.useProgram( this.blockShaders.program );
+					gl.enableVertexAttribArray( this.aPos );
+					gl.enableVertexAttribArray( this.aColor );
+					gl.enableVertexAttribArray( this.aTexCoord );
+					gl.enableVertexAttribArray( this.aLight );
+					gl.activeTexture( gl.TEXTURE0 );
+					gl.bindTexture( gl.TEXTURE_2D, this.colourAtlas );
+				}
 
 
 				for ( var i = 0; i < chunks.length; i++ )

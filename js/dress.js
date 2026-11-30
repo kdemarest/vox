@@ -24,8 +24,13 @@ Module.add('dress',function() {
 	//   halls: the halls' forms (Ken, 30 Nov 2026: hall variety): an arch every so many units of a
 	//     straight run (0: none); % of straight runs raised a block (tall); % of straight units
 	//     widened a block to one side (wide); % of runs of 3 or more widened both sides behind a
-	//     row of columns (colonnade); % of halls with a pit crossed by a bridge; a channel of water
-	//     down the middle of every level unit (channel).
+	//     row of columns (colonnade); % of halls with a pit crossed by a bridge.
+	//   water: the halls' water, as rules (Ken, 30 Nov 2026: "all hallways have a central water
+	//     channel, or half of hallways have water"), read top to bottom, the last that matches a
+	//     hall winning: { role, share, water }. role: a hall's role or a list of them (main, spur,
+	//     loopBack), share: % of those halls, each decided by the hall's own seed; water: 'channel',
+	//     a block deep down the middle, 'flooded', a block deep across the whole hall, or 'none'.
+	//     Either is on every level unit but the ends and pits; a hall no rule matches has none.
 	//   purposes: by room purpose (js/story.js, StoryPlans purposes): props, { prop: weight } along
 	//     its free walls, on % of them (walls); kinds, its monsters in place of the theme's; a runner
 	//     down its path (runner). Every purpose a theme's story names must be here.
@@ -40,7 +45,8 @@ Module.add('dress',function() {
 			traps:		{ E: 15, M: 30, H: 50, R: 0 },	// % chance the hall into a room of that difficulty holds a trap
 			trapKinds:	[ 'pressure plate and darts', 'swinging blade', 'falling floor' ],
 			rubble:		30,							// % of free walls with rubble, when dilapidated
-			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15, channel: false },
+			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15 },
+			water:		[],
 			purposes: {
 				vestibule:	{ props: { URN: 1 }, walls: 30 },
 				ossuary:	{ props: { BONEPILE: 3, URN: 1 }, walls: 50, kinds: [ 'skeleton', 'skeleton', 'ghoul' ] },
@@ -62,7 +68,8 @@ Module.add('dress',function() {
 			traps:		{ E: 15, M: 30, H: 45, R: 0 },
 			trapKinds:	[ 'rotten boards', 'gas pocket', 'tripwire and net' ],
 			rubble:		25,
-			halls:		{ arches: 4, tall: 10, wide: 5, colonnade: 0, pit: 10, channel: true },
+			halls:		{ arches: 4, tall: 10, wide: 5, colonnade: 0, pit: 10 },
+			water:		[ { water: 'channel' } ],
 			purposes: {
 				outfall:			{ props: { BARREL: 1 }, walls: 20 },
 				junction:			{ props: { BARREL: 1, CRATE: 1 }, walls: 25 },
@@ -83,7 +90,8 @@ Module.add('dress',function() {
 			traps:		{ E: 10, M: 25, H: 40, R: 0 },
 			trapKinds:	[ 'slick stones', 'sudden sluice', 'falling grate' ],
 			rubble:		25,
-			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5, channel: true },
+			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5 },
+			water:		[ { water: 'channel' }, { share: 50, water: 'flooded' } ],
 			purposes: {
 				gatehouse:		{ props: { BARREL: 1 }, walls: 20 },
 				reservoir:		{ props: { URN: 1 }, walls: 15 },
@@ -104,7 +112,8 @@ Module.add('dress',function() {
 			traps:		{ E: 15, M: 30, H: 45, R: 0 },
 			trapKinds:	[ 'loose rocks', 'pit under leaves', 'spider web' ],
 			rubble:		45,
-			halls:		{ arches: 3, tall: 35, wide: 40, colonnade: 0, pit: 25, channel: false },
+			halls:		{ arches: 3, tall: 35, wide: 40, colonnade: 0, pit: 25 },
+			water:		[],
 			purposes: {
 				mouth:				{ props: { MUSHROOM: 1, BONEPILE: 1 }, walls: 25 },
 				grotto:				{ props: { MUSHROOM: 2, STALAGMITE: 2 }, walls: 40 },
@@ -207,13 +216,16 @@ Module.add('dress',function() {
 			for( let l of inside.lights ) lit[ck(l.bx,l.by)] = true;
 			let used = {};	// block columns something stands in
 			// Free walls: a cell's side against rock, with no door, no feature on it, no light by it.
+			// Wall art (an ossuary's bones, js/room.js RoomFeatures art) is only the wall's face:
+			// things stand before it.
 			let walls = [];
 			for( let c of plan.cells ) {
 				let at = inside.at[ck(c.x,c.y)];
 				if( at.stairUp !== undefined ) continue;
 				for( let d=0 ; d<4 ; ++d ) {
 					if( plan.at[ck(c.x+Compass[d].x, c.y+Compass[d].y)] || doorOn[wk(c.x,c.y,d)] ) continue;
-					if( inside.walls[wk(c.x,c.y,d)+'@'+at.floor] ) continue;
+					let held = inside.walls[wk(c.x,c.y,d)+'@'+at.floor];
+					if( held && !RoomFeatures[held].art ) continue;
 					let blocks = edgeBlocks(c.x,c.y,d);
 					if( blocks.some( ([x,y]) => lit[ck(x,y)] ) ) continue;
 					walls.push( { cx: c.x, cy: c.y, d: d, blocks: blocks, path: !!inside.path[ck(c.x,c.y)], blocked: !!inside.blocked[ck(c.x,c.y)] } );
@@ -344,8 +356,14 @@ Module.add('dress',function() {
 				side ^= 1;
 				if( !sides.length ) { dress.unlit.push( hall.id+': unit '+n+' has no wall to hang a light on' ); continue; }
 				let out = this.ruined && rand.chance100( want[n] > base ? this.lighting.out.purpose : this.lighting.out.plain );
-				// On a widened side the wall is a block further out.
-				dress.lights.push( { n: n, side: sides[0], strength: want[n], out: out, off: forms[n].wide.includes(sides[0]) ? 2 : 1 } );
+				// On a widened side the wall is a block further out, on dry floor. In flooded water a
+				// light that stands on the floor (a candle, 1; a brazier, 4) would stand on the water,
+				// so it is the nearest that hangs on the wall instead (a sconce, 2; a torch, 3:
+				// js/carve.js, LightMat).
+				let off = forms[n].wide.includes(sides[0]) ? 2 : 1;
+				let strength = want[n];
+				if( forms[n].water == 'flooded' && off == 1 ) strength = strength == 1 ? 2 : strength == 4 ? 3 : strength;
+				dress.lights.push( { n: n, side: sides[0], strength: strength, out: out, off: off } );
 				litSide[n+'|'+sides[0]] = true;
 			}
 			// Niches: on level units away from the doors, on walls with no light.
@@ -383,13 +401,13 @@ Module.add('dress',function() {
 		}
 
 		// A hall's forms (DressThemes halls; Ken, 30 Nov 2026: hall variety), one per unit of its
-		// path: { wide: [sides widened a block], colonnade, tall, arch, pit, channel }. Only straight
+		// path: { wide: [sides widened a block], colonnade, tall, arch, pit, water }. Only straight
 		// level units away from the ends change shape, and only where the rock round them is no
 		// one's space: a widening or a raised ceiling eats a block of the unit of rock beside it,
 		// leaving two; a pit digs two blocks into the unit below.
 		formHall(hall,rand) {
 			let path = hall.path, h = this.theme.halls, grid = this.layout.grid;
-			for( let k of ['arches','tall','wide','colonnade','pit','channel'] ) if( h[k] === undefined ) throw new Error( 'DressThemes.'+this.layout.theme.name+'.halls has no '+k+' (js/dress.js)' );
+			for( let k of ['arches','tall','wide','colonnade','pit'] ) if( h[k] === undefined ) throw new Error( 'DressThemes.'+this.layout.theme.name+'.halls has no '+k+' (js/dress.js)' );
 			let forms = path.map( () => ({ wide: [] }) );
 			let dirAt = (n) => Compass.findIndex( c => c.x==path[n].x-path[n-1].x && c.y==path[n].y-path[n-1].y );
 			let straight = (n) => n >= 2 && n <= path.length-3 && !path[n].stair && !path[n-1].stair && !path[n+1].stair && dirAt(n) == dirAt(n+1);
@@ -432,10 +450,28 @@ Module.add('dress',function() {
 					if( can(n+1) && rand.chance100(50) ) forms[n+1].pit = true;
 				}
 			}
-			if( h.channel ) {
-				for( let n=1 ; n<path.length-1 ; ++n ) if( !path[n].stair && !forms[n].pit ) forms[n].channel = true;
+			// Water last, so the forms above come out as they did before halls had water rules.
+			let water = this.hallWater( hall, rand );
+			if( water != 'none' ) {
+				for( let n=1 ; n<path.length-1 ; ++n ) if( !path[n].stair && !forms[n].pit ) forms[n].water = water;
 			}
 			return forms;
+		}
+
+		// A hall's water by the theme's rules (DressThemes water): the last that matches it wins.
+		hallWater(hall,rand) {
+			let rules = this.theme.water, where = 'DressThemes.'+this.layout.theme.name+'.water';
+			if( !Array.isArray(rules) ) throw new Error( where+' is not a list of rules (js/dress.js)' );
+			let water = 'none';
+			rules.forEach( (r,i) => {
+				for( let k in r ) if( !['role','share','water'].includes(k) ) throw new Error( where+'['+i+'] has '+k+', not role, share or water' );
+				if( !['channel','flooded','none'].includes(r.water) ) throw new Error( where+'['+i+'].water is '+r.water+', not channel, flooded or none' );
+				for( let role of [].concat( r.role || [] ) ) if( !['main','spur','loopBack'].includes(role) ) throw new Error( where+'['+i+'] names role '+role+', not main, spur or loopBack' );
+				if( r.role !== undefined && ![].concat(r.role).includes(hall.beat.role) ) return;
+				if( r.share !== undefined && !rand.chance100(r.share) ) return;
+				water = r.water;
+			} );
+			return water;
 		}
 
 		// Checks what it decided, trusting nothing build meant.
@@ -473,7 +509,8 @@ Module.add('dress',function() {
 				for( let t of dress.traps ) if( hall.path[t.n].stair ) problems.push( id+': a trap on a stair' );
 				dress.forms.forEach( (f,n) => {
 					let p = hall.path[n];
-					if( (f.wide.length || f.pit || f.tall || f.arch || f.channel) && (p.stair || n == 0 || n == hall.path.length-1) ) problems.push( id+': unit '+n+' changes shape, but it is a stair or an end' );
+					if( (f.wide.length || f.pit || f.tall || f.arch || f.water) && (p.stair || n == 0 || n == hall.path.length-1) ) problems.push( id+': unit '+n+' changes shape, but it is a stair or an end' );
+					if( f.pit && f.water ) problems.push( id+': unit '+n+' is both a pit and water' );
 					if( f.pit && f.wide.length ) problems.push( id+': unit '+n+' is both widened and a pit' );
 					if( f.colonnade && f.wide.length != 2 ) problems.push( id+': unit '+n+' has a colonnade, but is not widened both sides' );
 				} );

@@ -152,7 +152,7 @@ BlockData.CHEST = {
 	textureStem: ['block/chest_side.png','block/chest_top.png','block/chest_side.png','block/chest_side.png','block/chest_side.png','block/chest_side.png'],
 };
 
-// A key's plinth: the key itself is a marker for now (nothing in the game picks things up yet).
+// A key's plinth: its key rests on top, a thing to pick up (js/play.js; js/carve.js, keyItems).
 BlockData.PLINTH = {
 	transparent: true,
 	indent: [ 0/16, 12/16, 3/16, 13/16, 3/16, 13/16 ],
@@ -287,6 +287,16 @@ BlockData.RUNNER = {
 // The themes' walls and floors (js/carve.js, CarvePalettes).
 BlockData.SKULL_WALL = {
 	textureStem: ['block/skull_wall.png'],
+};
+
+// An ossuary's walls as in the catacombs of Paris (js/carve.js, bonework): long bones stacked ends
+// out, and a band of skulls through them.
+BlockData.BONE_WALL = {
+	textureStem: ['block/bone_wall.png'],
+};
+
+BlockData.SKULL_BAND = {
+	textureStem: ['block/skull_band.png'],
 };
 
 BlockData.POLISHED_STONE = {

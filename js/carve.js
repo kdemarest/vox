@@ -30,7 +30,10 @@ Module.add('carve',function() {
 		BONEPILE: 36, NEST: 37, WHEEL: 38, MUSHROOM: 39, STALAGMITE: 40, ORE: 41,
 		// rough rock one can climb (js/body.js, climbing): a chasm's sides and its rim; and the same
 		// with glowing moss on it, every few blocks of a chasm's sides, to see the climb by
-		CLIMB: 42, CLIMB_GLOW: 43 };
+		CLIMB: 42, CLIMB_GLOW: 43,
+		// an ossuary's walls, as in the catacombs of Paris (bonework): long bones stacked ends out,
+		// a band of skulls through them, and skulls laid in patterns
+		BONEWALL: 44, SKULLBAND: 45, SKULLS: 46 };
 	let MatName = Object.keys(Mat);
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
@@ -45,16 +48,32 @@ Module.add('carve',function() {
 		{ mat: Mat.BRAZIER, hangs: false },	// blaze
 	];
 
-	// Each theme's blocks (js/dataBlocks.js) for each material: one name, or { name: weight } for a
-	// mix, picked per block by its position, so the same seed always looks the same.
-	// dilapidated: a dilapidated dungeon's materials over these (StoryPlans.dilapidated, js/story.js).
-	// purposes: a room's materials over those, by its purpose (js/story.js, StoryPlans purposes):
-	// a library's plank floor, an ossuary's walls of skulls. Every purpose its story names is here,
-	// {} for none.
+	// Each theme's blocks (js/dataBlocks.js) for each part the carving writes (Mat), as rules (Ken,
+	// 30 Nov 2026: "a general rule, and then exceptions below"). Each rule says where it applies and
+	// what block goes there; the rules are read top to bottom and the last that matches a block
+	// wins, so a theme starts general and narrows.
+	//   where (all optional; a rule with none applies everywhere):
+	//     part: a part's name or a list of them (FLOOR, WALL...); with none, the structure's parts
+	//       (StructureParts): not its lights, props or water, which come from things;
+	//     place: 'room' or 'hall';
+	//     natural: true for natural rooms (cave-like: a natural shape or purpose, js/room.js), false
+	//       for worked ones; halls are neither, and a rule naming natural never matches one;
+	//     purpose: a room purpose or a list of them (js/story.js, StoryPlans purposes);
+	//     dilapidated: true or false (StoryPlans.dilapidated).
+	//   block: one block's name, or { name: weight } adding up to 100, picked per block by its
+	//     position, so the same seed always looks the same. A mix is variants of one material
+	//     (Ken, 30 Nov 2026): bricks with some mossy ones, never dirt among stone, which reads as
+	//     noise; different materials come from different rules.
+	// things: the theme's lights, water and the like over CommonThings, which rules may still change.
+	let StructureParts = [ 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH' ];
+	let RuleKeys = [ 'part', 'place', 'natural', 'purpose', 'dilapidated', 'block' ];
 	// What most themes share: lights, loot, the dead, and the props.
-	let Common = {
+	let CommonThings = {
 		CLIMB:		'CLIMBING_STONE',
 		CLIMB_GLOW:	'CLIMBING_MOSS',
+		BONEWALL:	'BONE_WALL',
+		SKULLBAND:	'SKULL_BAND',
+		SKULLS:		'SKULL_WALL',
 		CANDLE:		'CANDLE',
 		SCONCE:		'SCONCE',
 		TORCH:		'TORCH',
@@ -88,120 +107,96 @@ Module.add('carve',function() {
 		ORE:		{ IRON: 60, GOLD: 40 },
 	};
 	let CarvePalettes = {
-		crypt: Object.assign( {}, Common, {
-			FLOOR:		'COBBLESTONE',
-			WALL:		{ STONE_BRICKS: 80, MOSSY_STONE_BRICKS: 12, CRACKED_STONE_BRICKS: 8 },
-			CEILING:	{ STONE_BRICKS: 85, CRACKED_STONE_BRICKS: 15 },
-			STEP:		'COBBLESTONE',
-			COLUMN:		'COLUMN',
-			CAPITAL:	'STONE',
-			DAIS:		'STONE',
-			BALCONY:	'PLANK',
-			ARCH:		'STONE_BRICKS',
-			dilapidated: {
-				FLOOR:		{ COBBLESTONE: 40, CRACKED_COBBLESTONE: 35, GRAVEL: 25 },
-				WALL:		{ STONE_BRICKS: 45, CRACKED_STONE_BRICKS: 35, MOSSY_STONE_BRICKS: 20 },
-				CEILING:	{ STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 45 },
-				STEP:		{ COBBLESTONE: 70, GRAVEL: 30 },
-			},
-			purposes: {
-				vestibule:	{},
-				ossuary:	{ WALL: { SKULL_WALL: 35, STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 10 } },
-				guardroom:	{},
-				library:	{ FLOOR: 'PLANK', STEP: 'PLANK' },
-				barracks:	{ FLOOR: 'PLANK', STEP: 'PLANK' },
-				shrine:		{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
-				treasury:	{ FLOOR: 'POLISHED_STONE' },
-				tomb:		{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
-			},
-		} ),
+		crypt: {
+			things: {},
+			blocks: [
+				{ block: { STONE_BRICKS: 85, MOSSY_STONE_BRICKS: 8, CRACKED_STONE_BRICKS: 7 } },
+				{ part: 'CEILING', block: { STONE_BRICKS: 85, CRACKED_STONE_BRICKS: 15 } },
+				{ part: ['FLOOR','STEP'], block: 'COBBLESTONE' },
+				{ part: ['CAPITAL','DAIS'], block: 'STONE' },
+				{ part: 'COLUMN', block: 'COLUMN' },
+				{ part: 'BALCONY', block: 'PLANK' },
+				{ part: 'ARCH', block: 'STONE_BRICKS' },
+				{ natural: true, block: 'ROUGH_STONE' },
+				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				{ dilapidated: true, part: 'WALL', block: { STONE_BRICKS: 45, CRACKED_STONE_BRICKS: 35, MOSSY_STONE_BRICKS: 20 } },
+				{ dilapidated: true, part: 'CEILING', block: { STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 45 } },
+				{ dilapidated: true, part: ['FLOOR','STEP'], block: { COBBLESTONE: 55, CRACKED_COBBLESTONE: 45 } },
+				{ purpose: ['library','barracks'], part: ['FLOOR','STEP'], block: 'PLANK' },
+				{ purpose: ['shrine','tomb'], part: ['FLOOR','DAIS'], block: 'POLISHED_STONE' },
+				{ purpose: 'treasury', part: 'FLOOR', block: 'POLISHED_STONE' },
+			],
+		},
 		// Wet brick, slime, lanterns, foul water.
-		sewer: Object.assign( {}, Common, {
-			FLOOR:		{ GRIMY_BRICKS: 70, COBBLESTONE: 30 },
-			WALL:		{ GRIMY_BRICKS: 70, SLIMY_BRICKS: 22, BRICK: 8 },
-			CEILING:	{ GRIMY_BRICKS: 85, SLIMY_BRICKS: 15 },
-			STEP:		'GRIMY_BRICKS',
-			COLUMN:		'BRICK_COLUMN',
-			CAPITAL:	'GRIMY_BRICKS',
-			DAIS:		'GRIMY_BRICKS',
-			BALCONY:	'PLANK',
-			ARCH:		'BRICK',
-			SCONCE:		'LANTERN',
-			TORCH:		'LANTERN',
-			WATER:		'SEWER_WATER',
-			RUNNER:		'PLANK',
-			dilapidated: {
-				FLOOR:		{ GRIMY_BRICKS: 45, GRAVEL: 30, CRACKED_COBBLESTONE: 25 },
-				WALL:		{ GRIMY_BRICKS: 45, SLIMY_BRICKS: 40, CRACKED_STONE_BRICKS: 15 },
-				CEILING:	{ GRIMY_BRICKS: 60, SLIMY_BRICKS: 40 },
-			},
-			purposes: {
-				outfall:			{},
-				junction:			{},
-				sluice:				{},
-				'rat nest':			{ FLOOR: { GRIMY_BRICKS: 50, DIRT: 50 } },
-				'smugglers\' den':	{ FLOOR: 'PLANK', STEP: 'PLANK' },
-				storeroom:			{ FLOOR: 'PLANK', STEP: 'PLANK' },
-				lair:				{ FLOOR: { GRIMY_BRICKS: 40, DIRT: 30, GRAVEL: 30 } },
-			},
-		} ),
+		sewer: {
+			things: { SCONCE: 'LANTERN', TORCH: 'LANTERN', WATER: 'SEWER_WATER', RUNNER: 'PLANK' },
+			blocks: [
+				{ block: 'GRIMY_BRICKS' },
+				{ part: 'WALL', block: { GRIMY_BRICKS: 75, SLIMY_BRICKS: 25 } },
+				{ part: ['FLOOR','CEILING'], block: { GRIMY_BRICKS: 85, SLIMY_BRICKS: 15 } },
+				{ part: 'COLUMN', block: 'BRICK_COLUMN' },
+				{ part: 'BALCONY', block: 'PLANK' },
+				{ part: 'ARCH', block: 'BRICK' },
+				// Ken's example: a sewer's natural rooms (none yet) are dug from rock, floored with dirt.
+				{ natural: true, block: 'ROUGH_STONE' },
+				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				{ dilapidated: true, part: ['FLOOR','WALL','CEILING'], block: { GRIMY_BRICKS: 50, SLIMY_BRICKS: 50 } },
+				{ purpose: ['rat nest','lair'], part: 'FLOOR', block: 'DIRT' },
+				{ purpose: ['smugglers\' den','storeroom'], part: ['FLOOR','STEP'], block: 'PLANK' },
+			],
+		},
 		// Pale dressed stone, green with algae near the water; green lamps.
-		cistern: Object.assign( {}, Common, {
-			FLOOR:		{ CISTERN_STONE: 70, ALGAE_STONE: 30 },
-			WALL:		{ CISTERN_STONE: 75, ALGAE_STONE: 25 },
-			CEILING:	{ CISTERN_STONE: 85, ALGAE_STONE: 15 },
-			STEP:		'CISTERN_STONE',
-			COLUMN:		'CISTERN_COLUMN',
-			CAPITAL:	'CISTERN_STONE',
-			DAIS:		'CISTERN_STONE',
-			BALCONY:	'CISTERN_STONE',
-			ARCH:		'CISTERN_STONE',
-			CANDLE:		'GREEN_CANDLE',
-			SCONCE:		'GREEN_LAMP',
-			TORCH:		'GREEN_LAMP',
-			WATER:		'CISTERN_WATER',
-			dilapidated: {
-				FLOOR:		{ CISTERN_STONE: 45, ALGAE_STONE: 40, CRACKED_COBBLESTONE: 15 },
-				WALL:		{ CISTERN_STONE: 50, ALGAE_STONE: 50 },
-				CEILING:	{ CISTERN_STONE: 60, ALGAE_STONE: 40 },
-			},
-			purposes: {
-				gatehouse:		{},
-				reservoir:		{},
-				'pump room':	{ FLOOR: 'PLANK', STEP: 'PLANK' },
-				'filter beds':	{ FLOOR: { SAND: 50, GRAVEL: 50 } },
-				shrine:			{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
-				storeroom:		{},
-				'drowned hall':	{ FLOOR: { ALGAE_STONE: 70, CISTERN_STONE: 30 } },
-			},
-		} ),
-		// Rough rock, earth and gravel; timber props for arches; glowing mushrooms for candles.
-		cave: Object.assign( {}, Common, {
-			FLOOR:		{ STONE: 35, DIRT: 25, GRAVEL: 25, ROUGH_STONE: 15 },
-			WALL:		{ ROUGH_STONE: 60, STONE: 25, DIRT: 10, GRAVEL: 5 },
-			CEILING:	{ ROUGH_STONE: 70, STONE: 30 },
-			STEP:		{ STONE: 60, ROUGH_STONE: 40 },
-			COLUMN:		'STALAGMITE',
-			CAPITAL:	'ROUGH_STONE',
-			DAIS:		'ROUGH_STONE',
-			BALCONY:	'PLANK',
-			ARCH:		'OAK_LOG',
-			CANDLE:		'GLOWSHROOM',
-			RUNNER:		'DIRT',
-			dilapidated: {
-				FLOOR:		{ STONE: 25, DIRT: 25, GRAVEL: 40, ROUGH_STONE: 10 },
-			},
-			purposes: {
-				mouth:				{ FLOOR: { DIRT: 50, GRAVEL: 30, STONE: 20 } },
-				grotto:				{ WALL: { ROUGH_STONE: 50, MOSSY_ROCK: 35, STONE: 15 } },
-				'mushroom garden':	{ FLOOR: { DIRT: 70, MOSSY_ROCK: 30 }, WALL: { ROUGH_STONE: 60, MOSSY_ROCK: 40 } },
-				'bat roost':		{ FLOOR: { GRAVEL: 50, DIRT: 50 } },
-				camp:				{ FLOOR: { DIRT: 80, GRAVEL: 20 } },
-				'ore vein':			{ WALL: { ROUGH_STONE: 70, IRON: 20, GOLD: 10 } },
-				chasm:				{},
-				den:				{ FLOOR: { DIRT: 60, GRAVEL: 40 } },
-			},
-		} ),
+		cistern: {
+			things: { CANDLE: 'GREEN_CANDLE', SCONCE: 'GREEN_LAMP', TORCH: 'GREEN_LAMP', WATER: 'CISTERN_WATER' },
+			blocks: [
+				{ block: 'CISTERN_STONE' },
+				{ part: 'FLOOR', block: { CISTERN_STONE: 70, ALGAE_STONE: 30 } },
+				{ part: 'WALL', block: { CISTERN_STONE: 75, ALGAE_STONE: 25 } },
+				{ part: 'CEILING', block: { CISTERN_STONE: 85, ALGAE_STONE: 15 } },
+				{ part: 'COLUMN', block: 'CISTERN_COLUMN' },
+				{ natural: true, block: 'ROUGH_STONE' },
+				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				{ dilapidated: true, part: 'FLOOR', block: { CISTERN_STONE: 55, ALGAE_STONE: 45 } },
+				{ dilapidated: true, part: ['WALL','CEILING'], block: { CISTERN_STONE: 50, ALGAE_STONE: 50 } },
+				{ purpose: 'pump room', part: ['FLOOR','STEP'], block: 'PLANK' },
+				{ purpose: 'filter beds', part: 'FLOOR', block: 'SAND' },
+				{ purpose: 'shrine', part: ['FLOOR','DAIS'], block: 'POLISHED_STONE' },
+				{ purpose: 'drowned hall', part: 'FLOOR', block: { ALGAE_STONE: 70, CISTERN_STONE: 30 } },
+			],
+		},
+		// Rough rock and earth floors; timber props for arches; glowing mushrooms for candles.
+		cave: {
+			things: { CANDLE: 'GLOWSHROOM', RUNNER: 'DIRT' },
+			blocks: [
+				{ block: 'ROUGH_STONE' },
+				{ part: 'FLOOR', block: 'DIRT' },
+				{ part: 'COLUMN', block: 'STALAGMITE' },
+				{ part: 'BALCONY', block: 'PLANK' },
+				{ part: 'ARCH', block: 'OAK_LOG' },
+				{ dilapidated: true, part: 'FLOOR', block: 'GRAVEL' },
+				{ purpose: ['mouth','bat roost'], part: 'FLOOR', block: 'GRAVEL' },
+				{ purpose: ['grotto','mushroom garden'], part: 'WALL', block: { ROUGH_STONE: 65, MOSSY_ROCK: 35 } },
+				// Ore in the rock: iron and gold are stone with flecks (tools/makeTextures.py, ore).
+				{ purpose: 'ore vein', part: ['WALL','CEILING'], block: { STONE: 70, IRON: 20, GOLD: 10 } },
+			],
+		},
+	};
+
+	// Skulls set in an ossuary's bones (bonework), by the wall's middle's width in blocks: three
+	// for one cell, six for two. Each is four lines, its top first, X a skull.
+	let SkullPatterns = {
+		cross: {
+			3: [ '.X.', 'XXX', '.X.', '.X.' ],
+			6: [ '..XX..', 'XXXXXX', '..XX..', '..XX..' ],
+		},
+		heart: {
+			3: [ 'X.X', 'XXX', 'XXX', '.X.' ],
+			6: [ 'XX..XX', 'XXXXXX', '.XXXX.', '..XX..' ],
+		},
+		ring: {
+			3: [ '.X.', 'X.X', 'X.X', '.X.' ],
+			6: [ '.XXXX.', 'X....X', 'X....X', '.XXXX.' ],
+		},
 	};
 
 	let Compass = [ { x: 0, y: 1 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 } ];
@@ -281,27 +276,61 @@ Module.add('carve',function() {
 			if( !this.palette ) {
 				throw new Error( 'Carving: no palette for theme '+themeName+' in CarvePalettes (js/carve.js)' );
 			}
-			if( this.story.plan.dilapidated ) {
-				if( !this.palette.dilapidated ) throw new Error( 'CarvePalettes.'+themeName+' has no dilapidated materials (js/carve.js)' );
-				this.palette = Object.assign( {}, this.palette, this.palette.dilapidated );
-			}
 			this.lighting = this.layout.theme.lighting;
 			if( !this.lighting ) throw new Error( 'Carving: RoomThemes.'+themeName+' has no lighting (js/room.js)' );
 			this.base = LightMoods[this.lighting.mood];
 			if( !this.base ) throw new Error( 'Carving: RoomThemes.'+themeName+'.lighting.mood is '+this.lighting.mood+', not one of '+Object.keys(LightMoods).join(', ') );
-			// A palette per room purpose, over the theme's (style 0).
-			if( !this.palette.purposes ) throw new Error( 'CarvePalettes.'+themeName+' has no purposes (js/carve.js)' );
-			this.styles = [ this.palette ];
-			this.styleOf = {};
-			for( let role in this.story.plan.purposes ) for( let p in this.story.plan.purposes[role] ) {
-				if( this.styleOf[p] !== undefined ) continue;
-				let over = this.palette.purposes[p];
-				if( !over ) throw new Error( 'CarvePalettes.'+themeName+'.purposes has no '+p+', which StoryPlans.'+this.story.plan.name+'.purposes.'+role+' names ({} for none) (js/carve.js)' );
-				this.styleOf[p] = this.styles.push( Object.assign( {}, this.palette, over ) ) - 1;
+			this.checkRules( themeName );
+			// Each block's style is its place's blocks, resolved from the rules once per place: the
+			// halls (style 0), and the rooms by purpose and whether they're natural (roomStyleFor).
+			this.styles = [ this.resolve( { place: 'hall' } ) ];
+			this.styleOf = {};	// 'purpose|natural' → its style
+		}
+
+		// Throws on a rule that names what isn't there: a key, a part, a purpose the story never picks.
+		checkRules(themeName) {
+			let where = 'CarvePalettes.'+themeName;
+			if( !this.palette.things || !Array.isArray(this.palette.blocks) ) throw new Error( where+' needs things and blocks (js/carve.js)' );
+			let purposes = {};
+			for( let role in this.story.plan.purposes ) for( let p in this.story.plan.purposes[role] ) purposes[p] = true;
+			for( let m in this.palette.things ) if( Mat[m] === undefined ) throw new Error( where+'.things names '+m+', which is not a part (Mat, js/carve.js)' );
+			this.palette.blocks.forEach( (r,i) => {
+				for( let k in r ) if( !RuleKeys.includes(k) ) throw new Error( where+'.blocks['+i+'] has '+k+', not one of '+RuleKeys.join(', ') );
+				if( r.block === undefined ) throw new Error( where+'.blocks['+i+'] names no block' );
+				for( let m of [].concat( r.part || [] ) ) if( Mat[m] === undefined || m == 'VOID' || m == 'OPEN' ) throw new Error( where+'.blocks['+i+'] names part '+m+', which is not a part (Mat, js/carve.js)' );
+				for( let p of [].concat( r.purpose || [] ) ) if( !purposes[p] ) throw new Error( where+'.blocks['+i+'] names purpose '+p+', which StoryPlans.'+this.story.plan.name+' never picks (js/story.js)' );
+				if( r.place !== undefined && r.place != 'room' && r.place != 'hall' ) throw new Error( where+'.blocks['+i+'] has place '+r.place+', not room or hall' );
+			} );
+		}
+
+		// A place's block for every part: the things, then each rule that matches it, in order.
+		// place: { place: 'room' | 'hall', purpose, natural }.
+		resolve(place) {
+			let out = Object.assign( {}, CommonThings, this.palette.things );
+			let dilapidated = this.story.plan.dilapidated;
+			if( typeof dilapidated != 'boolean' ) throw new Error( 'StoryPlans.'+this.story.plan.name+'.dilapidated is '+dilapidated+', not true or false (js/story.js)' );
+			let one = (want,have) => want === undefined || [].concat(want).includes(have);
+			for( let r of this.palette.blocks ) {
+				if( !one( r.place, place.place ) || !one( r.purpose, place.purpose ) ) continue;
+				if( r.natural !== undefined && (place.place != 'room' || r.natural != place.natural) ) continue;
+				if( r.dilapidated !== undefined && r.dilapidated != dilapidated ) continue;
+				for( let m of r.part ? [].concat(r.part) : StructureParts ) out[m] = r.block;
 			}
 			for( let m of MatName ) {
-				if( m != 'VOID' && m != 'OPEN' && !this.palette[m] ) throw new Error( 'CarvePalettes.'+themeName+' names no block for '+m+' (js/carve.js)' );
+				if( m != 'VOID' && m != 'OPEN' && out[m] === undefined ) throw new Error( 'CarvePalettes.'+this.layout.plan_.rooms+': no rule gives '+m+' a block in '+JSON.stringify(place)+' (js/carve.js)' );
 			}
+			return out;
+		}
+
+		// A room's style, by its purpose and whether it's natural (js/room.js, program.natural).
+		roomStyleFor(program) {
+			if( typeof program.natural != 'boolean' ) throw new Error( 'Carving: a room\'s program has no natural (planRoom, js/room.js)' );
+			let key = program.purpose+'|'+program.natural;
+			if( this.styleOf[key] === undefined ) {
+				if( this.styles.length == 255 ) throw new Error( 'Carving: more than 255 styles (BlockGrid.style is a byte)' );
+				this.styleOf[key] = this.styles.push( this.resolve( { place: 'room', purpose: program.purpose, natural: program.natural } ) ) - 1;
+			}
+			return this.styleOf[key];
 		}
 
 		build() {
@@ -312,7 +341,7 @@ Module.add('carve',function() {
 			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
 			this.unreachable = {};	// block key → why: places one can stand but isn't meant to reach
 			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
-			this.roomStyle = {};	// room id → its style (this.styles), by its purpose
+			this.roomStyle = {};	// room id → its style (this.styles), by its purpose and natural
 			this.lights = [0,0,0,0,0];	// how many of each strength
 			this.lightsOut = 0;
 			this.unlit = [];			// lights with no place, and why
@@ -324,6 +353,7 @@ Module.add('carve',function() {
 			for( let id in this.layout.halls ) this.carveHallNiches( this.layout.halls[id] );
 			this.seal();
 			this.climbWalls();
+			for( let id in this.layout.rooms ) this.bonework( this.layout.rooms[id] );
 			this.fillNiches();
 			for( let id in this.layout.rooms ) this.lightRoom( this.layout.rooms[id] );
 			for( let id in this.layout.halls ) this.lightHall( this.layout.halls[id] );
@@ -368,8 +398,7 @@ Module.add('carve',function() {
 			// The overview cuts a room through the middle of its walls.
 			let cut = F0 + Math.max( 2, Math.ceil(wall/2) );
 			let columns = this.columns[room.id] = {};
-			let style = this.styleOf[plan.program.purpose];
-			if( style === undefined ) throw new Error( 'Carving '+room.id+': its purpose '+plan.program.purpose+' has no palette (CarvePalettes, js/carve.js)' );
+			let style = this.roomStyleFor( plan.program );
 			this.roomStyle[room.id] = style;
 			for( let c of plan.cells ) {
 				let cell = inside.at[ck(c.x,c.y)];
@@ -382,7 +411,7 @@ Module.add('carve',function() {
 					for( let z=F0 ; z<feet ; ++z ) this.grid.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
 					for( let z=feet ; z<=top ; ++z ) this.open( x, y, z, cut, room.z0 );
 					for( let z=F0 ; z<=top ; ++z ) this.grid.style[this.grid.index(x,y,z)] = style;
-					columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top };
+					columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + U*cell.floor, stair: stair };
 				}
 			}
 		}
@@ -453,7 +482,8 @@ Module.add('carve',function() {
 
 		// A hall unit's form (js/dress.js, formHall): widened a block to a side, behind columns in
 		// a colonnade; an arch across its middle; a pit under it, crossed by a plank bridge down its
-		// middle, with a heap of rubble at each end to climb out by; water down its middle.
+		// middle, with a heap of rubble at each end to climb out by; water a block deep down its
+		// middle (a channel) or across it all (flooded), in place of its floor.
 		carveHallForm(hall,n) {
 			let path = hall.path, p = path[n], f = hall.dress.forms[n];
 			let base = p.z*U, mid = [ p.x*U+1, p.y*U+1 ];
@@ -491,15 +521,26 @@ Module.add('carve',function() {
 					if( (k == -1 && first) || (k == 1 && last) ) this.grid.set( x, y, base-2, Mat.RUBBLE );
 				}
 			}
-			if( f.channel ) {
+			if( f.water == 'channel' ) {
 				let blocks = [ mid ];
 				for( let m of [n-1,n+1] ) {
-					if( !hall.dress.forms[m].channel ) continue;
+					if( !hall.dress.forms[m].water ) continue;
 					let C = Compass.findIndex( c => c.x==path[m].x-p.x && c.y==path[m].y-p.y );
 					blocks.push( [ mid[0]+Compass[C].x, mid[1]+Compass[C].y ] );
 				}
 				for( let [x,y] of blocks ) this.water( x, y, base-1, base+2, p.z );
 			}
+			else if( f.water == 'flooded' ) {
+				// The unit's whole floor, but for its row of blocks against a unit with none (a stair,
+				// a pit, the hall's end): that stays floor, a step out of the water, so the water is
+				// never two below a stair's first step. A widened side stays dry too, a ledge.
+				let dry = [n-1,n+1].filter( m => !hall.dress.forms[m].water ).map( m => Compass.find( c => c.x==path[m].x-p.x && c.y==path[m].y-p.y ) );
+				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+					if( dry.some( c => (c.x && i-1 == c.x) || (c.y && j-1 == c.y) ) ) continue;
+					this.water( p.x*U+i, p.y*U+j, base-1, base+2, p.z );
+				}
+			}
+			else if( f.water ) throw new Error( 'Carving: '+hall.id+' unit '+n+' has water '+f.water+', not channel or flooded (js/dress.js, hallWater)' );
 		}
 
 		// Water in a void block (below a floor): one wades through it (isOpen).
@@ -590,6 +631,9 @@ Module.add('carve',function() {
 						else if( t.feature == 'niches' ) {
 							// Cut by carveRoomNiches, after every feature, where the dressing says what lies in them.
 						}
+						else if( t.feature == 'bonework' || t.feature == 'boneCorners' ) {
+							// Laid on the walls by bonework, once the seal has made them.
+						}
 						else {
 							throw new Error( 'Carving '+room.id+': no blocks for feature '+t.feature+' (js/carve.js, carveFeatures)' );
 						}
@@ -679,6 +723,74 @@ Module.add('carve',function() {
 			}
 		}
 
+		// An ossuary's walls, as in the catacombs of Paris (js/room.js, the bonework features): long
+		// bones stacked ends out, four blocks up from the floor, with a band of skulls through them
+		// a block up and another along their top; in each wall's middle that bonework took, a
+		// pattern of skulls set in the bones, the same pattern on facing walls; and skulls up each
+		// corner boneCorners took.
+		bonework(room) {
+			let taken = (f) => room.inside.taken.find( t => t.feature == f );
+			let walls = taken('bonework'), corners = taken('boneCorners');
+			if( !walls && !corners ) return;
+			if( !walls ) throw new Error( 'Carving '+room.id+': skulls in its corners but no bones on its walls; give it bonework too (js/room.js)' );
+			let g = this.grid, style = this.roomStyle[room.id], columns = this.columns[room.id];
+			let Rows = [ Mat.BONEWALL, Mat.SKULLBAND, Mat.BONEWALL, Mat.SKULLBAND ];
+			// The band along every wall of the room, beside each of its block columns. Only its own
+			// wall: where a door, a niche or a hall's wall is instead, the bones stop, and they stand
+			// no higher than the wall beside the column (a low wall's top row is a vault's ceiling).
+			// A stair's column has no wall of its own height: its rows are the floor's at its foot.
+			for( let k in columns ) {
+				let c = columns[k];
+				for( let C of Compass ) for( let r=0 ; r<Rows.length ; ++r ) {
+					let z = c.floor + r;
+					if( z > c.top ) break;
+					let i = g.index( c.x+C.x, c.y+C.y, z );
+					if( g.get( c.x+C.x, c.y+C.y, z ) == Mat.WALL && g.style[i] == style ) g.set( c.x+C.x, c.y+C.y, z, Rows[r] );
+				}
+			}
+			// A wall block of the room, which a pattern must find there: the room put its site clear
+			// of doors and stairs (js/room.js, free), so anything else is its bug.
+			let skull = (lbx,lby,cx,cy,r,m) => {
+				let col = columns[ck(cx*U+1,cy*U+1)];
+				if( !col ) throw new Error( 'Carving '+room.id+': bonework at cell ('+ck(cx,cy)+') has no block column' );
+				let [x,y] = this.blockOf( room, lbx, lby );
+				let z = col.floor + r;
+				if( z > col.top ) return;	// the wall is lower than the bones here: they stop at its top
+				let have = g.get(x,y,z);
+				if( have != Mat.WALL && have != Mat.BONEWALL && have != Mat.SKULLBAND && have != Mat.SKULLS ) throw new Error( 'Carving '+room.id+': bonework at ('+bk(x,y,z)+') finds '+MatName[have]+', not its wall; js/room.js placed it there' );
+				// An inner corner's block ends two walls (a T's stem meeting its bar): a skull either
+				// wall sets there stays.
+				if( have == Mat.SKULLS ) return;
+				g.set( x, y, z, m );
+				g.style[g.index(x,y,z)] = style;
+			};
+			for( let s of walls.sites ) {
+				// The wall's blocks behind the site's cells, along it the way its wall+1 points.
+				let C = Compass[s.wall], P = Compass[(s.wall+1)%4];
+				let cells = s.cells.slice().sort( (a,b) => (a[0]*P.x + a[1]*P.y) - (b[0]*P.x + b[1]*P.y) );
+				let span = [];
+				for( let [cx,cy] of cells ) for( let k=-1 ; k<=1 ; ++k ) span.push( [ cx*U+1 + 2*C.x + k*P.x, cx, cy, cy*U+1 + 2*C.y + k*P.y ] );
+				// Facing walls share a pattern: a cross across one way of the room, a heart or a ring
+				// across the other, by the room's seed.
+				let seed = room.beat.seed;
+				let pattern = SkullPatterns[ (seed + s.wall) % 2 ? ( (seed >> 1) % 2 ? 'heart' : 'ring' ) : 'cross' ][span.length];
+				if( !pattern ) throw new Error( 'Carving '+room.id+': no skull pattern '+span.length+' blocks wide (SkullPatterns, js/carve.js)' );
+				pattern.forEach( (line,t) => {
+					let r = pattern.length-1 - t;	// its first line is its top
+					span.forEach( ([lbx,cx,cy,lby],k) => skull( lbx, lby, cx, cy, r, line[k] == 'X' ? Mat.SKULLS : Mat.BONEWALL ) );
+				} );
+			}
+			for( let s of corners ? corners.sites : [] ) {
+				let [cx,cy] = s.cells[0];
+				let A = Compass[s.wall], B = Compass[s.corner];
+				let mx = cx*U+1 + A.x + B.x, my = cy*U+1 + A.y + B.y;	// the room's corner block column
+				for( let r=0 ; r<Rows.length ; ++r ) {
+					skull( mx+A.x, my+A.y, cx, cy, r, Mat.SKULLS );
+					skull( mx+B.x, my+B.y, cx, cy, r, Mat.SKULLS );
+				}
+			}
+		}
+
 		// A light of a strength (js/room.js, Light) in the block column at x,y whose feet are at
 		// feet: on the floor, or hung on the wall a block up. False if that block isn't open air.
 		light(x,y,feet,strength,out) {
@@ -686,6 +798,7 @@ Module.add('carve',function() {
 			if( !kind ) throw new Error( 'Carving: no light of strength '+strength );
 			let z = kind.hangs ? feet+1 : feet;
 			if( this.grid.get(x,y,z) != Mat.OPEN ) return false;
+			if( !kind.hangs && this.grid.get(x,y,z-1) == Mat.WATER ) return false;	// a candle doesn't stand on water
 			if( out ) {
 				// Gone out (a dilapidated dungeon): a torch's bare stick, a brazier with no fire.
 				this.grid.set( x, y, z, kind.mat == Mat.BRAZIER ? Mat.COLD : Mat.SPENT );
@@ -718,7 +831,7 @@ Module.add('carve',function() {
 			for( let l of hall.dress.lights ) {
 				let p = hall.path[l.n], c = Compass[l.side];
 				if( !(l.off == 1 || l.off == 2) ) throw new Error( 'Carving: '+hall.id+'\'s light at unit '+l.n+' has off '+l.off+', not 1 or 2 (js/dress.js, dressHall)' );
-				if( !this.light( p.x*U + 1 + c.x*l.off, p.y*U + 1 + c.y*l.off, p.z*U, l.strength, l.out ) ) this.unlit.push( hall.id+': unit '+l.n+', its block is not open air' );
+				if( !this.light( p.x*U + 1 + c.x*l.off, p.y*U + 1 + c.y*l.off, p.z*U, l.strength, l.out ) ) this.unlit.push( hall.id+': unit '+l.n+', its block is not open air, or a candle\'s is over water' );
 			}
 			for( let why of hall.dress.unlit ) this.unlit.push( why );
 		}
@@ -852,6 +965,28 @@ Module.add('carve',function() {
 				}
 			}
 			return out;
+		}
+
+		// The keys on their plinths, as things to pick up (js/play.js): each key's name, and where it
+		// rests, on its plinth's top, in the world's coordinates.
+		keyItems() {
+			let out = [];
+			for( let id in this.layout.rooms ) {
+				let room = this.layout.rooms[id], columns = this.columns[id];
+				for( let l of room.dress.loot ) {
+					if( l.kind != 'plinth' ) continue;
+					let c = columns[ck(l.bx,l.by)];
+					if( !c ) throw new Error( 'Carving '+id+': the '+l.name+'\'s plinth at local ('+l.bx+','+l.by+') has no block column' );
+					let [x,y,z] = this.worldPos( [ c.x, c.y, c.feet ] );
+					out.push( { name: l.name, at: [ x+0.5, y+0.5, z+12/16 ] } );	// the plinth is 12/16 high (js/dataBlocks.js, PLINTH)
+				}
+			}
+			return out;
+		}
+
+		// The level (of 3-block units; the entrance's is 0, deeper is less) of the world's height z.
+		levelAt(z) {
+			return Math.floor( (z + this.grid.z0) / U );
 		}
 
 		// Where one stands in a room: the middle of the path cell nearest its middle, at its feet.

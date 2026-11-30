@@ -2,14 +2,23 @@ Module.add('touchControls',function() {
 
 	// Touch controls for phones (Ken, 29 Nov 2026), beside the keyboard and mouse ones:
 	// the left half of the screen is a movement stick (touch, then drag), the right half looks
-	// around (drag), and buttons at the lower right jump, toggle flying, and go down.
-	// While flying, Jump rises and Down sinks; while walking, Down crouches.
+	// around (drag), and buttons at the lower right toggle flying and go down. A tap on either
+	// half (a short touch that barely moves) is a tap on the world (js/play.js, Play.tap): taking,
+	// or a leap, which is the jump (Ken, 30 Nov 2026: the Jump button is gone). While flying, Up
+	// (shown only then) rises and Down sinks; while walking, Down crouches.
+
+	let TapSlop = 12;		// px a touch may move and still be a tap
+	let TapTime = 350;		// ms a tap may last
 
 	class TouchControls {
-		constructor(canvas,body) {
+		// onTap(x,y): a tap on the world at x,y (CSS px), a touch that barely moved and was short.
+		constructor(canvas,body,onTap) {
 			console.assert( canvas && body );
+			if( typeof onTap != 'function' ) throw new Error( 'TouchControls: needs onTap, what a tap on the world does (index.html)' );
 			this.canvas = canvas;
 			this.body = body;
+			this.onTap = onTap;
+			this.taps = {};			// each touch that may yet be a tap, by its id: { x, y, t }
 			this.stick = null;		// { id, x0, y0 }
 			this.look = null;		// { id, x, y }
 			this.stickRadius = 60;
@@ -55,16 +64,15 @@ Module.add('touchControls',function() {
 				'<div id="touchStick"><div id="touchKnob"></div></div>' +
 				'<div id="touchButtons">' +
 					'<button id="touchFly">Fly</button>' +
+					'<button id="touchUp">Up</button>' +
 					'<button id="touchDown">Down</button>' +
-					'<button id="touchJump">Jump</button>' +
 				'</div>';
 			document.body.appendChild(root);
 			this.stickEl = document.getElementById('touchStick');
 			this.knobEl  = document.getElementById('touchKnob');
 			this.flyEl   = document.getElementById('touchFly');
-			this.hold( document.getElementById('touchJump'),
-				() => { if( this.body.collide === false ) this.body.up = 1; else this.body.jump = true; },
-				() => { this.body.up = 0; } );
+			this.upEl    = document.getElementById('touchUp');
+			this.hold( this.upEl, () => { this.body.up = 1; }, () => { this.body.up = 0; } );
 			this.hold( document.getElementById('touchDown'),
 				() => { if( this.body.collide === false ) this.body.up = -1; else this.body.crouch = true; },
 				() => { this.body.up = 0; this.body.crouch = false; } );
@@ -80,6 +88,7 @@ Module.add('touchControls',function() {
 
 		showFly() {
 			this.flyEl.classList.toggle( 'on', this.body.collide === false );
+			this.upEl.style.display = this.body.collide === false ? '' : 'none';
 		}
 
 		hold(el,downFn,upFn) {
@@ -93,6 +102,7 @@ Module.add('touchControls',function() {
 			c.addEventListener('touchstart', (event) => {
 				event.preventDefault();		// no synthetic click: a tap must not break a block
 				for( let t of event.changedTouches ) {
+					this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: performance.now() };
 					if( t.clientX < window.innerWidth/2 && !this.stick ) {
 						this.stick = { id: t.identifier, x0: t.clientX, y0: t.clientY };
 						this.stickEl.style.display = 'block';
@@ -109,6 +119,8 @@ Module.add('touchControls',function() {
 			c.addEventListener('touchmove', (event) => {
 				event.preventDefault();
 				for( let t of event.changedTouches ) {
+					let tap = this.taps[t.identifier];
+					if( tap && Math.hypot( t.clientX-tap.x, t.clientY-tap.y ) > TapSlop ) delete this.taps[t.identifier];
 					if( this.stick && t.identifier == this.stick.id ) {
 						let dx = t.clientX - this.stick.x0;
 						let dy = t.clientY - this.stick.y0;
@@ -133,6 +145,9 @@ Module.add('touchControls',function() {
 
 			let end = (event) => {
 				for( let t of event.changedTouches ) {
+					let tap = this.taps[t.identifier];
+					delete this.taps[t.identifier];
+					if( tap && event.type == 'touchend' && performance.now() - tap.t < TapTime ) this.onTap( tap.x, tap.y );
 					if( this.stick && t.identifier == this.stick.id ) {
 						this.stick = null;
 						this.stickEl.style.display = 'none';

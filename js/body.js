@@ -58,6 +58,8 @@ Module.add('body',function(){
 			this.forward = 0;
 			this.sideways = 0;
 			this.up = 0;
+			this.pace = 1;
+			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
 			this.yaw = 0;
 			this.yawRate = Math.PI/100.0;
 			this.pitch = 0;
@@ -94,6 +96,29 @@ Module.add('body',function(){
 			return forceStand ? 1.7 : this.crawl ? 0.8 : this.crouch ? 1.3 : 1.7;		// as headFor
 		}
 
+		// A leap (js/play.js, a tap on the world): a jump that carries one dx,dy along the ground and
+		// lands dz higher (or lower), whatever the keys say meanwhile. False if a jump can't rise dz.
+		// The frames step gravity a little coarsely, so it lands a few centimetres short.
+		leapTo(dx,dy,dz) {
+			let v = Physics.jumpSpeed, g = Physics.gravity;
+			let disc = v*v + 2*g*dz;
+			if( disc < 0 ) return false;
+			let t = (-v - Math.sqrt(disc)) / g;	// the later of the two times the jump is dz up: coming down
+			this.leap = { vx: dx/t, vy: dy/t, frames: 0 };
+			this.velocity.z = v;
+			this.onGround = false;
+			return true;
+		}
+		// How high a jump rises, in blocks.
+		leapHeight() {
+			return Physics.jumpSpeed*Physics.jumpSpeed / (-2*Physics.gravity);
+		}
+		// A leap at speed along the unit way ux,uy, landing level.
+		leapAlong(ux,uy,speed) {
+			let t = 2*Physics.jumpSpeed / -Physics.gravity;
+			return this.leapTo( ux*speed*t, uy*speed*t, 0 );
+		}
+
 		getHeadHeight(forceStand) {
 			return this.getEyeHeight(forceStand)+0.1;
 		}
@@ -121,7 +146,7 @@ Module.add('body',function(){
 			this.angles[0] = this.pitch;
 			this.angles[1] = this.yaw;
 
-			let maxSpeed = (this.inFluid || this.crouch || this.crawl) ? 1.3 : this.sprint ? 6 : 4.3;
+			let maxSpeed = ( (this.inFluid || this.crouch || this.crawl) ? 1.3 : this.sprint ? 6 : 4.3 ) * this.pace;
 			let fx = Math.cos( Math.PI / 2 - this.yaw );
 			let fy = Math.sin( Math.PI / 2 - this.yaw );
 			let sx = Math.cos( Math.PI - this.yaw );
@@ -136,6 +161,12 @@ Module.add('body',function(){
 			let velocity = this.velocity;
 			velocity.x = vx;
 			velocity.y = vy;
+			// A leap carries on as it began, whatever the keys say, till it lands.
+			if( this.leap && (this.collide === false || this.climb) ) this.leap = null;
+			if( this.leap ) {
+				velocity.x = this.leap.vx;
+				velocity.y = this.leap.vy;
+			}
 
 			if( this.climb && this.collide !== false ) {
 				this.updateClimb( delta, vx, vy, maxSpeed );
@@ -204,6 +235,8 @@ Module.add('body',function(){
 			}
 			this.onGround = landed || !this.boxFree( p.x, p.y, p.z - 0.02, h );
 			this.falling = !this.onGround;
+			// A leap ends on landing (or if, a few frames on, it never left the ground: a low ceiling).
+			if( this.leap && this.onGround && ( this.leap.frames++ > 0 && velocity.z <= 0 ) ) this.leap = null;
 			// Walking off an edge is a fall. In the air, wanting to move toward a climbable wall
 			// within half a block takes hold of it at once, whichever way one faces (Ken, 30 Nov
 			// 2026: "if I walk off an edge with W and immediately change to S, I grab the wall"):
@@ -216,6 +249,7 @@ Module.add('body',function(){
 				}
 			}
 			if( grab ) {
+				this.leap = null;
 				this.climb = grab;
 				this.climbUp = this.pitch > 0;
 				this.lunge = null;

@@ -47,6 +47,7 @@ class World extends Rect3d {
 		this.cells.fill( BlockType.AIR.index );
 		this.light = new VoxelLight( this );
 		this.quadGlow = 0;		// 8 while pushVertices lays a block whose texture says what glows (glowMask)
+		this.quadWater = 0;		// 16 while it lays water one sees into (js/render.js, its alpha by the view)
 		this.bulk = false;
 		this.spawnPoint = new Vector( this.sx / 2 + 0.5, this.sy / 2 + 0.5, Math.floor(sz/2) );
 		return this;
@@ -217,7 +218,7 @@ class World extends Rect3d {
 			this.lightDirection( x,y,z, dx,dy,dz, q1, q2, q3, q4 );
 		}
 		let face = faceOf(dx,dy,dz);
-		face += this.quadGlow;		// pushVertices sets it for the block, before its quads
+		face += this.quadGlow + this.quadWater;		// pushVertices sets them for the block, before its quads
 		let put = (q,k) => v.push( q[0], q[1], q[2], q[3], q[4], c[k], c[k+1], c[k+2], face, L[k/4*3], L[k/4*3+1], L[k/4*3+2] );
 		if( Math.abs(c[3]-c[11]) <= Math.abs(c[7]-c[15]) ) {
 			put(q1,0); put(q2,4); put(q3,8);
@@ -288,6 +289,7 @@ class World extends Rect3d {
 		let mode = block.isSelfLit ? LIT_FULL : block.isIndented ? LIT_FLAT : LIT_SMOOTH;
 		// Its faces carry, with the face, whether its texture says what glows (litQuad; js/render.js).
 		this.quadGlow = block.glowMask ? 8 : 0;
+		this.quadWater = block.isFluid && block.hasTranslucentTextures ? 16 : 0;
 
 		let hasTranslucentTextures = block.hasTranslucentTextures;
 		let id = block.id;
@@ -524,7 +526,8 @@ class World extends Rect3d {
 
 return {
 	World: World,
-	VertexFloats: VertexFloats
+	VertexFloats: VertexFloats,
+	lightAt: lightAt		// a light level's brightness (js/play.js lights the things lying about by it)
 }
 
 });

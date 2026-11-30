@@ -1,8 +1,10 @@
 Module.add( 'playerControls', ()=> {
 
 	class PlayerControls extends Controls {
-		constructor(canvas,player) {
+		// onTap(x,y): a click on the world, at the screen's middle (the pointer is locked).
+		constructor(canvas,player,onTap) {
 			super(canvas,player);
+			if( typeof onTap != 'function' ) throw new Error( 'PlayerControls: needs onTap, what a click on the world does (index.html)' );
 
 			this.suppressContextMenu();
 			this.addListener();
@@ -69,18 +71,12 @@ Module.add( 'playerControls', ()=> {
 				target.addYaw(dx);
 				target.addPitch(-dy);
 			}
+			// A click is a tap on the world at the screen's middle (js/play.js); the old vox's
+			// breaking and placing of blocks is gone (Ken, 30 Nov 2026).
 			this.mouseDef.click = (target,rmb) => {
-				target.doBlockAction(
-					canvas.width/2,
-					canvas.height/2,
-					!rmb,
-					(...args) => {
-						let r = canvas.renderer;
-						r.pickBlock.setup( r.viewMatrix, r.projMatrix, r.modelMatrix );
-						return r.pickBlock.pickAt(r.world, ...args);
-					}
-				);
+				if( !rmb ) onTap( canvas.clientWidth/2, canvas.clientHeight/2 );
 			}
+
 		}
 	}
 

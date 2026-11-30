@@ -26,6 +26,10 @@ Module.add('room',function() {
 	// three blocks), leaving two between it and the next space, and the seal needs one; but beside a
 	// door the hall crosses that band, so no niche stands in the cell next to a door on its wall. A
 	// walk-in alcove (a statue, a chest) is another kind of site, a unit deep: not yet.
+	//
+	// Besides a shape's own sites, every plan has each wall's middle and each corner as sites,
+	// found from its cells (wallSites): what dresses a wall's face takes them (an ossuary's skulls).
+	// A corner site holds two walls, its wall and its corner.
 
 	let U = 3;	// blocks per unit, as in js/layout.js
 
@@ -101,7 +105,9 @@ Module.add('room',function() {
 	//   defining: added to its role's (the room grows until they fit);
 	//   want: optional features it always wants, placed first (a reservoir's pool);
 	//   drop: optional features it never has (a library has no burial niches);
-	//   light: steps stronger (or weaker) than the theme's mood, for its ordinary lights.
+	//   light: steps stronger (or weaker) than the theme's mood, for its ordinary lights;
+	//   natural: true for a natural (cave-like) room, whatever its shape (a cavern is one anyway),
+	//     for the blocks' rules (js/carve.js, CarvePalettes).
 	let RoomThemes = {
 		crypt: {
 			name: 'crypt',
@@ -127,7 +133,8 @@ Module.add('room',function() {
 			},
 			purposes: {
 				vestibule:	{},
-				ossuary:	{ want: ['niches'] },
+				// Bones stacked on its walls first, then niches where the walls are free.
+				ossuary:	{ want: ['bonework','boneCorners','niches'] },
 				guardroom:	{ drop: ['niches'], light: 1 },
 				library:	{ drop: ['niches','ledge','balcony'], shapes: { rectangle: 3, L: 1, gallery: 1 } },
 				barracks:	{ drop: ['niches'], shapes: { rectangle: 2, L: 1 } },
@@ -256,10 +263,53 @@ Module.add('room',function() {
 		for( let s of plan.sites ) {
 			s.cells = s.cells.map( ([x,y,l]) => [fx(x),y,l] );
 			if( s.wall !== undefined ) s.wall = fd(s.wall);
+			if( s.corner !== undefined ) s.corner = fd(s.corner);
 			if( s.stair ) s.stair = [ fx(s.stair[0]), s.stair[1], fd(s.stair[2]) ];
 		}
 		plan.spine = plan.spine.map( ([x0,y0,x1,y1]) => [fx(x0),y0,fx(x1),y1] );
 		plan.vaults = plan.vaults.map( ([x0,y0,x1,y1,half]) => [fx(x0),y0,fx(x1),y1,half] );
+	};
+
+	// The sites every shape has, found from its cells (Ken, 30 Nov 2026: "center of this wall is
+	// probably a site, corners are probably sites"). A wall is a straight run of cells, two or
+	// more, at one floor and none of them a stair, with nothing of the room beyond them one way:
+	//   wallMiddle: its middle cell, or its middle two if it's an even number long; the wall
+	//     between them is its middle;
+	//   corner: a cell where two walls meet, the room's corner: its wall and corner are their ways.
+	// A shorter run (an octagon's cut corners, a step at a time) is neither.
+	let wallSites = (plan) => {
+		let at = plan.at;
+		let walled = (c,d) => c && c.stairUp === undefined && !at[ck(c.x+Compass[d].x, c.y+Compass[d].y)];
+		let runOf = (c,d) => {
+			// The cells of c's wall facing d, in order along the way d+1 points.
+			let P = Compass[(d+1)%4];
+			let same = (n) => walled(n,d) && n.floor == c.floor;
+			let first = c;
+			for( let n ; (n = at[ck(first.x-P.x, first.y-P.y)]) && same(n) ; ) first = n;
+			let run = [first];
+			for( let n ; (n = at[ck(run[run.length-1].x+P.x, run[run.length-1].y+P.y)]) && same(n) ; ) run.push(n);
+			return run;
+		};
+		for( let d=0 ; d<4 ; ++d ) {
+			let seen = {};
+			for( let c of plan.cells ) {
+				if( !walled(c,d) || seen[ck(c.x,c.y)] ) continue;
+				let run = runOf(c,d);
+				for( let r of run ) seen[ck(r.x,r.y)] = true;
+				if( run.length < 2 ) continue;
+				let n = run.length;
+				let middle = n % 2 ? [ run[(n-1)/2] ] : [ run[n/2-1], run[n/2] ];
+				plan.sites.push( site( 'wallMiddle', [], middle.map( m => [m.x,m.y,m.floor] ), d ) );
+			}
+			let e = (d+1)%4;
+			for( let c of plan.cells ) {
+				if( !walled(c,d) || !walled(c,e) ) continue;
+				if( runOf(c,d).length < 2 || runOf(c,e).length < 2 ) continue;
+				let s = site( 'corner', [], [[c.x,c.y,c.floor]], d );
+				s.corner = e;
+				plan.sites.push(s);
+			}
+		}
 	};
 
 	// Indexes a plan's cells, and tags each spot entry, exit or other. Spots on cells kept clear
@@ -279,6 +329,7 @@ Module.add('room',function() {
 		} ) );
 		let gone = thin.map( s => s.tags.find( t => t.startsWith('mirror:') ) ).filter( t => t );
 		plan.sites = plan.sites.filter( s => !thin.includes(s) && !(s.type == 'niche' && s.tags.some( t => gone.includes(t) )) );
+		wallSites( plan );
 		plan.sites.forEach( (s,i) => s.id = s.type+i );
 		return plan;
 	};
@@ -709,6 +760,7 @@ Module.add('room',function() {
 	// stand here and there off the middle; a rock outcrop at the far end is its dais.
 	RoomShapes.cavern = {
 		name: 'cavern',
+		natural: true,		// a natural room (js/carve.js, CarvePalettes: natural)
 		recipes: ['straight'],
 		start: (min) => ({ w: Math.max(3,min[0]), d: Math.max(3,min[1]) }),
 		grow:  (s,why) => why=='height'
@@ -786,10 +838,19 @@ Module.add('room',function() {
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
 		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 2 },
 		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 2 },
+		// Bones stacked against an ossuary's walls, as in the catacombs of Paris (Ken, 30 Nov 2026:
+		// "use sites to make patterns of skulls"): a band of skulls along every wall, a pattern of
+		// skulls (a cross, a heart, a ring) in each free wall's middle, and skulls up each corner
+		// (js/carve.js, bonework). art: it dresses the wall's face up to four blocks from the
+		// floor, so nothing may lift that floor after it (a ledge) or put a stair before it.
+		bonework:	{ site: 'wallMiddle', mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
+		boneCorners:	{ site: 'corner',  mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
 	};
+	// The walls a wall site holds: a corner holds two.
+	let wallsOf = (s) => s.wall === undefined ? [] : s.corner === undefined ? [s.wall] : [s.wall, s.corner];
 
 	// A feature's options among the given sites: each mirror group whole, and each untagged site
-	// (for 'all', those too: the niche behind the dais).
+	// alone (for 'all', those too: the niche behind the dais, each wall's middle).
 	let optionsOf = (feature,sites) => {
 		let groups = {};
 		let options = [];
@@ -800,7 +861,7 @@ Module.add('room',function() {
 				if( !groups[m] ) { groups[m] = []; options.push( groups[m] ); }
 				groups[m].push(s);
 			}
-			else if( feature.mode == 'one' || feature.site == 'niche' ) {
+			else {
 				options.push( [s] );
 			}
 		}
@@ -900,6 +961,9 @@ Module.add('room',function() {
 				mirror: rand.chance100(50),
 				seed: rand.intRange( 1, 1<<30 ),	// for a shape's own irregularity (a cavern's edge)
 				light: theme.purposes[beat.purpose].light || 0,	// no light named: the mood's own
+				// Natural (cave-like; Ken, 30 Nov 2026): its shape or its purpose says so; neither
+				// saying means worked, so false is the default.
+				natural: !!shape.natural || !!theme.purposes[beat.purpose].natural,
 			};
 			program.features = program.defining.concat(program.optional);
 			let size = shape.start( spec.min );
@@ -1123,7 +1187,9 @@ Module.add('room',function() {
 				let at = landings();
 				return s.cells.every( ([x,y,l]) => l != plan.at[ck(x,y)].floor || !at[ck(x,y)] );
 			};
-			let free = (s,feature) => (!s.stair || stairFree(s)) && keepsLandings(s,feature) && s.cells.every( ([x,y,l]) => {
+			// Whether wall art (bonework) dresses any wall of the cell at a level.
+			let artAt = (x,y,l) => [0,1,2,3].some( d => { let f = inside.walls[wk(x,y,d)+'@'+l]; return f && RoomFeatures[f].art; } );
+			let free = (s,feature) => (!s.stair || (stairFree(s) && !artAt(s.stair[0],s.stair[1],0))) && keepsLandings(s,feature) && s.cells.every( ([x,y,l]) => {
 				let c = plan.at[ck(x,y)];
 				let role = inside.roles[lk(x,y,l)];
 				if( !c || (role && !s.tags.includes('over:'+role)) ) return false;
@@ -1132,11 +1198,15 @@ Module.add('room',function() {
 				// Standing on a dais, a niche is as high as a balcony's floor above it: not both.
 				if( role && s.wall !== undefined && inside.walls[wk(x,y,s.wall)+'@'+(l+1)] ) return false;
 				if( l == c.floor && inside.path[ck(x,y)] && !feature.onPath ) return false;
-				if( s.wall !== undefined && ((l == c.floor && doorWalls[wk(x,y,s.wall)]) || inside.walls[wk(x,y,s.wall)+'@'+l]) ) return false;
-				if( feature.doorGap ) {
-					let P = Compass[(s.wall+1)%4];
-					if( doorWalls[wk(x+P.x,y+P.y,s.wall)] || doorWalls[wk(x-P.x,y-P.y,s.wall)] ) return false;
+				for( let w of wallsOf(s) ) {
+					if( (l == c.floor && doorWalls[wk(x,y,w)]) || inside.walls[wk(x,y,w)+'@'+l] ) return false;
+					if( feature.doorGap ) {
+						let P = Compass[(w+1)%4];
+						if( doorWalls[wk(x+P.x,y+P.y,w)] || doorWalls[wk(x-P.x,y-P.y,w)] ) return false;
+					}
 				}
+				// Wall art stands on the floor as it is: nothing lifts it, or stairs up beside it, after.
+				if( (feature.raises && artAt(x,y,l)) ) return false;
 				return true;
 			} );
 			let apply = (name,feature,option) => {
@@ -1161,7 +1231,7 @@ Module.add('room',function() {
 					for( let [x,y,l] of s.cells ) {
 						if( feature.role ) inside.roles[lk(x,y,l)] = feature.role;
 						if( feature.blocks ) inside.blocked[ck(x,y)] = true;
-						if( s.wall !== undefined ) inside.walls[wk(x,y,s.wall)+'@'+l] = name;
+						for( let w of wallsOf(s) ) inside.walls[wk(x,y,w)+'@'+l] = name;
 					}
 				}
 			};
@@ -1178,7 +1248,7 @@ Module.add('room',function() {
 						}
 						delete inside.roles[lk(x,y,l)];
 						delete inside.blocked[ck(x,y)];
-						if( s.wall !== undefined ) delete inside.walls[wk(x,y,s.wall)+'@'+l];
+						for( let w of wallsOf(s) ) delete inside.walls[wk(x,y,w)+'@'+l];
 					}
 				}
 			};
@@ -1354,10 +1424,13 @@ Module.add('room',function() {
 						if( s.type != RoomFeatures[t.feature].site ) problems.push( id+': '+t.feature+' holds a '+s.type+' site' );
 						let feature = RoomFeatures[t.feature];
 						for( let [x,y,l] of s.cells ) {
-							// A wall feature with no role owns its wall, not the cell: a niche behind a dais.
-							let k = feature.role === null && s.wall !== undefined ? wk(x,y,s.wall)+'@'+l : lk(x,y,l);
-							if( owner[k] ) problems.push( id+': '+t.feature+' and '+owner[k]+' share '+(k.includes('|') ? 'wall' : 'cell')+' ('+k+')' );
-							owner[k] = t.feature;
+							// A wall feature with no role owns its walls, not the cell: a niche behind a dais.
+							let keys = feature.role === null && s.wall !== undefined ? wallsOf(s).map( w => wk(x,y,w)+'@'+l ) : [lk(x,y,l)];
+							for( let k of keys ) {
+								if( owner[k] ) problems.push( id+': '+t.feature+' and '+owner[k]+' share '+(k.includes('|') ? 'wall' : 'cell')+' ('+k+')' );
+								owner[k] = t.feature;
+							}
+							let k = keys[0];
 							let c = plan.at[ck(x,y)];
 							if( l == c.floor && inside.path[ck(x,y)] && RoomFeatures[t.feature].blocks ) problems.push( id+': '+t.feature+' blocks the path at ('+k+')' );
 						}

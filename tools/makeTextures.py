@@ -365,7 +365,7 @@ def make():
     # water: translucent blue
     r = rng('water')
     a = speckle(r, (45, 85, 200), 10)
-    a[..., 3] = 170
+    a[..., 3] = 230                                         # across it or from afar (cistern_water, below)
     T['waterBoldBlue'] = a
 
     # torch: a stick with a flame, on transparent; the block is drawn indented to the middle
@@ -538,6 +538,50 @@ def make():
             if cy + 2 < 16:
                 a[(cy + 2) * S:(cy + 3) * S, max(cx - 1, 0) * S:min(cx + 2, 16) * S, :3] = (60, 52, 46)
     T['skull_wall'] = a
+
+    # an ossuary's wall as in the catacombs of Paris (js/carve.js, bonework): long bones stacked
+    # with their ends out, round knuckles packed in staggered rows with dark between, some ends a
+    # pair of small knobs (a femur's far end); and a band of skulls through the bones, two to a
+    # block, bones above and below. Both tile across, so a band runs unbroken along the wall.
+    def bone_ends(name):
+        r = rng(name)
+        a = img((44, 38, 32), height=0.1)
+        a[..., :3] += noise(r, 6)
+        yy, xx = np.mgrid[0:N, 0:N]
+        step = N / 5
+        for row in range(5):
+            for col in range(5):
+                cy = (row + 0.5) * step + r.uniform(-0.4, 0.4) * S
+                cx = (col + 0.5 + (0.5 if row % 2 else 0)) * step + r.uniform(-0.4, 0.4) * S
+                tone = np.array((206, 196, 170)) - r.uniform(0, 34)
+                knobs = [(cy, cx, 1.45 * S)]
+                if r.random() < 0.3:
+                    knobs = [(cy, cx - 0.8 * S, 0.95 * S), (cy, cx + 0.8 * S, 0.95 * S)]
+                for ky, kx, rad in knobs:
+                    dy = (yy - ky + N / 2) % N - N / 2             # wrapped, so the tile repeats
+                    dx = (xx - kx + N / 2) % N - N / 2
+                    d = np.hypot(dy, dx) / rad
+                    m = d < 1
+                    a[m, :3] = tone * (1.05 - 0.3 * d[m, None])      # rounder, darker at the rim
+                    a[m, H] = 0.5 + 0.35 * np.sqrt(1 - d[m] ** 2)
+        return a
+
+    T['bone_wall'] = bone_ends('bone_wall')
+    a = bone_ends('skull_band')
+    r = rng('skull_band_skulls')
+    band = (yy >= 4 * S) & (yy < 12 * S)
+    a[band, :3] = (40, 35, 30)
+    a[band, H] = 0.1
+    for cx in (4, 12):
+        d = np.hypot((yy - 8 * S) / 1.1, xx - cx * S) / S
+        m = d < 3.6
+        a[m, :3] = np.array((210, 202, 178)) - r.uniform(0, 20)
+        a[m, H] = 0.55 + 0.35 * (1 - d[m] / 3.6)
+        for ex in (cx - 1, cx + 1):                         # the eyes
+            a[7 * S:8 * S, ex * S:(ex + 1) * S, :3] = (28, 24, 20)
+            a[7 * S:8 * S, ex * S:(ex + 1) * S, H] = 0.1
+        a[10 * S:11 * S, (cx - 1) * S:(cx + 2) * S, :3] = (60, 52, 46)    # the teeth's shadow
+    T['skull_band'] = a
 
     # a sewer's brick, dark with grime; slimy where green runs down it
     r = rng('grimy_bricks')
@@ -805,15 +849,20 @@ def make():
     a[2 * S:4 * S, 7 * S:9 * S, :3] = (190, 255, 200)
     T['green_candle'] = a
 
-    # water: a sewer's murky brown-green, a cistern's dark clear teal
-    r = rng('sewer_water')
-    a = speckle(r, (70, 82, 44), 10)
-    a[..., 3] = 210
-    T['sewer_water'] = a
-    r = rng('cistern_water')
-    a = speckle(r, (30, 90, 100), 8)
-    a[..., 3] = 160
-    T['cistern_water'] = a
+    # water: a sewer's murky brown-green, a cistern's dark clear teal, with soft ripples. Its alpha
+    # is how thick it looks across it or from afar; looking straight down into it from close by,
+    # the game keeps only a quarter of that (js/render.js, Renderer.water), as Canopy's sea does.
+    def water(name, base, alpha):
+        r = rng(name)
+        a = speckle(r, base, 6)
+        ripple = smooth_noise(r, 4 * S)
+        a[..., :3] *= (1 + 0.18 * ripple)[..., None]
+        a[..., H] = 0.5 + 0.1 * ripple
+        a[..., 3] = alpha
+        return a
+
+    T['sewer_water'] = water('sewer_water', (70, 82, 44), 250)
+    T['cistern_water'] = water('cistern_water', (22, 78, 92), 240)
 
     return T
 

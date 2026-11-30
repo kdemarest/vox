@@ -28,36 +28,6 @@ body {
 	height: 100%;
 }
 
-/* Material selector */
-
-#materialSelector {
-	position: relative;
-	margin: auto;
-	
-	background: rgba( 0, 0, 0, 0.6 );
-}
-
-#materialSelector tr {
-	height: 70px;
-}
-
-#materialSelector td {
-	width: 70px;
-	margin: 0;
-	padding: 0;
-	
-	cursor: pointer;
-	
-	opacity: 0.3;
-	
-	background: url( '../media/blockthumbs.png' );
-	background-position: 0px 0px;
-}
-
-#materialSelector td:hover {
-	opacity: 0.8;
-}
-
 /* Username input */
 
 #nickname {
@@ -385,7 +355,192 @@ body {
 }
 
 /* The game's own controls hide while the overview is open. */
-body.inOverview #touchControls,
-body.inOverview #materialSelector {
+body.inOverview #touchControls, body.inOverview #playHud {
 	display: none;
+}
+
+/* Playing (js/play.js): the hand at the top right, the statuses to its left; the pack in the menu. */
+
+#playHud {
+	position: absolute;
+	right: 12px;
+	top: 12px;
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 8px;
+	font-family: system-ui, sans-serif;
+	pointer-events: none;
+}
+
+#playTop {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+#playStatus {
+	display: flex;
+	gap: 6px;
+}
+
+#playHand, .playStatus, .playFly, .packCount, .packSlot, #gameMenuButton.icon {
+	background-size: 80% 80%;
+	background-position: center;
+	background-repeat: no-repeat;
+	image-rendering: pixelated;
+}
+
+#playHand {
+	position: relative;
+	width: 64px;
+	height: 64px;
+	border: 3px solid rgba( 255, 255, 255, 0.5 );
+	border-radius: 12px;
+	background-color: rgba( 0, 0, 0, 0.45 );
+	pointer-events: auto;
+	touch-action: none;
+}
+
+/* Use mode: a tap on the world uses what's held (js/play.js, setUse). */
+#playHand.use {
+	border-color: rgb( 60, 220, 80 );
+	box-shadow: 0 0 10px rgba( 60, 220, 80, 0.7 );
+}
+
+/* A count in the corner of the hand or a pack slot; in the middle of a pack count. */
+#playHand span, .packSlot span {
+	position: absolute;
+	right: 4px;
+	bottom: 2px;
+	color: white;
+	font: 700 15px system-ui, sans-serif;
+	text-shadow: 0 0 3px black, 0 0 3px black;
+}
+
+.playStatus {
+	display: none;
+	position: relative;
+	width: 48px;
+	height: 48px;
+	border-radius: 10px;
+	background-color: rgba( 0, 0, 0, 0.45 );
+}
+
+/* Hunger's word in its middle: how full one is, or a red X, empty. */
+.playWord {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: white;
+	font: 700 14px system-ui, sans-serif;
+	text-shadow: 0 0 3px black, 0 0 3px black;
+}
+
+.playWord.empty {
+	color: rgb( 255, 40, 40 );
+	font-size: 30px;
+}
+
+/* A timed status's countdown: a clock in its middle, white inside, its red rim shrinking
+   (js/play.js, showStatus). */
+.playClock {
+	position: absolute;
+	left: 16%;
+	top: 16%;
+	width: 68%;
+	height: 68%;
+	border-radius: 50%;
+}
+
+.playClock div {
+	position: absolute;
+	inset: 4px;
+	border-radius: 50%;
+}
+
+#playNotice {
+	color: white;
+	font: 600 15px system-ui, sans-serif;
+	text-shadow: 0 0 3px black;
+	opacity: 0;
+}
+
+#playNotice.show {
+	animation: playNotice 1.6s ease-out forwards;
+}
+
+@keyframes playNotice {
+	0% { opacity: 1; }
+	70% { opacity: 1; }
+	100% { opacity: 0; }
+}
+
+.playFly {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 21;
+	pointer-events: none;
+	background-size: 100% 100%;
+}
+
+.playMiss {
+	position: absolute;
+	width: 14px;
+	height: 14px;
+	margin: -7px 0 0 -7px;
+	border-radius: 50%;
+	background: rgba( 230, 40, 40, 0.85 );
+	z-index: 21;
+	pointer-events: none;
+}
+
+#gameMenuButton.icon {
+	background-color: rgba( 0, 0, 0, 0.45 );
+}
+
+#gameMenuItems .stat {
+	min-width: 180px;
+	padding: 6px 16px;
+	margin-bottom: 6px;
+	border-radius: 12px;
+	background: rgba( 0, 0, 0, 0.45 );
+	color: white;
+	font: 600 16px system-ui, sans-serif;
+}
+
+/* The pack (js/play.js, packElement): food and gold with their counts inside, then the slots. */
+.pack {
+	margin-bottom: 6px;
+}
+
+.packCounts, .packSlots {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.packCount, .packSlot {
+	position: relative;
+	width: 56px;
+	height: 56px;
+	border-radius: 10px;
+	border: 2px solid rgba( 255, 255, 255, 0.35 );
+	background-color: rgba( 0, 0, 0, 0.55 );
+	touch-action: none;
+}
+
+.packCount span {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: white;
+	font: 700 18px system-ui, sans-serif;
+	text-shadow: 0 0 3px black, 0 0 3px black, 0 0 3px black;
 }
