@@ -6,7 +6,8 @@ Module.add( 'playerControls', ()=> {
 
 			this.suppressContextMenu();
 			this.addListener();
-			this.pointerLock();
+			// The pointer locks on the first click on the canvas (Controls.addListener); a page
+			// may not lock it unasked, and a phone's WebView refuses it outright.
 
 			this.keyDef['Tab'] = (target,value) => {
 				if( !value ) return;

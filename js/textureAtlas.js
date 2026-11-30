@@ -26,6 +26,13 @@ Module.add('textureAtlas',function(){
 			this.yMaxHeight = Math.max( this.yMaxHeight, txHeight );
 			return rect;
 		}
+		// Fills the whole atlas with one colour (the normal atlas starts flat: 0.5, 0.5, 1).
+		fill( gl, r, g, b, a ) {
+			this.becomeRenderTarget(gl);
+			gl.clearColor( r, g, b, a );
+			gl.clear( gl.COLOR_BUFFER_BIT );
+			gl.bindFramebuffer( gl.FRAMEBUFFER, null );
+		}
 		coord( xPixel, yPixel, width, height ) {
 			return [ xPixel/this.width, yPixel/this.height, (xPixel+width)/this.width, (yPixel+height)/this.height ];
 		}

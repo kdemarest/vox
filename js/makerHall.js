@@ -27,7 +27,6 @@ Module.add('makerHall',function() {
 		steer(head,zoneId,pathControls) {
 			let p = pathControls;
 			let lastSlope = head.last ? head.last.slope : 0;
-			console.log('lastSlope='+lastSlope);
 			head.last = head.copySelf();
 
 			let dist      = p.rgDist.roll();
@@ -60,7 +59,6 @@ Module.add('makerHall',function() {
 			head.slope  = slope;
 			// Note that head.facing does not change yet.
 
-			console.log( "Steer dist="+head.dist+" width="+head.width );
 		}
 		advancePath(head,reportStubCandidateFn) {
 			let turn = head.turn;
@@ -68,10 +66,8 @@ Module.add('makerHall',function() {
 			let cornerDist = head.width;
 			let entryDist  = !head.last ? 0 : head.last.width;
 
-			console.log("head root = "+head.x+','+head.y);
 			// This actually changes the facing.
 			if( turn ) {
-				console.log("turning");
 				let cornerHalf = Math.floor(cornerDist/2);
 				head.move(head.facing,noSlope,cornerHalf);
 				head.facing = Dir[turn](head.facing);
@@ -89,7 +85,6 @@ Module.add('makerHall',function() {
 
 			this.hallBrush.begin( entryDist );
 
-			console.log( 'head='+head.x+','+head.y+','+head.z );
 			rake.traverse( (x,y,z,dist,loft,i,flags) => {
 
 				this.hallBrush.set( x, y, z, dist, loft, i, flags );
@@ -108,7 +103,7 @@ Module.add('makerHall',function() {
 					}
 				}
 			});
-			head.zFinal = rake.z;
+			head.zFinal = rake.zLast;	// the next segment begins on this one's last cell, at its height
 		}
 	}
 

@@ -1,0 +1,965 @@
+#!/usr/bin/env python3
+"""Draws vox's block textures, media/block/*.png, 32x32 pixel art of our own.
+
+The blocks were first drawn with textures borrowed from Minecraft, which a public repo can't hold,
+so they were left out of git and the clone had none (Ken, 29 November 2026: "make our own").
+These keep the same file names, so js/dataBlocks.js needs no change. They were 16x16 until Ken
+asked for 32x32 (30 November 2026); shapes are laid out on a 16-step grid scaled by S, so a block's
+indent (js/dataBlocks.js, in 16ths) still crops the same part of its texture, while the noise,
+bricks, cobbles and cracks are drawn at the full 32 for the detail.
+
+Each texture is drawn with its height (a fifth channel, 0 deep .. 1 proud: mortar low, bricks
+high, cracks deep, cobbles domed), since the drawing knows where its edges are (Ken, 30 November
+2026: heights from our own generator, not guessed from brightness). From the height comes a normal
+map, <name>_n.png, which the renderer (js/render.js) shades by the real lights so walls and floors
+feel uneven: RGB is the surface's normal as (n+1)/2, x toward the image's right, y toward its top,
+z out of the surface (OpenGL's convention). Stone walls and floors are rough (Ken, 30 November
+2026: "a bit more rough with normals"): each stone's face is lumpy (rough()), its edges chipped.
+
+Deterministic (fixed seeds): running it again gives the same files.
+    python3 tools/makeTextures.py          # writes media/block/*.png, *_n.png and the atlases
+Needs only numpy (Termux: pkg install python-numpy).
+"""
+import json
+import os
+import struct
+import sys
+import zlib
+
+import numpy as np
+
+N = 32          # pixels a side
+S = N // 16     # the scale from the 16-step grid shapes are laid out on
+H = 4           # the height channel of a texture array (RGBA is 0..3)
+DEPTH = 4.5     # how steeply height turns the normal: a brick's edge leans about 50 degrees
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'media', 'block')
+
+
+def write_png(path, rgba):
+    """rgba: uint8 array (h, w, 4)."""
+    h, w, _ = rgba.shape
+    raw = b''.join(b'\x00' + rgba[y].tobytes() for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+    png += chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+    with open(path, 'wb') as f:
+        f.write(png)
+
+
+def rng(name):
+    return np.random.default_rng(zlib.crc32(name.encode()))
+
+
+def img(rgb, alpha=255, height=0.5):
+    a = np.zeros((N, N, 5), np.float64)
+    a[..., :3] = rgb
+    a[..., 3] = alpha
+    a[..., H] = height
+    return a
+
+
+def noise(r, amount):
+    return r.uniform(-amount, amount, (N, N, 1))
+
+
+def smooth_noise(r, period):
+    """Tileable value noise, -1..1, with features about `period` pixels across."""
+    n = max(1, N // period)
+    g = r.uniform(-1, 1, (n, n))
+    t = (np.arange(N) / period) % n
+    i0 = np.floor(t).astype(int)
+    f = t - i0
+    f = f * f * (3 - 2 * f)                                 # smoothstep between grid points
+    i1 = (i0 + 1) % n
+    fy, fx = f[:, None], f[None, :]
+    top = g[i0][:, i0] * (1 - fx) + g[i0][:, i1] * fx
+    bot = g[i1][:, i0] * (1 - fx) + g[i1][:, i1] * fx
+    return top * (1 - fy) + bot * fy
+
+
+def rough(a, r, amount=1.0, mask=None):
+    """Roughens a stone face: lumps at three sizes in its height, a little in its colour, and
+    small pits. `mask` limits it to some pixels (a brick's faces, not its mortar)."""
+    h = 0.14 * smooth_noise(r, 8 * S) + 0.10 * smooth_noise(r, 4 * S) + 0.07 * smooth_noise(r, 2 * S)
+    h += r.uniform(-0.035, 0.035, (N, N))                   # grain
+    pits = r.random((N, N)) < 0.03
+    h[pits] -= 0.12
+    h *= amount
+    tint = 1 + 0.6 * h                                      # the lumps catch light in the colour too
+    if mask is None:
+        mask = np.ones((N, N), bool)
+    a[mask, H] += h[mask]
+    a[mask, :3] *= tint[mask][:, None]
+    return a
+
+
+def finish(a):
+    return np.clip(np.rint(a[..., :4]), 0, 255).astype(np.uint8)
+
+
+def normals(a):
+    """The normal map of a texture's height channel: Sobel slopes, wrapped so the tile repeats."""
+    h = a[..., H]
+    sh = lambda dy, dx: np.roll(np.roll(h, dy, axis=0), dx, axis=1)
+    # Sobel: the slope toward +x (the image's right) and toward +row (down the image), per pixel.
+    # np.roll(h, -1) brings the next pixel here, so sh(0, -1) is the right neighbour, sh(-1, 0) the
+    # one below.
+    gx = (sh(-1, -1) + 2 * sh(0, -1) + sh(1, -1) - sh(-1, 1) - 2 * sh(0, 1) - sh(1, 1)) / 8
+    gr = (sh(-1, -1) + 2 * sh(-1, 0) + sh(-1, 1) - sh(1, -1) - 2 * sh(1, 0) - sh(1, 1)) / 8
+    # The normal leans down the slope: (-dh/dx, -dh/dup, 1), and up is -row.
+    n = np.stack([-DEPTH * gx, DEPTH * gr, np.ones_like(h)], axis=-1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    out = np.zeros((N, N, 4))
+    out[..., :3] = (n * 0.5 + 0.5) * 255
+    out[..., 3] = 255
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
+
+
+def speckle(r, base, amount, dark=0.0, dark_by=0.6):
+    a = img(base)
+    a[..., :3] += noise(r, amount)
+    a[..., H] += noise(r, 0.04)[..., 0]
+    if dark:
+        m = r.random((N, N)) < dark
+        a[m, :3] *= dark_by
+        a[m, H] -= 0.08                                     # dark specks are pits
+    return a
+
+
+def bricks(r, brick, mortar, rows, width, jitter=10, chips=True):
+    """Running-bond bricks: `rows` courses, bricks `width` pixels wide, S pixels of mortar. Each
+    brick's face is its own: a tone, a tilt, and with `chips`, corners and edges knocked off."""
+    a = img(mortar, height=0.12)
+    a[..., :3] += noise(r, 6)
+    h = N // rows
+    m = S                                                   # mortar
+    face = np.zeros((N, N), bool)
+    for row in range(rows):
+        off = (width // 2) * (row % 2)
+        for x0 in range(-width, N + width, width):
+            tone = np.array(brick) + r.uniform(-jitter, jitter)
+            tilt_y, tilt_x = r.uniform(-0.06, 0.06, 2)
+            ys = np.arange(row * h, row * h + h - m)
+            xs = np.array([x for x in range(x0 + off, x0 + off + width - m) if 0 <= x < N])
+            if not len(xs):
+                continue
+            yy, xx = np.meshgrid(ys, xs, indexing='ij')
+            a[yy, xx, :3] = tone + r.uniform(-6, 6, yy.shape + (1,))
+            a[yy, xx, H] = 0.7 + tilt_y * (yy - ys.mean()) / h + tilt_x * (xx - xs.mean()) / width
+            face[yy, xx] = True
+            if chips:
+                # knocked-off corners and bites out of the edges: down to the mortar's depth
+                for _ in range(int(r.integers(1, 4))):
+                    cy = int(r.choice([ys[0], ys[-1]]))
+                    cx = int(r.integers(xs[0], xs[-1] + 1))
+                    for dy in range(-S, S + 1):
+                        for dx in range(-S, S + 1):
+                            y, x = cy + dy, cx + dx
+                            if 0 <= y < N and 0 <= x < N and face[y, x] and dy * dy + dx * dx <= S * S + r.uniform(0, 2):
+                                a[y, x, H] = 0.35
+                                a[y, x, :3] *= 0.8
+    return a, face
+
+
+def planks(r, base, seam, rows=4):
+    a = img(base)
+    h = N // rows
+    for row in range(rows):
+        tone = np.array(base) + r.uniform(-8, 8)
+        a[row * h:(row + 1) * h, :, :3] = tone
+        a[row * h:(row + 1) * h, :, H] = 0.6
+        a[row * h + h - S:row * h + h, :, :3] = seam        # seam under each plank
+        a[row * h + h - S:row * h + h, :, H] = 0.25
+        cut = int(r.integers(2 * S, N - 2 * S))             # one butt joint per plank
+        a[row * h:row * h + h - S, cut, :3] = seam
+        a[row * h:row * h + h - S, cut, H] = 0.25
+        for y in range(row * h, row * h + h - S):           # grain
+            g = r.uniform(-7, 7, (N, 1))
+            a[y, :, :3] += g
+            a[y, :, H] += g[:, 0] / 300
+    return a
+
+
+def stone(r):
+    a = speckle(r, (125, 125, 125), 10, dark=0.12, dark_by=0.8)
+    for _ in range(3 * S):                                  # soft streaks
+        y, x = r.integers(0, N, 2)
+        a[y, x:x + 4 * S, :3] *= 0.85
+        a[y, x:x + 4 * S, H] -= 0.06
+    return rough(a, r)
+
+
+def ore(r, fleck):
+    a = stone(r)
+    for _ in range(5):
+        y, x = r.integers(S, N - 2 * S, 2)
+        a[y:y + 2 * S, x:x + 2 * S, :3] = fleck
+        a[y:y + 2 * S, x:x + 2 * S, H] = 0.8                # flecks stand proud
+        a[y:y + S, x:x + S, :3] = np.minimum(np.array(fleck) * 1.25, 255)
+    return a
+
+
+def cracks(a, r, n=3):
+    for _ in range(n):
+        y, x = r.integers(0, N, 2)
+        for _ in range(7 * S):
+            a[y % N, x % N, :3] *= 0.45
+            a[y % N, x % N, H] = 0.02                       # a crack is the deepest thing there is
+            x += int(r.integers(-1, 2))
+            y += 1
+    return a
+
+
+def moss(a, r):
+    yy, xx = np.mgrid[0:N, 0:N]
+    for _ in range(4):
+        cy, cx = r.integers(0, N, 2)
+        dy = np.minimum(abs(yy - cy), N - abs(yy - cy))
+        dx = np.minimum(abs(xx - cx), N - abs(xx - cx))
+        m = dy ** 2 + dx ** 2 < r.uniform(4, 9, (N, N)) * S * S
+        k = m.sum()
+        a[m, 0] = 70 + r.uniform(-15, 15, k)
+        a[m, 1] = 110 + r.uniform(-15, 15, k)
+        a[m, 2] = 50
+        a[m, H] = np.maximum(a[m, H], 0.62) + r.uniform(0, 0.08, k)   # a cushion over the stone
+    return a
+
+
+def bevel(a, light=1.25, dark=0.7):
+    a[:S, :, :3] *= light
+    a[:, :S, :3] *= light
+    a[N - S:, :, :3] *= dark
+    a[:, N - S:, :3] *= dark
+    a[list(range(S)) + list(range(N - S, N)), :, H] -= 0.2  # a pillow: its edges fall away
+    a[:, list(range(S)) + list(range(N - S, N)), H] -= 0.2
+    return a
+
+
+def cells(r, base, edge, n=9, roughness=1.0):
+    """Cobblestone: nearest-point cells with dark edges, each stone domed and lumpy."""
+    pts = r.uniform(0, N, (n, 2))
+    yy, xx = np.mgrid[0:N, 0:N]
+    # distances on a torus, so the tile repeats without seams
+    d = np.stack([np.hypot(np.minimum(abs(yy - py), N - abs(yy - py)),
+                           np.minimum(abs(xx - px), N - abs(xx - px))) for py, px in pts])
+    owner = np.argmin(d, axis=0)
+    d = np.sort(d, axis=0)
+    a = img(base)
+    tones = r.uniform(-18, 18, n)
+    a[..., :3] += tones[owner][..., None]
+    joint = (d[1] - d[0]) < 1.1 * S
+    a[joint, :3] = edge
+    a[..., :3] += noise(r, 5)
+    # each stone domed: highest at its middle, falling to the joints
+    a[..., H] = 0.25 + 0.5 * np.clip((d[1] - d[0]) / (3.0 * S), 0, 1) + tones[owner] / 400
+    a[joint, H] = 0.1
+    if roughness:
+        rough(a, r, roughness, ~joint)
+    return a
+
+
+def make():
+    T = {}
+    r = rng('stone');            T['stone'] = stone(r)
+    r = rng('cobblestone');      T['cobblestone'] = cells(r, (120, 120, 120), (60, 60, 60))
+
+    def stone_bricks(r, brick, mortar, rows=2, width=8 * S, jitter=10, amount=1.0):
+        a, face = bricks(r, brick, mortar, rows, width, jitter)
+        return rough(a, r, amount, face)
+
+    r = rng('stone_bricks');     T['stone_bricks'] = stone_bricks(r, (128, 128, 128), (80, 80, 80))
+    r = rng('mossy');            T['mossy_stone_bricks'] = moss(stone_bricks(r, (125, 128, 122), (80, 82, 78)), r)
+    r = rng('cracked');          T['cracked_stone_bricks'] = cracks(stone_bricks(r, (126, 126, 126), (80, 80, 80)), r)
+    r = rng('bricks');           T['bricks'] = stone_bricks(r, (150, 75, 60), (170, 160, 150), 4, 8 * S, 14, 0.5)
+    r = rng('dirt');             T['dirt'] = rough(speckle(r, (122, 86, 58), 14, dark=0.15, dark_by=0.7), r, 0.6)
+    r = rng('sand');             T['sand'] = speckle(r, (219, 207, 160), 10, dark=0.08, dark_by=0.88)
+    r = rng('gravel');           T['gravel'] = cells(r, (130, 124, 122), (90, 86, 84), n=14 * S * S)
+    r = rng('bedrock');          T['bedrock'] = rough(speckle(r, (85, 85, 85), 45, dark=0.3, dark_by=0.4), r, 1.5)
+    r = rng('oak_planks');       T['oak_planks'] = planks(r, (162, 130, 78), (110, 86, 50))
+    r = rng('jungle_planks');    T['jungle_planks'] = planks(r, (160, 115, 80), (105, 72, 48))
+    r = rng('lava');             T['lava'] = speckle(r, (220, 90, 20), 30)
+    r = rng('obsidian');         T['obsidian'] = speckle(r, (24, 18, 36), 8, dark=0.0)
+    r = rng('concrete');         T['light_gray_concrete'] = speckle(r, (140, 140, 134), 3)
+    r = rng('andesite');         T['polished_andesite'] = bevel(speckle(r, (132, 134, 134), 5))
+    r = rng('iron');             T['iron_ore'] = ore(r, (216, 175, 147))
+    r = rng('gold');             T['gold_ore'] = ore(r, (250, 210, 50))
+    r = rng('diamond');          T['diamond_block'] = bevel(speckle(r, (95, 220, 215), 10), 1.3, 0.6)
+
+    # oak log: bark side, rings on top
+    r = rng('oak_log')
+    a = img((105, 80, 50))
+    for x in range(0, N, S):
+        t = r.uniform(-14, 14)
+        a[:, x:x + S, :3] += t
+        a[:, x:x + S, H] += t / 40                          # ridges of bark
+    a[..., :3] += noise(r, 6)
+    T['oak_log'] = a
+    r = rng('oak_log_top')
+    yy, xx = np.mgrid[0:N, 0:N]
+    c = (N - 1) / 2
+    ring = np.hypot(yy - c, xx - c) / S
+    a = img((175, 140, 85))
+    a[(ring.astype(int) % 3) == 0, :3] = (140, 108, 62)
+    a[(ring.astype(int) % 3) == 0, H] = 0.4
+    a[ring > 6.6, :3] = (100, 76, 48)
+    a[..., :3] += noise(r, 5)
+    T['oak_log_top'] = a
+
+    # lectern top: planks in a dark frame
+    r = rng('lectern')
+    a = planks(r, (170, 135, 85), (115, 88, 52))
+    edge = list(range(S)) + list(range(N - S, N))
+    a[edge, :, :3] = (90, 65, 40)
+    a[:, edge, :3] = (90, 65, 40)
+    a[edge, :, H] = 0.75
+    a[:, edge, H] = 0.75
+    T['lectern_top'] = a
+
+    # bookshelf: plank shelves above and below a row of spines
+    r = rng('bookshelf')
+    a = planks(r, (162, 130, 78), (110, 86, 50))
+    for band in ((2 * S, 7 * S), (9 * S, 14 * S)):
+        x = S
+        while x < N - S:
+            w = int(r.integers(1, 3)) * S
+            col = r.choice([(140, 40, 40), (50, 70, 140), (50, 110, 60), (150, 120, 60), (90, 50, 110)])
+            top = band[0] + int(r.integers(0, 2 * S))
+            a[top:band[1], x:x + w, :3] = col
+            a[top:band[1], x:x + w, H] = 0.4 + r.uniform(0, 0.15)
+            a[top:top + S, x:x + w, :3] = np.array(col) * 1.3
+            a[top:band[1], x + w - 1, :3] *= 0.7            # a shadow between spines
+            x += w
+    T['bookshelf'] = a
+
+    # sponge: yellow with holes
+    r = rng('sponge')
+    a = speckle(r, (200, 190, 70), 10)
+    for _ in range(12 * S * S):
+        y, x = r.integers(0, N, 2)
+        a[y, x, :3] = (140, 120, 40)
+        a[y, x, H] = 0.15
+    T['sponge'] = a
+
+    # TNT side: red with a pale band
+    r = rng('tnt')
+    a = speckle(r, (180, 40, 30), 10)
+    a[6 * S:10 * S, :, :3] = (225, 220, 205)
+    a[6 * S:10 * S, :, H] = 0.6
+    for x in range(3, 13, 3):
+        a[7 * S:9 * S, x * S:(x + 1) * S, :3] = (40, 40, 40)
+    for x in range(0, N, 4 * S):
+        a[:, x:x + S, :3] *= 0.75
+    T['tnt_side'] = a
+
+    # glass: clear pane, white frame, a glint
+    a = img((220, 235, 240), 0)
+    a[edge, :, 3] = 255
+    a[:, edge, 3] = 255
+    for i in range(3 * S, 7 * S):
+        a[i, i + 3 * S, 3] = 200
+    T['glass'] = a
+
+    # water: translucent blue
+    r = rng('water')
+    a = speckle(r, (45, 85, 200), 10)
+    a[..., 3] = 170
+    T['waterBoldBlue'] = a
+
+    # torch: a stick with a flame, on transparent; the block is drawn indented to the middle
+    a = img((0, 0, 0), 0)
+    a[4 * S:N, 7 * S:9 * S, :3] = (110, 80, 45)
+    a[4 * S:N, 7 * S:9 * S, 3] = 255
+    a[1 * S:5 * S, 6 * S:10 * S, :3] = (255, 170, 40)
+    a[1 * S:5 * S, 6 * S:10 * S, 3] = 255
+    a[2 * S:4 * S, 7 * S:9 * S, :3] = (255, 240, 150)
+    T['torch'] = a
+
+    # spent torch: the stick alone, charred at the top (SPENT_TORCH shows rows 6..16 of 16)
+    r = rng('spent_torch')
+    a = img((0, 0, 0), 0)
+    a[6 * S:N, 7 * S:9 * S, :3] = (100, 74, 42)
+    a[6 * S:9 * S, 7 * S:9 * S, :3] = (38, 32, 28)
+    a[6 * S:N, 7 * S:9 * S, 3] = 255
+    a[..., :3] += noise(r, 5)
+    T['spent_torch'] = a
+
+    # ash: a cold brazier's top
+    r = rng('ash')
+    T['ash'] = speckle(r, (96, 92, 88), 14, dark=0.25, dark_by=0.5)
+
+    # cracked cobblestone: a dilapidated floor
+    r = rng('cracked_cobblestone')
+    T['cracked_cobblestone'] = cracks(cells(r, (116, 116, 114), (58, 58, 56), roughness=1.3), r, n=4)
+
+    # chest: dark planks, iron bands, a lid seam and a latch; the side shows rows 2..16 of 16
+    r = rng('chest')
+    a = planks(r, (120, 82, 46), (78, 52, 28), rows=4)
+    a[:, S:2 * S, :3] = (70, 70, 74)
+    a[:, 14 * S:15 * S, :3] = (70, 70, 74)
+    a[:, S:2 * S, H] = 0.8                                  # iron bands stand on the wood
+    a[:, 14 * S:15 * S, H] = 0.8
+    a[7 * S:8 * S, :, :3] = (40, 28, 18)
+    a[7 * S:8 * S, :, H] = 0.1                              # the lid's seam
+    a[6 * S:10 * S, 7 * S:9 * S, :3] = (200, 170, 70)
+    a[6 * S:10 * S, 7 * S:9 * S, H] = 0.9
+    a[8 * S:9 * S, 7 * S:9 * S, :3] = (60, 50, 30)
+    T['chest_side'] = a
+    r = rng('chest_top')
+    a = planks(r, (128, 88, 50), (82, 55, 30), rows=4)
+    a[:, 2 * S:3 * S, :3] = (70, 70, 74)
+    a[:, 13 * S:14 * S, :3] = (70, 70, 74)
+    a[:, 2 * S:3 * S, H] = 0.8
+    a[:, 13 * S:14 * S, H] = 0.8
+    T['chest_top'] = a
+
+    # plinth top: polished stone with a gold key lying on it
+    r = rng('plinth')
+    a = bevel(speckle(r, (132, 134, 134), 5))
+    gold = (235, 195, 60)
+    a[7 * S:9 * S, 4 * S:11 * S, :3] = gold        # the shaft
+    a[5 * S:11 * S, 10 * S:13 * S, :3] = gold      # the bow
+    a[7 * S:9 * S, 11 * S:12 * S, :3] = (90, 90, 90)   # its hole
+    a[9 * S:11 * S, 5 * S:6 * S, :3] = gold        # the bit
+    a[9 * S:11 * S, 7 * S:8 * S, :3] = gold
+    a[(a[..., 0] > 200) & (a[..., 2] < 120), H] = 0.8      # the key lies on the stone
+    T['plinth_top'] = a
+
+    # bones: a heap of long bones and ribs on dust, lying every way and wrapping at the edges, so
+    # a niche's blocks run together as one heap; bones_skull is the same with the skull on it.
+    # The side shows rows 13..16 of 16: dust with the ends of bones in it.
+    bone = (214, 206, 182)
+
+    def heap(name):
+        r = rng(name)
+        a = speckle(r, (70, 64, 56), 10, dark=0.2, dark_by=0.6)
+        a[..., H] = 0.3
+        for _ in range(4):                                  # long bones, any angle, knobbed ends
+            y, x = r.uniform(0, N, 2)
+            ang = r.uniform(0, np.pi)
+            n = int(r.integers(5, 9)) * S
+            dy, dx = np.sin(ang), np.cos(ang)
+            for t in range(n):
+                for w in range(S):                          # S pixels thick
+                    py, px = int(y + dy * t - dx * w) % N, int(x + dx * t + dy * w) % N
+                    a[py, px, :3] = np.array(bone) - r.uniform(0, 25)
+                    a[py, px, H] = 0.7
+            for t in (0, n - 1):                            # the knuckles
+                py, px = int(y + dy * t) % N, int(x + dx * t) % N
+                for oy in range(-S, S + 1):
+                    for ox in range(-S, S + 1):
+                        if abs(oy) + abs(ox) <= S:
+                            a[(py + oy) % N, (px + ox) % N, :3] = bone
+                            a[(py + oy) % N, (px + ox) % N, H] = 0.65
+        y, x = r.integers(0, N, 2)                          # ribs: short curved strokes side by side
+        for k in range(3):
+            for t in range(3 * S):
+                py, px = (y + t) % N, (x + 2 * S * k + (S if S <= t < 3 * S else 0)) % N
+                a[py, px, :3] = np.array(bone) * 0.9
+                a[py, px, H] = 0.6
+        return a
+
+    T['bones_top'] = heap('bones')
+    a = heap('bones')
+    yy, xx = np.mgrid[0:N, 0:N]
+    d = np.hypot((yy - 8 * S) / 1.15, xx - 8 * S) / S
+    skull = d < 3.6
+    a[skull, :3] = bone
+    a[skull, H] = 0.6 + 0.35 * (1 - d[skull] / 3.6)         # a dome
+    for x in (6, 7, 9, 10):                                 # the eyes
+        a[7 * S:9 * S, x * S:(x + 1) * S, :3] = (30, 26, 22)
+        a[7 * S:9 * S, x * S:(x + 1) * S, H] = 0.15
+    a[10 * S:11 * S, 8 * S:9 * S, :3] = (40, 34, 30)        # the nose
+    a[10 * S:11 * S, 8 * S:9 * S, H] = 0.2
+    a[12 * S:13 * S, 6 * S:11 * S, :3] = (180, 170, 150)    # teeth
+    for x in range(6, 11, 2):
+        a[12 * S:13 * S, x * S + S - 1, :3] = (60, 52, 46)
+    T['bones_skull'] = a
+
+    r = rng('bones_side')
+    a = speckle(r, (70, 64, 56), 10, dark=0.2, dark_by=0.6)
+    a[..., H] = 0.4
+    for x in r.integers(0, N - S, 5):                       # ends of bones in the dust
+        y = int(r.integers(13 * S, 15 * S))
+        a[y:y + 2 * S, x:x + S, :3] = bone
+        a[y:y + 2 * S, x:x + S, H] = 0.7
+    T['bones_side'] = a
+
+    # shroud: grey linen bound in bands; the side shows rows 10..16 of 16
+    r = rng('shroud')
+    a = speckle(r, (176, 168, 146), 9)
+    a[..., H] = 0.6
+    for x in range(S, N, 4 * S):
+        a[:, x:x + S, :3] *= 0.6
+        a[:, x:x + S, H] = 0.3                              # the folds
+    for y in range(2 * S, N, 5 * S):
+        a[y:y + S, :, :3] *= 0.75
+        a[y:y + S, :, H] = 0.35                             # the bindings pull it in
+    T['shroud'] = a
+
+    # rubble: broken stone, big pieces; the side shows rows 8..16 of 16
+    r = rng('rubble')
+    T['rubble'] = cells(r, (118, 114, 110), (52, 50, 48), n=6, roughness=1.5)
+
+    # ---- the themes (js/carve.js, CarvePalettes) and the props (Ken, 30 Nov 2026: variety) ----
+
+    # polished stone: a shrine's or tomb's floor, smooth, faintly veined, in large bevelled slabs
+    r = rng('polished_stone')
+    a = speckle(r, (150, 148, 142), 4)
+    for _ in range(3):
+        y, x = r.integers(0, N, 2)
+        for t in range(9 * S):
+            a[(y + t // 2) % N, (x + t) % N, :3] *= 0.86
+    for y in (0, 8 * S):
+        a[y:y + S, :, :3] *= 0.7
+        a[y:y + S, :, H] = 0.2
+    a[:, :S, :3] *= 0.7
+    a[:, :S, H] = 0.2
+    T['polished_stone'] = rough(a, r, 0.3)
+
+    # a wall of skulls set in mortar, for an ossuary
+    r = rng('skull_wall')
+    a = img((70, 64, 56), height=0.2)
+    a[..., :3] += noise(r, 6)
+    rough(a, r, 0.8)
+    yy, xx = np.mgrid[0:N, 0:N]
+    for cy in (4, 12):
+        for cx in ((4, 12) if cy == 4 else (0, 8, 16)):
+            d = np.hypot((yy - cy * S) / 1.1, xx - cx * S) / S
+            m = d < 3.6
+            a[m, :3] = np.array((206, 198, 174)) - r.uniform(0, 20)
+            a[m, H] = 0.55 + 0.35 * (1 - d[m] / 3.6)
+            for ey, ex in ((cy - 1, cx - 1), (cy - 1, cx + 1)):
+                if 0 <= ey < 16 and 0 <= ex < 16:
+                    a[ey * S:(ey + 1) * S, ex * S:(ex + 1) * S, :3] = (28, 24, 20)
+                    a[ey * S:(ey + 1) * S, ex * S:(ex + 1) * S, H] = 0.1
+            if cy + 2 < 16:
+                a[(cy + 2) * S:(cy + 3) * S, max(cx - 1, 0) * S:min(cx + 2, 16) * S, :3] = (60, 52, 46)
+    T['skull_wall'] = a
+
+    # a sewer's brick, dark with grime; slimy where green runs down it
+    r = rng('grimy_bricks')
+    a = stone_bricks(r, (105, 78, 62), (62, 58, 50), 4, 8 * S, 10, 0.8)
+    a[..., :3] *= np.linspace(0.85, 1.0, N)[:, None, None]
+    a[r.random((N, N)) < 0.15, :3] *= 0.65
+    T['grimy_bricks'] = a
+    r = rng('slimy_bricks')
+    a = stone_bricks(r, (100, 80, 62), (60, 62, 48), 4, 8 * S, 10, 0.8)
+    for x in r.integers(0, N - S, 5):
+        length = int(r.integers(5 * S, N))
+        a[:length, x:x + S, 0] = 70 + r.uniform(-10, 10)
+        a[:length, x:x + S, 1] = 110 + r.uniform(-10, 10)
+        a[:length, x:x + S, 2] = 45
+        a[:length, x:x + S, H] = 0.75 + r.uniform(0, 0.05, (length, S))   # slime stands on the brick
+        if x + S < N:
+            a[:length // 2, x + S, :3] = (80, 118, 52)
+    T['slimy_bricks'] = a
+
+    # a cistern's pale dressed stone, big blocks; green with algae near the water
+    r = rng('cistern_stone')
+    T['cistern_stone'] = stone_bricks(r, (170, 166, 150), (120, 118, 106), 2, N, 8, 0.7)
+    r = rng('algae_stone')
+    a = stone_bricks(r, (160, 160, 142), (112, 116, 100), 2, N, 8, 0.7)
+    m = r.random((N, N)) < np.linspace(0.05, 0.7, N)[:, None]
+    a[m, :3] = np.array((70, 120, 80)) + r.uniform(-12, 12, (m.sum(), 1))
+    a[m, H] += 0.05
+    T['algae_stone'] = a
+
+    # a cave's rough rock: lumpy, cracked; mossy where damp
+    r = rng('rough_stone')
+    a = cells(r, (108, 104, 98), (78, 74, 70), n=7, roughness=1.8)
+    a[..., :3] += noise(r, 9)
+    T['rough_stone'] = cracks(a, r, n=2)
+    r = rng('mossy_rock')
+    T['mossy_rock'] = moss(cells(r, (104, 102, 94), (74, 72, 66), n=7, roughness=1.8), r)
+    # rock one can climb (a chasm's sides): rougher and browner than rough stone, broken into
+    # ledges, each lit along its top and shadowed under its lip, so the holds read from afar
+    r = rng('climbing_stone')
+    a = cells(r, (118, 104, 86), (70, 60, 50), n=5, roughness=2.4)
+    for k in range(3):
+        y = (k * N) // 3 + int(r.integers(0, 2 * S))
+        bend = np.rint(1.5 * S * smooth_noise(r, 8 * S)[0]).astype(int)
+        for x in range(N):
+            top = (y + bend[x]) % N
+            a[top:top + S, x, :3] *= 1.3                   # the ledge's lit top
+            a[top:top + S, x, H] += 0.25
+            lip = (top + S) % N
+            a[lip:lip + S, x, :3] *= 0.4                   # the shadow under its lip
+            a[lip:lip + S, x, H] = 0.05
+    T['climbing_stone'] = a
+    # the same with tufts of glowing moss, mostly under the ledges' lips: whitish green, and its
+    # alpha below 255 says it glows (js/dataBlocks.js, glowMask; js/render.js): 128 fully, the
+    # tufts' fringes half
+    r = rng('climbing_moss')
+    a = a.copy()
+    yy, xx = np.mgrid[0:N, 0:N]
+    for _ in range(4):
+        cy, cx = r.integers(0, N, 2)
+        dy = np.minimum(abs(yy - cy), N - abs(yy - cy))
+        dx = np.minimum(abs(xx - cx), N - abs(xx - cx))
+        d2 = dy ** 2 + (dx * 0.6) ** 2                      # tufts wider than tall
+        rad = r.uniform(0.8, 1.5) * S
+        core = d2 < rad * rad
+        fringe = (d2 < (rad + 0.7 * S) ** 2) & ~core
+        k = core.sum()
+        a[core, 0] = 190 + r.uniform(-20, 20, k)
+        a[core, 1] = 245 + r.uniform(-10, 10, k)
+        a[core, 2] = 200 + r.uniform(-20, 20, k)
+        a[core, 3] = 128
+        a[core, H] = np.maximum(a[core, H], 0.6) + r.uniform(0, 0.1, k)
+        a[fringe, :3] = a[fringe, :3] * 0.5 + np.array((150, 210, 160)) * 0.5
+        a[fringe, 3] = np.minimum(a[fringe, 3], 192)
+    T['climbing_moss'] = a
+
+    # a runner: deep red with a gold border down both edges (it runs along x or y, so all four)
+    r = rng('runner')
+    a = speckle(r, (130, 28, 34), 6)
+    a[..., H] = 0.6
+    for e in (S, N - 2 * S):
+        a[e:e + S, :, :3] = (200, 160, 60)
+        a[:, e:e + S, :3] = (200, 160, 60)
+    a[edge, :, :3] = (80, 18, 24)
+    a[:, edge, :3] = (80, 18, 24)
+    T['runner'] = a
+
+    # a weapon rack: two posts and a crossbar holding swords and a spear, clear between
+    r = rng('weapon_rack')
+    a = img((0, 0, 0), 0)
+    wood = (120, 86, 50)
+    for x in (1, 14):
+        a[:, x * S:(x + 1) * S, :3] = wood
+        a[:, x * S:(x + 1) * S, 3] = 255
+    for y in (2, 12):
+        a[y * S:(y + 1) * S, S:15 * S, :3] = wood
+        a[y * S:(y + 1) * S, S:15 * S, 3] = 255
+    for x in (4, 7, 10):
+        a[S:14 * S, x * S:(x + 1) * S, :3] = (190, 194, 200)   # blades
+        a[S:14 * S, x * S, :3] = (225, 228, 232)               # their edge catches the light
+        a[S:14 * S, x * S:(x + 1) * S, 3] = 255
+        a[9 * S:10 * S, (x - 1) * S:(x + 2) * S, :3] = (90, 70, 40)   # hilts
+        a[9 * S:10 * S, (x - 1) * S:(x + 2) * S, 3] = 255
+    a[..., H] = 0.6
+    T['weapon_rack'] = a
+
+    # a cot: a blanket on a plank frame
+    r = rng('cot_top')
+    a = speckle(r, (110, 70, 50), 8)
+    a[:, :, H] = 0.6
+    a[2 * S:5 * S, 2 * S:14 * S, :3] = (200, 194, 176)      # the pillow
+    a[2 * S:5 * S, 2 * S:14 * S, H] = 0.75
+    for y in range(6 * S, N, 3 * S):
+        a[y:y + S, :, :3] *= 0.8
+        a[y:y + S, :, H] = 0.5
+    T['cot_top'] = a
+    r = rng('cot_side')
+    a = img((0, 0, 0), 0)
+    a[9 * S:13 * S, :, :3] = (110, 70, 50)                  # blanket over the side
+    a[13 * S:N, :, :3] = (120, 90, 55)                      # the frame
+    a[9 * S:N, :, 3] = 255
+    a[..., :3] += noise(r, 5)
+    T['cot_side'] = a
+
+    # a table's side: its top's edge and four legs, clear between
+    a = img((0, 0, 0), 0)
+    a[2 * S:5 * S, :, :3] = (130, 100, 60)
+    a[2 * S:5 * S, :, 3] = 255
+    for x in (1, 13):
+        a[5 * S:N, x * S:(x + 2) * S, :3] = (110, 82, 48)
+        a[5 * S:N, x * S:(x + 2) * S, 3] = 255
+    T['table_side'] = a
+
+    # a barrel: staves bound by iron hoops; its lid
+    r = rng('barrel_side')
+    a = img((128, 92, 54), height=0.6)
+    for x in range(0, N, 3 * S):
+        a[:, x:x + S, :3] = (88, 62, 36)
+        a[:, x:x + S, H] = 0.4
+    for y in (3, 12):
+        a[y * S:(y + 2) * S, :, :3] = (70, 70, 72)
+        a[y * S:(y + 2) * S, :, H] = 0.8
+    a[..., :3] += noise(r, 6)
+    T['barrel_side'] = a
+    r = rng('barrel_top')
+    a = img((140, 104, 62), height=0.55)
+    ring = np.hypot(yy - c, xx - c) / S
+    a[ring > 6.2, :3] = (70, 70, 72)
+    a[ring > 6.2, H] = 0.8
+    a[:, 7 * S:8 * S, :3] *= 0.75
+    a[..., :3] += noise(r, 5)
+    T['barrel_top'] = a
+
+    # a crate: planks in a frame, braced corner to corner
+    r = rng('crate')
+    a = planks(r, (160, 124, 76), (110, 84, 50), rows=4)
+    frame = list(range(2 * S)) + list(range(N - 2 * S, N))
+    a[frame, :, :3] = (120, 90, 54)
+    a[:, frame, :3] = (120, 90, 54)
+    a[frame, :, H] = 0.8
+    a[:, frame, H] = 0.8
+    for t in range(2 * S, N - 2 * S):
+        a[t, t:t + S, :3] = (120, 90, 54)
+        a[t, t:t + S, H] = 0.8
+    T['crate'] = a
+
+    # sacks: lumpy burlap, tied at the top
+    r = rng('sacks')
+    a = speckle(r, (170, 146, 104), 10, dark=0.1, dark_by=0.8)
+    for y in range(0, N, 2):
+        a[y, :, :3] *= 0.92
+    a[..., H] = 0.4 + 0.3 * np.cos((xx - 8 * S) / (5.0 * S))
+    a[3 * S:4 * S, 6 * S:10 * S, :3] = (90, 70, 44)
+    T['sacks'] = a
+
+    # an urn: glazed clay with a band
+    r = rng('urn')
+    a = speckle(r, (150, 82, 52), 6)
+    a[5 * S:7 * S, :, :3] = (40, 30, 26)
+    a[S:2 * S, :, :3] *= 0.7
+    a[..., H] = 0.6
+    a[..., :3] *= np.linspace(1.15, 0.8, N)[None, :, None]  # lit from one side, so it reads as round
+    T['urn'] = a
+
+    # an altar: stone with a cloth over its top and down its front
+    r = rng('altar_top')
+    a = bevel(speckle(r, (140, 138, 132), 5))
+    a[3 * S:13 * S, :, :3] = (150, 30, 40)
+    a[3 * S:13 * S, :, H] = 0.65
+    a[3 * S:4 * S, :, :3] = (200, 160, 60)
+    a[12 * S:13 * S, :, :3] = (200, 160, 60)
+    T['altar_top'] = a
+    r = rng('altar_side')
+    a = bevel(speckle(r, (132, 130, 124), 5))
+    a[0:7 * S, 3 * S:13 * S, :3] = (150, 30, 40)
+    a[0:7 * S, 3 * S:13 * S, H] = 0.65
+    a[6 * S:7 * S, 3 * S:13 * S, :3] = (200, 160, 60)
+    T['altar_side'] = a
+
+    # a nest: straw, rags and bones in a heap
+    r = rng('nest')
+    a = img((120, 98, 60), height=0.5)
+    for _ in range(40 * S * S):
+        y, x = r.integers(0, N, 2)
+        ang = r.uniform(0, np.pi)
+        for t in range(4 * S):
+            py, px = int(y + np.sin(ang) * t) % N, int(x + np.cos(ang) * t) % N
+            a[py, px, :3] = (170 + r.uniform(-30, 20), 140 + r.uniform(-30, 20), 70)
+            a[py, px, H] = 0.6 + r.uniform(0, 0.2)
+    T['nest'] = a
+
+    # iron plate and a valve wheel on transparent
+    r = rng('iron_plate')
+    a = bevel(speckle(r, (92, 94, 98), 6, dark=0.1, dark_by=0.7))
+    for y, x in ((3, 3), (3, 12), (12, 3), (12, 12)):
+        a[y * S:(y + 1) * S, x * S:(x + 1) * S, :3] = (150, 150, 156)
+        a[y * S:(y + 1) * S, x * S:(x + 1) * S, H] = 0.9    # rivets
+    T['iron_plate'] = a
+    a = img((0, 0, 0), 0)
+    d = np.hypot(yy - c, xx - c) / S
+    rim = (d > 5.2) & (d < 7.0)
+    a[rim, :3] = (150, 50, 40)
+    a[rim, 3] = 255
+    spokes = ((abs(yy - c) < S) | (abs(xx - c) < S)) & (d < 6)
+    a[spokes, :3] = (130, 44, 36)
+    a[spokes, 3] = 255
+    a[6 * S:10 * S, 6 * S:10 * S, :3] = (80, 80, 84)
+    a[6 * S:10 * S, 6 * S:10 * S, 3] = 255
+    a[..., H] = 0.7
+    T['wheel'] = a
+
+    # glowing mushrooms: pale stalks and blue-green caps on transparent
+    r = rng('mushrooms')
+    a = img((0, 0, 0), 0)
+    for cx, top, w in ((3, 7, 2), (8, 3, 3), (12, 9, 2)):
+        a[(top + 2) * S:N, cx * S:(cx + 1) * S, :3] = (200, 205, 190)
+        a[(top + 2) * S:N, cx * S:(cx + 1) * S, 3] = 255
+        a[top * S:(top + 2) * S, (cx - w) * S:(cx + w + 1) * S, :3] = (90, 210, 230)
+        a[top * S:(top + 1) * S, (cx - w + 1) * S:(cx + w) * S, :3] = (170, 245, 250)
+        a[top * S:(top + 2) * S, (cx - w) * S:(cx + w + 1) * S, 3] = 255
+    a[..., H] = 0.6
+    T['mushrooms'] = a
+
+    # a sewer's lantern: an iron cage round a warm flame; a cistern's lamp, green
+    def lamp(flame, core):
+        a = img((0, 0, 0), 0)
+        a[3 * S:13 * S, 4 * S:12 * S, :3] = flame
+        a[5 * S:11 * S, 6 * S:10 * S, :3] = core
+        a[3 * S:13 * S, 4 * S:12 * S, 3] = 255
+        iron = (50, 50, 54)
+        for y in (3, 6, 9, 12):                             # the cage's top, bottom and bands
+            a[y * S:(y + 1) * S, 4 * S:12 * S, :3] = iron
+        for x in (4, 11):
+            a[3 * S:13 * S, x * S:(x + 1) * S, :3] = iron
+        a[..., H] = 0.6
+        return a
+    T['lantern'] = lamp((240, 170, 70), (255, 235, 160))
+    T['green_lamp'] = lamp((80, 200, 120), (190, 255, 210))
+
+    # a green candle: the torch's shape with a green flame
+    a = img((0, 0, 0), 0)
+    a[4 * S:N, 7 * S:9 * S, :3] = (190, 196, 170)
+    a[4 * S:N, 7 * S:9 * S, 3] = 255
+    a[1 * S:5 * S, 6 * S:10 * S, :3] = (70, 210, 110)
+    a[1 * S:5 * S, 6 * S:10 * S, 3] = 255
+    a[2 * S:4 * S, 7 * S:9 * S, :3] = (190, 255, 200)
+    T['green_candle'] = a
+
+    # water: a sewer's murky brown-green, a cistern's dark clear teal
+    r = rng('sewer_water')
+    a = speckle(r, (70, 82, 44), 10)
+    a[..., 3] = 210
+    T['sewer_water'] = a
+    r = rng('cistern_water')
+    a = speckle(r, (30, 90, 100), 8)
+    a[..., 3] = 160
+    T['cistern_water'] = a
+
+    return T
+
+
+# ---- the atlases the game loads: every texture in one, compressed (Ken, 30 November 2026) ----
+#
+# The game loads two atlases, not 136 PNGs: colour in BC3 (DXT5: a BC1 colour block and a BC4 alpha
+# block per 4x4 pixels, 1 byte a pixel) and normals in BC5 (RGTC2: x and y, each a BC4 block; the
+# shader rebuilds z), with atlas.json saying where each texture is. Each tile is a whole number of
+# 4x4 blocks, so no block straddles two textures and nothing bleeds. BC rather than ASTC: there is no
+# ASTC encoder in Termux, and BC's encoders are short enough to write here; WebGL exposes both on the
+# phone's Adreno (WEBGL_compressed_texture_s3tc, EXT_texture_compression_rgtc) and on desktops.
+
+TILES_ACROSS = 16
+
+
+def blocks_of(a):
+    """(h, w, c) -> (h/4 * w/4, 16, c): the 4x4 blocks in row order, each's pixels in row order."""
+    h, w, c = a.shape
+    return a.reshape(h // 4, 4, w // 4, 4, c).transpose(0, 2, 1, 3, 4).reshape(-1, 16, c)
+
+
+def bc4(v):
+    """BC4 blocks of v (n, 16) in 0..255: two 8-bit ends, a 3-bit index a pixel, 8 bytes each."""
+    v = v.astype(np.float64)
+    hi, lo = v.max(axis=1), v.min(axis=1)
+    a0, a1 = np.rint(hi).astype(np.int64), np.rint(lo).astype(np.int64)
+    flat = a0 == a1
+    a0[flat & (a0 < 255)] += 1                              # a0 > a1 picks the 8-level mode
+    a1[flat & (a0 == a1)] -= 1
+    span = (a0 - a1).astype(np.float64)
+    t = np.rint((a0[:, None] - v) / span[:, None] * 7).clip(0, 7).astype(np.int64)   # 0 at a0, 7 at a1
+    code = np.where(t == 0, 0, np.where(t == 7, 1, t + 1))
+    bits = np.zeros(len(v), np.uint64)
+    for i in range(16):
+        bits |= code[:, i].astype(np.uint64) << np.uint64(3 * i)
+    out = np.zeros((len(v), 8), np.uint8)
+    out[:, 0], out[:, 1] = a0, a1
+    for k in range(6):
+        out[:, 2 + k] = (bits >> np.uint64(8 * k)) & np.uint64(255)
+    return out
+
+
+def rgb565(c):
+    c = np.rint(np.clip(c, 0, 255)).astype(np.int64)
+    q = ((c[..., 0] * 31 + 127) // 255 << 11) | ((c[..., 1] * 63 + 127) // 255 << 5) | ((c[..., 2] * 31 + 127) // 255)
+    r5, g6, b5 = q >> 11 & 31, q >> 5 & 63, q & 31
+    back = np.stack([(r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2)], axis=-1)
+    return q, back.astype(np.float64)
+
+
+def bc1(p, w):
+    """BC1 colour blocks (always four colours, as in BC3) of p (n, 16, 3), fitting the pixels whose
+    weight w (n, 16) is above 0 (a clear pixel's colour is never seen). 8 bytes each."""
+    n = len(p)
+    p = p.astype(np.float64)
+    ws = np.maximum(w.sum(axis=1, keepdims=True), 1e-9)
+    mean = (p * w[..., None]).sum(axis=1) / ws
+    d = (p - mean[:, None]) * np.sqrt(w)[..., None]
+    cov = np.einsum('nki,nkj->nij', d, d)
+    axis = np.linalg.eigh(cov)[1][:, :, -1]                 # the principal axis of each block's colours
+    proj = np.einsum('nki,ni->nk', p - mean[:, None], axis)
+    big = np.where(w > 0, proj, -np.inf).max(axis=1)
+    small = np.where(w > 0, proj, np.inf).min(axis=1)
+    big[~np.isfinite(big)] = 0
+    small[~np.isfinite(small)] = 0
+    e0 = mean + axis * big[:, None]
+    e1 = mean + axis * small[:, None]
+    tl = np.array([1, 0, 2 / 3, 1 / 3])                     # code -> its share of e0
+    for it in range(3):
+        q0, c0 = rgb565(e0)
+        q1, c1 = rgb565(e1)
+        pal = tl[None, :, None] * c0[:, None] + (1 - tl[None, :, None]) * c1[:, None]   # (n, 4, 3)
+        err = ((p[:, :, None, :] - pal[:, None, :, :]) ** 2).sum(-1)                     # (n, 16, 4)
+        code = err.argmin(axis=2)
+        if it == 2:
+            break
+        # least squares: the ends that best fit the pixels at their chosen codes
+        s = tl[code] * (w > 0)
+        u = (1 - tl[code]) * (w > 0)
+        A = np.stack([np.stack([(s * s).sum(1), (s * u).sum(1)], -1),
+                      np.stack([(s * u).sum(1), (u * u).sum(1)], -1)], -2)
+        b = np.stack([(s[..., None] * p).sum(1), (u[..., None] * p).sum(1)], -2)
+        ok = np.abs(np.linalg.det(A)) > 1e-6
+        sol = np.linalg.solve(A[ok], b[ok])
+        e0[ok], e1[ok] = sol[:, 0], sol[:, 1]
+    bits = np.zeros(n, np.uint64)
+    for i in range(16):
+        bits |= code[:, i].astype(np.uint64) << np.uint64(2 * i)
+    out = np.zeros((n, 8), np.uint8)
+    out[:, 0], out[:, 1] = q0 & 255, q0 >> 8
+    out[:, 2], out[:, 3] = q1 & 255, q1 >> 8
+    for k in range(4):
+        out[:, 4 + k] = (bits >> np.uint64(8 * k)) & np.uint64(255)
+    return out
+
+
+def bc3(rgba):
+    b = blocks_of(rgba.astype(np.float64))
+    return np.concatenate([bc4(b[..., 3]), bc1(b[..., :3], (b[..., 3] > 0).astype(np.float64))], axis=1).tobytes()
+
+
+def bc5(rgba):
+    b = blocks_of(rgba.astype(np.float64))
+    return np.concatenate([bc4(b[..., 0]), bc4(b[..., 1])], axis=1).tobytes()
+
+
+def pot(v):
+    return 1 << (v - 1).bit_length()
+
+
+def write_atlases(T):
+    names = sorted(T)
+    w = TILES_ACROSS * N
+    h = pot(-(-len(names) // TILES_ACROSS) * N)
+    colour = np.zeros((h, w, 4), np.uint8)
+    normal = np.zeros((h, w, 4), np.uint8)
+    normal[..., :3] = (128, 128, 255)                       # unused space is flat
+    tiles = {}
+    for k, name in enumerate(names):
+        y, x = (k // TILES_ACROSS) * N, (k % TILES_ACROSS) * N
+        colour[y:y + N, x:x + N] = finish(T[name])
+        normal[y:y + N, x:x + N] = normals(T[name])
+        tiles['block/' + name + '.png'] = [x, y, N, N]       # by the stem js/dataBlocks.js names it
+    with open(os.path.join(OUT, 'atlas_colour.bc3'), 'wb') as f:
+        f.write(bc3(colour))
+    with open(os.path.join(OUT, 'atlas_normal.bc5'), 'wb') as f:
+        f.write(bc5(normal))
+    with open(os.path.join(OUT, 'atlas.json'), 'w') as f:
+        json.dump({'width': w, 'height': h, 'colour': 'atlas_colour.bc3', 'normal': 'atlas_normal.bc5',
+                   'tiles': tiles}, f, indent=0)
+    return colour, normal, w, h
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    T = make()
+    for name, a in sorted(T.items()):
+        if a.shape[:2] != (N, N):
+            raise SystemExit(f'makeTextures: {name} is {a.shape[1]}x{a.shape[0]}, not {N}x{N}')
+        write_png(os.path.join(OUT, name + '.png'), finish(a))
+        write_png(os.path.join(OUT, name + '_n.png'), normals(a))
+    colour, normal, w, h = write_atlases(T)
+    print(f'wrote {len(T)} textures, {N}x{N}, each with its normal map (_n), and their atlases ({w}x{h}: '
+          f'colour BC3, normals BC5, atlas.json), to {os.path.normpath(OUT)}')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

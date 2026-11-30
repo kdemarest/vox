@@ -1,3 +1,7 @@
+// JavaScript's own Map, kept before js/map.js exports vox's Map over it (every page loads this
+// file first). js/layout.js keys its claims with it.
+window.NativeMap = Map;
+
 window.Module = new class {
 	constructor() {
 		this.list = {};

@@ -25,7 +25,10 @@ class Controls {
 		element.requestPointerLock = element.requestPointerLock ||
 			element.mozRequestPointerLock ||
 			element.webkitRequestPointerLock;
-		element.requestPointerLock();
+		let p = element.requestPointerLock();
+		if( p && p.catch ) {
+			p.catch( e => console.warn( 'Pointer lock refused (mouse look needs it): '+e.message ) );
+		}
 	}
 	pointerUnlock(element=this.canvas) {
 		document.exitPointerLock();
@@ -81,7 +84,7 @@ class Controls {
 			}
 		});
 		element.addEventListener('click',(event)=>{
-			if( !document.hasFocus() && !this.isPointerLocked ) {
+			if( !this.isPointerLocked ) {
 				this.pointerLock();
 			}
 			else 

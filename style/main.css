@@ -147,3 +147,245 @@ body {
 	font-family: minecraftia;
 	font-size: 16px;
 }
+/* Errors, shown on the page (index.html, voxShowError) */
+
+#voxErrors {
+	display: none;
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	top: 8px;
+	z-index: 10;
+	padding: 8px;
+	background: rgba( 120, 0, 0, 0.85 );
+	color: white;
+	font-family: monospace;
+	font-size: 14px;
+	text-shadow: none;
+	white-space: pre-wrap;
+}
+
+/* The reticle: a small cross at the middle of the view. Climbing (js/body.js), a caret over it
+   says w climbs up, under it down (Ken, 30 Nov 2026). index.html sets its class. */
+
+#reticle {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+	z-index: 4;
+}
+
+#reticle.hidden { display: none; }
+
+#reticle::before, #reticle::after {
+	content: '';
+	position: absolute;
+	background: rgba( 255, 255, 255, 0.8 );
+	box-shadow: 0 0 2px rgba( 0, 0, 0, 0.9 );
+}
+
+#reticle::before { left: -8px; top: -1px; width: 16px; height: 2px; }
+#reticle::after  { left: -1px; top: -8px; width: 2px; height: 16px; }
+
+#reticle .caret {
+	display: none;
+	position: absolute;
+	left: -8px;
+	width: 0;
+	height: 0;
+	border-left: 8px solid transparent;
+	border-right: 8px solid transparent;
+	filter: drop-shadow( 0 0 1px rgba( 0, 0, 0, 0.9 ) );
+}
+
+#reticle .up   { top: -24px; border-bottom: 10px solid rgba( 180, 255, 190, 0.95 ); }
+#reticle .down { top: 14px;  border-top: 10px solid rgba( 180, 255, 190, 0.95 ); }
+#reticle.climbUp .up, #reticle.climbDown .down { display: block; }
+
+/* Touch controls (js/touchControls.js) */
+
+#touchStick {
+	display: none;
+	position: absolute;
+	width: 120px;
+	height: 120px;
+	border-radius: 60px;
+	background: rgba( 255, 255, 255, 0.15 );
+	border: 2px solid rgba( 255, 255, 255, 0.4 );
+	pointer-events: none;
+	z-index: 5;
+}
+
+#touchKnob {
+	position: absolute;
+	left: 40px;
+	top: 40px;
+	width: 40px;
+	height: 40px;
+	border-radius: 20px;
+	background: rgba( 255, 255, 255, 0.6 );
+}
+
+#touchButtons {
+	position: absolute;
+	right: 16px;
+	bottom: 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	z-index: 5;
+}
+
+#touchButtons button {
+	width: 76px;
+	height: 56px;
+	border-radius: 14px;
+	border: 2px solid rgba( 255, 255, 255, 0.5 );
+	background: rgba( 0, 0, 0, 0.35 );
+	color: white;
+	font-size: 16px;
+	user-select: none;
+	-webkit-user-select: none;
+	touch-action: none;
+}
+
+#touchButtons button.on {
+	background: rgba( 80, 140, 255, 0.6 );
+}
+
+#renderSurface {
+	touch-action: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	/* A mouse and keyboard: WASD, mouse look, space, G */
+	#touchButtons { display: none; }
+}
+
+/* The game's menu and its overview (js/overview.js) */
+
+#gameMenu {
+	position: absolute;
+	left: 12px;
+	top: 12px;
+	z-index: 20;
+	font-family: system-ui, sans-serif;
+	text-shadow: none;
+}
+
+#gameMenu button {
+	display: block;
+	border: 2px solid rgba( 255, 255, 255, 0.5 );
+	background: rgba( 0, 0, 0, 0.45 );
+	color: white;
+	border-radius: 12px;
+	font: 600 16px system-ui, sans-serif;
+	touch-action: none;
+}
+
+#gameMenuButton {
+	width: 52px;
+	height: 48px;
+	font-size: 24px !important;
+}
+
+#gameMenuItems {
+	display: none;
+	margin-top: 8px;
+}
+
+#gameMenuItems.open {
+	display: block;
+}
+
+#gameMenuItems button {
+	min-width: 180px;
+	height: 48px;
+	padding: 0 16px;
+	text-align: left;
+	margin-bottom: 6px;
+}
+
+#overview {
+	display: none;
+	position: absolute;
+	inset: 0;
+	z-index: 15;
+	touch-action: none;
+	font-family: system-ui, sans-serif;
+	text-shadow: none;
+	/* A label off the edge must not widen the page: a phone then zooms the whole page out. */
+	overflow: hidden;
+}
+
+#overviewBar {
+	position: absolute;
+	left: 50%;
+	bottom: 20px;
+	transform: translateX( -50% );
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	justify-content: center;
+	max-width: calc( 100% - 32px );
+}
+
+#overviewBar button {
+	min-width: 48px;
+	height: 48px;
+	border-radius: 12px;
+	border: 2px solid rgba( 255, 255, 255, 0.5 );
+	background: rgba( 0, 0, 0, 0.5 );
+	color: white;
+	font: 600 18px system-ui, sans-serif;
+	touch-action: none;
+}
+
+#overviewLevels {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 4px;
+	border-radius: 12px;
+	background: rgba( 0, 0, 0, 0.35 );
+	color: white;
+	font: 600 15px system-ui, sans-serif;
+}
+
+#overviewLevel {
+	min-width: 44px;
+	text-align: center;
+}
+
+.overviewLabel {
+	position: absolute;
+	transform: translate( -50%, -50% );
+	padding: 2px 7px;
+	border-radius: 6px;
+	background: rgba( 0, 0, 0, 0.6 );
+	color: white;
+	font: 600 13px system-ui, sans-serif;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* The dressing's markers: small, coloured by kind (map.html uses the same colours). */
+.overviewLabel.mark { padding: 0 4px; font-size: 11px; background: rgba( 0, 0, 0, 0.45 ); }
+.overviewLabel.monster, .overviewLabel.boss { color: #ff7a70; }
+.overviewLabel.boss { font-size: 13px; }
+.overviewLabel.loot { color: #ffd84a; }
+.overviewLabel.trap { color: #ff8ad8; }
+.overviewLabel.sleeper { color: #9be37a; }
+
+.overviewLabel.you {
+	background: rgba( 60, 130, 255, 0.85 );
+}
+
+/* The game's own controls hide while the overview is open. */
+body.inOverview #touchControls,
+body.inOverview #materialSelector {
+	display: none;
+}

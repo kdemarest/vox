@@ -1,0 +1,284 @@
+# Dungeon design
+
+How vox makes a dungeon: a Skyrim-like single main path with offshoots and stubs, built in layers from story to blocks. The ideas come from `archy.md` (a copy of the Google Doc "Flogue Area Maker"). This document settles how they fit together: who decides what, in what order, and what gives way when space runs short.
+
+Decided with Ken, 29 Nov 2026:
+- **Layers, top-down:** a story graph first, then the layout, then the rooms, then blocks. Each works in its own simple form, and only the last writes voxels.
+- **Every dungeon loops back:** after the climax, a one-way shortcut returns to the entrance.
+- **New code, beside the Wright.** The Wright (`js/dataWright.js`, `makerHall.js`, `makerStub.js`) stays until the new generator beats it. What is sound is reused: seeds, brushes, palettes, `Roller`, the rock seal, the walk test, and the renderer with its light.
+- **The planning unit is u = 3 blocks.**
+- **Rooms are claimed first, and halls are routed between them.**
+- **When space is short,** drop optional features first, then try a smaller recipe.
+- **The player always starts in a small start room** (the entry, R0), with no door to the outside.
+- **Rooms are plugins:** shapes offer sites, features take them, ceilings top the room. Paint and lights are passes that read sites. Halls become plugins later (see 3. Rooms).
+- **Room height is requested by the theme,** in blocks of wall, and each shape knows how to grow to keep its proportions. **Ceilings are configurable:** flat, beamed, barrel vault, groin vault, dome, corbelled, rough.
+- **Every room declares its spine,** the centre line its ceiling and floor are laid along: a rectangle's runs from its entry to its far end, an L has one per arm, a circle's is a point.
+- **Sites relate by tags,** keywords such as `mirror:<name>`, `twin:<name>`, `end`, `focus`; not by grouping them in arrays. A site may stand alone: a balcony at the end of a room needs no mirror.
+- **Columns are rare,** kept for the biggest, most dramatic rooms and not always there, since they crowd the fighting. **Raised ledges along the walls are common.** Pilasters (half-columns set into a wall, with a capital) are offered by most rooms.
+- **A dais sits at the centre of a round room and at the far end of a rectangle or L;** the doors and the path pull the player through the room toward it.
+
+## Why layers
+
+In the Wright, one moving head decides everything at once as it carves: the story (what comes next), the layout (where it goes) and the blocks. So everything negotiates with everything. A room can't know whether it fits, since nothing is reserved. A feature like columns has no point at which to ask for space. A hall's length is random, so the next room lands wherever the head stops. And the earlier builder silently wins every conflict. Both walkability bugs found in Ocular on 29 Nov 2026 were this:
+- a stub took the cells where the hall was about to turn;
+- a new hall segment couldn't overwrite the previous one, which left a 2-block step.
+
+Separating the layers means each decision is made once, by the layer that has what it needs to make it, before anything below depends on it.
+
+## Rules that run through every layer
+
+- **Contents state their needs, size is chosen once, space is claimed before anything is built, then contents are placed by priority, and what doesn't fit is dropped.** Nothing grows after its space is claimed: growing would push into neighbours already placed.
+- **Each layer is checked before the next runs,** and every failure is loud: it names what failed and where. Nothing is silently skipped or defaulted (`CLAUDE.md`, Loud errors).
+- **Each beat has its own random seed,** derived from the dungeon's seed and the beat's number. Rerolling or changing one room doesn't reshuffle the rest, so tuning and debugging stay fast.
+- **Each layer can be seen on its own:**
+  - the graph as text;
+  - the layout as a top-down map page;
+  - each room as its cell grid.
+
+  Most iteration happens there, in milliseconds, without loading 3D (`CLAUDE.md`, Toolchain speed).
+- **A build log** says what each layer decided and what it dropped ("room 4: dropped columns, pool; paperclip → straight").
+
+## 1. Story: the graph
+
+The dungeon is first a list of beats with no geometry: pure data, printed and checked before any space is involved.
+
+- **The main path:** entry → halls and rooms → climax → exit. Each room's difficulty comes from the pacing string (`archy.md`, Pacing: E easy, M medium, H hard, R rest with loot), e.g. `E E M E R M E H R`.
+- **Spurs** branch off the main path (`archy.md`, Spurs): a corner spur, a tee spur or an edge spur, ending in a dead end, a seed (treasure), a small cluster of rooms, or a return.
+- **Keylocks** (`archy.md`, KeyLocks): the lock sits on the main path and its key at the end of an earlier spur. The graph guarantees the key is reachable before the lock, so the dungeon is solvable by construction.
+- **Previews** (`archy.md`, Previews): an early room is marked to look into a later one, through a window or a balcony with no floor, or from high above (an overlook).
+- **The loop back:** after the climax comes a one-way shortcut to the entrance: a lever door that opens from the far side, or a drop. It turns a long walk out into a reward, and is what makes Skyrim's dungeons feel designed.
+- **Height:** the story says where the dungeon descends and climbs. The usual shape is a descent for drama, then a climb out to the exit, which also brings the end near the entrance for the loop back.
+- **Themes and sections** (`archy.md`, Themes, Areas): each stretch of beats names its theme, which sets the hall, room and stub controls, the palette, and the lighting. A theme change can happen mid-hall (Volskygge's crypt-to-caves).
+
+**Each beat records** its kind (room, hall, spur, stub cluster), difficulty, theme, its intended rise or fall, and anything it must hold (a key, a lock, the focus, a preview window).
+
+**Check:** the graph is connected; every key comes before its lock on some walk from the entrance; the loop back reaches the entrance.
+
+## 2. Layout: claiming space on the grid
+
+The layout places the graph in 3D on a grid of units (u = 3 blocks), which matches the default hall width of 3. The grid records **claims**: boxes of units, each owned by a beat, with every claim journaled so it can be undone (`archy.md`, Overview). Asking "is there room for a 6×4×2u room here?" is a cheap lookup, so the layout can try many positions and orientations.
+
+Blocks are the truth for what is built; the grid is the truth only for who owns which space.
+
+For each beat, in order along the main path, each room's spurs right after the hall onward from it, then the loop back, then previews:
+
+1. **The room program** (see 3, Rooms) gives its minimum size. That includes its doors: a room the story gives more doors than its walls can hold grows before it is placed.
+2. **Flood from the doors, then fit the room where a hall can end** (Ken, 30 Nov 2026: "why won't a flood fill figure it out?"). Each room shape knows its door spots, edge cells with a way out and a purpose (entry, exit, other). The hall and its room are placed together: a flood (Dijkstra, `Layout.flood`) spreads from every free door spot of the room already placed (its exits for the main path, any for a spur) through unclaimed units, by the hall's own rules (turns and landings, stairs at the rise or fall the story wants, the theme's `reach`), and every unit it reaches, with the way it arrived, is a place the hall could end. Those ends are ranked by a random aim ahead and to the side, and in the second half of the main path by nearness to the entrance, so the loop back stays short. At each end in turn, the new room's entry spot is turned to face the way the hall arrived and the room fitted there, for up to `plans` room plans, until one fits: the first that does is taken. Nothing is guessed: a hall is placed only where the flood proved it can run, and a room only where the flood reached a door of it. The flood runs on typed arrays with a bucket queue; a crypt takes about 0.3 s to lay out.
+   - a preview needs its later room beside or below the earlier one (not yet).
+3. **Claim the room and its hall**, with a margin: the rock membrane, plus a **stub band**, a strip of wall deep enough for the stubs the program asks for. Stubs then never compete with halls for leftover rock. A hall never crosses itself (a stair opens two levels, so a hall that circled could land on its own stair).
+4. **The loop back**, last: one A* search from every free door spot of the climax to every free door spot of the entrance at once (it was twelve searches, pair by pair, each failing slowly: one seed spent four minutes on them; its budget is 40,000 nodes, where those that succeed take at most 16,000). If none can be routed once the layout has backed up as far as it may, the dungeon is still made, with no loop back (Ken, 30 Nov 2026: "let those exist so I can look at them and decide"): `layout.noLoopBack` says why, the layout's text, the map's summary and the game's console say NO LOOP BACK, and the way home is back the way one came. `tools/layout.js` counts them.
+5. **If no place can be found:**
+   1. drop the program's optional features from the lowest priority up, recompute the minimum, and search again;
+   2. then try the theme's smaller recipe;
+   3. then back up and place earlier beats elsewhere: one step the first time a beat fails, two the second, and so on, up to a limit in all.
+
+   If that still fails, it's a loud error naming the beat and the search box.
+
+**Check:** no two claims overlap; every door is reached by its hall; each preview has a line of sight.
+
+## 3. Rooms: shapes, sites and features
+
+Decided with Ken, 29 Nov 2026: rooms are built from plugins. A **shape** makes the base room and offers **sites**. **Features** take sites. A **ceiling** tops the room. Nothing guesses where it fits: the shape knows its own geometry, so it says where things can go.
+
+### The four kinds of plugin
+
+Each registers itself as vox's modules do (`RoomShapes.add('L', {...})`), and the theme lists which it allows, with weights.
+
+1. **Shapes** make the base room: rectangle, square, L, circle, donut, irregular cave, and more later. Given a size, a shape produces:
+   - **its cells:** which units are open, with each one's floor level;
+   - **door spots:** where on its edge a door can go;
+   - **its spine:** the centre line from its entry toward its focus, which symmetry is measured against and a vault or a floor pattern runs along. A rectangle's runs down its middle; an L has a segment per arm; a circle's is its centre point;
+   - **its sites** (below).
+2. **Features** take sites and change the room: columns, pilasters, dais, ledge, balcony, alcove, pool, stub. Each says:
+   - which site types it takes, and how many;
+   - what it needs (a balcony or a ledge needs walls at least 6 blocks high);
+   - its priority, and whether it takes a site's mirror too.
+
+   It changes the cells in layer 3, and its blocks in layer 4.
+3. **Ceilings** top the room (see Ceilings).
+4. **Hall shapes:** plain now; later river (no bank, one bank or two), canyon and bridge. They work like room shapes, with sites such as "bank" and "crossing". *Not yet:* until then, halls stay as layer 2 routes them.
+
+   **A river through a room** (Ken, 29 Nov 2026: dramatic, especially with waterfalls springing from above into it) is a feature that crosses the room rather than a site in it: a channel of cells from one wall to another that the walk can't enter, which the path crosses by a bridge or ford; a waterfall takes a high wall site above it. It fits once a feature can lay a strip of its own across the shape (as a ledge does along a wall) and the blocks layer has fluids. *Not yet.*
+
+### Sites
+
+A site is a spot a shape offers: a type, the cells it covers, the way it faces, and its relations to other sites.
+- **Types:** column, pilaster, dais, ledge, balcony, niche, alcove wall, pool, stub wall, wall run, door frame, and more as features need them.
+- **Niches and alcoves are two kinds** (Ken, 29 Nov 2026). A **niche** is a burial shelf a block deep in the wall, a block above the floor, as long as a cell's wall: a wall site, the `niches` feature. *Built:* the rectangle offers facing pairs on its side walls between the pilasters, and one in the far wall on the spine, behind the dais (`over:dais`); the L offers pairs along both arms, clear of the inner corner. A niche may stand over a ledge (`over:ledge`), never in the cell beside a door on its wall (`doorGap`), nor on a dais under a balcony. An **alcove** is a walk-in recess a unit deep (a statue, a chest, a pool): *not yet*.
+- **The rock round a room is its membrane.** Rooms keep a band of rock a unit (3 blocks) deep (2. Layout). A niche eats a block of it, leaving two, and the seal needs one, so niches fit anywhere on a wall but where a hall crosses the band to a door: hence `doorGap`. A hall's niches keep off walls its own turns run past. Carving throws if a niche would break through, or faces anything but open air: that is a placement bug, not something to drop quietly. An alcove, a unit deep, will need the band deeper where it stands, or a claim of its own in the layout.
+- **Examples by shape:**
+  - The rectangle offers a column grid set in from its walls, pilaster pairs on its long walls, a dais at the far end of its spine, ledges along its side walls and across its far end, and balconies a level up.
+  - The L offers its outer corner, ahead of the player, for a dais, and a ledge along each arm.
+  - The donut offers its inner ring wall.
+  - A room two levels tall offers balcony walls.
+- **Sites talk to each other through tags,** keywords on each site (decided with Ken, 29 Nov 2026), not arrays of grouped sites:
+  - **`mirror:<name>`:** the sites either side of the spine that stand together or not at all. A feature never takes half of one;
+  - **`twin:<name>`:** sites that may go together, each fine alone: a ledge on one wall, sometimes its twin across the room too;
+  - **`row:<name>`, `ring:<name>`:** spots in a line, or round a centre as under a dome;
+  - **describing tags:** `end` (the far end of the spine), `focus`, `side`, `corner`. Features choose by them; a dais prefers `focus`.
+
+  A site with no relation stands alone: a balcony across the end of a room. This is archy.md's Mirroring, made explicit.
+- **Faces:** a site can name what it faces. A dais faces the entry door along the spine; a balcony faces the room's centre; a wall site names its wall.
+- **Overlap needs no relation:** two sites that share cells exclude each other, through the cells themselves.
+
+Paint and lights read sites too, but they are not room plugins: they are passes over the finished blocks (4. Blocks, 5. Dressing).
+
+### The room program and its size
+
+Before a room is placed, its program is written from its beat (difficulty, theme, what it holds):
+- **a path recipe:** straight through, paperclip, longclip, bridge, trapdoor-pit (`archy.md`, RoomPathRecipes). It fixes only which walls the doors are on and the levels the room spans.
+- **a shape and a ceiling,** picked from the theme's weights;
+- **a height,** requested by the theme (below);
+- **defining features:** what the room is *about*, such as a pillared hall or a throne dais;
+- **optional features,** in priority order.
+
+**Sizing is a question to the shape.** The program asks, for example, "at what smallest size can you offer three mirror pairs of column sites, a dais site, and these doors?" The shape knows how it grows:
+- the rectangle lengthens its shorter side;
+- the L lengthens an arm;
+- the circle widens its radius.
+
+The answer, plus a slack roll from the theme, is the room's size. **This is the only point where a room's size is decided.**
+
+**Height comes from the theme, and from the ceiling.**
+- The theme asks for a wall height in blocks by difficulty or role (decided with Ken, 29 Nov 2026): the crypt's easy rooms have 6, its climax 8, its start room 4. One level is 3 blocks.
+- The ceiling adds its rise above the walls, which depends on the span it covers (see Ceilings). Wall height plus rise, rounded up to whole levels, is the room's height in the layout.
+- **Rooms keep their proportions:** a tall room on a narrow floor is a shaft, not a hall. Each shape gives a least floor for a height, and the room grows its floor to match before it is placed, as it does for its doors.
+
+### The path, then features
+
+Inside its box, a room is a 2.5D grid of cells, one per unit.
+1. **The shape lays out its cells** and its sites.
+2. **The path is routed through the shape's cells** from the entry door to the exit door, at the recipe's levels, with stairs where it changes level. So a paperclip works in an L or a cave as well as in a rectangle. Path cells are protected, and sites on them drop out.
+3. **Features take sites,** defining features first, then optional ones by priority. A feature that finds no site it can take is dropped, and the log says so.
+4. **A walk check runs after each feature:** the path still reaches the exit, rising at most one level per stair cell. A feature that breaks the path is undone and dropped.
+5. **Stubs and liners** take stub-wall sites in the room's band (layer 2), measured and fitted as the Wright's stubs are today (`Seed.fitsReach`).
+
+**Check:** the room's path walks from its entry door to its exit door on cells, and every feature it holds sits on a site it took.
+
+**Doors pull the player through.** A straight room's doors stand on its spine, in at one end and out at the other, so the path runs the room's length past what it holds. Where a dais stands at the far end, the way out is beside it, never on its cell. A door behind a dais would be fine in principle (Ken, 29 Nov 2026), but for now cells a defining feature needs take no door; it keeps the cases few.
+
+**Ledges lift the floor.** A ledge raises a strip of cells along a wall by a level, its near end a stair up; the walk treats those cells as raised floor, so the path can't step onto one sideways, only up its stair. Features after it see the lifted floor: a balcony can't hang over a ledge.
+
+**Odd shapes claim only their own cells.** An L or a donut claims the cells it uses, not its whole bounding box. The grid already allows that; only the layout's "does it fit" test changes.
+
+### Ceilings
+
+Each room has a ceiling, configured by the theme and the room's program. Ceilings are built at block level in layer 4, on top of the walls. Each says how much rise it needs for a given span.
+- **Flat:** at the top of the walls. It needs no rise.
+- **Beamed:** flat, with beams across it in another block. The beams line up with the column sites, when the room has them.
+- **Barrel vault (arched):** a half-cylinder running along the room's long axis. In blocks it is a stepped arc across the short span, rising about half the span: about 4 blocks over a 9-block room. Its offers:
+  - **rib sites:** one every few blocks, where an arch of another stone can cross;
+  - **a ridge line,** for hanging lights.
+- **Groin vault:** two barrels crossing, in square bays. It pairs with columns: each bay springs from four column sites, so it is offered only where the column grid exists.
+- **Dome:** over a square or round room, a hemisphere (or a squashed one, to save height), rising about half the span. In blocks it is round in plan and stepped in section. It offers:
+  - **a ring of sites at its base:** windows, lamps, statues;
+  - **a crown site:** an oculus, a light shaft, or a hanging chandelier.
+
+  Over a long room, it becomes a dome on the central square, with barrel ends.
+- **Corbelled:** each course of blocks steps in one block until the sides meet. It's easy in voxels and looks ancient, so it suits crypts.
+- **Rough (cave):** a noisy height field over the room, with no sites, as Ken said. Stalactites come from the post effects scatter.
+
+**Ceilings shape what's below them.** A balcony needs wall height under the springing of a vault, so it asks for that height. Light from a crown site or a ridge falls straight down the axis.
+
+### Recipes as turtle programs
+
+Path recipes are written in the turtle style of the Model Builder (`archy.md`, Flogue Model Builder), so rooms and models share one language. The paperclip:
+
+    forward 3+a, left, forward 1+b, left, up 1, forward 2, left, forward 2+b, exit
+
+A recipe reads the room's size, so the same paperclip fits a small room or a large one. Where a shape's cells can't hold the recipe's turns, the path is routed instead, through the shape's cells.
+
+## 4. Blocks
+
+Cells and hall routes become voxels:
+
+1. **Carve:** a cell's role picks its block pattern through brushes (`brushHall.js`, `brushSeed.js`, `dataSeedTile.js`), and the theme's palette picks the materials.
+2. **Seeds** for stubs, balconies and the focus (`archy.md`, Seeds), placed in their claimed space.
+3. **The rock seal** (`Membrane.vacPak`): every empty cell touching open space turns to rock.
+4. **Ceilings** (3. Rooms, Ceilings) over each room's walls.
+5. **Painting** (`archy.md`, Painting): a pass over the blocks that reads sites: lintels on door-frame sites, borders on wall-run sites; then moss and water stains.
+6. **Post effects** (`archy.md`, PostEffects): veins, scatter, ponds. They may cut into rock, but never into the path.
+
+**Check:** the block-level walk test (`js/walkTest.js`, `tools/walk.js`) walks the main path end to end, including the loop back, and finds no leak in the seal.
+
+**How it's built now** (`js/carve.js`, slice step 4). A unit is 3×3×3 blocks; a space at level z stands on the block at 3z−1, its feet at 3z.
+- **Rooms** open each cell from the room's floor up to its walls (the theme's height in blocks) plus the ceiling's profile over that block. Raised cells (a ledge, a paperclip's high half) are filled up a level; a stair cell climbs one block per block toward the cell it rises to.
+- **Halls** are 3 blocks wide and 3 high. A stair unit climbs one block per block, its ceiling climbing with it a block ahead of the steps, so it rises a block at a time with no edge hanging down; over the stair's bottom landing, the row of blocks next to the stair is a block higher (Ken, 30 Nov 2026: "the space above stairways needs to be hollowed out. not just above the stairway itself, but leading up to it"). Headroom is 5 blocks at the foot, 4 on the lower steps, 3 at the top.
+- **Every stair starts and ends on a landing** as wide as itself, a unit (3 blocks) across (Ken, 30 Nov 2026):
+  - A hall turns only on a level unit, never at a stair's top or bottom: "the moment it turns, there must be a landing equal in width to the stairs width". A flight may rise any number of levels while it runs straight ("a staircase is allowed to rise any amount while traveling straight"; `LayoutPlans.landings`, now off, would rest every level), but never up and then down again.
+  - A hall's first and last units are level, so no door opens onto a stair: "a hallway never intersects stairs from the left or right, it only connects to the landing".
+  - In rooms, a stair is come onto and left only at its ends (the walk's `canStep`), no feature that blocks or lifts the floor takes a stair's landing, and a ledge or mezzanine is offered only where its stair's foot is open floor. The mezzanine's stairs moved from the corners, where they climbed along the wall from nothing, to beside each gallery's near end, climbing onto it from the room; the gallery is floored whole where the stair lands. Mezzanines are taken about half as often as before (144 against 302 in 800 dungeons), since a stair now needs its cell and the one before it free.
+  - `Layout.check` and `Interiors.check` fail any stair without its landings.
+- **A hall never runs beside itself:** no unit it opens touches one it opened before, even at a corner or above or below, but for the two just before (`Layout.touches`). It used to be only that it never opened the same unit twice; a hall could double back alongside itself or pass just over its own stair, with no rock between.
+- **Ceilings:** each shape names its vault lines (`plan.vaults`: down a rectangle's length, down each arm of an L, crossing where they meet). A ceiling's profile says how high it stands at a distance off them: flat stays at the walls; a barrel is a segmental arc across the short span.
+- **Features as blocks:** a column stands floor to vault on a plinth under a capital; a pilaster rises against its wall to where the vault springs, under a capital; a dais is one block up over its cells; a balcony is a floor a level up, two blocks deep from its wall.
+- **The seal** turns every block touching open space (all 26 ways) to floor, wall or ceiling. Materials come from the theme's palette (`CarvePalettes`), mixed per block by position, so a seed always looks the same.
+- **Lights:** where each room decided, and along the halls (5. Dressing, Lights).
+- **The check** runs in Node too (`node tools/layout.js --blocks`, and `--test`), by the player's own rules (`js/walkTest.js`): nothing leaks; walking from the start reaches every main room, the loop back and home; and it reaches every place to stand, except the tops of balconies, which nothing climbs to yet. A balcony a ledge runs to is reached.
+- **Relief** (Ken, 30 Nov 2026: so the space can be felt). `tools/makeTextures.py` draws each texture with its height (mortar and joints low, bricks and cobbles proud, cracks deepest) and writes its normal map beside it (`<name>_n.png`); heights come from the drawing, never guessed from brightness, and the textures are all our own. Stone is rough (Ken, 30 Nov 2026: "a bit more rough"): each brick and cobble has lumps at three sizes, pits, a tilt of its own and chipped edges. The renderer keeps a normal atlas with each map where its colour is (`js/render.js`).
+- **Textures are 32×32 and compressed** (Ken, 30 Nov 2026). Shapes are laid out on a 16-step grid scaled by 2, so a block's `indent` (in 16ths) crops the same part; noise, bricks and cracks are drawn at the full 32. `tools/makeTextures.py` also packs every texture into two atlases, colour in BC3 (DXT5) and normals in BC5 (x and y; the shader rebuilds z), with `atlas.json` saying where each is; the game loads those three files at start (`Renderer.loadBlockAtlas`) and nothing while playing, and throws, naming it, if WebGL lacks either format. Each tile is whole 4×4 blocks, so nothing bleeds. BC, not ASTC: Termux has no ASTC encoder and BC's are short enough to write in the script; the phone's Adreno and desktops have both. Colour comes back at about 35 dB, normals 42 dB. Brightness is still the flood's (`js/voxelLight.js`); the relief only says which way the light comes from: `VoxelLight` keeps the list of glowing blocks, each chunk takes those that can reach it, and each face takes those it can see in a straight line, the nearest leading (`World.lightDirection`). The shader shades each pixel's normal against that direction, as a ratio to a flat face's, so a light grazing a wall shows its bricks most and one straight on least. A light carried by the player would be the one moving light, added later.
+- **The overview** (the game's menu, ☰ → Overview; Ken, 29 Nov 2026) shows the dungeon from above with every room and hall cut in half: a solid block goes if it touches open space at or above the space's cut, which is half a room's walls up, or two blocks up in a hall. Drag to move, pinch or the wheel to zoom, twist or ⟲ ⟳ to turn, ▲ ▼ to tilt. A space under another would be hidden by the upper one's floor, so Levels − hides the spaces above a level, whole, and + brings them back.
+
+## Themes, purposes and height (Ken, 30 Nov 2026)
+
+Ken: the dungeons lacked variety; "do it all", and with no seed, a theme at random (crypt, sewer, cistern, cave with chambers).
+- **Four themes,** each a plan in every layer under one name: `StoryPlans` (pacing, locks and keys, purposes), `LayoutPlans` (how halls wind: a sewer's run long and straight, a cave's wind), `RoomThemes` (shapes, ceilings, features, lighting), `DressThemes` (props, monsters, hall forms) and `CarvePalettes` (blocks). The crypt is stone and bone; the sewer grimy brick, slime, lanterns and foul water; the cistern pale stone and algae, columns, pools and green lamps; the cave rough rock, earth, ragged caverns under domes, glowing mushrooms and timber arches.
+- **Room purposes:** the story gives each room a job by its role (entry, a room's difficulty, the climax, a spur's end by what it holds): an ossuary, a library, a guardroom, a shrine, a rat nest, a smugglers' den, a pump room, a mushroom garden, a camp... A purpose can change the room's shapes and ceilings, want or drop features, light it more, and give it props against its free walls (one wall of a cell at most, so two never shut a corner block in) (bookshelves, weapon racks, beds, barrels, crates, sacks, urns, an altar, nests, a valve wheel, ore), its own monsters, a runner down its path, and its own floor and walls (`CarvePalettes.<theme>.purposes`: a library's planks, an ossuary's skull wall). Every purpose a story names must have an entry in each table, or the build throws.
+- **New room shapes:** octagon (with a dome), cross, T, a pillared gallery, and the cave's cavern (an oval with a ragged edge from the room's seed). Niche sites that would break round an inner corner are dropped with their mirror. A purpose weights only the shapes its role allows (a library at a spur's end stays small). An octagon is at least 5×5, and it and the cross take half the slack. Octagons are in every crypt room again since the layout floods for a place (2. Layout): with the old guesser they made one long crypt in twenty fail.
+- **Height drama:** a mezzanine (a gallery a level up along a great hall's long walls, each side reached by a stair beside its near end, climbing onto it from the room, the other side its twin); a chasm (the room's inner cells sunk: two blocks, or five or eight where the rock below is no one's, kept off the path, the doors and the dais's front; its sides and rim are climbing stone, so one who falls in climbs out: The player: climbing, below); a pool (water a block deep, two in its middle); and the overlook recipe (one enters on a terrace a level up over the room and goes down a stair).
+- **Hall forms** (`Dressing.formHall`): on straight level runs, an arch every few units; a raised ceiling; a unit widened a block to one side; a colonnade (widened both sides behind a row of columns); a pit crossed by a plank bridge, with rubble at each end to climb out by; and in the sewer and cistern a channel of water down the middle. Each changes the rock beside it only where that rock is no one's, and a raised ceiling or a pit keeps two units clear so nothing dug from another space meets it. Landing units next to a stair keep their plain form.
+- **The checks learned them:** the rooms' walk now also finds floor stranded (a cell the walk from the way in never reaches), and a sunk feature that strands floor gives up the cells beside it and tries again; the blocks' walk checks that one can walk back from every place one can walk to, a chasm's floor too, by climbing. `tools/layout.js --test` breaks each on purpose.
+
+## 5. Dressing
+
+- **Lights** by `archy.md`, Lighting, placed on sites (entry, focus, exit, a dome's crown, a vault's ridge): dim at a room's entry, bright at its focus, brighter in the hall to take out, some at treasure, at each exit and at the bottom of stairs. Spurs are dimmer than the main path. The renderer's flood-fill colour light (`js/voxelLight.js`) does the rest.
+
+  *Built, 29 Nov 2026:*
+  - **The theme sets the mood** (Ken asked whether it talks about bright and gloomy): `RoomThemes.<theme>.lighting.mood` is gloomy, dim or bright, the strength of its ordinary lights; `hallEvery` says how often a hall is lit, by its role. The crypt is gloomy.
+  - **Four strengths** (`Light` in `js/room.js`): faint, a candle on the floor; dim, a sconce on the wall; lit, a torch on the wall; blaze, a brazier on the floor with its flame above it. Hung lights are a block above the floor.
+  - **Rooms decide their lights** (`Interiors.light`, kept in `room.inside.lights`): none by the way in; at the mood's strength in corners where two walls meet and no door opens; a step stronger either side of the door one leaves by (on along the main path, or from the climax the loop back), at the mood's strength beside other doors; braziers at the front corners of the dais, or, in a room with none, a step stronger in its far corners. A spur's end is a step dimmer. A light with no place (no wall of the room beside a door) is listed, not dropped silently.
+  - **Halls** (`Dressing.dressHall`, js/dress.js): every `hallEvery` units, on alternate walls, never on a stair or at the ends or on the open side of a turn; a step stronger at the start of the way on; one at the foot of each stair; spurs a step dimmer.
+  - `map.html` shows rooms' lights as dots, bigger for stronger; a light at treasure comes with the loot (below).
+- **Decor, traps, spawners, monsters and loot,** by each beat's difficulty and the theme.
+
+  *Built, 29 Nov 2026:* `js/dress.js` (`Dressing`, `DressThemes`), after the rooms and before the blocks; Carving requires it. By the theme's tables, by a room's difficulty or role:
+  - **Loot as blocks:** a chest for each treasure, a plinth for each key (the key itself a marker); on the dais if the room has one, else against the wall farthest from the way in, with a light beside it.
+  - **Niches:** what lies in each, the room's (its feature, above) and the halls' (chosen here, as halls have no shapes yet): bones, or a shrouded sleeper who wakes (a spawner, by difficulty).
+  - **Monsters and traps as markers** (nothing in the game acts yet): monsters on the floor by difficulty, the boss on the climax's dais, a trap on a main hall by the difficulty of the room it leads to. `map.html` and the Overview show them.
+- **Dilapidated** (Ken, 29 Nov 2026), `StoryPlans.<plan>.dilapidated`, `?dilapidated=1` in `index.html` and `map.html`, `--dilapidated` in `tools/layout.js`: lights gone out (a bare charred stick, a cold brazier; fewer of those with a purpose), more cracked and mossy walls, cracked floors and gravel, niches broken open with rubble in them, and rubble along the walls. Every texture has relief (4. Blocks, Relief), so the cracks and the broken floor feel uneven.
+
+## The player: climbing (Ken, 30 Nov 2026)
+
+Climbing stone (`BlockData.CLIMBING_STONE`, `climbable`) is rock one can climb: rough, brown, broken into ledges. The carving makes a chasm's sides and rim of it (`Carving.climbWalls`). About one side block in six below the rim is climbing moss instead (`CLIMBING_MOSS`): the same rock with tufts of whitish green moss that glow, lighting a few blocks round (light 7, 10, 7), so a chasm isn't black. Its texture's alpha says what glows (`glowMask`: 255 lit as usual, 128 fully bright), and the block shader shows that part at full brightness (`js/render.js`). Ken's rules, in `js/body.js` (`updateClimb`):
+- **On the wall** the body hangs, out of gravity's reach. W climbs the way one looks, up or down, and s the other way, whichever way one faces the wall. A gaze within 20° of level keeps the way it last climbed, so a wobble at the horizon doesn't turn it. Moving only along the wall (a, d) moves along it and climbs neither way.
+- **Speed** is half the move speed (Ken: "climb speed is half of move speed"): 2.15 blocks a second walking, 3 sprinting, 0.65 crouched or crawling; along the wall the same.
+- **A jump** goes along the wall, the way w would climb, and straight up with no key held, half as far as a jump carries one along the ground (1.4 blocks; 1.9 sprinting), at 6 blocks a second, so it can pass a block of wall one can't climb.
+- **Nothing takes the body off the wall** but two things: climbing down onto a floor, and climbing up over the wall's top onto a floor with room to stand. Low room crouches the body, or, a block high, crawls it, on the wall, over the top, or onto the floor below.
+- **Where it holds** is the middle of the body's bottom block (its centre across, half a block above its feet). A move or jump that would take that point off climbable rock goes to the edge and no farther; climbing up still works with only the feet's block against the wall's top.
+- **Taking hold from the ground** needs facing the wall within 45°, looking up, and pushing into it (Ken: accidental climbing kept to a minimum). **In the air**, wanting to move toward a climbable wall within half a block of it takes hold at once, whichever way one faces: the keys' way counts, not the body's motion (Ken: "if I walk off an edge with W and immediately change to S, I grab the wall"). The body then closes on the wall at 3 blocks a second. Walking off an edge is otherwise a fall. (Looking level, s held on past the grab climbs back out, since s climbs against the gaze.)
+- **In a corner** the body keeps its face until pushed along the wall into the other, then turns onto it.
+- **The reticle** (a small cross mid view, `index.html` and `style/main.css`) shows, while climbing, a caret over it when w climbs up and under it when w climbs down.
+- **The walk check** climbs too (`Carving.steps`, `WalkTest.neighbours`): up a block while the rock beside goes on, and over its top onto a place to stand. `node tools/climb.js` tests the body's rules in Node in a moment (26 cases); `node tools/walk.js <seed> --plan cave --chasm` walks into a chasm in Ocular and climbs out.
+- **Over the top**, as Minecraft does it (Ken, 30 Nov 2026): no snap. The body rises till its feet are level with the top, and whatever that leaves of each step's climb (or jump) carries it on toward the wall at the same speed. It stands, off the wall, as soon as any of its footprint (a 0.6-block square, as on any edge) is over the floor there; walking takes over from that point.
+- **Not yet:** a way to let go of the wall mid climb.
+
+## Not yet
+
+These are all in `archy.md` and all good, but they wait until the basic loop works:
+- frame types other than Linear (road, river, aqueduct, canyon);
+- monsters, traps and props that do anything; and jumping gaps in the walk check (one to three blocks of air; `../flogue`'s pathfinding already jumps), for gaps a level floor crosses (a chasm is climbed instead, above);
+- puzzles;
+- conjoined rooms and vestibules;
+- worker threads;
+- the Model Builder itself, beyond sharing its turtle language.
+
+## The first vertical slice
+
+Each step stands alone and is checked before the next.
+
+1. **Story:** a graph of five rooms, with one spur, one key and its lock, and the loop back. Printed as text, and checked. *Done, 29 Nov 2026:* `js/story.js` (the `Story` class, and `StoryPlans` for each kind of dungeon); `node tools/story.js [seed ...]` prints stories, and `--test` checks 2,000 of them and breaks five on purpose to show the check catches each. `tools/voxload.js` loads vox's modules into Node for such tools.
+2. **Layout:** the grid with claims and the journal; rooms placed and halls routed. Shown on a top-down map page. *Done, 29 Nov 2026:* `js/layout.js` (`Layout`, `LayoutPlans`); `node tools/layout.js [seed ...]` prints layouts, and `--test` lays out 400 in four shapes of dungeon and breaks five on purpose; `map.html?seed=N` draws one from above. Room sizes come from a table in `LayoutPlans` until step 3's room programs replace it. Rooms keep one unit of band round them, so any two spaces have at least 3 blocks of rock between them.
+3. **Rooms:** the plugin framework (shapes, sites with their tags, features, the walk check after each); two shapes (rectangle, L); features (columns, pilasters, dais, ledge, balcony); the theme's heights, with rooms growing to match; two recipes (straight through, paperclip). Shown per room as its cell grid with its sites. Ceilings come in step 4, as blocks. *Done, 29 Nov 2026:* `js/room.js` (`RoomThemes`, `RoomShapes`, `RoomFeatures`, `Ceilings`, `planRoom`, which the layout calls to plan each room before placing it, and `Interiors`, which furnishes the placed rooms and checks them); the layout places rooms by their cells, turned to fit. `node tools/layout.js [seed ...] --rooms` prints each room's grid; `--test` builds 400 dungeons in four shapes and breaks eight on purpose (five layout, three interior); `map.html` draws each room's cells, raised floor, stairs, path, spine and features.
+4. **Blocks:** one theme, flat and barrel-vault ceilings, the rock seal, lights; then the walk test end to end, including the shortcut home. *Done, 29 Nov 2026:* `js/carve.js` (`Carving`, `CarvePalettes`), checked in Node by the player's rules; the game (`index.html`) builds the layers' dungeon by default (`?maker=wright` for the Wright), with an Overview in its menu (`js/overview.js`). `tools/walk.js` walks it in Ocular with the body's physics, down the main path to the climax and home by the loop back. `tools/layout.js --test` is a spot test of 10 seeds per shape; `--test 100` before calling a step done (Ken, 29 Nov 2026). *Faster, 30 Nov 2026:* the test builds its seeds on every core (`--test 100`: 8 minutes to 2); the flood asks which units a hall may open once per flood from the claims nearby, not of the grid per step; footprints key by number; a redone step keeps its floods (they save little: 599 floods against 674). Speeding it found an old bug: undoing a room before its hall left the room's band units under the hall claimed forever (`UnitGrid.release` now takes an owner's unit out from under another's claim), and the check now fails on claims left by anything not placed.
+
+Everything after that grows on this skeleton without changing it: stubs and balconies, previews, more recipes and features, themes and sections, fluids, post effects.

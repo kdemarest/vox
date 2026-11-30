@@ -1,0 +1,1127 @@
+Module.add('carve',function() {
+
+	// Blocks: the fourth layer of the dungeon generator (design.md, 4. Blocks). It turns the
+	// furnished rooms (js/room.js, Interiors) and the routed halls (js/layout.js) into blocks:
+	//   1. open each room's cells, from its floor up to its walls and its ceiling's profile, raising
+	//      ledges, a paperclip's high half and their stairs; open each hall, with its stairs;
+	//   2. features as blocks: columns, pilasters, dais, balconies;
+	//   3. the rock seal: every block touching open space becomes floor, wall or ceiling;
+	//   4. lights: where each room decided (js/room.js, Interiors.light), and along the halls by the
+	//      theme's lighting, stronger at the start of the way on and at the foot of stairs;
+	//   5. the check: nothing leaks, and walking (the player's own rules, as js/walkTest.js) reaches
+	//      every room and hall and every place one can stand, but for the tops of balconies.
+	// It writes materials (Mat), not block types, so it runs in Node (tools/layout.js --blocks); the
+	// theme's palette names the block for each, and toWorld() writes them into the game's World.
+	//
+	// Coordinates are world blocks: a unit (x,y,z) of the layout is blocks x*3..x*3+2 and so on; a
+	// space at level z stands on the block at z*3-1, its feet at z*3.
+
+	let U = 3;
+
+	let Mat = { VOID: 0, OPEN: 1, FLOOR: 2, WALL: 3, CEILING: 4, STEP: 5, COLUMN: 6, CAPITAL: 7, DAIS: 8, BALCONY: 9, CANDLE: 10, SCONCE: 11, TORCH: 12, BRAZIER: 13, FLAME: 14,
+		// a light gone out: a torch's stick, a brazier with no fire
+		SPENT: 15, COLD: 16,
+		// dressing (js/dress.js): loot, burial niches' remains, rubble
+		CHEST: 17, PLINTH: 18, BONES: 19, SHROUD: 20, RUBBLE: 21, SKULL: 22,
+		// water (a pool, a hall's channel), a hall's arches and its pit's bridge, a shrine's runner
+		WATER: 23, ARCH: 24, BRIDGE: 25, RUNNER: 26,
+		// props against the walls, by a room's purpose (js/dress.js, Props: the same names)
+		BOOKSHELF: 27, RACK: 28, BED: 29, TABLE: 30, BARREL: 31, CRATE: 32, SACK: 33, URN: 34, ALTAR: 35,
+		BONEPILE: 36, NEST: 37, WHEEL: 38, MUSHROOM: 39, STALAGMITE: 40, ORE: 41,
+		// rough rock one can climb (js/body.js, climbing): a chasm's sides and its rim; and the same
+		// with glowing moss on it, every few blocks of a chasm's sides, to see the climb by
+		CLIMB: 42, CLIMB_GLOW: 43 };
+	let MatName = Object.keys(Mat);
+	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
+	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
+	// body does (js/body.js: a fluid is no wall).
+	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER;
+	// Each light strength (js/room.js, Light) as a material, and whether it hangs on the wall a
+	// block above the floor or stands on the floor.
+	let LightMat = [ null,
+		{ mat: Mat.CANDLE,  hangs: false },	// faint
+		{ mat: Mat.SCONCE,  hangs: true },	// dim
+		{ mat: Mat.TORCH,   hangs: true },	// lit
+		{ mat: Mat.BRAZIER, hangs: false },	// blaze
+	];
+
+	// Each theme's blocks (js/dataBlocks.js) for each material: one name, or { name: weight } for a
+	// mix, picked per block by its position, so the same seed always looks the same.
+	// dilapidated: a dilapidated dungeon's materials over these (StoryPlans.dilapidated, js/story.js).
+	// purposes: a room's materials over those, by its purpose (js/story.js, StoryPlans purposes):
+	// a library's plank floor, an ossuary's walls of skulls. Every purpose its story names is here,
+	// {} for none.
+	// What most themes share: lights, loot, the dead, and the props.
+	let Common = {
+		CLIMB:		'CLIMBING_STONE',
+		CLIMB_GLOW:	'CLIMBING_MOSS',
+		CANDLE:		'CANDLE',
+		SCONCE:		'SCONCE',
+		TORCH:		'TORCH',
+		BRAZIER:	'BRAZIER',
+		FLAME:		'FLAME',
+		SPENT:		'SPENT_TORCH',
+		COLD:		'COLD_BRAZIER',
+		CHEST:		'CHEST',
+		PLINTH:		'PLINTH',
+		BONES:		'BONES',
+		SHROUD:		'SHROUD',
+		RUBBLE:		'RUBBLE',
+		SKULL:		'BONES_SKULL',
+		WATER:		'WATER',
+		BRIDGE:		'BRIDGE',
+		RUNNER:		'RUNNER',
+		BOOKSHELF:	'BOOKCASE',
+		RACK:		'WEAPON_RACK',
+		BED:		'COT',
+		TABLE:		'TABLE',
+		BARREL:		'BARREL',
+		CRATE:		'CRATE',
+		SACK:		'SACKS',
+		URN:		'URN',
+		ALTAR:		'ALTAR',
+		BONEPILE:	'BONE_PILE',
+		NEST:		'NEST',
+		WHEEL:		'WHEEL',
+		MUSHROOM:	'MUSHROOMS',
+		STALAGMITE:	'STALAGMITE',
+		ORE:		{ IRON: 60, GOLD: 40 },
+	};
+	let CarvePalettes = {
+		crypt: Object.assign( {}, Common, {
+			FLOOR:		'COBBLESTONE',
+			WALL:		{ STONE_BRICKS: 80, MOSSY_STONE_BRICKS: 12, CRACKED_STONE_BRICKS: 8 },
+			CEILING:	{ STONE_BRICKS: 85, CRACKED_STONE_BRICKS: 15 },
+			STEP:		'COBBLESTONE',
+			COLUMN:		'COLUMN',
+			CAPITAL:	'STONE',
+			DAIS:		'STONE',
+			BALCONY:	'PLANK',
+			ARCH:		'STONE_BRICKS',
+			dilapidated: {
+				FLOOR:		{ COBBLESTONE: 40, CRACKED_COBBLESTONE: 35, GRAVEL: 25 },
+				WALL:		{ STONE_BRICKS: 45, CRACKED_STONE_BRICKS: 35, MOSSY_STONE_BRICKS: 20 },
+				CEILING:	{ STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 45 },
+				STEP:		{ COBBLESTONE: 70, GRAVEL: 30 },
+			},
+			purposes: {
+				vestibule:	{},
+				ossuary:	{ WALL: { SKULL_WALL: 35, STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 10 } },
+				guardroom:	{},
+				library:	{ FLOOR: 'PLANK', STEP: 'PLANK' },
+				barracks:	{ FLOOR: 'PLANK', STEP: 'PLANK' },
+				shrine:		{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
+				treasury:	{ FLOOR: 'POLISHED_STONE' },
+				tomb:		{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
+			},
+		} ),
+		// Wet brick, slime, lanterns, foul water.
+		sewer: Object.assign( {}, Common, {
+			FLOOR:		{ GRIMY_BRICKS: 70, COBBLESTONE: 30 },
+			WALL:		{ GRIMY_BRICKS: 70, SLIMY_BRICKS: 22, BRICK: 8 },
+			CEILING:	{ GRIMY_BRICKS: 85, SLIMY_BRICKS: 15 },
+			STEP:		'GRIMY_BRICKS',
+			COLUMN:		'BRICK_COLUMN',
+			CAPITAL:	'GRIMY_BRICKS',
+			DAIS:		'GRIMY_BRICKS',
+			BALCONY:	'PLANK',
+			ARCH:		'BRICK',
+			SCONCE:		'LANTERN',
+			TORCH:		'LANTERN',
+			WATER:		'SEWER_WATER',
+			RUNNER:		'PLANK',
+			dilapidated: {
+				FLOOR:		{ GRIMY_BRICKS: 45, GRAVEL: 30, CRACKED_COBBLESTONE: 25 },
+				WALL:		{ GRIMY_BRICKS: 45, SLIMY_BRICKS: 40, CRACKED_STONE_BRICKS: 15 },
+				CEILING:	{ GRIMY_BRICKS: 60, SLIMY_BRICKS: 40 },
+			},
+			purposes: {
+				outfall:			{},
+				junction:			{},
+				sluice:				{},
+				'rat nest':			{ FLOOR: { GRIMY_BRICKS: 50, DIRT: 50 } },
+				'smugglers\' den':	{ FLOOR: 'PLANK', STEP: 'PLANK' },
+				storeroom:			{ FLOOR: 'PLANK', STEP: 'PLANK' },
+				lair:				{ FLOOR: { GRIMY_BRICKS: 40, DIRT: 30, GRAVEL: 30 } },
+			},
+		} ),
+		// Pale dressed stone, green with algae near the water; green lamps.
+		cistern: Object.assign( {}, Common, {
+			FLOOR:		{ CISTERN_STONE: 70, ALGAE_STONE: 30 },
+			WALL:		{ CISTERN_STONE: 75, ALGAE_STONE: 25 },
+			CEILING:	{ CISTERN_STONE: 85, ALGAE_STONE: 15 },
+			STEP:		'CISTERN_STONE',
+			COLUMN:		'CISTERN_COLUMN',
+			CAPITAL:	'CISTERN_STONE',
+			DAIS:		'CISTERN_STONE',
+			BALCONY:	'CISTERN_STONE',
+			ARCH:		'CISTERN_STONE',
+			CANDLE:		'GREEN_CANDLE',
+			SCONCE:		'GREEN_LAMP',
+			TORCH:		'GREEN_LAMP',
+			WATER:		'CISTERN_WATER',
+			dilapidated: {
+				FLOOR:		{ CISTERN_STONE: 45, ALGAE_STONE: 40, CRACKED_COBBLESTONE: 15 },
+				WALL:		{ CISTERN_STONE: 50, ALGAE_STONE: 50 },
+				CEILING:	{ CISTERN_STONE: 60, ALGAE_STONE: 40 },
+			},
+			purposes: {
+				gatehouse:		{},
+				reservoir:		{},
+				'pump room':	{ FLOOR: 'PLANK', STEP: 'PLANK' },
+				'filter beds':	{ FLOOR: { SAND: 50, GRAVEL: 50 } },
+				shrine:			{ FLOOR: 'POLISHED_STONE', DAIS: 'POLISHED_STONE' },
+				storeroom:		{},
+				'drowned hall':	{ FLOOR: { ALGAE_STONE: 70, CISTERN_STONE: 30 } },
+			},
+		} ),
+		// Rough rock, earth and gravel; timber props for arches; glowing mushrooms for candles.
+		cave: Object.assign( {}, Common, {
+			FLOOR:		{ STONE: 35, DIRT: 25, GRAVEL: 25, ROUGH_STONE: 15 },
+			WALL:		{ ROUGH_STONE: 60, STONE: 25, DIRT: 10, GRAVEL: 5 },
+			CEILING:	{ ROUGH_STONE: 70, STONE: 30 },
+			STEP:		{ STONE: 60, ROUGH_STONE: 40 },
+			COLUMN:		'STALAGMITE',
+			CAPITAL:	'ROUGH_STONE',
+			DAIS:		'ROUGH_STONE',
+			BALCONY:	'PLANK',
+			ARCH:		'OAK_LOG',
+			CANDLE:		'GLOWSHROOM',
+			RUNNER:		'DIRT',
+			dilapidated: {
+				FLOOR:		{ STONE: 25, DIRT: 25, GRAVEL: 40, ROUGH_STONE: 10 },
+			},
+			purposes: {
+				mouth:				{ FLOOR: { DIRT: 50, GRAVEL: 30, STONE: 20 } },
+				grotto:				{ WALL: { ROUGH_STONE: 50, MOSSY_ROCK: 35, STONE: 15 } },
+				'mushroom garden':	{ FLOOR: { DIRT: 70, MOSSY_ROCK: 30 }, WALL: { ROUGH_STONE: 60, MOSSY_ROCK: 40 } },
+				'bat roost':		{ FLOOR: { GRAVEL: 50, DIRT: 50 } },
+				camp:				{ FLOOR: { DIRT: 80, GRAVEL: 20 } },
+				'ore vein':			{ WALL: { ROUGH_STONE: 70, IRON: 20, GOLD: 10 } },
+				chasm:				{},
+				den:				{ FLOOR: { DIRT: 60, GRAVEL: 40 } },
+			},
+		} ),
+	};
+
+	let Compass = [ { x: 0, y: 1 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 } ];
+	// A local offset turned r quarter turns clockwise, as the layout turns rooms (js/layout.js).
+	let turn = (x,y,r) => r==0 ? [x,y] : r==1 ? [y,-x] : r==2 ? [-x,-y] : [-y,x];
+	let ck = (x,y) => x+','+y;
+	let bk = (x,y,z) => x+','+y+','+z;
+	// How far along a stair (0, 1, 2) a block at (i,j) in its unit is, climbing toward dir.
+	let along = (i,j,dir) => dir==0 ? j : dir==1 ? i : dir==2 ? 2-j : 2-i;
+	// A position's hash, 0..99, for picking among a palette's mix.
+	let hash100 = (x,y,z) => {
+		let h = Math.imul( x, 73856093 ) ^ Math.imul( y, 19349663 ) ^ Math.imul( z, 83492791 );
+		h = Math.imul( h ^ (h >>> 13), 0x5bd1e995 );
+		return ((h ^ (h >>> 15)) >>> 0) % 100;
+	};
+	// Distance from (u,v) to the segment (x0,y0)-(x1,y1).
+	let toSegment = (u,v,x0,y0,x1,y1) => {
+		let dx = x1-x0, dy = y1-y0;
+		let len2 = dx*dx + dy*dy;
+		let t = len2 ? Math.max( 0, Math.min( 1, ((u-x0)*dx + (v-y0)*dy) / len2 ) ) : 0;
+		let px = x0 + t*dx - u, py = y0 + t*dy - v;
+		return Math.sqrt( px*px + py*py );
+	};
+
+	class BlockGrid {
+		constructor(x0,y0,z0,sx,sy,sz) {
+			Object.assign( this, { x0: x0, y0: y0, z0: z0, sx: sx, sy: sy, sz: sz } );
+			this.mat = new Uint8Array( sx*sy*sz );
+			// For open blocks: the height from which the overview cuts their space away.
+			this.cut = new Int16Array( sx*sy*sz );
+			// For open blocks: the level of their space (a room's floor, a hall unit's, a stair's
+			// lower), so the overview can hide the spaces above a level.
+			this.level = new Int8Array( sx*sy*sz );
+			// Each block's style: which of the carving's palettes it takes its blocks from (0, the
+			// theme's; others a room purpose's, Carving.styles). The seal gives a block the style of
+			// the open space it closes.
+			this.style = new Uint8Array( sx*sy*sz );
+		}
+		has(x,y,z) {
+			return x>=this.x0 && y>=this.y0 && z>=this.z0 && x<this.x0+this.sx && y<this.y0+this.sy && z<this.z0+this.sz;
+		}
+		index(x,y,z) {
+			return ((x-this.x0)*this.sy + (y-this.y0))*this.sz + (z-this.z0);
+		}
+		// Outside the grid is void: nothing is built there.
+		get(x,y,z) {
+			return this.has(x,y,z) ? this.mat[this.index(x,y,z)] : Mat.VOID;
+		}
+		set(x,y,z,m) {
+			if( !this.has(x,y,z) ) {
+				throw new Error( 'BlockGrid: ('+bk(x,y,z)+') is outside the grid, '+this.x0+'..'+(this.x0+this.sx-1)+', '+this.y0+'..'+(this.y0+this.sy-1)+', '+this.z0+'..'+(this.z0+this.sz-1) );
+			}
+			this.mat[this.index(x,y,z)] = m;
+		}
+		// Each block's position from its index, for walking the whole grid.
+		forEach(fn) {
+			let i = 0;
+			for( let x=this.x0 ; x<this.x0+this.sx ; ++x ) for( let y=this.y0 ; y<this.y0+this.sy ; ++y ) for( let z=this.z0 ; z<this.z0+this.sz ; ++z ) {
+				fn( x, y, z, this.mat[i], i );
+				++i;
+			}
+		}
+	}
+
+	class Carving {
+		constructor(interiors) {
+			if( !interiors || !interiors.checked ) {
+				throw new Error( 'Carving: needs built, checked Interiors (js/room.js)' );
+			}
+			if( !interiors.dressed ) throw new Error( 'Carving: the Interiors are not dressed: run new Dressing( interiors ).build() first (js/dress.js)' );
+			this.dressing = interiors.dressed;
+			this.interiors = interiors;
+			this.layout = interiors.layout;
+			this.story = this.layout.story;
+			let themeName = this.layout.plan_.rooms;
+			this.palette = CarvePalettes[themeName];
+			if( !this.palette ) {
+				throw new Error( 'Carving: no palette for theme '+themeName+' in CarvePalettes (js/carve.js)' );
+			}
+			if( this.story.plan.dilapidated ) {
+				if( !this.palette.dilapidated ) throw new Error( 'CarvePalettes.'+themeName+' has no dilapidated materials (js/carve.js)' );
+				this.palette = Object.assign( {}, this.palette, this.palette.dilapidated );
+			}
+			this.lighting = this.layout.theme.lighting;
+			if( !this.lighting ) throw new Error( 'Carving: RoomThemes.'+themeName+' has no lighting (js/room.js)' );
+			this.base = LightMoods[this.lighting.mood];
+			if( !this.base ) throw new Error( 'Carving: RoomThemes.'+themeName+'.lighting.mood is '+this.lighting.mood+', not one of '+Object.keys(LightMoods).join(', ') );
+			// A palette per room purpose, over the theme's (style 0).
+			if( !this.palette.purposes ) throw new Error( 'CarvePalettes.'+themeName+' has no purposes (js/carve.js)' );
+			this.styles = [ this.palette ];
+			this.styleOf = {};
+			for( let role in this.story.plan.purposes ) for( let p in this.story.plan.purposes[role] ) {
+				if( this.styleOf[p] !== undefined ) continue;
+				let over = this.palette.purposes[p];
+				if( !over ) throw new Error( 'CarvePalettes.'+themeName+'.purposes has no '+p+', which StoryPlans.'+this.story.plan.name+'.purposes.'+role+' names ({} for none) (js/carve.js)' );
+				this.styleOf[p] = this.styles.push( Object.assign( {}, this.palette, over ) ) - 1;
+			}
+			for( let m of MatName ) {
+				if( m != 'VOID' && m != 'OPEN' && !this.palette[m] ) throw new Error( 'CarvePalettes.'+themeName+' names no block for '+m+' (js/carve.js)' );
+			}
+		}
+
+		build() {
+			let t0 = Date.now();
+			let b = this.layout.bounds;
+			// The layout's open units, and a unit of rock round them on every side.
+			this.grid = new BlockGrid( (b.x0-1)*U, (b.y0-1)*U, (b.z0-1)*U, (b.w+2)*U, (b.d+2)*U, (b.h+2)*U );
+			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
+			this.unreachable = {};	// block key → why: places one can stand but isn't meant to reach
+			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
+			this.roomStyle = {};	// room id → its style (this.styles), by its purpose
+			this.lights = [0,0,0,0,0];	// how many of each strength
+			this.lightsOut = 0;
+			this.unlit = [];			// lights with no place, and why
+			for( let id in this.layout.rooms ) this.carveRoom( this.layout.rooms[id] );
+			for( let id in this.layout.halls ) this.carveHall( this.layout.halls[id] );
+			for( let id in this.layout.rooms ) this.carveFeatures( this.layout.rooms[id] );
+			this.niches = [];		// { blocks: [[x,y,z]...], niche }: the niches cut
+			for( let id in this.layout.rooms ) this.carveRoomNiches( this.layout.rooms[id] );
+			for( let id in this.layout.halls ) this.carveHallNiches( this.layout.halls[id] );
+			this.seal();
+			this.climbWalls();
+			this.fillNiches();
+			for( let id in this.layout.rooms ) this.lightRoom( this.layout.rooms[id] );
+			for( let id in this.layout.halls ) this.lightHall( this.layout.halls[id] );
+			for( let id in this.layout.rooms ) this.dressRoom( this.layout.rooms[id] );
+			this.findSpawn();
+			this.check();
+			this.ms = Date.now() - t0;
+			return this;
+		}
+
+		// A room's local block (in its own frame, blocks from its corner cell's corner) in the world.
+		blockOf(room,lbx,lby) {
+			let cx = Math.floor(lbx/U), cy = Math.floor(lby/U);
+			let [wx,wy] = room.toWorld(cx,cy);
+			let [ox,oy] = turn( lbx - cx*U - 1, lby - cy*U - 1, room.rot );
+			return [ wx*U + 1 + ox, wy*U + 1 + oy ];
+		}
+
+		open(x,y,z,cut,level) {
+			if( this.grid.get(x,y,z) != Mat.VOID ) {
+				throw new Error( 'Carving: ('+bk(x,y,z)+') is opened twice, or opened where something was built' );
+			}
+			this.grid.set(x,y,z,Mat.OPEN);
+			this.grid.cut[this.grid.index(x,y,z)] = cut;
+			this.grid.level[this.grid.index(x,y,z)] = level;
+		}
+
+		// How high the ceiling stands over a room's local block column, above its walls.
+		vaultOver(plan,lbx,lby) {
+			let ceiling = Ceilings[plan.program.ceiling];
+			let u = (lbx+0.5)/U - 0.5, v = (lby+0.5)/U - 0.5;
+			let up = 0;
+			for( let [x0,y0,x1,y1,half] of plan.vaults ) {
+				up = Math.max( up, ceiling.profile( toSegment(u,v,x0,y0,x1,y1)*U, half*U, plan.rise ) );
+			}
+			return up;
+		}
+
+		carveRoom(room) {
+			let plan = room.plan, inside = room.inside;
+			let F0 = room.z0*U, wall = plan.program.wall;
+			// The overview cuts a room through the middle of its walls.
+			let cut = F0 + Math.max( 2, Math.ceil(wall/2) );
+			let columns = this.columns[room.id] = {};
+			let style = this.styleOf[plan.program.purpose];
+			if( style === undefined ) throw new Error( 'Carving '+room.id+': its purpose '+plan.program.purpose+' has no palette (CarvePalettes, js/carve.js)' );
+			this.roomStyle[room.id] = style;
+			for( let c of plan.cells ) {
+				let cell = inside.at[ck(c.x,c.y)];
+				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+					let lbx = c.x*U+i, lby = c.y*U+j;
+					let [x,y] = this.blockOf(room,lbx,lby);
+					let stair = cell.stairUp !== undefined;
+					let feet = F0 + U*cell.floor + (stair ? along(i,j,cell.stairUp)+1 : 0);
+					let top = F0 + wall - 1 + this.vaultOver(plan,lbx,lby);
+					for( let z=F0 ; z<feet ; ++z ) this.grid.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
+					for( let z=feet ; z<=top ; ++z ) this.open( x, y, z, cut, room.z0 );
+					for( let z=F0 ; z<=top ; ++z ) this.grid.style[this.grid.index(x,y,z)] = style;
+					columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top };
+				}
+			}
+		}
+
+		carveHall(hall) {
+			let path = hall.path, forms = hall.dress.forms;
+			path.forEach( (p,n) => {
+				let base = p.z*U;
+				let q = path[n-1];
+				let f = forms[n];
+				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+					let x = p.x*U+i, y = p.y*U+j;
+					if( !p.stair ) {
+						for( let z=base ; z<base+U+(f.tall?1:0) ; ++z ) this.open( x, y, z, base+2, p.z );
+						continue;
+					}
+					// A stair opens its column at both levels; its steps climb one block each, from
+					// the lower level's floor to the upper's. Its ceiling climbs with it, a block
+					// ahead of the steps (stairCeiling).
+					let low = Math.min(p.z,q.z)*U;
+					let up = this.climbOf( path, n );
+					let t = along(i,j,up);
+					let feet = low + t + 1;
+					for( let z=low ; z<feet ; ++z ) this.grid.set( x, y, z, z==feet-1 ? Mat.STEP : Mat.FLOOR );
+					for( let z=feet ; z<=this.stairCeiling( path, n, t ) ; ++z ) this.open( x, y, z, feet+2, low/U );
+				}
+				if( !p.stair && n > 0 && n < path.length-1 ) this.carveHallForm( hall, n );	// the ends never change shape (js/dress.js, formHall)
+			} );
+			// The ceiling over a stair's bottom landing rises toward it (Ken, 30 Nov 2026: "the space
+			// above stairways needs to be hollowed out. not just above the stairway itself, but leading
+			// up to it"): the landing's row of blocks next to the stair a block higher, so the ceiling
+			// climbs a block at a time from the hall's into the stair's, with no edge hanging down. The
+			// block is in the unit above the landing, which no one may open (the stair's upper level
+			// is beside it), as a raised hall's is.
+			path.forEach( (p,n) => {
+				if( !p.stair ) return;
+				let up = this.climbOf( path, n );
+				let foot = path[ p.z > path[n-1].z ? n-1 : n+1 ];
+				if( foot.stair ) return;		// the flight goes on down: another stair below, whose own ceiling meets this one's
+				let base = foot.z*U;
+				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+					if( along(i,j,up) != 2 ) continue;
+					let x = foot.x*U+i, y = foot.y*U+j;
+					if( this.grid.get( x, y, base+U ) == Mat.OPEN ) continue;	// a raised hall's already
+					this.open( x, y, base+U, base+2, foot.z );
+				}
+			} );
+		}
+
+		// The way a hall's stair at path[n] climbs, from its lower end to its upper.
+		climbOf(path,n) {
+			let p = path[n], q = path[n-1];
+			let dir = Compass.findIndex( c => c.x==p.x-q.x && c.y==p.y-q.y );
+			return p.z > q.z ? dir : (dir+2)%4;
+		}
+
+		// The top block open over a hall stair's step t (0 at its foot): two over the next step's
+		// feet, so the ceiling rises a block a step and meets the upper landing's ceiling; over its
+		// last step, two over what follows (the upper landing's floor, or the next stair's first
+		// step on a straight flight, one block into the unit above, as a raised hall's ceiling).
+		stairCeiling(path,n,t) {
+			let p = path[n], q = path[n-1];
+			let low = Math.min(p.z,q.z)*U;
+			if( t < 2 ) return low + t + 2 + 2;
+			let next = path[ p.z > q.z ? n+1 : n-1 ];	// what its top steps onto
+			return (next.stair ? low + U + 1 : low + U) + 2;
+		}
+
+		// A hall unit's form (js/dress.js, formHall): widened a block to a side, behind columns in
+		// a colonnade; an arch across its middle; a pit under it, crossed by a plank bridge down its
+		// middle, with a heap of rubble at each end to climb out by; water down its middle.
+		carveHallForm(hall,n) {
+			let path = hall.path, p = path[n], f = hall.dress.forms[n];
+			let base = p.z*U, mid = [ p.x*U+1, p.y*U+1 ];
+			let top = base + U - 1 + (f.tall ? 1 : 0);
+			let dir = Compass.findIndex( c => c.x==p.x-path[n-1].x && c.y==p.y-path[n-1].y );
+			let P = Compass[dir];
+			for( let s of f.wide ) {
+				let C = Compass[s];
+				for( let k=-1 ; k<=1 ; ++k ) {
+					let x = mid[0] + C.x*2 + P.x*k, y = mid[1] + C.y*2 + P.y*k;
+					for( let z=base ; z<=top ; ++z ) this.open( x, y, z, base+2, p.z );
+					if( f.colonnade && k == 0 ) for( let z=base ; z<=top ; ++z ) this.grid.set( x, y, z, z==base || z==top ? Mat.CAPITAL : Mat.COLUMN );
+				}
+			}
+			if( f.arch ) {
+				// Across the unit's middle: a block hung from the ceiling at each side, and over the
+				// middle too when the ceiling is raised, so it reads as an arch.
+				for( let s of [ (dir+1)%4, (dir+3)%4 ] ) {
+					let C = Compass[s], out = f.wide.includes(s) ? 2 : 1;
+					for( let z=base+2 ; z<=top ; ++z ) this.grid.set( mid[0]+C.x*out, mid[1]+C.y*out, z, Mat.ARCH );
+					if( f.tall ) this.grid.set( mid[0]+C.x*(out-1), mid[1]+C.y*(out-1), top, Mat.ARCH );
+				}
+				if( f.tall ) this.grid.set( mid[0], mid[1], top, Mat.ARCH );
+			}
+			if( f.pit ) {
+				let first = !hall.dress.forms[n-1].pit, last = !hall.dress.forms[n+1].pit;
+				for( let i=-1 ; i<=1 ; ++i ) for( let k=-1 ; k<=1 ; ++k ) {
+					// i across the hall, k along it
+					let Q = Compass[(dir+1)%4];
+					let x = mid[0] + Q.x*i + P.x*k, y = mid[1] + Q.y*i + P.y*k;
+					this.open( x, y, base-2, base, p.z );
+					if( i == 0 ) { this.grid.set( x, y, base-1, Mat.BRIDGE ); continue; }
+					this.open( x, y, base-1, base, p.z );
+					// Rubble against each end, one block, so one who falls climbs out.
+					if( (k == -1 && first) || (k == 1 && last) ) this.grid.set( x, y, base-2, Mat.RUBBLE );
+				}
+			}
+			if( f.channel ) {
+				let blocks = [ mid ];
+				for( let m of [n-1,n+1] ) {
+					if( !hall.dress.forms[m].channel ) continue;
+					let C = Compass.findIndex( c => c.x==path[m].x-p.x && c.y==path[m].y-p.y );
+					blocks.push( [ mid[0]+Compass[C].x, mid[1]+Compass[C].y ] );
+				}
+				for( let [x,y] of blocks ) this.water( x, y, base-1, base+2, p.z );
+			}
+		}
+
+		// Water in a void block (below a floor): one wades through it (isOpen).
+		water(x,y,z,cut,level) {
+			if( this.grid.get(x,y,z) != Mat.VOID ) throw new Error( 'Carving: water at ('+bk(x,y,z)+') where '+MatName[this.grid.get(x,y,z)]+' was built' );
+			this.grid.set( x, y, z, Mat.WATER );
+			this.grid.cut[this.grid.index(x,y,z)] = cut;
+			this.grid.level[this.grid.index(x,y,z)] = level;
+		}
+
+		// The cell (local) a feature's site names, as block columns: the whole cell, or the middle
+		// of its edge on a wall, or the rows nearest a wall.
+		carveFeatures(room) {
+			let F0 = room.z0*U;
+			let columns = this.columns[room.id];
+			let col = (lbx,lby) => {
+				let c = columns[ck(lbx,lby)];
+				if( !c ) throw new Error( 'Carving '+room.id+': no block column at local ('+ck(lbx,lby)+')' );
+				return c;
+			};
+			let edge = (cx,cy,dir) => {
+				let [i,j] = dir==0 ? [1,2] : dir==1 ? [2,1] : dir==2 ? [1,0] : [0,1];
+				return col( cx*U+i, cy*U+j );
+			};
+			for( let t of room.inside.taken ) {
+				for( let s of t.sites ) {
+					for( let [cx,cy,l] of s.cells ) {
+						if( t.feature == 'columns' ) {
+							// Floor to ceiling, on a plinth, under a capital.
+							let c = col( cx*U+1, cy*U+1 );
+							for( let z=c.feet ; z<=c.top ; ++z ) this.grid.set( c.x, c.y, z, z==c.feet || z==c.top ? Mat.CAPITAL : Mat.COLUMN );
+						}
+						else if( t.feature == 'pilasters' ) {
+							// Against the wall, up to where the ceiling springs from it, under a capital.
+							let c = edge( cx, cy, s.wall );
+							for( let z=F0+U*l ; z<=c.top ; ++z ) this.grid.set( c.x, c.y, z, z==c.top ? Mat.CAPITAL : Mat.COLUMN );
+						}
+						else if( t.feature == 'dais' ) {
+							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+								let c = col( cx*U+i, cy*U+j );
+								this.grid.set( c.x, c.y, c.feet, Mat.DAIS );
+								c.feet += 1;
+							}
+						}
+						else if( t.feature == 'balcony' ) {
+							// A floor a level up, two blocks deep from its wall. Nothing climbs to it yet.
+							let floorZ = F0 + U*l - 1;
+							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+								if( along(i,j,s.wall) == 0 ) continue;	// the row nearest the room's middle stays open
+								let c = col( cx*U+i, cy*U+j );
+								this.grid.set( c.x, c.y, floorZ, Mat.BALCONY );
+								this.unreachable[bk(c.x,c.y,floorZ+1)] = room.id+'\'s balcony';
+							}
+						}
+						else if( t.feature == 'mezzanine' ) {
+							// A balcony's floor a level up, reached by its stair (below). The cell its stair
+							// climbs onto is floored whole: the stair's top landing, as wide as the stair.
+							let floorZ = F0 + U*l - 1;
+							let landing = s.stair && cx == s.stair[0]+Compass[s.stair[2]].x && cy == s.stair[1]+Compass[s.stair[2]].y;
+							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+								if( along(i,j,s.wall) == 0 && !landing ) continue;
+								let c = col( cx*U+i, cy*U+j );
+								this.grid.set( c.x, c.y, floorZ, Mat.BALCONY );
+							}
+						}
+						else if( t.feature == 'chasm' ) {
+							// Down through the floor: two blocks, or more where the rock below is no
+							// one's (a unit or two more). Its sides are climbable (climbWalls), so one
+							// who falls climbs out.
+							let deep = this.chasmDepth( room, t );
+							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+								let c = col( cx*U+i, cy*U+j );
+								for( let z=F0-deep ; z<F0 ; ++z ) { this.open( c.x, c.y, z, F0+2, room.z0 ); this.grid.style[this.grid.index(c.x,c.y,z)] = this.roomStyle[room.id]; }
+								this.chasms.push( [ c.x, c.y, F0-deep, F0-1 ] );
+							}
+						}
+						else if( t.feature == 'pool' ) {
+							// Water a block deep under the floor; two in its middle (below).
+							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+								let c = col( cx*U+i, cy*U+j );
+								this.water( c.x, c.y, F0-1, F0+2, room.z0 );
+								this.grid.style[this.grid.index(c.x,c.y,F0-1)] = this.roomStyle[room.id];
+							}
+						}
+						else if( t.feature == 'ledge' ) {
+							// Built with the cells: a ledge lifts their floor (Interiors' at).
+						}
+						else if( t.feature == 'niches' ) {
+							// Cut by carveRoomNiches, after every feature, where the dressing says what lies in them.
+						}
+						else {
+							throw new Error( 'Carving '+room.id+': no blocks for feature '+t.feature+' (js/carve.js, carveFeatures)' );
+						}
+					}
+					if( s.stair ) {
+						// A stair up to the mezzanine, filling its cell, climbing toward s.stair[2].
+						let [sx,sy,dir] = s.stair;
+						for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+							let c = col( sx*U+i, sy*U+j );
+							let feet = F0 + along(i,j,dir) + 1;
+							for( let z=c.feet ; z<feet ; ++z ) this.grid.set( c.x, c.y, z, z==feet-1 ? Mat.STEP : Mat.FLOOR );
+							c.feet = feet;
+						}
+					}
+				}
+				if( t.feature == 'pool' ) {
+					// Its middle a block deeper: where all eight blocks round are water too.
+					let deeper = [];
+					for( let s of t.sites ) for( let [cx,cy] of s.cells ) for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+						let c = col( cx*U+i, cy*U+j );
+						let all = true;
+						for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( this.grid.get(c.x+dx,c.y+dy,F0-1) != Mat.WATER ) all = false;
+						if( all ) deeper.push(c);
+					}
+					for( let c of deeper ) {
+						this.water( c.x, c.y, F0-2, F0+2, room.z0 );
+						this.grid.style[this.grid.index(c.x,c.y,F0-2)] = this.roomStyle[room.id];
+					}
+				}
+			}
+		}
+
+		// How deep a room's chasm goes, in blocks: two, through the rock unit under the floor (the
+		// layout keeps every space off the units touching another's), and a unit more for each
+		// level below whose units under and round the chasm are no one's, up to two more, and
+		// inside the grid.
+		chasmDepth(room,t) {
+			let grid = this.layout.grid;
+			let cells = [].concat( ...t.sites.map( s => s.cells ) ).map( ([cx,cy]) => room.toWorld(cx,cy) );
+			let deep = 2;
+			for( let k=2 ; k<=3 ; ++k ) {
+				let z = room.z0 - k;
+				if( z - 1 < this.layout.bounds.z0 ) break;	// the grid's margin holds one unit of rock below the lowest space
+				let clear = cells.every( ([x,y]) => [-1,0,1].every( i => [-1,0,1].every( j => [0,-1].every( dz => {
+					let c = grid.get( x+i, y+j, z+dz );
+					return !c || (c.kind != 'room' && c.kind != 'hall');
+				} ) ) ) );
+				if( !clear ) break;
+				deep += U;
+			}
+			return deep;
+		}
+
+		// Every void block touching open space (all 26 ways) becomes floor under it, ceiling over
+		// it, or wall beside it.
+		seal() {
+			let g = this.grid;
+			let sealed = 0;
+			g.forEach( (x,y,z,m) => {
+				if( !isOpen(m) ) return;
+				for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+					let nx = x+dx, ny = y+dy, nz = z+dz;
+					if( g.get(nx,ny,nz) != Mat.VOID ) continue;
+					if( !g.has(nx,ny,nz) ) throw new Error( 'Carving: open space at ('+bk(x,y,z)+') reaches the edge of the grid' );
+					g.set( nx, ny, nz, isOpen(g.get(nx,ny,nz+1)) ? Mat.FLOOR : isOpen(g.get(nx,ny,nz-1)) ? Mat.CEILING : Mat.WALL );
+					g.style[g.index(nx,ny,nz)] = g.style[g.index(x,y,z)];
+					sealed += 1;
+				}
+			} );
+			this.sealed = sealed;
+		}
+
+		// A chasm's sides, and the floor at its rim, of rock one can climb (Ken, 30 Nov 2026: "the chasm
+		// or lava or whatever has the special rough 'climbable wall' block type"): every sealed
+		// block beside a block the chasm opens. About one side block in six, below the rim, has
+		// glowing moss on it, lighting a few blocks round (Ken: "glowing moss every few blocks that
+		// radiates a whitish green about 4 blocks"), so the chasm isn't black.
+		climbWalls() {
+			let g = this.grid;
+			for( let [x,y,bottom,top] of this.chasms ) {
+				for( let z=bottom ; z<=top ; ++z ) for( let c of Compass ) {
+					let wx = x+c.x, wy = y+c.y;
+					let m = g.get( wx, wy, z );
+					if( m != Mat.WALL && m != Mat.FLOOR ) continue;
+					g.set( wx, wy, z, z < top && hash100( wx, wy, z+1000 ) < 16 ? Mat.CLIMB_GLOW : Mat.CLIMB );
+				}
+			}
+		}
+
+		// A light of a strength (js/room.js, Light) in the block column at x,y whose feet are at
+		// feet: on the floor, or hung on the wall a block up. False if that block isn't open air.
+		light(x,y,feet,strength,out) {
+			let kind = LightMat[strength];
+			if( !kind ) throw new Error( 'Carving: no light of strength '+strength );
+			let z = kind.hangs ? feet+1 : feet;
+			if( this.grid.get(x,y,z) != Mat.OPEN ) return false;
+			if( out ) {
+				// Gone out (a dilapidated dungeon): a torch's bare stick, a brazier with no fire.
+				this.grid.set( x, y, z, kind.mat == Mat.BRAZIER ? Mat.COLD : Mat.SPENT );
+				this.lightsOut += 1;
+				return true;
+			}
+			this.grid.set( x, y, z, kind.mat );
+			if( kind.mat == Mat.BRAZIER ) {
+				if( this.grid.get(x,y,z+1) != Mat.OPEN ) throw new Error( 'Carving: no open air over the brazier at ('+bk(x,y,z)+') for its flame' );
+				this.grid.set( x, y, z+1, Mat.FLAME );
+			}
+			this.lights[strength] += 1;
+			return true;
+		}
+
+		// The lights the room decided (js/room.js, Interiors.light).
+		lightRoom(room) {
+			let columns = this.columns[room.id];
+			for( let l of room.inside.lights.concat( room.dress.lights ) ) {
+				let col = columns[ck(l.bx,l.by)];
+				if( !col ) throw new Error( 'Carving: '+room.id+' has a light ('+l.why+') at ('+l.bx+','+l.by+'), outside its block columns' );
+				if( !this.light( col.x, col.y, col.feet, l.strength, l.out ) ) this.unlit.push( room.id+': '+l.why+', its block is not open air' );
+			}
+			for( let why of room.inside.unlit ) this.unlit.push( room.id+': '+why );
+		}
+
+		// The hall's lights, where the dressing put them (js/dress.js): on a wall, a block in from
+		// the unit's middle toward its side.
+		lightHall(hall) {
+			for( let l of hall.dress.lights ) {
+				let p = hall.path[l.n], c = Compass[l.side];
+				if( !(l.off == 1 || l.off == 2) ) throw new Error( 'Carving: '+hall.id+'\'s light at unit '+l.n+' has off '+l.off+', not 1 or 2 (js/dress.js, dressHall)' );
+				if( !this.light( p.x*U + 1 + c.x*l.off, p.y*U + 1 + c.y*l.off, p.z*U, l.strength, l.out ) ) this.unlit.push( hall.id+': unit '+l.n+', its block is not open air' );
+			}
+			for( let why of hall.dress.unlit ) this.unlit.push( why );
+		}
+
+		// Burial niches (js/dress.js): a shelf one block deep in the wall, three blocks long, a block
+		// above the floor, cut before the seal so the seal closes round it.
+		carveRoomNiches(room) {
+			let columns = this.columns[room.id];
+			let F0 = room.z0*U;
+			let cut = F0 + Math.max( 2, Math.ceil(room.plan.program.wall/2) );
+			for( let n of room.dress.niches ) {
+				let C = Compass[n.d];
+				let blocks = n.blocks.map( ([bx,by]) => {
+					let col = columns[ck(bx,by)];
+					if( !col ) throw new Error( 'Carving '+room.id+': a niche at local ('+bx+','+by+') has no block column' );
+					let [x,y] = this.blockOf( room, bx+C.x, by+C.y );
+					return [ x, y, col.feet+1 ];
+				} );
+				this.nicheFits( blocks, Compass[(n.d + room.rot) % 4], room.id );	// its wall's way in the world
+				for( let [x,y,z] of blocks ) { this.open( x, y, z, cut, room.z0 ); this.grid.style[this.grid.index(x,y,z)] = this.roomStyle[room.id]; }
+				this.niches.push( { blocks: blocks, niche: n } );
+			}
+		}
+		carveHallNiches(hall) {
+			for( let n of hall.dress.niches ) {
+				let p = hall.path[n.n], C = Compass[n.side], P = Compass[(n.side+1)%4];
+				let base = p.z*U;
+				let blocks = [-1,0,1].map( k => [ p.x*U+1 + C.x*2 + P.x*k, p.y*U+1 + C.y*2 + P.y*k, base+1 ] );
+				this.nicheFits( blocks, C, hall.id );
+				for( let [x,y,z] of blocks ) this.open( x, y, z, base+2, p.z );
+				this.niches.push( { blocks: blocks, niche: n } );
+			}
+		}
+		// Throws unless a niche, cut into the wall facing C, opens onto open air and leaves the wall
+		// whole: its blocks are rock, and so is all round them but the space it opens onto. The rooms (js/room.js, niche sites and
+		// doorGap) and the dressing (js/dress.js, a hall's niches) place them so; one that breaks
+		// through (to a hall crossing the rock band, or the hall's own turn) is their bug.
+		nicheFits(blocks,C,where) {
+			let g = this.grid;
+			let own = {};
+			for( let [x,y,z] of blocks ) own[bk(x,y,z)] = true;
+			for( let [x,y,z] of blocks ) {
+				// It opens onto the space: open air in front of each block (not a balcony's floor).
+				if( g.get(x-C.x,y-C.y,z) != Mat.OPEN ) throw new Error( 'Carving '+where+': a niche at ('+bk(x,y,z)+') faces '+MatName[g.get(x-C.x,y-C.y,z)]+' at ('+bk(x-C.x,y-C.y,z)+'), not open air; js/room.js or js/dress.js placed it there' );
+				for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+					let nx = x+dx, ny = y+dy, nz = z+dz;
+					if( own[bk(nx,ny,nz)] ) {
+						if( g.get(nx,ny,nz) == Mat.VOID ) continue;
+					}
+					else if( dx*C.x + dy*C.y < 0 || g.get(nx,ny,nz) == Mat.VOID ) continue;	// toward the space it opens onto, or rock
+					throw new Error( 'Carving '+where+': a niche at ('+bk(x,y,z)+') would break through to '+MatName[g.get(nx,ny,nz)]+' at ('+bk(nx,ny,nz)+'); js/room.js or js/dress.js placed it where the rock is too thin' );
+				}
+			}
+			return true;
+		}
+
+		// What lies in them: the dead, shrouded if they wake; nothing if broken open, but rubble.
+		// The dead lie the niche's length: one low heap of bones with a skull at one end (which end
+		// by its place, so a seed always looks the same), or one shrouded body; a broken niche has
+		// rubble in its middle.
+		fillNiches() {
+			for( let { blocks, niche } of this.niches ) {
+				let [hx,hy] = blocks[0];
+				let head = (hx+hy) % 2 ? 0 : blocks.length-1;
+				blocks.forEach( ([x,y,z],k) => {
+					let fill = niche.broken ? (k == 1 ? Mat.RUBBLE : null) : niche.sleeper ? Mat.SHROUD : k == head ? Mat.SKULL : Mat.BONES;
+					if( fill !== null ) this.grid.set( x, y, z, fill );	// a broken niche's ends stay empty
+				} );
+			}
+		}
+
+		// Loot and rubble, where the dressing put them, standing on the floor.
+		dressRoom(room) {
+			let columns = this.columns[room.id];
+			let put = (what,bx,by,mat) => {
+				let col = columns[ck(bx,by)];
+				if( !col ) throw new Error( 'Carving '+room.id+': '+what+' at local ('+bx+','+by+') has no block column' );
+				if( this.grid.get(col.x,col.y,col.feet) != Mat.OPEN ) throw new Error( 'Carving '+room.id+': '+what+' at ('+bk(col.x,col.y,col.feet)+') would stand in '+MatName[this.grid.get(col.x,col.y,col.feet)] );
+				this.grid.set( col.x, col.y, col.feet, mat );
+			};
+			for( let l of room.dress.loot ) put( 'the '+l.name, l.bx, l.by, l.kind == 'chest' ? Mat.CHEST : Mat.PLINTH );
+			for( let r of room.dress.rubble ) put( 'rubble', r.bx, r.by, Mat.RUBBLE );
+			// Props stack as tall as they are; one can't climb onto a tall one's top.
+			for( let p of room.dress.props ) {
+				let mat = Mat[p.name];
+				if( mat === undefined ) throw new Error( 'Carving '+room.id+': no material for prop '+p.name+' (Mat, js/carve.js; Props, js/dress.js)' );
+				let col = columns[ck(p.bx,p.by)];
+				if( !col ) throw new Error( 'Carving '+room.id+': a '+p.name+' at local ('+p.bx+','+p.by+') has no block column' );
+				for( let z=col.feet ; z<col.feet+p.tall ; ++z ) {
+					if( this.grid.get(col.x,col.y,z) != Mat.OPEN ) throw new Error( 'Carving '+room.id+': a '+p.name+' at ('+bk(col.x,col.y,z)+') would stand in '+MatName[this.grid.get(col.x,col.y,z)] );
+					this.grid.set( col.x, col.y, z, mat );
+				}
+				if( p.tall > 1 ) this.unreachable[bk(col.x,col.y,col.feet+p.tall)] = room.id+'\'s '+p.name+'\'s top';
+			}
+			// A runner down the path: its cells' middles and the blocks between them, where the
+			// floor is plain floor (not a step or a dais).
+			if( room.dress.runner ) {
+				let path = room.inside.path;
+				for( let k in path ) {
+					let [cx,cy] = k.split(',').map(Number);
+					let blocks = [[1,1]];
+					for( let C of Compass ) if( path[ck(cx+C.x,cy+C.y)] ) blocks.push( [1+C.x, 1+C.y] );
+					for( let [i,j] of blocks ) {
+						let col = columns[ck(cx*U+i,cy*U+j)];
+						if( this.grid.get(col.x,col.y,col.feet-1) == Mat.FLOOR ) this.grid.set( col.x, col.y, col.feet-1, Mat.RUNNER );
+					}
+				}
+			}
+		}
+
+		// Where the dressing's markers are, in the grid: monsters, sleepers, traps and loot, for the
+		// overview to label (nothing in the game acts on them yet).
+		markers() {
+			let out = [];
+			for( let id in this.layout.rooms ) {
+				let room = this.layout.rooms[id], columns = this.columns[id];
+				let at = (bx,by,up) => { let c = columns[ck(bx,by)]; return [ c.x+0.5, c.y+0.5, c.feet+up ]; };
+				for( let m of room.dress.monsters ) out.push( { kind: m.boss ? 'boss' : 'monster', text: m.kind, at: at(m.bx,m.by,1.5), level: room.z0 } );
+				for( let l of room.dress.loot ) out.push( { kind: 'loot', text: l.name, at: at(l.bx,l.by,1.2), level: room.z0 } );
+			}
+			for( let { blocks, niche } of this.niches ) {
+				if( !niche.sleeper ) continue;
+				let [x,y,z] = blocks[1];
+				out.push( { kind: 'sleeper', text: 'sleeper', at: [ x+0.5, y+0.5, z+0.8 ], level: Math.floor(z/U) } );
+			}
+			for( let id in this.layout.halls ) {
+				let hall = this.layout.halls[id];
+				for( let t of hall.dress.traps ) {
+					let p = hall.path[t.n];
+					out.push( { kind: 'trap', text: t.kind, at: [ p.x*U+1.5, p.y*U+1.5, p.z*U+0.3 ], level: p.z } );
+				}
+			}
+			return out;
+		}
+
+		// Where one stands in a room: the middle of the path cell nearest its middle, at its feet.
+		standIn(room) {
+			let cells = Object.keys(room.inside.path).map( k => k.split(',').map(Number) ).filter( ([x,y]) => room.inside.at[ck(x,y)].stairUp === undefined );
+			if( !cells.length ) throw new Error( 'Carving: '+room.id+' has no level cell on its path to stand in' );
+			let mx = 0, my = 0;
+			for( let c of room.plan.cells ) { mx += c.x; my += c.y; }
+			mx /= room.plan.cells.length; my /= room.plan.cells.length;
+			cells.sort( (a,b) => (Math.abs(a[0]-mx)+Math.abs(a[1]-my)) - (Math.abs(b[0]-mx)+Math.abs(b[1]-my)) || a[0]-b[0] || a[1]-b[1] );
+			let col = this.columns[room.id][ck(cells[0][0]*U+1, cells[0][1]*U+1)];
+			return [ col.x, col.y, col.feet ];
+		}
+
+		// The player starts in the entry, facing its door on along the main path. The walk goes
+		// down the main path to the climax, then home by the loop back (design.md, the slice's step 4).
+		findSpawn() {
+			let story = this.story;
+			let entry = this.layout.rooms[story.entry.id];
+			this.spawn = this.standIn(entry);
+			let on = entry.doors.find( d => d.hall == story.main[1].id );
+			if( !on ) throw new Error( 'Carving: the entry has no door to '+story.main[1].id );
+			this.spawnYaw = Math.atan2( Compass[on.dir].x, Compass[on.dir].y );
+			this.waypoints = [ { at: this.spawn, what: entry.id } ];
+			for( let beat of story.main ) {
+				if( beat.kind != 'room' || beat === story.entry ) continue;
+				this.waypoints.push( { at: this.standIn(this.layout.rooms[beat.id]), what: beat.id } );
+			}
+			// With no loop back (the layout says why), home is back the way one came.
+			if( this.layout.noLoopBack ) {
+				this.waypoints.push( { at: this.spawn, what: entry.id+', home the way one came (no loop back)' } );
+				return;
+			}
+			// Halfway along the loop back: its level unit nearest the middle.
+			let loop = this.layout.halls[story.loopBack.id].path;
+			let half = loop.length >> 1;
+			let mid = loop.map( (p,n) => ({ p: p, off: Math.abs(n-half) }) ).filter( q => !q.p.stair ).sort( (a,b) => a.off - b.off )[0];
+			if( !mid ) throw new Error( 'Carving: the loop back '+story.loopBack.id+' is all stairs' );
+			// Its middle block, or beside it when that is a channel's water (js/dress.js, formHall).
+			let p = mid.p, at = null;
+			for( let [i,j,dz] of [[1,1,0],[0,1,0],[2,1,0],[1,0,0],[1,2,0],[1,1,-1]] ) {
+				if( this.standable( p.x*U+i, p.y*U+j, p.z*U+dz ) ) { at = [ p.x*U+i, p.y*U+j, p.z*U+dz ]; break; }
+			}
+			if( !at ) throw new Error( 'Carving: nowhere to stand in the middle unit of the loop back '+story.loopBack.id+' ('+bk(p.x,p.y,p.z)+')' );
+			this.waypoints.push( { at: at, what: story.loopBack.id } );
+			this.waypoints.push( { at: this.spawn, what: entry.id+', home' } );
+		}
+
+		// The player's rules (js/walkTest.js): one stands where the block below is solid and two
+		// above are open; one steps up a block with headroom over where one stands, and drops any
+		// height. And one climbs climbable rock (js/body.js): from a place where one stands or hangs
+		// beside it, up a block while it goes on, and over its top onto a place to stand there; a
+		// place one hangs in mid air (not one to stand) lets one only climb, or drop down its column.
+		solid(x,y,z) {
+			return !isOpen( this.grid.get(x,y,z) );
+		}
+		standable(x,y,z) {
+			return !this.solid(x,y,z) && !this.solid(x,y,z+1) && this.solid(x,y,z-1);
+		}
+		climbable(x,y,z) {
+			let m = this.grid.get(x,y,z);
+			return m == Mat.CLIMB || m == Mat.CLIMB_GLOW;
+		}
+		steps(x,y,z) {
+			let out = [];
+			for( let c of Compass ) {
+				if( !this.climbable(x+c.x,y+c.y,z) ) continue;
+				if( !this.solid(x,y,z+1) && this.climbable(x+c.x,y+c.y,z+1) ) out.push([x,y,z+1]);
+				else if( !this.solid(x,y,z+1) && this.standable(x+c.x,y+c.y,z+1) ) out.push([x+c.x,y+c.y,z+1]);
+			}
+			if( !this.standable(x,y,z) ) {
+				for( let nz=z-1 ; nz>=z-12 ; --nz ) {
+					if( this.solid(x,y,nz) ) break;
+					if( this.standable(x,y,nz) ) { out.push([x,y,nz]); break; }
+				}
+				return out;
+			}
+			for( let c of Compass ) {
+				let nx = x+c.x, ny = y+c.y;
+				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+2) ) {
+					out.push([nx,ny,z+1]);
+					continue;
+				}
+				for( let nz=z ; nz>=z-12 ; --nz ) {
+					if( this.solid(nx,ny,nz) || this.solid(nx,ny,nz+1) ) break;
+					if( this.standable(nx,ny,nz) ) {
+						out.push([nx,ny,nz]);
+						break;
+					}
+				}
+			}
+			return out;
+		}
+		reach(from) {
+			let seen = { [bk(...from)]: from };
+			let queue = [from];
+			while( queue.length ) {
+				let c = queue.pop();
+				for( let n of this.steps(...c) ) {
+					let k = bk(...n);
+					if( seen[k] ) continue;
+					seen[k] = n;
+					queue.push(n);
+				}
+			}
+			return seen;
+		}
+
+		// Of the places reached, those from which one can walk back to the spawn: walking the steps
+		// backward from it.
+		reachBack(reached) {
+			let into = {};
+			for( let k in reached ) for( let n of this.steps(...reached[k]) ) {
+				let nk = bk(...n);
+				(into[nk] = into[nk] || []).push(k);
+			}
+			let s = bk(...this.spawn);
+			let back = { [s]: true };
+			let queue = [s];
+			while( queue.length ) {
+				let k = queue.pop();
+				for( let from of into[k] || [] ) {
+					if( back[from] ) continue;
+					back[from] = true;
+					queue.push(from);
+				}
+			}
+			return back;
+		}
+
+		check() {
+			let g = this.grid;
+			let problems = [];
+			// The seal: no open block beside the void.
+			g.forEach( (x,y,z,m) => {
+				if( !isOpen(m) ) return;
+				for( let c of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] ) {
+					if( g.get(x+c[0],y+c[1],z+c[2]) == Mat.VOID ) problems.push( 'open space leaks at ('+bk(x,y,z)+')' );
+				}
+			} );
+			// The walk: from the spawn, every waypoint, and every place one can stand but the
+			// balconies' tops.
+			if( !this.standable(...this.spawn) ) problems.push( 'the spawn ('+bk(...this.spawn)+') is not a place to stand' );
+			let reached = this.reach(this.spawn);
+			for( let w of this.waypoints ) {
+				if( !reached[bk(...w.at)] ) problems.push( 'walking never reaches '+w.what+' at ('+bk(...w.at)+')' );
+			}
+			let standable = 0, unreached = 0, meant = 0;
+			g.forEach( (x,y,z,m) => {
+				if( !isOpen(m) || !this.standable(x,y,z) ) return;
+				standable += 1;
+				if( reached[bk(x,y,z)] ) return;
+				if( this.unreachable[bk(x,y,z)] ) { meant += 1; return; }
+				unreached += 1;
+				if( unreached <= 10 ) problems.push( 'walking never reaches ('+bk(x,y,z)+'), a place to stand '+this.whose(x,y,z) );
+			} );
+			if( unreached > 10 ) problems.push( 'and '+(unreached-10)+' more places to stand that walking never reaches' );
+			// Nowhere one can walk to is a trap one can't walk back from (a chasm's floor is climbed out of).
+			let back = this.reachBack( reached );
+			let stuck = 0;
+			for( let k in reached ) {
+				if( back[k] ) continue;
+				stuck += 1;
+				if( stuck <= 5 ) problems.push( 'one can walk to ('+k+') '+this.whose(...reached[k])+' and never back' );
+			}
+			if( stuck > 5 ) problems.push( 'and '+(stuck-5)+' more places one can walk to and never back from' );
+			if( problems.length ) {
+				throw new Error( 'Carving seed '+this.story.seed+' is broken:\n  '+problems.slice(0,20).join('\n  ')+(problems.length>20 ? '\n  and '+(problems.length-20)+' more' : '') );
+			}
+			let open = 0;
+			for( let m of g.mat ) if( isOpen(m) ) open += 1;
+			this.checked = { open: open, standable: standable, reached: standable - meant, balconyTops: meant, chasms: this.chasms.length };
+		}
+
+		// Which room or hall a block is in, for messages.
+		whose(x,y,z) {
+			let ux = Math.floor(x/U), uy = Math.floor(y/U), uz = Math.floor(z/U);
+			for( let id in this.layout.rooms ) {
+				let r = this.layout.rooms[id];
+				if( uz >= r.z0 && uz < r.z0+r.h && r.cells.some( c => c.x==ux && c.y==uy ) ) return 'in '+id;
+			}
+			for( let id in this.layout.halls ) {
+				if( this.layout.halls[id].path.some( p => p.x==ux && p.y==uy && (p.z==uz || p.z==uz+1 || p.z==uz-1) ) ) return 'in '+id;
+			}
+			return 'in unit ('+bk(ux,uy,uz)+')';
+		}
+
+		text() {
+			let g = this.grid, c = this.checked;
+			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
+				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', and all '+c.reached+' places to stand'+(c.balconyTops ? ' but '+c.balconyTops+' on balconies and tall props, which nothing climbs to' : '')+'; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '');
+		}
+
+		// The overview's cut (Ken, 29 Nov 2026: every room and hall cut in half, to see what it looks
+		// like): a solid block goes if it touches open space at or above that space's cut height.
+		// With top, every space above that level goes whole, with all it touches, so the spaces
+		// under it show (a space under another is otherwise hidden by the upper one's floor).
+		cutAway(top) {
+			let g = this.grid;
+			let gone = new Uint8Array( g.mat.length );
+			g.forEach( (x,y,z,m,i) => {
+				if( !isOpen(m) ) return;
+				let hide = top !== undefined && g.level[i] > top;
+				if( hide ) gone[i] = 1;	// a torch in it goes too
+				else if( z+1 < g.cut[i] ) return;
+				for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+					let nx = x+dx, ny = y+dy, nz = z+dz;
+					if( (!hide && nz < g.cut[i]) || !g.has(nx,ny,nz) ) continue;
+					let n = g.index(nx,ny,nz);
+					if( !isOpen(g.mat[n]) && g.mat[n] != Mat.VOID ) gone[n] = 1;
+				}
+			} );
+			return gone;
+		}
+
+		// The levels the spaces stand at, lowest and highest.
+		levels() {
+			let lo = Infinity, hi = -Infinity;
+			for( let id in this.layout.rooms ) { let z = this.layout.rooms[id].z0; lo = Math.min(lo,z); hi = Math.max(hi,z); }
+			for( let id in this.layout.halls ) for( let p of this.layout.halls[id].path ) { lo = Math.min(lo,p.z); hi = Math.max(hi,p.z); }
+			return [lo,hi];
+		}
+
+		// Writes the blocks into the game's World (js/world.js), the grid's corner at world 0,0,0;
+		// with cut, the overview's cut-away copy, showing no space above level top if it's given.
+		// Each material's block comes from the palette.
+		toWorld(world,cut,top) {
+			let g = this.grid;
+			let types = this.styles.map( palette => MatName.map( name => {
+				if( name == 'VOID' ) return null;
+				if( name == 'OPEN' ) return [ [BlockType.AIR, 100] ];
+				let p = palette[name];
+				let mix = typeof p == 'string' ? { [p]: 100 } : p;
+				let out = [];
+				let sum = 0;
+				for( let id in mix ) {
+					if( !BlockType[id] ) throw new Error( 'CarvePalettes: '+id+' (for '+name+') is not a block type (js/dataBlocks.js)' );
+					sum += mix[id];
+					out.push( [BlockType[id], sum] );
+				}
+				if( sum != 100 ) throw new Error( 'CarvePalettes: the mix for '+name+' adds up to '+sum+', not 100' );
+				return out;
+			} ) );
+			let gone = cut ? this.cutAway(top) : null;
+			world.init( g.sx, g.sy, g.sz );
+			world.origin = { x: g.x0, y: g.y0, z: g.z0 };	// the grid's corner, at world 0,0,0
+			world.bulkChangeBegin();
+			g.forEach( (x,y,z,m,i) => {
+				if( m == Mat.VOID || m == Mat.OPEN || (gone && gone[i]) ) return;
+				let mix = types[g.style[i]][m];
+				let block = mix[0][0];
+				if( mix.length > 1 ) {
+					let h = hash100(x,y,z);
+					block = mix.find( ([b,upTo]) => h < upTo )[0];
+				}
+				world.setBlock( x-g.x0, y-g.y0, z-g.z0, block );
+			} );
+			world.bulkChangeEnd();
+		}
+
+		// A world position (blocks, floats) from a grid one.
+		worldPos(at) {
+			return [ at[0] - this.grid.x0, at[1] - this.grid.y0, at[2] - this.grid.z0 ];
+		}
+	}
+
+	return {
+		Mat: Mat,
+		CarvePalettes: CarvePalettes,
+		BlockGrid: BlockGrid,
+		Carving: Carving,
+	};
+});

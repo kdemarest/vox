@@ -75,16 +75,18 @@ Module.add('rake',function() {
 			this.capFar		= capFar;
 			return this;
 		}
+		// Draws each stripe, then climbs: the first stripe is at the given z, and zLast is the z of
+		// the last one drawn. (Climbing first, as before, put the first stripe a slope above z; the
+		// hall's next segment starts on its predecessor's last cell, at its z, so the floor rose
+		// two slopes there, 2 blocks at slope 1: a step no one could climb. Ocular, 29 Nov 2026.)
 		traverse(fn) {
-			console.log('this.z=',this.z);
 			for( let dist=-this.capNear ; dist<this.dist+this.capFar ; ++dist ) {
-				this.z += (typeof this.slope == 'function') ? this.slope(dist) : this.slope;
-				console.log('after slope this.z=',this.z);
 				let ok = this.stripe( fn, dist, this.dist );
+				this.zLast = this.z;
 				if( ok === false ) {
 					return false;
 				}
-
+				this.z += (typeof this.slope == 'function') ? this.slope(dist) : this.slope;
 			}
 		}
 	}

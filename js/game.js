@@ -31,11 +31,6 @@ class Game {
 		Type.finalize( checkerFn() );
 	}
 
-	async initImages(onImageCompleteFn,interval=250) {
-		window.textureRepo = new TextureRepo( onImageCompleteFn );
-		setInterval( () => window.textureRepo.tick(), interval );
-	}
-
 }
 
 return {

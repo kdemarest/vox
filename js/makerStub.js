@@ -66,7 +66,7 @@ Module.add('makerStub',function() {
 					seed = preferSeed;
 				}
 				// Now, since we just used this seed, yank it out of the array and jam it at the end.
-				let seedIndex = this.seedPriorityList.find( curSeed => curSeed.id == seed.id );
+				let seedIndex = this.seedPriorityList.findIndex( curSeed => curSeed.id == seed.id );
 				this.seedPriorityList.splice(seedIndex,1);
 				this.seedPriorityList.push(seed);
 

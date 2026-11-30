@@ -108,6 +108,11 @@ Module.add('dataWright',function() {
 			return this;
 		}
 		fillWeak(block,zoneId) {
+			if( block === this.blockType.UNKNOWN && !zoneId ) {
+				// An empty cell already reads as UNKNOWN (getBlock), so there is nothing to write;
+				// filling a 1024^3 map cell by cell would never finish.
+				return this;
+			}
 			this.traverse( (x,y,z) => {
 				let block = this.getBlock(x,y,z);
 				if( !block || block.isUnknown ) {
@@ -130,7 +135,8 @@ Module.add('dataWright',function() {
 			return this.remaining <= 0;
 		}
 		get zone() {
-			return this.zoneList.list[this.zoneList.list.length-1];
+			// While stubs are built (buildAllStubs), blocks go to the zone whose stubs they are.
+			return this.stubZone || this.zoneList.list[this.zoneList.list.length-1];
 		}
 		get head() {
 			return this.headStack[0];
@@ -151,6 +157,12 @@ Module.add('dataWright',function() {
 			return this.blockMap.getBlock( x, y, z );
 		}
 		setBlock(x,y,z,block) {
+			// The extent of everything built, so later passes (the rock membrane, copying to the
+			// world) walk only that box, not the whole 192^3 map.
+			if( !this.built ) {
+				this.built = new Rect3d().set( Math.floor(x), Math.floor(y), Math.floor(z), 1, 1, 1 );
+			}
+			this.built.extend( x, y, z );
 			return this.blockMap.setVal( x, y, z, 'block', block, 'zoneId', this.zone.zoneId );
 		}
 		get mapAccess() {
@@ -160,6 +172,41 @@ Module.add('dataWright',function() {
 
 	class Membrane {
 		// Varieties: vac-pak, toEdges, baloon, varied
+		// vac-pak: every unknown cell touching (even diagonally) a cell you can be in turns to rock,
+		// so the dungeon is sealed: no open ends, no gaps onto the void, nothing to fall out of.
+		static vacPak(blockMap,rect,rockBlock) {
+			console.assert( rockBlock && !rockBlock.passable );
+			let seal = [];
+			let open = (x,y,z) => {
+				let b = blockMap.getBlock(x,y,z);
+				return !b.isUnknown && b.passable;
+			};
+			for( let x=rect.xMin-1 ; x<=rect.xMax+1 ; ++x ) {
+				for( let y=rect.yMin-1 ; y<=rect.yMax+1 ; ++y ) {
+					for( let z=rect.zMin-1 ; z<=rect.zMax+1 ; ++z ) {
+						if( !blockMap.getBlock(x,y,z).isUnknown ) {
+							continue;
+						}
+						let touches = false;
+						for( let dx=-1 ; dx<=1 && !touches ; ++dx ) {
+							for( let dy=-1 ; dy<=1 && !touches ; ++dy ) {
+								for( let dz=-1 ; dz<=1 && !touches ; ++dz ) {
+									touches = open(x+dx,y+dy,z+dz);
+								}
+							}
+						}
+						if( touches ) {
+							seal.push(x,y,z);
+						}
+					}
+				}
+			}
+			for( let i=0 ; i<seal.length ; i+=3 ) {
+				blockMap.setVal( seal[i], seal[i+1], seal[i+2], 'block', rockBlock );
+			}
+			rect.setMinMax( rect.xMin-1, rect.yMin-1, rect.zMin-1, rect.xMax+1, rect.yMax+1, rect.zMax+1 );
+			return seal.length/3;
+		}
 	}
 
 	class Supports {
@@ -400,13 +447,9 @@ RoomPathRecipe.PaperclipRight = ()=>{
 		}
 
 		build() {
-			this.pickSize();
-			let n = new Node().set( this.roomOrigin.x, this.roomOrigin.y, this.roomOrigin.z, this.roomOrigin.facing );
-			let 
-
-			//this.recipe = new 
-			this.buildRoomPath();
-			this.buildMembrane();
+			// Unfinished (the room-builder test of Oct 2021): nothing sets roomOrigin, and the path
+			// driver no longer calls it. Say so rather than build a broken room.
+			throw new Error( 'RoomMaker.build: unfinished; roomOrigin is never set (js/dataWright.js)' );
 		}
 	}
 
@@ -466,7 +509,6 @@ RoomPathRecipe.PaperclipRight = ()=>{
 			this.head.dist = 0;
 
 			this.remaining -= distTraveled;
-			console.log(this.remaining);
 		}
 
 		buildPath() {
@@ -487,8 +529,19 @@ RoomPathRecipe.PaperclipRight = ()=>{
 			);
 		}
 
-		buildStubs() {
-			this.stubMaker.buildStubs(this.blockMap,this.zone.stubCandidate,this.head,this.mapAccess);
+		// Stubs come after the whole path (Ocular, 29 Nov 2026): built segment by segment, a stub
+		// could take the cells where the next segment would turn, and the hall, which never
+		// overwrites, kept the stub's floor there, two blocks below its own: a step no one could
+		// climb. Stubs only grow into empty cells (RakeReach.detect), so now they fit around the path.
+		buildAllStubs() {
+			for( let zone of this.zoneList.list ) {
+				if( zone.stubCandidate.length < 4 ) {
+					continue;	// too short a stretch of wall to hang a stub on
+				}
+				this.stubZone = zone;
+				this.stubMaker.buildStubs(this.blockMap,zone.stubCandidate,zone.head,this.mapAccess);
+			}
+			this.stubZone = null;
 		}
 
 		buildRoom() {
@@ -499,11 +552,11 @@ RoomPathRecipe.PaperclipRight = ()=>{
 		}
 
 		advance() {
-			//this.buildPath();
-			//this.buildStubs();
-			this.buildRoom();
+			// The theory (Ken, 29 Nov 2026): one long path, like a Skyrim dungeon, with offshoots and
+			// stubs. The single room (buildRoom) was a test; it is unfinished.
+			this.buildPath();
+			this.zone.head = this.head.copySelf();	// its stubs, built later, read its length
 			this.advanceHead();
-			//return result;
 		}
 	}
 
@@ -516,15 +569,20 @@ RoomPathRecipe.PaperclipRight = ()=>{
 
 			this.driver = new Driver.StraightLine();
 			this.driver.init(this.blockMap,pathLength,pathControls);
+			let head = this.driver.head;
+			this.start = { x: head.x, y: head.y, z: head.z, facing: head.facing };
 			return this;
 		}
-		tick() {
-			if( !this.driver.isDone ) {
-				while( !this.driver.isDone ) {
-					this.driver.advance();
-				}
-				this._renderFn(this.blockMap);
+		// Builds the whole path, its stubs, and the rock around them; built is their box.
+		build() {
+			console.assert( !this.driver.isDone );
+			while( !this.driver.isDone ) {
+				this.driver.advance();
 			}
+			this.driver.buildAllStubs();
+			this.built = this.driver.built;
+			this.sealed = Membrane.vacPak( this.blockMap, this.built, BlockType.STONE );
+			return this;
 		}
 	}
 

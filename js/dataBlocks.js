@@ -42,7 +42,10 @@ let BlockDataDefaults = {
 	isGas: false,			// General idea that the space is very open
 	textureStem: null,		// Array from 0 to 5 this is the image file for the face down, up, left, right, front, back
 	isSelfLit: false,		// Does it glow, all by itself?
+	light: null,			// [r,g,b], each 0..15: the light it gives off (js/voxelLight.js)
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
+	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
+	glowMask: false,		// its texture's alpha marks what glows: 255 lit as usual, 128 or less fully bright (js/render.js)
 };
 
 BlockData.UNKNOWN = {
@@ -80,9 +83,312 @@ BlockData.TORCH = {
 	transparent: true,
 	isSelfLit: true,
 	passable: true,
-	light: { mag: 6, r:1.0, g:1.0, b:1.0 },
-	indent: [ 0/16, 10/16, 7/16, 9/16, 7/16, 9/16 ],
+	light: [ 15, 13, 10 ],	// warm white
+	// The texture is cropped to this shape: as tall as the flame (rows 1..4 from the top), as wide
+	// as the stick, so it shows the flame's middle; any wider and two sides' sticks show at once.
+	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
 	textureStem: ['block/torch.png'],
+};
+
+// Dungeon lights by strength (js/room.js, Light; js/carve.js, LightMat): a candle on the floor,
+// a sconce or a torch on the wall, a brazier on the floor with its flame above it. The candle and
+// sconce reuse the torch's shape (a texture is cropped to the shape, so a smaller one loses its
+// flame) and give less light.
+BlockData.CANDLE = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 9, 7, 4 ],
+	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
+	textureStem: ['block/torch.png'],
+};
+
+BlockData.SCONCE = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 12, 10, 7 ],
+	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
+	textureStem: ['block/torch.png'],
+};
+
+BlockData.BRAZIER = {
+	transparent: true,
+	isSelfLit: true,
+	light: [ 15, 14, 11 ],
+	indent: [ 0/16, 16/16, 3/16, 13/16, 3/16, 13/16 ],	// full height, so its flame sits on it
+	textureStem: ['block/obsidian.png','block/lava.png','block/obsidian.png','block/obsidian.png','block/obsidian.png','block/obsidian.png'],
+};
+
+BlockData.FLAME = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 15, 13, 9 ],
+	indent: [ 0/16, 9/16, 4/16, 12/16, 4/16, 12/16 ],
+	textureStem: ['block/lava.png'],
+};
+
+// A dilapidated dungeon's lights gone out (js/carve.js, light): a torch's bare stick, charred at
+// the top, and a brazier with only ash in it.
+BlockData.SPENT_TORCH = {
+	transparent: true,
+	passable: true,
+	indent: [ 0/16, 10/16, 7/16, 9/16, 7/16, 9/16 ],	// the stick's rows of the texture, 6..16
+	textureStem: ['block/spent_torch.png'],
+};
+
+BlockData.COLD_BRAZIER = {
+	transparent: true,
+	indent: [ 0/16, 16/16, 3/16, 13/16, 3/16, 13/16 ],
+	textureStem: ['block/obsidian.png','block/ash.png','block/obsidian.png','block/obsidian.png','block/obsidian.png','block/obsidian.png'],
+};
+
+// Dressing (js/dress.js; js/carve.js, dressRoom and fillNiches): loot, the dead in their niches,
+// and rubble. Each texture is cropped to its shape, so a low block shows its texture's bottom rows.
+BlockData.CHEST = {
+	transparent: true,
+	indent: [ 0/16, 14/16, 1/16, 15/16, 1/16, 15/16 ],
+	textureStem: ['block/chest_side.png','block/chest_top.png','block/chest_side.png','block/chest_side.png','block/chest_side.png','block/chest_side.png'],
+};
+
+// A key's plinth: the key itself is a marker for now (nothing in the game picks things up yet).
+BlockData.PLINTH = {
+	transparent: true,
+	indent: [ 0/16, 12/16, 3/16, 13/16, 3/16, 13/16 ],
+	textureStem: ['block/polished_andesite.png','block/plinth_top.png','block/polished_andesite.png','block/polished_andesite.png','block/polished_andesite.png','block/polished_andesite.png'],
+};
+
+// The dead in a niche fill its floor edge to edge, so a niche's blocks read as one heap (or one
+// body), not a row of boxes; the heap's skull is at one end (js/carve.js, fillNiches).
+BlockData.BONES = {
+	transparent: true,
+	indent: [ 0/16, 3/16, 0, 1, 0, 1 ],
+	textureStem: ['block/bones_side.png','block/bones_top.png','block/bones_side.png','block/bones_side.png','block/bones_side.png','block/bones_side.png'],
+};
+
+BlockData.BONES_SKULL = {
+	transparent: true,
+	indent: [ 0/16, 3/16, 0, 1, 0, 1 ],
+	textureStem: ['block/bones_side.png','block/bones_skull.png','block/bones_side.png','block/bones_side.png','block/bones_side.png','block/bones_side.png'],
+};
+
+// A sleeper: the shrouded dead who wake (a spawner, js/dress.js).
+BlockData.SHROUD = {
+	transparent: true,
+	indent: [ 0/16, 6/16, 0, 1, 0, 1 ],
+	textureStem: ['block/shroud.png'],
+};
+
+BlockData.RUBBLE = {
+	transparent: true,
+	indent: [ 0/16, 8/16, 0, 1, 0, 1 ],
+	textureStem: ['block/rubble.png'],
+};
+
+// Props against a room's walls, by its purpose (js/dress.js, Props; js/carve.js, the palettes'
+// props). Each texture is cropped to its shape; see-through pixels let a table's legs or a rack's
+// blades stand clear.
+BlockData.WEAPON_RACK = {
+	transparent: true,
+	indent: [ 0, 1, 1/16, 15/16, 1/16, 15/16 ],
+	textureStem: ['block/oak_planks.png','block/oak_planks.png','block/weapon_rack.png','block/weapon_rack.png','block/weapon_rack.png','block/weapon_rack.png'],
+};
+
+BlockData.COT = {
+	transparent: true,
+	indent: [ 0/16, 7/16, 0, 1, 0, 1 ],
+	textureStem: ['block/oak_planks.png','block/cot_top.png','block/cot_side.png','block/cot_side.png','block/cot_side.png','block/cot_side.png'],
+};
+
+BlockData.TABLE = {
+	transparent: true,
+	indent: [ 0/16, 14/16, 0, 1, 0, 1 ],
+	textureStem: ['block/table_side.png','block/oak_planks.png','block/table_side.png','block/table_side.png','block/table_side.png','block/table_side.png'],
+};
+
+BlockData.BARREL = {
+	transparent: true,
+	indent: [ 0/16, 15/16, 2/16, 14/16, 2/16, 14/16 ],
+	textureStem: ['block/barrel_top.png','block/barrel_top.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png'],
+};
+
+BlockData.CRATE = {
+	transparent: true,
+	indent: [ 0/16, 14/16, 1/16, 15/16, 1/16, 15/16 ],
+	textureStem: ['block/crate.png'],
+};
+
+BlockData.SACKS = {
+	transparent: true,
+	indent: [ 0/16, 10/16, 1/16, 15/16, 1/16, 15/16 ],
+	textureStem: ['block/sacks.png'],
+};
+
+BlockData.URN = {
+	transparent: true,
+	indent: [ 0/16, 13/16, 4/16, 12/16, 4/16, 12/16 ],
+	textureStem: ['block/urn.png'],
+};
+
+BlockData.ALTAR = {
+	textureStem: ['block/polished_stone.png','block/altar_top.png','block/altar_side.png','block/altar_side.png','block/altar_side.png','block/altar_side.png'],
+};
+
+BlockData.BONE_PILE = {
+	transparent: true,
+	indent: [ 0/16, 7/16, 0, 1, 0, 1 ],
+	textureStem: ['block/bones_side.png','block/bones_top.png','block/bones_side.png','block/bones_side.png','block/bones_side.png','block/bones_side.png'],
+};
+
+BlockData.NEST = {
+	transparent: true,
+	indent: [ 0/16, 5/16, 0, 1, 0, 1 ],
+	textureStem: ['block/nest.png'],
+};
+
+// A pump room's valve wheel on its iron post.
+BlockData.WHEEL = {
+	transparent: true,
+	indent: [ 0, 1, 3/16, 13/16, 3/16, 13/16 ],
+	textureStem: ['block/iron_plate.png','block/iron_plate.png','block/wheel.png','block/wheel.png','block/wheel.png','block/wheel.png'],
+};
+
+// A cave's glowing mushrooms: a small one on the floor in place of a candle, which one walks
+// through like one; a cluster against the wall (a prop), which one doesn't.
+BlockData.GLOWSHROOM = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 4, 8, 11 ],
+	indent: [ 0/16, 8/16, 4/16, 12/16, 4/16, 12/16 ],
+	textureStem: ['block/mushrooms.png'],
+};
+
+BlockData.MUSHROOMS = {
+	transparent: true,
+	isSelfLit: true,
+	light: [ 3, 7, 10 ],
+	indent: [ 0/16, 12/16, 1/16, 15/16, 1/16, 15/16 ],
+	textureStem: ['block/mushrooms.png'],
+};
+
+BlockData.STALAGMITE = {
+	transparent: true,
+	indent: [ 0, 1, 3/16, 13/16, 3/16, 13/16 ],
+	textureStem: ['block/rough_stone.png'],
+};
+
+// A shrine's or a tomb's runner down its path: a carpet in the floor.
+BlockData.RUNNER = {
+	textureStem: ['block/runner.png'],
+};
+
+// The themes' walls and floors (js/carve.js, CarvePalettes).
+BlockData.SKULL_WALL = {
+	textureStem: ['block/skull_wall.png'],
+};
+
+BlockData.POLISHED_STONE = {
+	textureStem: ['block/polished_stone.png'],
+};
+
+BlockData.GRIMY_BRICKS = {
+	textureStem: ['block/grimy_bricks.png'],
+};
+
+BlockData.SLIMY_BRICKS = {
+	textureStem: ['block/slimy_bricks.png'],
+};
+
+BlockData.BRICK_COLUMN = {
+	transparent: true,
+	indent: [ 0, 1, 2/16, 14/16, 2/16, 14/16 ],
+	textureStem: ['block/bricks.png'],
+};
+
+BlockData.CISTERN_STONE = {
+	textureStem: ['block/cistern_stone.png'],
+};
+
+BlockData.ALGAE_STONE = {
+	textureStem: ['block/algae_stone.png'],
+};
+
+BlockData.CISTERN_COLUMN = {
+	transparent: true,
+	indent: [ 0, 1, 2/16, 14/16, 2/16, 14/16 ],
+	textureStem: ['block/cistern_stone.png'],
+};
+
+BlockData.ROUGH_STONE = {
+	textureStem: ['block/rough_stone.png'],
+};
+
+// Rock one can climb (js/body.js, climbing; Ken, 30 Nov 2026): a chasm's sides and its rim.
+BlockData.CLIMBING_STONE = {
+	climbable: true,
+	textureStem: ['block/climbing_stone.png'],
+};
+
+// The same with glowing moss on it, every few blocks of a chasm's sides (Ken, 30 Nov 2026): the moss
+// glows whitish green (its texture's alpha says where: glowMask) and lights about 4 blocks round.
+BlockData.CLIMBING_MOSS = {
+	climbable: true,
+	glowMask: true,
+	light: [ 7, 10, 7 ],
+	textureStem: ['block/climbing_moss.png'],
+};
+
+BlockData.MOSSY_ROCK = {
+	textureStem: ['block/mossy_rock.png'],
+};
+
+// The themes' lights: a sewer's lantern in place of a sconce; a cistern's green lamp and candle.
+BlockData.LANTERN = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 12, 10, 6 ],
+	indent: [ 3/16, 11/16, 5/16, 11/16, 5/16, 11/16 ],
+	textureStem: ['block/lantern.png'],
+};
+
+BlockData.GREEN_LAMP = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 6, 12, 8 ],
+	indent: [ 3/16, 11/16, 5/16, 11/16, 5/16, 11/16 ],
+	textureStem: ['block/green_lamp.png'],
+};
+
+BlockData.GREEN_CANDLE = {
+	transparent: true,
+	isSelfLit: true,
+	passable: true,
+	light: [ 3, 8, 5 ],
+	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
+	textureStem: ['block/green_candle.png'],
+};
+
+// Water one wades through (js/carve.js: a pool, a hall's channel): a sewer's foul, a cistern's clear.
+BlockData.SEWER_WATER = {
+	transparent: true,
+	hasTranslucentTextures: true,
+	isFluid: true,
+	textureStem: ['block/sewer_water.png'],
+};
+
+BlockData.CISTERN_WATER = {
+	transparent: true,
+	hasTranslucentTextures: true,
+	isFluid: true,
+	textureStem: ['block/cistern_water.png'],
+};
+
+BlockData.CRACKED_COBBLESTONE = {
+	textureStem: ['block/cracked_cobblestone.png'],
 };
 
 BlockData.BRIDGE = {
@@ -96,7 +402,7 @@ BlockData.CONCRETE = {
 };
 
 BlockData.BOOKCASE = {
-	light: { mag: 2, r:1.0, g: 1.0, b: 1.0 },
+	light: [ 2, 2, 2 ],
 	textureStem: ['block/bookshelf.png'],
 };
 
@@ -104,7 +410,7 @@ BlockData.LAVA = {
 	spawnable: false,
 	transparent: true,
 	isSelfLit: true,
-	light: { mag: 5, r: 1.0, g: 0.5, b: 0.5 },
+	light: [ 15, 11, 6 ],
 	isFluid: true,
 	textureStem: ['block/lava.png'],
 };
@@ -230,6 +536,12 @@ class Block {
 		this.id = key;
 		Object.assign( this, BlockDataDefaults, value );
 		this.isIndented = this.indent !== undefined && this.indent !== null && this.indent !== false;
+		if( this.light !== null ) {
+			let ok = Array.isArray(this.light) && this.light.length==3 && this.light.every( v => Number.isInteger(v) && v>=0 && v<=15 );
+			if( !ok ) {
+				throw new Error( 'BlockData.'+key+'.light must be [r,g,b], each a whole number 0..15, not '+JSON.stringify(this.light) );
+			}
+		}
 		this.indent = this.indent || Block.noIndent;
 		
 		this.textureStem = this.textureStem || [];
@@ -242,15 +554,13 @@ class Block {
 	}
 	getTx(world,x,y,z,blockDir) {
 		console.assert( BlockDir.validate(blockDir) );
-		let block = this;
-		let repo = window.textureRepo;
-		repo.getResourceByImg(block.textureStem[blockDir]);
-
-		let c = block.textureAtlasPixelRect[blockDir] || Block.textureAtlasPixelRectDefault;
+		let c = this.textureAtlasPixelRect[blockDir];
+		if( c === undefined ) {
+			throw new Error( 'Block '+this.id+' has no place in the block atlas for its face '+blockDir+' ('+this.textureStem[blockDir]+'): Renderer.loadBlockAtlas() sets them all, before anything is drawn' );
+		}
 		return c;
 	}
 }
-Block.textureAtlasPixelRectDefault = [0,0,1,1];
 Block.noIndent = [0,1,0,1,0,1];	// down, up, left, right, front, back
 
 let BlockType = new class {
@@ -276,7 +586,15 @@ let BlockType = new class {
 
 BlockType.initFromData(BlockData);
 
+// Every block type by its index: the world stores a cell as the index of its block (js/world.js).
+let BlockList = [];
+BlockType.traverse( block => {
+	block.index = BlockList.length;
+	BlockList.push(block);
+});
+
 return {
+	BlockList: BlockList,
 	Block: Block,
 	BlockType: BlockType,
 	BlockDir: BlockDir

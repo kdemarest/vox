@@ -7,6 +7,7 @@ let imgREQUESTED	= 2;
 let imgPENDING		= 3;
 let imgPROCESSING	= 4;
 let imgREADY		= 5;
+let imgFAILED		= 6;
 
 function DefaultImgChooseFn(self) {
 	return self.img;
@@ -98,6 +99,16 @@ class TextureRepo {
 		}
 		return this.placeholderResource;
 	}
+	// Loads imgStem now, if it isn't loading or loaded already (the renderer asks for each
+	// normal map once, when its colour arrives); notifierFn hears when it is ready.
+	want(imgStem) {
+		console.assert( typeof imgStem === 'string' );
+		let imgPath = window.IMG_BASE+imgStem;
+		if( this.imgStateList[imgPath] === undefined ) {
+			this.imgStateList[imgPath] = imgSTANDBY;
+			this.request(imgPath);
+		}
+	}
 	getResource(entity) {
 		return this.getResourceByImg( this.getImg(entity) );
 	}
@@ -115,6 +126,11 @@ class TextureRepo {
 				Jimp.read( imgPath ).then( buffer => {
 					this.imgStateList[imgPath] = imgPROCESSING;
 					this.postProcess( imgStem, buffer, this.imgList[imgStem] );
+				}).catch( err => {
+					this.imgStateList[imgPath] = imgFAILED;
+					let msg = 'Texture '+imgPath+' did not load ('+err.message+'). Block textures are drawn by tools/makeTextures.py.';
+					console.error( msg );
+					window.voxShowError( msg );
 				});
 			}
 		});

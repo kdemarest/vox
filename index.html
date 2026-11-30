@@ -13,8 +13,6 @@
 <script src="js/jquery.3.3.1.js" charset="utf-8"></script>
 <script src="js/glMatrix-1.2.min.js" type="text/javascript"></script>
 
-<!-- https://cdnjs.cloudflare.com/ajax/libs/jimp/0.14.0/jimp.js -->
-<script src="js/jimp.js" charset="utf-8"></script>
 
 <!-- https://webglfundamentals.org/webgl/resources/webgl-utils.js -->
 <script src="js/webgl-utils.js"></script>
@@ -59,11 +57,11 @@
 <script src="js/map.js" type="text/javascript"></script>
 
 
-<script src="js/textureWriter.js" type="text/javascript"></script>
-<script src="js/textureAtlas.js" type="text/javascript"></script>
-<script src="js/textureRepo.js" type="text/javascript"></script>
+<!-- Block textures come from the compressed atlases (Renderer.loadBlockAtlas); jimp.js, textureRepo.js,
+     textureAtlas.js and textureWriter.js loaded and packed the PNGs one by one before that. -->
 <script src="js/config.js" type="text/javascript"></script>
 <script src="js/light.js" type="text/javascript"></script>
+<script src="js/voxelLight.js" type="text/javascript"></script>
 <script src="js/world.js" type="text/javascript"></script>
 <script src="js/helpers.js" type="text/javascript"></script>
 <script src="js/pickBlock.js" type="text/javascript"></script>
@@ -74,6 +72,14 @@
 <script src="js/entity.js" type="text/javascript"></script>
 <script src="js/player.js" type="text/javascript"></script>
 <script src="js/playerControls.js" type="text/javascript"></script>
+<script src="js/touchControls.js" type="text/javascript"></script>
+<script src="js/walkTest.js" type="text/javascript"></script>
+<script src="js/story.js" charset="utf-8"></script>
+<script src="js/room.js" charset="utf-8"></script>
+<script src="js/layout.js" charset="utf-8"></script>
+<script src="js/dress.js" charset="utf-8"></script>
+<script src="js/carve.js" charset="utf-8"></script>
+<script src="js/overview.js" charset="utf-8"></script>
 <script src="js/game.js" type="text/javascript"></script>
 
 </head>
@@ -82,6 +88,12 @@
 <!-- Render surface -->
 <canvas id="renderSurface"></canvas>
 
+<!-- The reticle; climbing, a caret over or under it says which way w climbs (style/main.css). -->
+<div id="reticle"><div class="caret up"></div><div class="caret down"></div></div>
+
+<!-- Errors show here as well as in the console: on a phone there is no console to read. -->
+<div id="voxErrors"></div>
+
 <!-- Material selection -->
 <table id="materialSelector">
 	<tr></tr>
@@ -89,6 +101,21 @@
 
 <!-- Initialisation code -->
 <script type="text/javascript">
+
+window.voxShowError = (msg) => {
+	let box = document.getElementById('voxErrors');
+	let line = document.createElement('div');
+	line.textContent = msg;
+	box.appendChild(line);
+	box.style.display = 'block';
+};
+window.addEventListener('error', (event) => {
+	window.voxShowError( event.message + (event.filename ? ' (' + event.filename.replace(/^.*\//,'') + ':' + event.lineno + ')' : '') );
+});
+window.addEventListener('unhandledrejection', (event) => {
+	let r = event.reason;
+	window.voxShowError( 'Unhandled: ' + (r && r.message ? r.message : r) );
+});
 
 let consoleLog = console.log;
 let consoleCount = 10000;
@@ -149,29 +176,38 @@ function mapGenerate() {
 	return masonMap.renderToString();
 }
 
-let wrightToWorld = (blockMap,world) => {
+// Copies what the Wright built (its box, rect) into the world, rect's corner at world 0,0,0.
+// Unknown cells stay air: the Wright seals its path in rock, so nothing outside can be reached or seen.
+let wrightToWorld = (blockMap,world,rect) => {
 	world.bulkChangeBegin();
 	let count = 0;
 	blockMap.traverse( (x,y,z) => {
 		let b = blockMap.getBlock(x,y,z);
 		console.assert(b);
-		if( world.contains(x,y,z) ) {
-			world.setBlock(x,y,z,b);
-			count += 1;
+		if( b.isUnknown ) {
+			return;
 		}
-	});
+		let wx = x-rect.xMin, wy = y-rect.yMin, wz = z-rect.zMin;
+		if( !world.contains(wx,wy,wz) ) {
+			throw new Error( 'The Wright built outside the world, at '+x+','+y+','+z+' (world '+wx+','+wy+','+wz+')' );
+		}
+		world.setBlock(wx,wy,wz,b);
+		count += 1;
+	}, rect);
 	world.bulkChangeEnd();
+	return count;
 }
 
 
 async function main(){
 
-	function onImageComplete( status, imgStem, resource ) {
-		render.onImageComplete( status, imgStem, resource );
-	}
-
 	window.IMG_BASE = "media/";
-	let pseudoRandomSeed = Random.True.intRange(0,100000);
+	// ?seed=N rebuilds that same dungeon; without it each load is a new one (the seed is logged).
+	let seedParam = new URLSearchParams(location.search).get('seed');
+	let pseudoRandomSeed = seedParam === null ? Random.True.intRange(0,100000) : parseInt(seedParam,10);
+	if( !Number.isInteger(pseudoRandomSeed) ) {
+		throw new Error( 'seed must be a whole number, not "'+seedParam+'"' );
+	}
 	let flogueConfigEnvVariableId = 'flogueConfigId';
 
 	window.openGl = new OpenGl( "renderSurface" );
@@ -188,7 +224,6 @@ async function main(){
 
 	await game.initPlugins( [ 'pkgPlantsBasic' ] );
 	await game.initTypes( ()=>nullChecker );
-	await game.initImages( onImageComplete, 250 );
 
 
 	let world = new World();
@@ -204,54 +239,123 @@ RoomControls
 RoomBrush
 */
 
-	let pathControls = {
-		rgDist: new Roller.Range(2,4,'intRange',0,4),
-		ctRise: new Roller.ChanceTo(10),
-		ctFall: new Roller.ChanceTo(20),
-		ctRoof: new Roller.ChanceTo(20),
-		rgRoof: new Roller.Range(1,2,'intBell',0,5),
-		rgWidth: new Roller.Range(2,2,'intBell',1,2),
-		lightSpacing: 12,
+	// Which generator builds the dungeon: the layers (design.md: story, layout, rooms, blocks), or
+	// with ?maker=wright the Wright, which stays until the layers beat it.
+	let maker = new URLSearchParams(location.search).get('maker') || 'layers';
+	let carving = null, startYaw = Math.PI/2;	// the layers' Carving; which way the player faces
+	let t0 = performance.now();
+	if( maker == 'layers' ) {
+		// ?plan=crypt|sewer|cistern|cave: the theme (StoryPlans, js/story.js). With no seed and no
+		// plan, a theme at random (Ken, 30 Nov 2026); a seed with no plan is a crypt, as seeds were
+		// before there were themes, so an old link builds the same dungeon.
+		let params = new URLSearchParams(location.search);
+		let planName = params.get('plan');
+		if( planName === null ) {
+			let names = Object.keys(StoryPlans);
+			planName = seedParam === null ? names[ Random.True.intRange(0,names.length) ] : 'crypt';
+		}
+		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
+		console.log( 'dungeon: '+planName+', seed '+pseudoRandomSeed+' (this one again: ?seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		// ?dilapidated=1: the dungeon fallen into ruin (StoryPlans, js/story.js).
+		let ruined = params.get('dilapidated') == '1';
+		let story = new Story( pseudoRandomSeed, ruined ? Object.assign( {}, StoryPlans[planName], { dilapidated: true } ) : StoryPlans[planName] ).build();
+		let layout = new Layout( story, LayoutPlans[planName] ).build();
+		if( layout.noLoopBack ) console.warn( 'dungeon: NO LOOP BACK ('+layout.noLoopBack+'): home is back the way one came' );
+		let rooms = new Interiors( layout ).build();
+		new Dressing( rooms ).build();
+		carving = new Carving( rooms ).build();
+		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text() );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
 	}
-	let wright = new Wright().init( 24*8, 24*8, 24*8, pathLength=20*8, pathControls );
-
-	world.init(wright.blockMap.xLen,wright.blockMap.yLen,wright.blockMap.zLen);
-	world.createFlatWorld( 30 );	// dirt below, air above.
-	brainlessLight(world);
-	let head = wright.driver.head;
-	world.spawnPoint = new Vector(head.x, head.y, head.z+1);
+	else if( maker == 'wright' ) {
+		let pathControls = {
+			rgDist: new Roller.Range(2,4,'intRange',0,4),
+			ctRise: new Roller.ChanceTo(10),
+			ctFall: new Roller.ChanceTo(20),
+			ctRoof: new Roller.ChanceTo(20),
+			rgRoof: new Roller.Range(1,2,'intBell',0,5),
+			rgWidth: new Roller.Range(2,2,'intBell',1,2),
+			lightSpacing: 12,
+		}
+		// The Wright builds in a vast, sparse map (an empty cell costs nothing), so the path never meets
+		// an edge; the world is then made just big enough to hold what it built. A 192^3 world, as
+		// before, took two objects per cell, 14 million, and Android killed the page for memory.
+		let pathLength = 20*8;
+		let wright = new Wright().init( 1024, 1024, 1024, pathLength, pathControls );
+		wright.build();
+		let built = wright.built;
+		world.init( built.xLen, built.yLen, built.zLen );
+		world.origin = { x: built.xMin, y: built.yMin, z: built.zMin };	// the Wright's cell at world 0,0,0
+		let count = wrightToWorld( wright.blockMap, world, built );
+		console.log( 'Wright: '+count+' blocks ('+wright.sealed+' of them rock sealing the path) in a '+built.xLen+'x'+built.yLen+'x'+built.zLen+' world, '+Math.round(performance.now()-t0)+' ms' );
+		world.spawnPoint = new Vector( wright.start.x - built.xMin + 0.5, wright.start.y - built.yMin + 0.5, wright.start.z - built.zMin );
+		window.wright = wright;
+	}
+	else {
+		throw new Error( 'maker must be layers or wright, not "'+maker+'"' );
+	}
 	
 	// Set up renderer
 	var render = new Renderer( window.openGl );
 	render.setWorld( world, 8 );
 	render.setPerspective( 60, 0.01, 200 );
+	// The block textures, all at once: two compressed atlases (tools/makeTextures.py).
+	await render.loadBlockAtlas();
 	
 	// Create new local player
 	let player = new Player();
 	player.body.setWorld( world );
 	player.viewMaterial.setMaterialSelector( "materialSelector" );
-	player.body.collide = false;
+	player.body.collide = true;					// walk; G (or the Fly button) flies
+	player.body.yaw = startYaw;					// facing the way on
+	window.player = player;						// for poking at in the console
+	window.render = render;						// and the renderer (render.relief = 0 turns the relief off, to compare)
 
 	let canvas = document.getElementById('renderSurface');
 	let controls = new PlayerControls(canvas,player.body);
+	let touchControls = new TouchControls(canvas,player.body);
 
-	wright._renderFn = (blockMap) => wrightToWorld(blockMap,world);
+	// The menu: the overview of the layers' dungeon, cut in half to see it whole.
+	let menu = new GameMenu();
+	let overview = null;
+	if( carving ) {
+		overview = new Overview( render, world, carving, player );
+		menu.add( () => overview.on ? 'Back to the game' : 'Overview', () => overview.toggle() );
+		window.overview = overview;
+	}
+
+	// The reticle's class: while climbing, which way w climbs (js/body.js, climbUp); set only when
+	// it changes.
+	let reticle = document.getElementById('reticle');
+	let showReticle = (state) => {
+		if( reticle.className !== state ) reticle.className = state;
+	};
 
 	window.tickCall = function() {
 		var time = new Date().getTime() / 1000.0;
 		
-		// Update local player
-		player.body.update();
-		
 		// Build a chunk
 		render.buildChunks( 10);
 		//render.buildWorld();
+
+		if( overview && overview.on ) {
+			showReticle( 'hidden' );
+			overview.frame();
+			render.draw();
+			return;
+		}
+
+		// Update local player
+		player.body.update();
+		showReticle( !player.body.climb ? '' : player.body.climbUp ? 'climbUp' : 'climbDown' );
 		
 		// Draw world
 		render.setCamera( player.body.getEyePos().toArray(), player.body.angles );
 		render.draw();
-
-		wright.tick();
 	}
 
 	window.tick = function() {

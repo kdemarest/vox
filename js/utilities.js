@@ -46,7 +46,18 @@ Module.add('utilities',function(extern){
 		constructor() {
 			super();
 			this.trueRandom = Math.random;
-			Math.random = ()=>console.assert(false);
+			// vox's randomness goes through Random.Pseudo (seeded, repeatable) or Random.True. A stray
+			// Math.random() used to get undefined back, quietly. Now vox's own callers are named,
+			// loudly, with a stack; others on the page (a browser's test harness, as in Ocular) are
+			// not vox's to police, and still get a number.
+			let trueRandom = this.trueRandom;
+			Math.random = ()=>{
+				let stack = new Error().stack;
+				if( /\/js\/(?!jimp|jquery)[A-Za-z]+\.js/.test( stack.split('\n').slice(2).join('\n') ) ) {
+					console.error( 'Math.random is reserved for vox: draw from Random.Pseudo or Random.True (js/utilities.js)\n'+stack );
+				}
+				return trueRandom();
+			};
 		}
 		get randomFloat() {
 			return this.trueRandom();

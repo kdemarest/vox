@@ -259,6 +259,7 @@ Module.add('map3d',function(extern) {
 
 return {
 	Rect3d: Rect3d,
+	OrientedRect3d: OrientedRect3d,
 	Map3d: Map3d,
 	NO_ZONE: NO_ZONE,
 }

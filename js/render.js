@@ -12,35 +12,86 @@ Module.add('renderer',function(){
 		uniform mat4 uProjMatrix;
 		uniform mat4 uViewMatrix;
 		uniform mat4 uModelMatrix;
+		uniform vec3 uFaceT[6];		// each face's tangent frame (FaceFrames): the image's right,
+		uniform vec3 uFaceB[6];		// the image's up,
+		uniform vec3 uFaceN[6];		// and out of the face
 		attribute vec3 aPos;
-		attribute vec4 aColor;
+		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask)
 		attribute vec2 aTexCoord;
+		attribute vec3 aLight;		// which way the light comes from (World.lightDirection)
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
+		varying vec3 vLight;		// that direction in the face's frame: x right, y up, z out
+		varying float vDist;
+		varying float vGlowMask;
 		void main() {
-			gl_Position = uProjMatrix * uViewMatrix * ( uModelMatrix * vec4( aPos, 1.0 ) );
+			vec4 viewPos = uViewMatrix * ( uModelMatrix * vec4( aPos, 1.0 ) );
+			gl_Position = uProjMatrix * viewPos;
 			vColor = aColor;
 			vTexCoord = aTexCoord;
+			int f = int( aColor.a + 0.5 );
+			vGlowMask = 0.0;
+			if ( f >= 8 ) { f -= 8; vGlowMask = 1.0; }
+			vLight = vec3( dot( aLight, uFaceT[f] ), dot( aLight, uFaceB[f] ), dot( aLight, uFaceN[f] ) );
+			vDist = length( viewPos.xyz );
 		}
 	`;
 	var blockFragmentSource = `
 		precision highp float;
 		uniform sampler2D uSampler;
+		uniform sampler2D uNormals;	// the normal atlas: each texture's relief, where its colour is (x and y; BC5)
+		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
+		uniform vec3 uFogColor;
+		uniform vec2 uFogRange;		// fog begins at x, and hides everything by y
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
+		varying vec3 vLight;
+		varying float vDist;
+		varying float vGlowMask;
 		void main() {
-			// vColor is the tinting from the light source, so we want the texture's rgba
-			// tinted by the vColor rgb, then combined with the background rgba
+			// The texture, tinted by the vertex's light (js/world.js, vertexColor), fading into fog.
 			vec4 color = texture2D( uSampler, vec2( vTexCoord.s, vTexCoord.t ) );
 			if ( color.a < 0.1 ) discard;
-			gl_FragColor = vec4( color.rgb * vColor.rgb, color.a );
+			// A block whose texture says what glows (glowMask: glowing moss): alpha 255 is lit as
+			// usual, 128 or less is fully bright, between is between; the block is opaque.
+			float glow = 0.0;
+			if ( vGlowMask > 0.5 ) {
+				glow = clamp( ( 1.0 - color.a ) * 2.0, 0.0, 1.0 );
+				color.a = 1.0;
+			}
+			// Relief: the surface's own normal (tools/makeTextures.py) against the way the light
+			// comes, as a ratio to a flat face's, so the flood's brightness stays and only the
+			// bumps change it. Lambert's cosine over a little light from all round (Ambient), so
+			// a light grazing a wall shows its relief most, one straight on least, as real light
+			// does. vLight's length is how one-sided the light is; lit evenly from all round,
+			// nothing shows.
+			float relief = 1.0;
+			float side = length( vLight );
+			if ( side > 0.001 ) {
+				const float Ambient = 0.2;
+				vec3 l = vLight / side;
+				// BC5 keeps a normal's x and y; z is what makes it a unit vector.
+				vec2 nxy = texture2D( uNormals, vTexCoord ).rg * 2.0 - 1.0;
+				vec3 n = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
+				float bumpy = Ambient + (1.0-Ambient) * max( dot( n, l ), 0.0 );
+				float even = Ambient + (1.0-Ambient) * max( l.z, 0.0 );
+				relief = mix( 1.0, clamp( bumpy / even, 0.3, 2.0 ), min( side, 1.0 ) * uRelief );
+			}
+			float fog = smoothstep( uFogRange.x, uFogRange.y, vDist );
+			vec3 lit = mix( color.rgb * vColor.rgb * relief, color.rgb, glow );
+			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
 		}
 	`;
 
-	// buildChunks( count )
-	//
-	// Build up to <count> dirty chunks.
-
+	// Each face's tangent frame, in the order of World's faceOf: up, down, front, back, left,
+	// right. T is the way its texture's u grows (the image's right), B the image's up (v shrinks:
+	// the atlas's v=0 is an image's top row), N out of the face; js/world.js, pushVertices, lays
+	// the u and v of each face this way.
+	let FaceFrames = {
+		T: [  1,0,0,   1,0,0,   1,0,0,  -1,0,0,   0,-1,0,  0,1,0 ],
+		B: [  0,-1,0,  0,-1,0,  0,0,1,   0,0,1,   0,0,1,   0,0,1 ],
+		N: [  0,0,1,   0,0,-1,  0,-1,0,  0,1,0,  -1,0,0,   1,0,0 ],
+	};
 	function pushQuad( v, p1, p2, p3, p4 )
 	{
 		v.push( p1[0], p1[1], p1[2], p1[3], p1[4], p1[5], p1[6], p1[7], p1[8] );
@@ -139,9 +190,21 @@ Module.add('renderer',function(){
 			this.uViewMat	= gl.getUniformLocation( program, "uViewMatrix" );
 			this.uModelMat	= gl.getUniformLocation( program, "uModelMatrix" );
 			this.uSampler	= gl.getUniformLocation( program, "uSampler" );
+			this.uFogColor	= gl.getUniformLocation( program, "uFogColor" );
+			this.uFogRange	= gl.getUniformLocation( program, "uFogRange" );
+			// Underground: distance fades to near black, as torchlight would.
+			this.fog = { color: [ 0.02, 0.02, 0.03 ], near: 10, far: 40 };
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
+			this.aLight		= gl.getAttribLocation( program, "aLight" );
+			this.uNormals	= gl.getUniformLocation( program, "uNormals" );
+			this.uRelief	= gl.getUniformLocation( program, "uRelief" );
+			for( let k of ['T','B','N'] ) {
+				gl.uniform3fv( gl.getUniformLocation( program, "uFace"+k ), FaceFrames[k] );
+			}
+			// How much the textures' relief shows (1: all of it; 0 turns it off, to compare).
+			this.relief = 1.0;
 
 			// Create projection and view matrices
 			this.projMatrix = mat4.create();
@@ -152,9 +215,12 @@ Module.add('renderer',function(){
 			mat4.identity( this.modelMatrix );
 			
 			gl.uniform1i(  this.uSampler, 0 );
+			gl.uniform1i(  this.uNormals, 1 );
 
-			// Load terrain texture
-			this.textureAtlas = new TextureAtlas(1024,1024);
+			// The block textures and their normal maps: two compressed atlases, loaded by
+			// loadBlockAtlas() before anything is drawn.
+			this.colourAtlas = null;
+			this.normalAtlas = null;
 
 			// Create canvas used to draw name tags
 			var textCanvas = this.textCanvas = document.createElement( "canvas" );
@@ -168,32 +234,74 @@ Module.add('renderer',function(){
 			document.getElementsByTagName( "body" )[0].appendChild( textCanvas );
 		}
 
-		onImageComplete( status, imgStem, resource ) {
-			if( imgStem === false ) {
-				// it is the placeholder...
-				let rect = this.textureAtlas.add( resource.texture, resource.texture.width, resource.texture.height );
-				Block.textureAtlasPixelRectDefault = rect;
-				return;
-			}
-			let assigned = false;
-			// the rect is in this order: [ xPixel/this.width, yPixel/this.height, (xPixel+width)/this.width, (yPixel+height)/this.height ]
-			let textureRect = this.textureAtlas.add( resource.texture, resource.texture.width, resource.texture.height );
+		// Loads the block atlases tools/makeTextures.py writes (media/block/atlas.json): colour in BC3
+		// (DXT5), normals in BC5 (RGTC2), each about a quarter of the PNGs' size on the GPU (Ken, 30
+		// Nov 2026: compression on), and tells every block face where its texture is. Every block
+		// texture is in them, so nothing loads while playing and no chunk is rebuilt for a texture.
+		async loadBlockAtlas() {
+			let gl = this.gl;
+			let need = ( name, what ) => {
+				let ext = gl.getExtension( name );
+				if( !ext ) {
+					throw new Error( 'Renderer: this browser\'s WebGL lacks '+name+', which the block atlas needs for its '+what+' (tools/makeTextures.py)' );
+				}
+				return ext;
+			};
+			let s3tc = need( 'WEBGL_compressed_texture_s3tc', 'colour (BC3)' );
+			let rgtc = need( 'EXT_texture_compression_rgtc', 'normal maps (BC5)' );
+			let base = window.IMG_BASE+'block/';
+			let load = async ( file, as ) => {
+				let response = await fetch( base+file );
+				if( !response.ok ) {
+					throw new Error( 'Renderer: '+base+file+' did not load ('+response.status+'); python3 tools/makeTextures.py writes it' );
+				}
+				return as == 'json' ? response.json() : response.arrayBuffer();
+			};
+			let atlas = await load( 'atlas.json', 'json' );
+			let upload = ( bytes, format, file ) => {
+				let blockBytes = 16;	// BC3 and BC5 both: 16 bytes a 4x4 block
+				let expected = (atlas.width/4) * (atlas.height/4) * blockBytes;
+				if( bytes.byteLength != expected ) {
+					throw new Error( 'Renderer: '+base+file+' is '+bytes.byteLength+' bytes, not the '+expected+' a '+atlas.width+'x'+atlas.height+' atlas takes; run python3 tools/makeTextures.py' );
+				}
+				let texture = gl.createTexture();
+				gl.bindTexture( gl.TEXTURE_2D, texture );
+				gl.compressedTexImage2D( gl.TEXTURE_2D, 0, format, atlas.width, atlas.height, 0, new Uint8Array( bytes ) );
+				let error = gl.getError();
+				if( error != gl.NO_ERROR ) {
+					throw new Error( 'Renderer: WebGL refused '+base+file+' (error 0x'+error.toString(16)+')' );
+				}
+				// Pixel art: no filtering, no mipmaps; every tile is whole 4x4 blocks, so none bleeds.
+				gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST );
+				gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST );
+				gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE );
+				gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE );
+				return texture;
+			};
+			let [ colour, normal ] = await Promise.all( [ load( atlas.colour ), load( atlas.normal ) ] );
+			this.colourAtlas = upload( colour, s3tc.COMPRESSED_RGBA_S3TC_DXT5_EXT, atlas.colour );
+			this.normalAtlas = upload( normal, rgtc.COMPRESSED_RED_GREEN_RGTC2_EXT, atlas.normal );
+			let missing = [];
 			BlockType.traverse( block => {
-				let indent = block.indent || [0,1,0,1,0,1];
 				BlockDir.traverse( blockDir => {
-					if( block.textureStem[blockDir] == imgStem ) {
-						//console.log( imgStem,':',blockDir,'at',textureRect);
-						block.textureAtlasPixelRect[blockDir] = textureRect;	// zero'th index means 'all directions use this textureRect'
-						assigned = true;
-						// NOTE: We could break out here, but this method allows multiple block to have the same
-						// texture.
+					let stem = block.textureStem[blockDir];
+					if( stem === null ) {
+						return;		// AIR and UNKNOWN: neverRender, so never drawn
 					}
+					let t = atlas.tiles[stem];
+					if( !t ) {
+						missing.push( block.id+' '+stem );
+						return;
+					}
+					block.textureAtlasPixelRect[blockDir] = [ t[0]/atlas.width, t[1]/atlas.height, (t[0]+t[2])/atlas.width, (t[1]+t[3])/atlas.height ];
 				});
 			});
-			for ( var i = 0; i < this.chunks.length; i++ )
+			if( missing.length ) {
+				throw new Error( 'Renderer: the block atlas has no texture for '+[...new Set(missing)].join(', ')+'; draw it in tools/makeTextures.py' );
+			}
+			for( let i=0 ; i<this.chunks.length ; ++i ) {
 				this.chunks[i].dirty = true;
-
-			console.assert( assigned );
+			}
 		}
 
 		// draw()
@@ -208,6 +316,7 @@ Module.add('renderer',function(){
 			gl.enableVertexAttribArray( this.aPos );
 			gl.enableVertexAttribArray( this.aColor );
 			gl.enableVertexAttribArray( this.aTexCoord );
+			gl.enableVertexAttribArray( this.aLight );
 			
 			// Initialise view
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -215,7 +324,12 @@ Module.add('renderer',function(){
 			gl.viewport( 0, 0, gl.viewportWidth, gl.viewportHeight );
 			gl.enable( gl.BLEND );
 			gl.blendFunc( gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA );
+			let fog = this.fog;
+			gl.clearColor( fog.color[0], fog.color[1], fog.color[2], 1.0 );
 			gl.clear( gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT );
+			gl.uniform3fv( this.uFogColor, fog.color );
+			gl.uniform2f( this.uFogRange, fog.near, fog.far );
+			gl.uniform1f( this.uRelief, this.relief );
 
 			gl.uniformMatrix4fv( this.uViewMat, false, this.viewMatrix );
 			gl.uniformMatrix4fv( this.uProjMat, false, this.projMatrix );
@@ -224,13 +338,16 @@ Module.add('renderer',function(){
 			// Draw level chunks
 			var chunks = this.chunks;
 			
-			gl.bindTexture( gl.TEXTURE_2D, this.textureAtlas.texture ); //this.texTerrain );
+			gl.activeTexture( gl.TEXTURE1 );
+			gl.bindTexture( gl.TEXTURE_2D, this.normalAtlas );
+			gl.activeTexture( gl.TEXTURE0 );
+			gl.bindTexture( gl.TEXTURE_2D, this.colourAtlas );
 
 			if ( chunks != null )
 			{
 				for ( var i = 0; i < chunks.length; i++ )
 				{
-					if ( chunks[i].bSolid != null ) 
+					if ( chunks[i].bSolid != null && chunks[i].bSolid.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bSolid );
 				}
 
@@ -239,7 +356,7 @@ Module.add('renderer',function(){
 
 				for ( var i = 0; i < chunks.length; i++ )
 				{
-					if ( chunks[i].bTrans != null ) 
+					if ( chunks[i].bTrans != null && chunks[i].bTrans.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bTrans );
 				}
 			}
@@ -250,6 +367,7 @@ Module.add('renderer',function(){
 			gl.disableVertexAttribArray( this.aPos );
 			gl.disableVertexAttribArray( this.aColor );
 			gl.disableVertexAttribArray( this.aTexCoord );
+			gl.disableVertexAttribArray( this.aLight );
 		}
 
 
@@ -289,6 +407,11 @@ Module.add('renderer',function(){
 			this.world = world;
 			world.renderer = this;
 			this.chunkSize = chunkSize;
+			// A world drawn before (the game's, back from the overview) keeps its chunks, built.
+			if( world.renderChunks && world.renderChunkSize == chunkSize ) {
+				this.chunks = world.renderChunks;
+				return;
+			}
 			
 			// Create chunk list
 			var chunks = this.chunks = [];
@@ -304,51 +427,40 @@ Module.add('renderer',function(){
 					}
 				}
 			}
+			world.renderChunks = chunks;
+			world.renderChunkSize = chunkSize;
 		}
 
-		// onBlockChanged( x, y, z )
+		// onWorldChanged()
 		//
-		// Callback from world to inform the renderer of a changed block
+		// The whole world changed (World.bulkChangeEnd): every chunk is redrawn.
 
-		onBlockChanged( x, y, z )
+		onWorldChanged()
 		{
-			brainlessLight(this.world);
-			let cx = Math.floor(x/this.chunkSize);
-			let cy = Math.floor(y/this.chunkSize);
-			let cz = Math.floor(z/this.chunkSize);
+			for ( let chunk of this.chunks ) {
+				chunk.dirty = true;
+			}
+		}
 
-			var chunks = this.chunks;
-			
-			for ( var i = 0; i < chunks.length; i++ )
-			{
-				// Because light might extend quite far, we just dirty ALL adjacent chunks.
-				if( Math.abs(cx-chunks[i].index[0])<=1 && Math.abs(cy-chunks[i].index[1])<=1 && Math.abs(cz-chunks[i].index[2])<=1 ) {
-					chunks[i].dirty = true;
+		// onBlockChanged( x, y, z, box )
+		//
+		// The block at x,y,z changed, and the light changed within box (World.setBlock). A chunk is
+		// redrawn if it holds a changed cell or one beside it: a face's light comes from the cells
+		// next to it.
+
+		onBlockChanged( x, y, z, box )
+		{
+			let x0 = Math.min(x,box.x0)-1, y0 = Math.min(y,box.y0)-1, z0 = Math.min(z,box.z0)-1;
+			let x1 = Math.max(x,box.x1)+1, y1 = Math.max(y,box.y1)+1, z1 = Math.max(z,box.z1)+1;
+			for ( let chunk of this.chunks ) {
+				if( chunk.start[0] <= x1 && chunk.end[0] > x0 && chunk.start[1] <= y1 && chunk.end[1] > y0 && chunk.start[2] <= z1 && chunk.end[2] > z0 ) {
+					chunk.dirty = true;
 				}
-
-				// Neighbouring chunks are updated as well if the block is on a chunk border
-				// Also, all chunks below the block are updated because of lighting
-				if ( x >= chunks[i].start[0] && x < chunks[i].end[0] && y >= chunks[i].start[1] && y < chunks[i].end[1] && z >= chunks[i].start[2] && z < chunks[i].end[2] )
-					chunks[i].dirty = true;
-				else if ( x >= chunks[i].start[0] && x < chunks[i].end[0] && y >= chunks[i].start[1] && y < chunks[i].end[1] && ( z >= chunks[i].end[2] || z == chunks[i].start[2] - 1 ) )
-					chunks[i].dirty = true;
-				else if ( x >= chunks[i].start[0] && x < chunks[i].end[0] && z >= chunks[i].start[2] && z < chunks[i].end[2] && ( y == chunks[i].end[1] || y == chunks[i].start[1] - 1 ) )
-					chunks[i].dirty = true;
-				else if ( y >= chunks[i].start[1] && y < chunks[i].end[1] && z >= chunks[i].start[2] && z < chunks[i].end[2] && ( x == chunks[i].end[0] || x == chunks[i].start[0] - 1 ) )
-					chunks[i].dirty = true;
 			}
 		}
 
 		buildChunks( count )
 		{
-			if( this.world.blockChangedFlag ) {
-				for ( var i = 0; i < this.chunks.length; i++ ) {
-					this.chunks[i].dirty = true;
-				}
-				brainlessLight(this.world);
-				this.world.blockChangedFlag = false;
-			}
-
 			var gl = this.gl;
 			var chunks = this.chunks;
 			var world = this.world;
@@ -361,12 +473,14 @@ Module.add('renderer',function(){
 				{
 					var vSolid = [];
 					var vTrans = [];
+					// The lights that can reach this chunk, for the way each face is lit.
+					world.chunkLights = world.lightsNear( chunk.start[0], chunk.start[1], chunk.start[2], chunk.end[0]-1, chunk.end[1]-1, chunk.end[2]-1 );
 
 					// Add vertices for blocks
 					for ( var x = chunk.start[0]; x < chunk.end[0]; x++ ) {
 						for ( var y = chunk.start[1]; y < chunk.end[1]; y++ ) {
 							for ( var z = chunk.start[2]; z < chunk.end[2]; z++ ) {
-								if ( world.blocks[x][y][z].neverRender ) continue;
+								if ( world.getBlock(x,y,z).neverRender ) continue;
 								world.pushVertices( vSolid, vTrans, x, y, z );
 							}
 						}
@@ -378,8 +492,8 @@ Module.add('renderer',function(){
 					
 					chunk.bSolid = gl.createBuffer();
 					chunk.bTrans = gl.createBuffer();
-					chunk.bSolid.vertices = vSolid.length / 9;
-					chunk.bTrans.vertices = vTrans.length / 9;
+					chunk.bSolid.vertices = vSolid.length / VertexFloats;
+					chunk.bTrans.vertices = vTrans.length / VertexFloats;
 					gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bSolid );
 					gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( vSolid ), gl.STATIC_DRAW );
 					gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bTrans );
@@ -437,11 +551,13 @@ Module.add('renderer',function(){
 			gl.bindBuffer( gl.ARRAY_BUFFER, buffer );
 
 			// Define the format that our triangle components are stored in, that is:
-			// 3 vec pos, 2 vec texCoord, 4 vec color
+			// 3 vec pos, 2 vec texCoord, 4 vec color (its 4th the face), 3 vec light direction
+			// (js/world.js, litQuad)
 			// void gl.vertexAttribPointer(index, size, type, normalized, stride, offset);	
-			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, 9*4, 0 );
-			gl.vertexAttribPointer( this.aColor, 4, gl.FLOAT, false, 9*4, 5*4 );
-			gl.vertexAttribPointer( this.aTexCoord, 2, gl.FLOAT, false, 9*4, 3*4 );
+			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, VertexFloats*4, 0 );
+			gl.vertexAttribPointer( this.aColor, 4, gl.FLOAT, false, VertexFloats*4, 5*4 );
+			gl.vertexAttribPointer( this.aTexCoord, 2, gl.FLOAT, false, VertexFloats*4, 3*4 );
+			gl.vertexAttribPointer( this.aLight, 3, gl.FLOAT, false, VertexFloats*4, 9*4 );
 			
 			gl.drawArrays( gl.TRIANGLES, 0, buffer.vertices );
 		}

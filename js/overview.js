@@ -1,0 +1,278 @@
+Module.add('overview',function() {
+
+	// The game's menu (☰, top left), and its Overview (Ken, 29 Nov 2026): the whole dungeon seen
+	// from above with every room and hall cut in half (js/carve.js, cutAway), so one can see what
+	// it looks like. Drag to move, pinch or the wheel to zoom, twist or ⟲ ⟳ to turn, ▲ ▼ to tilt.
+	// Levels − and + hide the spaces above a level, and bring them back: a space under another is
+	// otherwise hidden by the upper one's floor.
+	// The cut-away world is built the first time it's opened, and kept; the game's world keeps its
+	// chunks meanwhile (Renderer.setWorld), so going back is instant.
+
+	let Bright = 11;	// the overview's least light level (0..15), so dark halls still show from above
+
+	class GameMenu {
+		constructor() {
+			let root = document.createElement('div');
+			root.id = 'gameMenu';
+			root.innerHTML = '<button id="gameMenuButton" aria-label="menu">☰</button><div id="gameMenuItems"></div>';
+			document.body.appendChild(root);
+			this.items = document.getElementById('gameMenuItems');
+			this.button = document.getElementById('gameMenuButton');
+			let toggle = (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				this.items.classList.toggle('open');
+			};
+			this.button.addEventListener( 'click', toggle );
+			this.button.addEventListener( 'touchstart', toggle, { passive: false } );
+		}
+		// An item; label may be a function, asked each time the menu opens.
+		add(label,fn) {
+			let el = document.createElement('button');
+			let show = () => { el.textContent = typeof label == 'function' ? label() : label; };
+			show();
+			let go = (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				this.items.classList.remove('open');
+				fn();
+				show();
+			};
+			el.addEventListener( 'click', go );
+			el.addEventListener( 'touchstart', go, { passive: false } );
+			this.items.appendChild(el);
+			return el;
+		}
+	}
+
+	class Overview {
+		// render: the Renderer; world: the game's World; carving: the Carving it was built from;
+		// player: whose place is marked.
+		constructor(render,world,carving,player) {
+			Object.assign( this, { render: render, world: world, carving: carving, player: player } );
+			this.on = false;
+			this.cutWorld = null;
+			this.makeOverlay();
+		}
+
+		makeOverlay() {
+			let root = this.root = document.createElement('div');
+			root.id = 'overview';
+			root.innerHTML =
+				'<div id="overviewLabels"></div>' +
+				'<div id="overviewBar">' +
+					'<button data-do="back">Back</button>' +
+					'<button data-do="left" aria-label="turn left">⟲</button>' +
+					'<button data-do="right" aria-label="turn right">⟳</button>' +
+					'<button data-do="up" aria-label="tilt up">▲</button>' +
+					'<button data-do="down" aria-label="tilt down">▼</button>' +
+					'<button data-do="in" aria-label="zoom in">+</button>' +
+					'<button data-do="out" aria-label="zoom out">−</button>' +
+					'<span id="overviewLevels"><button data-do="lower" aria-label="hide the top level">Levels −</button>' +
+					'<span id="overviewLevel"></span>' +
+					'<button data-do="higher" aria-label="show the next level up">+</button></span>' +
+				'</div>';
+			document.body.appendChild(root);
+			this.labelsEl = root.querySelector('#overviewLabels');
+			let acts = {
+				back:	() => this.close(),
+				left:	() => { this.yaw -= Math.PI/4; },
+				right:	() => { this.yaw += Math.PI/4; },
+				up:		() => { this.pitch = Math.max( -Math.PI*0.49, this.pitch - Math.PI/18 ); },
+				down:	() => { this.pitch = Math.min( -Math.PI*0.12, this.pitch + Math.PI/18 ); },
+				in:		() => { this.zoom(1/1.25); },
+				out:	() => { this.zoom(1.25); },
+				lower:	() => { this.showTo( this.top - 1 ); },
+				higher:	() => { this.showTo( this.top + 1 ); },
+			};
+			for( let b of root.querySelectorAll('#overviewBar button') ) {
+				b.addEventListener( 'pointerdown', (event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					acts[b.dataset.do]();
+				} );
+			}
+			// Drag, pinch and twist, by pointer events: a mouse and fingers alike.
+			let pointers = {};
+			let last = null;
+			let gesture = () => {
+				let ps = Object.values(pointers);
+				if( ps.length == 1 ) return { x: ps[0].x, y: ps[0].y, n: 1 };
+				let [a,b] = ps;
+				return { x: (a.x+b.x)/2, y: (a.y+b.y)/2, n: 2, span: Math.hypot(a.x-b.x, a.y-b.y), angle: Math.atan2(b.y-a.y, b.x-a.x) };
+			};
+			root.addEventListener( 'pointerdown', (event) => {
+				if( event.target.tagName == 'BUTTON' ) return;
+				root.setPointerCapture(event.pointerId);
+				pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+				last = gesture();
+			} );
+			root.addEventListener( 'pointermove', (event) => {
+				if( !pointers[event.pointerId] ) return;
+				pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+				let now = gesture();
+				if( last && now.n == last.n ) {
+					this.pan( now.x - last.x, now.y - last.y );
+					if( now.n == 2 ) {
+						if( now.span > 10 && last.span > 10 ) this.zoom( last.span / now.span );
+						this.yaw -= now.angle - last.angle;
+					}
+				}
+				last = now;
+			} );
+			let up = (event) => {
+				delete pointers[event.pointerId];
+				last = Object.keys(pointers).length ? gesture() : null;
+			};
+			root.addEventListener( 'pointerup', up );
+			root.addEventListener( 'pointercancel', up );
+			root.addEventListener( 'wheel', (event) => {
+				event.preventDefault();
+				this.zoom( event.deltaY > 0 ? 1.15 : 1/1.15 );
+			}, { passive: false } );
+		}
+
+		zoom(f) {
+			this.dist = Math.max( 4, Math.min( 2000, this.dist * f ) );
+		}
+		// Moves what's looked at with the drag: the ground follows the finger.
+		pan(dx,dy) {
+			let scale = 1.15 * this.dist / Math.max( 1, this.render.canvas.clientWidth );
+			let s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+			// Right is (cos, -sin) of the yaw, ahead (sin, cos): a drag right moves the view left,
+			// a drag down moves it ahead.
+			this.target[0] += ( -c*dx + s*dy ) * scale;
+			this.target[1] += (  s*dx + c*dy ) * scale;
+		}
+
+		// The cut-away world, built once: the carving's blocks less what the cut takes, lit by its
+		// torches and never darker than Bright.
+		buildCutWorld() {
+			let t0 = performance.now();
+			let w = new World();
+			this.carving.toWorld( w, true, this.top );
+			let n = w.sx*w.sy*w.sz;
+			for( let level of w.light.level ) {
+				for( let i=0 ; i<n ; ++i ) if( level[i] < Bright ) level[i] = Bright;
+			}
+			console.log( 'Overview: the cut-away world built in '+Math.round(performance.now()-t0)+' ms' );
+			return w;
+		}
+
+		// Shows the spaces up to level top (from the lowest to all), rebuilding the cut-away world.
+		showTo(top) {
+			let [lo,hi] = this.carving.levels();
+			top = Math.max( lo, Math.min( hi, top ) );
+			if( top == this.top ) return;
+			this.top = top;
+			let old = this.cutWorld;
+			this.cutWorld = this.buildCutWorld();
+			this.render.setWorld( this.cutWorld, this.render.chunkSize );
+			// The old world's chunks are drawn no more: free their buffers.
+			let gl = this.render.gl;
+			for( let chunk of old.renderChunks ) {
+				if( chunk.bSolid ) gl.deleteBuffer( chunk.bSolid );
+				if( chunk.bTrans ) gl.deleteBuffer( chunk.bTrans );
+			}
+			this.showLevel();
+		}
+		showLevel() {
+			let hi = this.carving.levels()[1];
+			document.getElementById('overviewLevel').textContent = this.top >= hi ? 'all' : 'to '+this.top;
+		}
+
+		open() {
+			if( this.on ) return;
+			if( !this.cutWorld ) {
+				this.top = this.carving.levels()[1];	// all of it, at first
+				this.cutWorld = this.buildCutWorld();
+				let w = this.cutWorld;
+				this.target = [ w.sx/2, w.sy/2, w.sz/2 ];
+				this.yaw = this.player.body.yaw;
+				this.pitch = -Math.PI*0.3;
+				this.dist = Math.max( w.sx, w.sy ) * 1.1;
+			}
+			this.on = true;
+			this.saved = { fog: this.render.fog, near: this.render.min, far: this.render.max };
+			this.render.fog = { color: [ 0.06, 0.07, 0.09 ], near: 4000, far: 5000 };
+			this.render.setPerspective( this.render.fov, 0.5, 5000 );
+			this.render.setWorld( this.cutWorld, this.render.chunkSize );
+			this.root.style.display = 'block';
+			document.body.classList.add('inOverview');
+			this.showLevel();
+			this.makeLabels();
+		}
+
+		close() {
+			if( !this.on ) return;
+			this.on = false;
+			this.render.fog = this.saved.fog;
+			this.render.setPerspective( this.render.fov, this.saved.near, this.saved.far );
+			this.render.setWorld( this.world, this.render.chunkSize );
+			this.root.style.display = 'none';
+			document.body.classList.remove('inOverview');
+		}
+
+		toggle() {
+			if( this.on ) this.close(); else this.open();
+		}
+
+		// A label over each room, the dressing's markers, and one where the player is.
+		makeLabels() {
+			this.labelsEl.innerHTML = '';
+			this.labels = [];
+			let c = this.carving;
+			let story = c.story;
+			for( let id in c.layout.rooms ) {
+				let room = c.layout.rooms[id];
+				let beat = room.beat;
+				let at = c.worldPos( c.standIn(room) );
+				let name = beat.role=='entry' ? 'start' : beat.role=='climax' ? 'climax' : beat.role=='spurEnd' ? 'spur end' : beat.difficulty;
+				this.addLabel( id+' '+name, [ at[0]+0.5, at[1]+0.5, at[2]+3 ], 'room', room.z0 );
+			}
+			// The dressing's markers (js/dress.js; js/carve.js, markers): what will act once the game
+			// has monsters, traps and loot; small, so the rooms' names stay readable.
+			let Mark = { monster: () => '☠', boss: (m) => '☠ '+m.text, loot: (m) => '◆ '+m.text, trap: (m) => '⚠ '+m.text, sleeper: () => '⚰' };
+			for( let m of c.markers() ) {
+				if( !Mark[m.kind] ) throw new Error( 'Overview: no mark for a marker of kind '+m.kind+' (js/overview.js, Mark)' );
+				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.level );
+			}
+			let p = this.player.body.pos;
+			this.you = this.addLabel( 'you', [ p.x, p.y, p.z+2 ], 'you', Math.floor( (p.z + c.grid.z0) / 3 ) );
+			this.story = story;
+		}
+		addLabel(text,pos,kind,level) {
+			let el = document.createElement('div');
+			el.className = 'overviewLabel '+kind;
+			el.textContent = text;
+			this.labelsEl.appendChild(el);
+			let label = { el: el, pos: pos, level: level };
+			this.labels.push(label);
+			return label;
+		}
+
+		// Each frame while open: the camera, then the labels where the camera sees them.
+		frame() {
+			let f = [ Math.sin(this.yaw)*Math.cos(this.pitch), Math.cos(this.yaw)*Math.cos(this.pitch), Math.sin(this.pitch) ];
+			let eye = [ this.target[0] - f[0]*this.dist, this.target[1] - f[1]*this.dist, this.target[2] - f[2]*this.dist ];
+			this.render.setCamera( eye, [ this.pitch, this.yaw, 0 ] );
+			let m = mat4.create();
+			mat4.multiply( this.render.projMatrix, this.render.viewMatrix, m );
+			let w = this.render.canvas.clientWidth, h = this.render.canvas.clientHeight;
+			let v = [0,0,0,1];
+			for( let label of this.labels ) {
+				v[0] = label.pos[0]; v[1] = label.pos[1]; v[2] = label.pos[2]; v[3] = 1;
+				let out = mat4.multiplyVec4( m, v, [0,0,0,0] );
+				if( out[3] <= 0 || label.level > this.top ) { label.el.style.display = 'none'; continue; }
+				label.el.style.display = 'block';
+				label.el.style.left = ( (out[0]/out[3] + 1) / 2 * w ) + 'px';
+				label.el.style.top  = ( (1 - out[1]/out[3]) / 2 * h ) + 'px';
+			}
+		}
+	}
+
+	return {
+		GameMenu: GameMenu,
+		Overview: Overview,
+	};
+});
