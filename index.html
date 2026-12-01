@@ -84,6 +84,7 @@
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
 <script src="js/specks.js" charset="utf-8"></script>
+<script src="js/monsters.js" charset="utf-8"></script>
 <script src="js/settings.js" charset="utf-8"></script>
 <script src="js/game.js" type="text/javascript"></script>
 
@@ -350,9 +351,12 @@ RoomBrush
 	// statuses. The Wright builds no chests or keys, so it plays without.
 	let play = carving ? new Play( render, world, player.body, carving, menu ) : null;
 	if( carving && carving.river ) new Specks( render, world );	// specks drifting in the river (js/specks.js)
+	let monsters = carving && new URLSearchParams(location.search).get('monsters') !== '0' ? new Monsters( render, world, carving, player.body, play ) : null;	// js/monsters.js; ?monsters=0 for none
+	window.monsters = monsters;
 	window.play = play;
 	// A tap on the world (a click: at the screen's middle, the pointer locked) is play's.
-	let tapWorld = (x,y) => { if( play ) play.tap(x,y); };
+	// A monster's blow being swept takes a tap first: in its arc, it's blocked (js/monsters.js).
+	let tapWorld = (x,y) => { if( window.monsters && window.monsters.tap(x,y) ) return; if( play ) play.tap(x,y); };
 	let controls = new PlayerControls(canvas,player.body,tapWorld);
 	let touchControls = new TouchControls(canvas,player.body,tapWorld);
 	menu.link( 'main', 'Debug', 'debug' );
@@ -394,6 +398,7 @@ RoomBrush
 		// Update local player
 		if( play ) play.frame();
 		player.body.update();
+		if( monsters ) monsters.frame();
 		touchControls.frame();
 		showReticle( !player.body.climb ? '' : player.body.climbUp ? 'climbUp' : 'climbDown' );
 		

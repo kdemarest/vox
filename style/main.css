@@ -448,10 +448,16 @@ body.inOverview #touchControls, body.inOverview #playHud {
 .playStatus {
 	display: none;
 	position: relative;
+	pointer-events: auto;	/* tapped, it says what it is (js/play.js, describe) */
 	width: 48px;
 	height: 48px;
 	border-radius: 10px;
 	background-color: rgba( 0, 0, 0, 0.45 );
+}
+
+/* A disease still to set in (js/play.js, Diseases): a yellow rim. */
+.playStatus.onset {
+	box-shadow: 0 0 0 2px rgb( 240, 200, 40 );
 }
 
 /* Hunger's word in its middle: how full one is, or a red X, empty. */
@@ -502,6 +508,23 @@ body.inOverview #touchControls, body.inOverview #playHud {
 }
 
 body.inOverview #playDebugName { display: none; }
+
+/* Monsters' sounds (js/play.js, sound): words at the top middle, under the debug name. */
+#playSounds {
+	position: absolute;
+	top: 34px;
+	left: 50%;
+	transform: translateX( -50% );
+	z-index: 30;
+	display: flex;
+	gap: 14px;
+	color: #f2f2f2;
+	font: italic 700 18px system-ui, sans-serif;
+	text-shadow: 0 0 4px black, 0 0 4px black;
+	pointer-events: none;
+}
+
+body.inOverview #playSounds { display: none; }
 
 #playNotice {
 	color: white;
@@ -573,6 +596,12 @@ body.inOverview #playDebugName { display: none; }
 	border: 2px solid rgba( 255, 255, 255, 0.35 );
 	background-color: rgba( 0, 0, 0, 0.55 );
 	touch-action: none;
+}
+
+/* The place what's held belongs to (js/play.js, inHand): a tap on it uses it. */
+.packCount.inHand, .packSlot.inHand {
+	border-color: rgb( 60, 220, 80 );
+	box-shadow: 0 0 10px rgba( 60, 220, 80, 0.7 );
 }
 
 .packCount span {

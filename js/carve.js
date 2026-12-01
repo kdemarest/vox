@@ -1440,6 +1440,7 @@ Module.add('carve',function() {
 			}
 			if( !this.standable(...this.spawn) ) problems.push( 'the spawn ('+bk(...this.spawn)+') is not a place to stand' );
 			walk = walk || this.walkAll();
+			this.walked = walk;	// kept: the monsters' map of where one can go (js/monsters.js, Nav)
 			let reached = walk.reached;
 			if( reached.outside ) problems.push( 'walking steps out of the grid '+reached.outside+' times' );
 			for( let w of this.waypoints ) {

@@ -40,7 +40,7 @@ Module.add('dress',function() {
 			sleepers:	{ entry: 0, E: 10, M: 20, H: 35, R: 0, spurEnd: 15 },	// % of niches whose dead wake
 			broken:		40,							// % of niches broken open and empty, when dilapidated
 			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,0], spurEnd: [0,1] },	// least and most standing in a room
-			kinds:		[ 'skeleton', 'ghoul', 'giant rat' ],
+			kinds:		[ 'ghoul', 'giant rat' ],	// no skeletons: they rise from bone piles (Ken, 1 Dec 2026; js/monsters.js, rise)
 			boss:		'barrow lord',				// on the climax's dais
 			traps:		{ E: 15, M: 30, H: 50, R: 0 },	// % chance the hall into a room of that difficulty holds a trap
 			trapKinds:	[ 'pressure plate and darts', 'swinging blade', 'falling floor' ],
@@ -49,13 +49,13 @@ Module.add('dress',function() {
 			water:		[],
 			purposes: {
 				vestibule:	{ props: { URN: 1 }, walls: 30 },
-				ossuary:	{ props: { BONEPILE: 3, URN: 1 }, walls: 50, kinds: [ 'skeleton', 'skeleton', 'ghoul' ] },
-				guardroom:	{ props: { RACK: 3, TABLE: 1, BARREL: 1 }, walls: 60, kinds: [ 'skeleton warrior', 'skeleton archer' ] },
-				library:	{ props: { BOOKSHELF: 1 }, walls: 85, kinds: [ 'ghost', 'skeleton' ] },
-				barracks:	{ props: { BED: 4, RACK: 1, BARREL: 1 }, walls: 70, kinds: [ 'skeleton warrior', 'skeleton' ] },
+				ossuary:	{ props: { BONEPILE: 3, URN: 1, CRATE: 0.15 }, walls: 50, kinds: [ 'ghoul' ] },	// a crate rare, here and in a tomb (Ken, 1 Dec 2026: dead flesh for ghouls, js/play.js)
+				guardroom:	{ props: { RACK: 3, TABLE: 1, BARREL: 1 }, walls: 60 },
+				library:	{ props: { BOOKSHELF: 1 }, walls: 85, kinds: [ 'ghost' ] },
+				barracks:	{ props: { BED: 4, RACK: 1, BARREL: 1 }, walls: 70 },
 				shrine:		{ props: { ALTAR: 1, URN: 2 }, walls: 30, runner: true, kinds: [ 'ghoul', 'wraith' ] },
-				treasury:	{ props: { URN: 2, CRATE: 1 }, walls: 50, kinds: [ 'skeleton warrior' ] },
-				tomb:		{ props: { URN: 2, BONEPILE: 1 }, walls: 40, runner: true },
+				treasury:	{ props: { URN: 2, CRATE: 1 }, walls: 50 },
+				tomb:		{ props: { URN: 2, BONEPILE: 1, CRATE: 0.1 }, walls: 40, runner: true },
 			},
 		},
 		sewer: {

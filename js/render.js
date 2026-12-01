@@ -48,6 +48,7 @@ Module.add('renderer',function(){
 		uniform sampler2D uSampler;
 		uniform sampler2D uNormals;	// the normal atlas: each texture's relief, where its colour is (x and y; BC5)
 		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
+		uniform float uDarkSight;	// blocks round the eye seen in the dark (a golden owl: Renderer.darkSight), 0 none
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;		// fog begins at x and thickens evenly till it hides everything at y (linear)
 		uniform vec4 uWater;		// water's look (Renderer.water): clear, slant, hold, 1/(full-hold)
@@ -99,7 +100,9 @@ Module.add('renderer',function(){
 				color.a *= mix( uWater.x, 1.0, clamp( slant + far, 0.0, 1.0 ) );
 			}
 			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
-			vec3 lit = mix( color.rgb * brighten( vColor.rgb, uBright ) * relief, color.rgb, glow );
+			// Seeing in the dark: light at least this, fading out to uDarkSight blocks from the eye.
+			vec3 light = uDarkSight > 0.0 ? max( vColor.rgb, vec3( 0.55 * clamp( 1.0 - vDist / uDarkSight, 0.0, 1.0 ) ) ) : vColor.rgb;
+			vec3 lit = mix( color.rgb * brighten( light, uBright ) * relief, color.rgb, glow );
 			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
 		}
 	`;
@@ -239,6 +242,7 @@ Module.add('renderer',function(){
 			this.aLight		= gl.getAttribLocation( program, "aLight" );
 			this.uNormals	= gl.getUniformLocation( program, "uNormals" );
 			this.uRelief	= gl.getUniformLocation( program, "uRelief" );
+			this.uDarkSight	= gl.getUniformLocation( program, "uDarkSight" );
 			this.uWater		= gl.getUniformLocation( program, "uWater" );
 			this.uBright	= gl.getUniformLocation( program, "uBright" );
 			// How bright light looks (BrightenSource): 1 as the flood lights it; more lifts all but
@@ -253,6 +257,7 @@ Module.add('renderer',function(){
 			}
 			// How much the textures' relief shows (1: all of it; 0 turns it off, to compare).
 			this.relief = 1.0;
+			this.darkSight = 0;		// blocks one sees in the dark (js/play.js sets it: a golden owl); 0 none
 
 			// Create projection and view matrices
 			this.projMatrix = mat4.create();
@@ -269,6 +274,7 @@ Module.add('renderer',function(){
 			// loadBlockAtlas() before anything is drawn.
 			this.colourAtlas = null;
 			this.normalAtlas = null;
+			this.drawMonsters = null;	// draws the monsters, likewise (js/monsters.js); none until set
 			this.drawSpecks = null;		// draws the river's specks, likewise (js/specks.js); none until set
 			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
 
@@ -380,6 +386,7 @@ Module.add('renderer',function(){
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
 			gl.uniform1f( this.uRelief, this.relief );
+			gl.uniform1f( this.uDarkSight, this.darkSight );
 			let w = this.water;
 			gl.uniform4f( this.uWater, w.clear, w.slant, w.hold, 1 / (w.full - w.hold) );
 			gl.uniform2f( this.uBright, 1 / this.brightness, LightFloor );
@@ -407,13 +414,14 @@ Module.add('renderer',function(){
 				// The things lying about (js/play.js), after the solid blocks and before the
 				// see-through ones, so water in front of them covers them. They use their own
 				// program; this one's state comes back after.
-				if( this.drawThings || this.drawSpecks ) {
+				if( this.drawThings || this.drawSpecks || this.drawMonsters ) {
 					gl.disableVertexAttribArray( this.aPos );
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
 					gl.disableVertexAttribArray( this.aLight );
 					if( this.drawThings ) this.drawThings( this );
 					if( this.drawSpecks ) this.drawSpecks( this );
+					if( this.drawMonsters ) this.drawMonsters( this );
 					gl.useProgram( this.blockShaders.program );
 					gl.enableVertexAttribArray( this.aPos );
 					gl.enableVertexAttribArray( this.aColor );

@@ -14,6 +14,9 @@ Module.add('overview',function() {
 	// Dungeons to look at, in the dropdown at the overview's top (Ken, 1 Dec 2026): a label and the
 	// page's query; picking one loads it, opening in the overview (index.html, view=overview).
 	let Looks = [
+		{ label: 'crypt 9: ghouls patrolling halls near 5 bone piles', query: 'chasm=0&river=0&seed=9&plan=crypt' },
+		{ label: 'crypt 2: 8 ghouls, 4 bone piles', query: 'chasm=0&river=0&seed=2&plan=crypt' },
+		{ label: 'crypt 12: 7 rats', query: 'chasm=0&river=0&seed=12&plan=crypt' },
 		{ label: 'cave 4: RV with its chest and teleporter', query: 'chasm=1&river=1&seed=4&plan=cave' },
 		{ label: 'cistern 8: RV with its chest and teleporter', query: 'chasm=1&river=1&seed=8&plan=cistern' },
 		{ label: 'crypt 4: no room for RV, a teleporter at the end', query: 'chasm=1&river=1&seed=4&plan=crypt' },

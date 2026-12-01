@@ -70,9 +70,10 @@ Module.add('body',function(){
 			this.up = 0;
 			this.pace = 1;
 			// What carried treasure does to the body (js/play.js, Treasures; Play.frame sets them): none, to start.
-			this.perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0 };
+			this.perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
 			this.swept = false;	// out of air under water: no headway against the current (Play.frame)
 			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
+			this.awry = 0;			// the chance a leap goes awry (leapTo): a disease sets it (js/play.js, Diseases)
 			this.yaw = 0;
 			this.yawRate = Math.PI/100.0;
 			this.pitch = 0;
@@ -117,7 +118,14 @@ Module.add('body',function(){
 			let disc = v*v + 2*g*dz;
 			if( disc < 0 ) return false;
 			let t = (-v - Math.sqrt(disc)) / g;	// the later of the two times the jump is dz up: coming down
-			this.leap = { vx: dx/t, vy: dy/t, frames: 0 };
+			// Awry (a disease, js/play.js, Diseases): now and then it veers 40 to 100 degrees either
+			// way and carries 60% to 120% as far.
+			let awry = Math.random() < this.awry;
+			if( awry ) {
+				let a = ( 40 + 60*Math.random() ) * Math.PI/180 * ( Math.random() < 0.5 ? -1 : 1 ), k = 0.6 + 0.6*Math.random();
+				[ dx, dy ] = [ ( dx*Math.cos(a) - dy*Math.sin(a) )*k, ( dx*Math.sin(a) + dy*Math.cos(a) )*k ];
+			}
+			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: awry };
 			this.velocity.z = v;
 			this.onGround = false;
 			return true;

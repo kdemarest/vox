@@ -21,9 +21,11 @@ Module.add('play',function() {
 	//     and a jump's height, it lands on the very spot. Toward a chest, barrel or thing out of
 	//     reach, it lands on one's own side of it, if there's floor there, else on top of it.
 	//     Otherwise it goes at the speed one moves, or, standing, StandingLeap blocks.
-	//   - The pack (the menu): food and gold, each an icon with its count inside, and the slots. A
-	//     tap on the food eats one (a full stomach flashes it green); on a slot, takes it into the
-	//     hand, and the held thing goes back to the slot it was last kept in, or the first free.
+	//   - The pack (the menu): food, gold and keys, each an icon with its count inside, and the
+	//     slots. A swipe from one toward the hand, or a tap, takes it (one of a count) into the hand,
+	//     and the held thing goes back to the pack (a slot: the one it was last kept in, or the first
+	//     free); both fly. The place what's held belongs to has a green rim; a tap on it uses what's
+	//     held: food is eaten (Ken, 1 Dec 2026; packElement).
 	//   - The stomach holds StomachFull food and empties in StomachEmptiesIn seconds; empty, all
 	//     movement is half speed (js/body.js, pace). No food bar (Ken).
 	//   - Statuses, left of the hand: hunger (the food icon with how full one is inside, at
@@ -55,6 +57,13 @@ Module.add('play',function() {
 	let StomachEmptiesIn = 600;	// s from full to empty (Ken: "it goes to zero in ten minutes")
 	let HungryBelow = 0.25;		// of full, or less: the hunger status shows (Ken)
 	let HungryPace = 0.5;		// all movement's speed with an empty stomach (Ken: "half speed")
+	// Diseases (Ken, 1 Dec 2026): caught (sicken), an onset counts down; eating anything before
+	// it ends stops it. Then the disease itself, for lasts seconds; eating to satiety ends any
+	// disease ("for now"). Each a status, tapped for what it is (describe). awry: the chance a leap
+	// goes awry meanwhile (js/body.js, leapTo).
+	let Diseases = {
+		'rat bite': { onset: 5*60, lasts: 10*60, sprite: 'ratBite', title: 'Rat Bite', awry: 0.5, does: 'half your leaps go awry' },
+	};
 	let WetFor = 60;			// s one stays wet out of the water, at room temperature (Ken); nothing else sets a temperature yet
 	let FlySeconds = 0.5;		// a thing's flight to the hand box, or the pack
 	let MaxStep = 0.25;			// s: a longer frame (a hidden page) counts as this, so hunger and wet don't run on while nobody plays
@@ -77,6 +86,8 @@ Module.add('play',function() {
 		g: '#f2c230', G: '#fff2a0', y: '#b8860b',	// gold
 		m: '#b5652b', M: '#e0a060', B: '#f0ead8',	// meat and its bone
 		u: '#3a7bd5', U: '#a8d0ff',		// water
+		n: '#7a6a5e', N: '#a89888',		// a rat's fur
+		v: '#6f7a3a', V: '#9aa35a',		// rotting flesh
 	};
 	let Sprites = {
 		pack: [
@@ -118,6 +129,32 @@ Module.add('play',function() {
 			'kBBk........',
 			'kBk.........',
 			'.k..........' ],
+		deadFlesh: [
+			'............',
+			'......kkkk..',
+			'.....kvvvvk.',
+			'....kvVVvmvk',
+			'....kvVvvvvk',
+			'....kmvvVvvk',
+			'...kkvvvvvk.',
+			'..kBkkvmvk..',
+			'.kBBk.kkk...',
+			'kBBk........',
+			'kBk.........',
+			'.k..........' ],
+		ratBite: [
+			'............',
+			'.kk......kk.',
+			'kNNk....kNNk',
+			'kNnnkkkknnNk',
+			'.knnnnnnnnk.',
+			'.knRnnnnRnk.',
+			'..knnnnnnk..',
+			'...knnnnk...',
+			'....kNNk....',
+			'.....kk.....',
+			'....R..R....',
+			'.....R..R...' ],
 		wet: [
 			'......k.....',
 			'.....kUk....',
@@ -327,6 +364,19 @@ Module.add('play',function() {
 			'...kk..kk.k.',
 			'..........k.',
 			'............' ],
+		goldenOwl: [
+			'............',
+			'..kk....kk..',
+			'..kGk..kGk..',
+			'..kGGkkGGk..',
+			'.kGkkGGkkGk.',
+			'.kGkykykyGk.',
+			'.kGGkkGkkGk.',
+			'.kgGGGyGGgk.',
+			'..kgggggggk.',
+			'..kgykgykgk.',
+			'...kkkkkkk..',
+			'..kk.k.k.kk.' ],
 		backpack: [
 			'....kkkk....',
 			'...kLLLLk...',
@@ -376,9 +426,9 @@ Module.add('play',function() {
 		'gold': 'gold', 'food': 'food', 'key': 'key',
 		'iron key': 'key', 'lever': 'lever', 'drain lever': 'drainLever', 'pickaxe': 'pickaxe',
 		'hammer': 'hammer', 'crowbar': 'crowbar', 'gate wheel': 'wheel', 'pull tab': 'tab',
-		'torch': 'torch', 'rope': 'rope',
+		'torch': 'torch', 'rope': 'rope', 'dead flesh': 'deadFlesh',
 		'golden fish': 'goldenFish', 'golden spider': 'goldenSpider', 'golden frog': 'goldenFrog',
-		'golden cheetah': 'goldenCheetah', 'golden dolphin': 'goldenDolphin', 'golden mouse': 'goldenMouse', 'backpack': 'backpack', 'sack': 'sack',
+		'golden cheetah': 'goldenCheetah', 'golden dolphin': 'goldenDolphin', 'golden mouse': 'goldenMouse', 'golden owl': 'goldenOwl', 'backpack': 'backpack', 'sack': 'sack',
 	};
 	// What the chests hold (Ken, 1 Dec 2026: "chests now contain main treasure"), each carried (in the
 	// hand or the pack) for what it does to the body (js/body.js, perks), or for the pack's slots it
@@ -391,6 +441,7 @@ Module.add('play',function() {
 		'golden cheetah':	{ says: 'you sprint 2 faster', perk: 'sprintMore', value: 2 },
 		'golden dolphin':	{ says: 'you hold your breath twice as long', perk: 'breathTimes', value: 2 },
 		'golden mouse':		{ says: 'you crawl at 80% of your walk', perk: 'crawlAs', value: 0.8 },	// Ken, 1 Dec 2026
+		'golden owl':		{ says: 'you see in the dark', perk: 'darkSight', value: 8 },	// Ken, 1 Dec 2026: dark sight from a treasure
 		'backpack':			{ says: 'kept in the pack, 4 more slots (net 3)', slots: 4 },
 	};
 	// The bags: the slots each adds while in a slot, one of each at most (Ken). A sack is a sack
@@ -563,6 +614,8 @@ Module.add('play',function() {
 	// face's outward normal ([0,0,1] its top), or null if o is inside it. Each block is its shape
 	// (its indent), so a tap over a chest's lid misses it.
 	let SackFood = 50;	// % of sacks with food in them (Play.open)
+	let CrateFlesh = 20;	// % of crates with dead flesh in them, not gold (Ken, 1 Dec 2026: "dead flesh ... has a 20% chance to appear in crates")
+	let BoneGold = 50;	// % of bone piles with the level's gold in them (Ken, 1 Dec 2026: "searching a bone pile yields level gold half the time")
 	let AirFor = 15;	// s one holds one's breath under water, as Minecraft (Ken: "about Minecraft's")
 	let AirBack = 4;	// s from none to full again, out of the water
 	let castRay = (world,o,d,max) => {
@@ -622,6 +675,9 @@ Module.add('play',function() {
 			this.lastFrame = null;
 			this.drawer = new ThingDraw( render.gl );
 			this.drawList = [];
+			this.searched = {};		// bone piles searched, by grid block (search)
+			this.laid = {};			// bone piles a skeleton was laid back down as, by grid block (lay): gold in each
+			this.monsters = null;	// the monsters, set by them (js/monsters.js); none with ?monsters=0
 			render.drawThings = (r) => { if( r.world === this.world ) this.drawer.draw( r, this.drawList ); };	// not in the overview's cut-away world
 			this.makeHud();
 			menu.setIcon( spriteURL('pack') );
@@ -657,7 +713,7 @@ Module.add('play',function() {
 
 		// full food, nothing else, and a full stomach. Food and stomach fill again whatever was saved.
 		load() {
-			Object.assign( this, { food: FoodMax, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsMax).fill(null) } );	// a new game starts with full food (Ken, 30 Nov 2026)
+			Object.assign( this, { food: FoodMax, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsMax).fill(null), ills: {} } );	// a new game starts with full food (Ken, 30 Nov 2026)
 			let text;
 			try { text = window.localStorage.getItem(SaveKey); }
 			catch( e ) { window.voxShowError( 'Food, gold and the pack won\'t carry to the next dungeon: the browser\'s storage refused ('+e.message+')' ); return; }
@@ -667,6 +723,8 @@ Module.add('play',function() {
 				if( s[f] === undefined ) throw new Error( 'Play: the saved game (localStorage '+SaveKey+') lacks '+f+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 				this[f] = s[f];
 			}
+			this.ills = s.ills || {};	// a game saved before diseases (1 Dec 2026) has none
+			for( let name in this.ills ) if( !Diseases[name] ) throw new Error( 'Play: the saved game has a disease "'+name+'" not in Diseases; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			if( s.keys !== undefined ) this.keys = s.keys;	// a game saved before keys were counted (30 Nov 2026) has none
 			if( this.slots.length > SlotsMax ) throw new Error( 'Play: the saved game has '+this.slots.length+' pack slots, more than '+SlotsMax+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			while( this.slots.length < SlotsMax ) this.slots.push(null);	// saved before bags (1 Dec 2026): PackSlots only
@@ -678,7 +736,7 @@ Module.add('play',function() {
 		}
 		save() {
 			let strip = (t) => t && { name: t.name, count: t.count, slot: t.slot };
-			let s = { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip) };
+			let s = { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.ills };
 			try { window.localStorage.setItem( SaveKey, JSON.stringify(s) ); }
 			catch( e ) { window.voxShowError( 'Saving food, gold and the pack failed: '+e.message ); }
 		}
@@ -695,7 +753,9 @@ Module.add('play',function() {
 			this.noticeEl = document.getElementById('playNotice');
 			// The statuses: each an icon, with a word or a clock in its middle.
 			this.statuses = {};
-			for( let [name,sprite,timed] of [ ['hunger','food',false], ['air','air',true], ['wet','wet',true] ] ) {
+			let all = [ ['hunger','food',false], ['air','air',true], ['wet','wet',true] ];
+			for( let name in Diseases ) all.push( [ name, Diseases[name].sprite, true ] );
+			for( let [name,sprite,timed] of all ) {
 				let el = document.createElement('div');
 				el.className = 'playStatus';
 				el.style.backgroundImage = 'url('+spriteURL(sprite)+')';
@@ -706,6 +766,10 @@ Module.add('play',function() {
 				el.appendChild(inner);
 				this.statusEl.appendChild(el);
 				this.statuses[name] = { el: el, inner: inner, on: null, shown: null };
+				// Tapped, it says what it is (Ken, 1 Dec 2026: "like all such, can be tapped for a description").
+				let tell = (e) => { e.preventDefault(); e.stopPropagation(); this.notice( this.describe(name) ); };
+				el.addEventListener( 'click', tell );
+				el.addEventListener( 'touchstart', tell, { passive: false } );
 			}
 			this.handGestures();
 			this.showHand();
@@ -748,7 +812,49 @@ Module.add('play',function() {
 			this.handNum.textContent = h && h.count > 1 ? h.count : '';
 			if( !h ) this.setUse(false);
 		}
+		// What status name is, now, for a tap on it.
+		describe(name) {
+			let clock = (s) => Math.floor(s/60)+':'+String( Math.floor(s%60) ).padStart(2,'0');
+			if( name == 'hunger' ) return 'Hungry: your stomach is '+Math.ceil( this.stomach/StomachFull*100 )+'% full. Empty, you move at half speed. Tap the pack\'s food, then tap it again to eat.';
+			if( name == 'air' ) return 'Out of breath: under water your air runs down. With none left, the current sweeps you downstream.';
+			if( name == 'wet' ) return 'Wet: you dry off in '+clock(this.wet)+' out of the water.';
+			let ill = this.ills[name], d = Diseases[name];
+			if( !d ) throw new Error( 'Play.describe: no status "'+name+'"' );
+			if( ill.onset > 0 ) return 'Bitten: '+d.title+' sets in in '+clock(ill.onset)+' unless you eat something first.';
+			return d.title+': '+d.does+'. It passes in '+clock(ill.left)+', or when you eat your fill.';
+		}
+		// A disease caught (Diseases), unless one has it already.
+		sicken(name) {
+			let d = Diseases[name];
+			if( !d ) throw new Error( 'Play.sicken: no disease "'+name+'" in Diseases' );
+			if( this.ills[name] ) return;
+			this.ills[name] = { onset: d.onset, left: d.lasts };
+			this.notice( 'Bitten! Eat something within '+Math.round(d.onset/60)+' minutes, or '+d.title+' sets in' );
+			this.save();
+		}
+		// Food eaten: any onset stops; a full stomach ends any disease (Ken: "for now").
+		ate() {
+			for( let name in this.ills ) {
+				let ill = this.ills[name];
+				if( ill.onset > 0 ) { delete this.ills[name]; this.notice( 'Eating stopped the '+Diseases[name].title ); }
+				else if( this.stomach > StomachFull-1 ) { delete this.ills[name]; this.notice( 'Fed full, the '+Diseases[name].title+' is gone' ); }
+			}
+		}
+		// A sound a monster makes, in the sound area at the top middle (Ken, 1 Dec 2026: "a sound
+		// area, top center of screen"): the word, fading in a couple of seconds.
+		sound(word) {
+			if( !this.soundEl ) {
+				this.soundEl = document.createElement('div');
+				this.soundEl.id = 'playSounds';
+				document.body.appendChild( this.soundEl );
+			}
+			let el = document.createElement('span');
+			el.textContent = word+'!';
+			this.soundEl.appendChild(el);
+			el.animate( [ { opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 } ], { duration: 2000 } ).onfinish = () => el.remove();
+		}
 		notice(text) {
+			this.noticeEl.style.animationDuration = Math.max( 1.6, text.split(' ').length*0.3 )+'s';	// long enough to read
 			this.noticeEl.textContent = text;
 			this.noticeEl.classList.remove('show');
 			void this.noticeEl.offsetWidth;		// restarts its fade
@@ -782,31 +888,32 @@ Module.add('play',function() {
 
 		// ---------- the pack ----------
 		// The pack's page in the menu: food, gold and keys, each an icon with its count, then the slots.
+		// Each (Ken, 1 Dec 2026): a swipe from it toward the hand, or a tap, takes it (one of a count)
+		// into the hand, flying there, and what was held flies back into the pack (a swap); the place
+		// what's held belongs to has a green rim; a tap on that place uses what's held (food: eats it).
 		packElement() {
-			let root = document.createElement('div');
+			let root = this.packRoot = document.createElement('div');
 			root.className = 'pack';
-			let tapped = (el,fn) => {
-				let go = (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
-				el.addEventListener( 'click', go );
-				el.addEventListener( 'touchstart', go, { passive: false } );
-			};
 			let counts = document.createElement('div');
 			counts.className = 'packCounts';
 			for( let [name,n] of [ ['food',this.food], ['gold',this.gold], ['key',this.keys] ] ) {
 				let el = document.createElement('div');
 				el.className = 'packCount';
+				el.dataset.place = name;
 				el.style.backgroundImage = 'url('+spriteURL(name)+')';
 				el.title = name;
 				el.innerHTML = '<span></span>';
 				el.firstChild.textContent = n;
-				if( name == 'food' ) tapped( el, () => this.eat(el) );
+				this.packGestures( el, name );
 				counts.appendChild(el);
 			}
 			let gear = document.createElement('button');
 			gear.className = 'packGear';
 			gear.textContent = '⚙';
 			gear.title = 'settings';
-			tapped( gear, () => this.menu.show('settings') );	// js/settings.js
+			let go = (e) => { e.preventDefault(); e.stopPropagation(); this.menu.show('settings'); };	// js/settings.js
+			gear.addEventListener( 'click', go );
+			gear.addEventListener( 'touchstart', go, { passive: false } );
 			counts.appendChild(gear);
 			root.appendChild(counts);
 			let slots = document.createElement('div');
@@ -814,28 +921,109 @@ Module.add('play',function() {
 			this.slots.slice( 0, this.capacity() ).forEach( (t,i) => {
 				let el = document.createElement('div');
 				el.className = 'packSlot';
+				el.dataset.place = i;
 				if( t ) {
 					el.style.backgroundImage = 'url('+spriteURL(spriteOf(t.name))+')';
 					el.title = t.name;
 					if( t.count > 1 ) { el.innerHTML = '<span></span>'; el.firstChild.textContent = t.count; }
 				}
-				tapped( el, () => this.fromPack(i) );
+				this.packGestures( el, i );
 				slots.appendChild(el);
 			} );
 			root.appendChild(slots);
 			return root;
 		}
+		// A pack place's taps and swipes: place is 'food', 'gold', 'key' or a slot's number.
+		packGestures(el,place) {
+			el.classList.toggle( 'inHand', this.inHand(place) );
+			let down = null;
+			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
+			el.addEventListener( 'pointerdown', (e) => {
+				e.preventDefault(); e.stopPropagation();
+				if( e.pointerType != 'touch' ) el.setPointerCapture( e.pointerId );	// a touch's events stay with it already; a mouse's must be held
+				down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+			} );
+			el.addEventListener( 'pointerup', (e) => {
+				if( !down || e.pointerId !== down.id ) return;
+				e.preventDefault(); e.stopPropagation();
+				let dx = e.clientX - down.x, dy = e.clientY - down.y, from = down;
+				down = null;
+				if( Math.hypot(dx,dy) < 15 ) { if( this.inHand(place) ) this.useHeld(el); else this.takeFromPack(place,el); return; }
+				let hand = this.handEl.getBoundingClientRect();
+				let hx = hand.left + hand.width/2 - from.x, hy = hand.top + hand.height/2 - from.y;
+				let cos = (dx*hx + dy*hy) / ( Math.hypot(dx,dy) * Math.hypot(hx,hy) );
+				if( cos >= Math.cos( PackAngle*Math.PI/180 ) ) this.takeFromPack(place,el);
+			} );
+			el.addEventListener( 'pointercancel', () => { down = null; } );
+		}
 		// The pack's page again, if it's showing, after a change.
 		showPack() {
 			if( this.menu.isOpen() && this.menu.page == 'main' ) this.menu.show('main');
 		}
-		eat(el) {
-			if( this.food == 0 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); return; }
-			if( this.stomach > StomachFull-1 ) { this.flash( el, 'rgba(60,220,80,0.9)' ); return; }	// full (Ken: "flash green")
-			this.food -= 1;
-			this.stomach += 1;
+		// Whether what's held belongs to pack place place: a count's kind, or the slot it was taken from.
+		inHand(place) {
+			let h = this.held;
+			if( !h ) return false;
+			if( typeof place == 'number' ) return h.slot === place && !this.slots[place];
+			return h.name == place;
+		}
+		// Pack place place's thing (one of a count) into the hand, flying from el; what was held flies
+		// back to its place in the pack.
+		takeFromPack(place,el) {
+			let back = this.held, backTo = null;
+			if( typeof place == 'number' ) {
+				let r = this.fromPack(place);
+				if( !r ) return;
+				backTo = r.backTo;
+			}
+			else {
+				let field = place == 'key' ? 'keys' : place;
+				if( this[field] == 0 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); return; }
+				if( back && back.name == place ) { back.count += 1; back = null; }	// onto the pile in the hand
+				else {
+					if( back ) {
+						backTo = this.packPlace( back );
+						if( backTo === null || backTo == 'twice' ) { this.notice( this.noRoom(back,backTo) ); return; }
+						this.stow( back, backTo );
+					}
+					this.held = this.thing( place, 1 );
+				}
+				this.held.slot = null;
+				this[field] -= 1;
+			}
 			this.save();
+			let hand = this.handEl.getBoundingClientRect(), r = el.getBoundingClientRect();
+			let size = 48;	// fly's
 			this.showPack();
+			this.fly( spriteOf(this.held.name), { x: r.left+r.width/2, y: r.top+r.height/2, scale: r.width/size }, hand, hand.width/size, () => this.showHand() );
+			if( back ) {
+				let to = this.packRoot.querySelector( '[data-place="'+backTo+'"]' ) || this.menu.button;
+				this.fly( spriteOf(back.name), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: hand.width/size }, to.getBoundingClientRect(), 1, () => {} );
+			}
+		}
+		// A tap on the place what's held belongs to: it's used. Food is eaten, and another from the
+		// pack, if any, takes its place in the hand, so taps go on eating; a thing with a use (Uses)
+		// is Use mode, the menu closed; others say what they do.
+		useHeld(el) {
+			let h = this.held;
+			if( h.name == 'food' ) {
+				if( this.stomach > StomachFull-1 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); this.notice( 'You\'re full' ); return; }
+				this.stomach += 1;
+				this.ate();
+				h.count -= 1;
+				if( !h.count ) {
+					this.held = null;
+					if( this.food > 0 ) { this.food -= 1; this.held = this.thing( 'food', 1 ); }
+				}
+				this.save();
+				this.showHand();
+				this.showPack();
+				return;
+			}
+			if( Uses[h.name] ) { this.menu.close(); this.setUse(true); this.notice( 'Tap what to use the '+h.name+' on' ); return; }
+			if( Treasures[h.name] ) { this.notice( 'The '+h.name+': '+Treasures[h.name].says ); return; }
+			if( h.name == 'key' ) { this.notice( 'A key opens a locked door: tap the door' ); return; }
+			this.notice( 'The '+h.name+' has no use of its own' );
 		}
 		// Where thing t would go in the pack, slot i being free too: 'food', 'gold', 'key', a slot's
 		// number, or null if there's no room.
@@ -873,10 +1061,11 @@ Module.add('play',function() {
 			this.fly( spriteOf(t.name), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, pack, 0.6, () => this.showPack() );
 		}
 		// Slot i's thing into the hand; what was held goes back to the slot it was last kept in, or
-		// the first free.
+		// the first free. { backTo: where what was held went }, or null if nothing moved. The caller
+		// shows the change (take).
 		fromPack(i) {
 			let t = this.slots[i];
-			if( !t ) return;
+			if( !t ) return null;
 			// A bag out of its slot takes its slots with it: what's in them moves to free slots first.
 			let moves = [];
 			if( Bags[t.name] ) {
@@ -887,19 +1076,17 @@ Module.add('play',function() {
 				for( let j=0 ; j<cap ; ++j ) if( !left[j] ) free.push(j);
 				for( let j=cap ; j<SlotsMax ; ++j ) {
 					if( !left[j] ) continue;
-					if( !free.length ) { this.notice( 'The '+t.name+'\'s slots aren\'t empty, and nowhere else is' ); return; }
+					if( !free.length ) { this.notice( 'The '+t.name+'\'s slots aren\'t empty, and nowhere else is' ); return null; }
 					moves.push( [ j, free.shift() ] );
 				}
 			}
 			for( let [from,to] of moves ) { this.slots[to] = this.slots[from]; this.slots[to].slot = to; this.slots[from] = null; }
 			this.slots[i] = null;
 			let back = this.held, place = back ? this.packPlace( back ) : null;
-			if( back && ( place === null || place == 'twice' ) ) { this.slots[i] = t; this.notice( this.noRoom(back,place) ); return; }
+			if( back && ( place === null || place == 'twice' ) ) { this.slots[i] = t; this.notice( this.noRoom(back,place) ); return null; }
 			if( back ) this.stow( back, place );
 			this.held = t;
-			this.showHand();
-			this.save();
-			this.showPack();
+			return { backTo: place };
 		}
 
 		// ---------- the view ----------
@@ -977,6 +1164,11 @@ Module.add('play',function() {
 				else this.leapBeside( hit.x, hit.y, hit.z );
 				return;
 			}
+			if( hit && hit.block === BlockType.BONE_PILE ) {
+				if( hit.t <= Reach ) this.search( hit );
+				else this.leapBeside( hit.x, hit.y, hit.z );
+				return;
+			}
 			if( hit && hit.block.door ) {
 				if( hit.t <= Reach ) this.unlock( hit );
 				else this.leapToward( d );
@@ -988,6 +1180,35 @@ Module.add('play',function() {
 		sackHasFood(hit) {
 			let g = this.carving.grid;
 			return CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+7919 ) < SackFood;
+		}
+		// Whether the crate at world block x,y,z holds dead flesh (CrateFlesh), the same crate the same
+		// each game, by where it stands; a ghoul smells it there (js/monsters.js).
+		crateHasFlesh(x,y,z) {
+			let g = this.carving.grid;
+			return CarveParts.hash100( x+g.x0, y+g.y0, z+g.z0+15485 ) < CrateFlesh;
+		}
+		// A bone pile searched (Ken, 1 Dec 2026): the level's gold half the time (BoneGold), the same
+		// pile the same each game, or always, one a skeleton was laid back down as (lay), into the
+		// hand; once only. A ghoul or skeleton that sees it is
+		// angered (js/monsters.js, disturbed).
+		search(hit) {
+			let g = this.carving.grid, key = (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+g.z0);
+			if( this.searched[key] ) { this.notice( 'You searched these bones already' ); return; }
+			this.searched[key] = true;
+			if( this.monsters ) this.monsters.disturbed( [ hit.x+0.5, hit.y+0.5, hit.z ] );	// none with ?monsters=0
+			if( !this.laid[key] && CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+32452 ) >= BoneGold ) { this.notice( 'Nothing but bones' ); return; }
+			let t = this.thing( 'gold', this.levelOf(hit.z) );
+			this.putDown( this.held, [ hit.x+0.5, hit.y+0.5, hit.z+hit.block.indent[1] ] );
+			this.held = t;
+			this.flyToHand( spriteOf(t.name), [ hit.x+0.5, hit.y+0.5, hit.z+0.3 ], () => { this.showHand(); this.notice( '+'+t.count+' gold, among the bones' ); } );
+			this.save();
+		}
+		// A skeleton laid back down (js/monsters.js, lay): a bone pile at world block at, sure to
+		// hold gold (Ken, 1 Dec 2026: "such bone piles always have gold").
+		lay(at) {
+			let g = this.carving.grid;
+			this.world.setBlock( at[0], at[1], at[2], BlockType.BONE_PILE );
+			this.laid[ (at[0]+g.x0)+','+(at[1]+g.y0)+','+(at[2]+g.z0) ] = true;
 		}
 		isContainer(block) { return block === BlockType.CHEST || block === BlockType.BARREL || block === BlockType.SACKS || block === BlockType.CRATE; }
 		// The nearest thing the ray from o along d passes close by the middle of, before t m: { thing, t }.
@@ -1014,6 +1235,12 @@ Module.add('play',function() {
 			this.flyToHand( spriteOf(t.name), from, () => this.showHand() );
 			this.save();
 		}
+		// Thing t, lying about, gone (a monster ate it: js/monsters.js).
+		gone(t) {
+			let i = this.things.indexOf(t);
+			if( i < 0 ) throw new Error( 'Play.gone: a '+t.name+' that isn\'t lying about' );
+			this.things.splice( i, 1 );
+		}
 		// Thing t lying at at (none: nothing).
 		putDown(t,at) {
 			if( !t ) return;
@@ -1027,7 +1254,7 @@ Module.add('play',function() {
 		// A sack, carrying none, is picked up whole, with its food, if any, into the pack (Ken, 1 Dec
 		// 2026: "tapping a sack in the world collects the sack"); carrying one, it's opened and left.
 		// A chest holds its treasure (chestTreasures), a crate its level's gold (Ken: "crates always
-		// have leveled gold").
+		// have leveled gold"), or dead flesh (crateHasFlesh).
 		open(hit) {
 			let food = hit.block === BlockType.SACKS && this.sackHasFood(hit);
 			if( hit.block === BlockType.SACKS && this.carried().some( t => t.name == 'sack' ) ) {
@@ -1044,7 +1271,7 @@ Module.add('play',function() {
 				if( !name ) throw new Error( 'Play: a chest at ('+hit.x+','+hit.y+','+hit.z+') that the carving didn\'t make (chestTreasures)' );
 				t = this.thing( name, name == 'gold' ? this.levelOf(hit.z) : 1 );
 			}
-			else if( hit.block === BlockType.CRATE ) t = this.thing( 'gold', this.levelOf(hit.z) );
+			else if( hit.block === BlockType.CRATE ) t = this.crateHasFlesh( hit.x, hit.y, hit.z ) ? this.thing( 'dead flesh', 1 ) : this.thing( 'gold', this.levelOf(hit.z) );
 			else if( hit.block === BlockType.SACKS ) t = this.thing( 'sack', 1 );
 			else t = this.thing( 'food', 1 );
 			if( food && this.food < FoodMax ) this.food += 1;
@@ -1262,7 +1489,7 @@ Module.add('play',function() {
 			this.wet = feet.isFluid ? WetFor : Math.max( 0, this.wet - dt );
 			b.pace = this.stomach <= 0 ? HungryPace : 1;
 			// What the treasures carried do (Treasures), and breath under water.
-			let perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0 };
+			let perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
 			for( let t of this.carried() ) {
 				let tr = Treasures[t.name];
 				if( tr && tr.perk ) perks[tr.perk] = tr.value === undefined ? true : tr.value;
@@ -1271,11 +1498,28 @@ Module.add('play',function() {
 			let under = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z + b.getEyeHeight()) ).isFluid;
 			this.air = under ? Math.max( 0, this.air - dt ) : Math.min( airFor, this.air + dt*airFor/AirBack );
 			b.perks = perks;
+			this.render.darkSight = perks.darkSight;	// a golden owl: the dark round one seen (js/render.js)
 			b.swept = this.air <= 0;	// no headway upstream then (js/body.js; Ken: "when it runs out one is swept downstream")
 			this.showStatus( 'air', this.air < airFor, Math.round( this.air/airFor*360 ) );
 			let full = this.stomach / StomachFull;
 			this.showStatus( 'hunger', full <= HungryBelow, full <= 0 ? 'X' : Math.ceil(full*100)+'%' );
 			this.showStatus( 'wet', this.wet > 0, Math.round( this.wet/WetFor*360 ) );
+			// Diseases: the onset, then the disease, each counting down; meanwhile leaps go awry.
+			b.awry = 0;
+			for( let name in Diseases ) {
+				let ill = this.ills[name], d = Diseases[name];
+				if( ill ) {
+					if( ill.onset > 0 ) {
+						ill.onset -= dt;
+						if( ill.onset <= 0 ) { ill.onset = 0; this.notice( d.title+' sets in: '+d.does ); }
+					}
+					else if( ( ill.left -= dt ) <= 0 ) { delete this.ills[name]; ill = null; this.notice( 'The '+d.title+' has passed' ); }
+				}
+				if( ill && !ill.onset ) b.awry = Math.max( b.awry, d.awry || 0 );
+				this.statuses[name].el.classList.toggle( 'onset', !!( ill && ill.onset > 0 ) );
+				this.showStatus( name, !!ill, ill ? Math.round( ( ill.onset > 0 ? ill.onset/d.onset : ill.left/d.lasts )*360 ) : 0 );
+			}
+			if( b.leap && b.leap.awry && !b.leap.told ) { b.leap.told = true; this.notice( 'Your leap goes awry' ); }
 			// Saved now and then too, so a closed tab loses little hunger.
 			if( !this.nextSave || now > this.nextSave ) { this.nextSave = now + 10; if( dt > 0 ) this.save(); }
 			// The things to draw: each spinning, bobbing, lit by the light where it is.
