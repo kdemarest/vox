@@ -1250,6 +1250,15 @@ Module.add('play',function() {
 			this.stomach = Math.max( 0, this.stomach - dt*StomachFull/StomachEmptiesIn );
 			let b = this.body;
 			let feet = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z) );
+			// The river's end's teleporter (js/river.js): into it, and one is back at the spawn.
+			let chest = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z + 1) );
+			if( feet === BlockType.TELEPORTER || chest === BlockType.TELEPORTER ) {
+				let [sx,sy,sz] = this.carving.worldPos( this.carving.spawn );
+				b.pos.x = sx+0.5; b.pos.y = sy+0.5; b.pos.z = sz;
+				b.velocity.x = 0; b.velocity.y = 0; b.velocity.z = 0;
+				b.yaw = this.carving.spawnYaw;
+				this.notice( 'Back at the entry' );
+			}
 			this.wet = feet.isFluid ? WetFor : Math.max( 0, this.wet - dt );
 			b.pace = this.stomach <= 0 ? HungryPace : 1;
 			// What the treasures carried do (Treasures), and breath under water.

@@ -40,19 +40,21 @@ Module.add('carve',function() {
 		BARRED: 49, BAR: 50,
 		// a rimstone river's dams (js/river.js): calcite one can climb, and the thin sheet of water
 		// running over each one's top, which one walks through
-		CALCITE: 51, SHEET: 52 };
+		CALCITE: 51, SHEET: 52,
+		// the river's end's teleporter, one way back to the spawn (js/river.js, js/play.js)
+		TELEPORT: 53 };
 	let MatName = Object.keys(Mat);
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
 	// Units of rock round the layout's open units, every side: room for the river to run outside
 	// them (js/river.js; Ken, 1 Dec 2026: "seems like false savings to keep an ungenerous margin").
-	let GridMargin = 4;
+	let GridMargin = 6;	// 4, and 2 more for the river's end, RV, built past the layout (js/river.js), and HR round it
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
 	// A locked door is open to the walk check (check, steps): the story puts its key before it, and
 	// in play a key opens it (js/play.js, Play.unlock). Doors go in after everything that could
 	// mistake one for air (lockDoors, after the dressing).
-	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER || m == Mat.DOOR || m == Mat.KEYHOLE || m == Mat.SHEET;
+	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER || m == Mat.DOOR || m == Mat.KEYHOLE || m == Mat.SHEET || m == Mat.TELEPORT;
 	// Each light strength (js/room.js, Light) as a material, and whether it hangs on the wall a
 	// block above the floor or stands on the floor.
 	let LightMat = [ null,
@@ -91,6 +93,7 @@ Module.add('carve',function() {
 		BAR:		'BARRED_DOOR_BAR',
 		CALCITE:	'CALCITE',
 		SHEET:		'WATER_SHEET',
+		TELEPORT:	'TELEPORTER',
 		BONEWALL:	'BONE_WALL',
 		SKULLBAND:	'SKULL_BAND',
 		SKULLS:		'SKULL_WALL',
@@ -1164,6 +1167,7 @@ Module.add('carve',function() {
 			// With no loop back (the layout says why), home is back the way one came.
 			if( this.layout.noLoopBack ) {
 				this.waypoints.push( { at: this.spawn, what: entry.id+', home the way one came (no loop back)' } );
+				if( this.river && this.river.waypoints ) this.waypoints.push( ...this.river.waypoints );
 				return;
 			}
 			// Halfway along the loop back: its level unit nearest the middle.
@@ -1173,6 +1177,8 @@ Module.add('carve',function() {
 			if( !mid ) throw new Error( 'Carving: the loop back '+story.loopBack.id+' is all stairs' );
 			this.waypoints.push( { at: this.unitStand( mid.p, story.loopBack.id ), what: story.loopBack.id } );
 			this.waypoints.push( { at: this.spawn, what: entry.id+', home' } );
+			// The river's end, RV, and its way back, HR (js/river.js), when it has them.
+			if( this.river && this.river.waypoints ) this.waypoints.push( ...this.river.waypoints );
 		}
 
 		// A place to stand in a hall's level unit p: its middle block, or beside it when that is a
@@ -1199,7 +1205,9 @@ Module.add('carve',function() {
 		}
 		// Where one goes from x,y,z (stepsFrom), a barred door open only from its passage's side
 		// (barDoors): from a place in one of its hall's units.
+		// A teleporter (js/river.js, at the river's end) takes one to the spawn, and nowhere else.
 		steps(x,y,z) {
+			if( this.grid.get(x,y,z) == Mat.TELEPORT ) return [ this.spawn ];
 			this.barSide = !!( this.passage && this.passage[ ck( Math.floor(x/U), Math.floor(y/U) ) ] );
 			let out = this.grid.get(x,y,z) == Mat.WATER ? this.swim(x,y,z) : this.stepsFrom(x,y,z);
 			this.barSide = false;

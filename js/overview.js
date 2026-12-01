@@ -14,15 +14,15 @@ Module.add('overview',function() {
 	// Dungeons to look at, in the dropdown at the overview's top (Ken, 1 Dec 2026): a label and the
 	// page's query; picking one loads it, opening in the overview (index.html, view=overview).
 	let Looks = [
-		{ label: 'cave 5: rimstone, 20 dams in 4 runs', query: 'seed=5&plan=cave' },
-		{ label: 'sewer 7: rimstone, 16 dams in 3 runs, a long drop', query: 'seed=7&plan=sewer' },
-		{ label: 'sewer 3: rimstone, 12 dams in 2 runs, a long drop', query: 'seed=3&plan=sewer' },
-		{ label: 'crypt 1: stream, stops short of its end', query: 'seed=1&plan=crypt' },
-		{ label: 'cistern 3: stream, trough, stops short of its end', query: 'seed=3&plan=cistern' },
-		{ label: 'sewer 6: rimstone, a 46-block trough over the chasm', query: 'seed=6&plan=sewer' },
-		{ label: 'crypt 5: stream crossing the chasm in a trough', query: 'seed=5&plan=crypt' },
-		{ label: 'cave 6: rimstone keeping clear of the chasm, stops short', query: 'seed=6&plan=cave' },
-		{ label: 'sewer 8: stream dropping into the chasm', query: 'seed=8&plan=sewer' },
+		{ label: 'cave 4: RV with its chest and teleporter', query: 'seed=4&plan=cave' },
+		{ label: 'cistern 8: RV with its chest and teleporter', query: 'seed=8&plan=cistern' },
+		{ label: 'crypt 4: no room for RV, a teleporter at the end', query: 'seed=4&plan=crypt' },
+		{ label: 'sewer 8: no room for RV, a teleporter at the end', query: 'seed=8&plan=sewer' },
+		{ label: 'crypt 1: chasm 7 high, a low roof', query: 'seed=1&plan=crypt' },
+		{ label: 'sewer 1: chasm 10 high', query: 'seed=1&plan=sewer' },
+		{ label: 'crypt 8: chasm 28 high, deep', query: 'seed=8&plan=crypt' },
+		{ label: 'cistern 6: FAILS, a trap under the chasm\'s low roof', query: 'seed=6&plan=cistern' },
+		{ label: 'sewer 5: FAILS, the walk never reaches RV', query: 'seed=5&plan=sewer' },
 	];
 
 	// The menu (Ken, 30 Nov 2026): its button (☰, or the pack's icon when playing, setIcon) opens
@@ -197,9 +197,9 @@ Module.add('overview',function() {
 			}, { passive: false } );
 		}
 
-		// In as close as a block and a half (Ken, 1 Dec 2026: "permit more zoom"; it was 4).
+		// In as close as a third of a block (Ken, 1 Dec 2026: "permit more zoom", twice; it was 4).
 		zoom(f) {
-			this.dist = Math.max( 1.5, Math.min( 2000, this.dist * f ) );
+			this.dist = Math.max( 0.3, Math.min( 2000, this.dist * f ) );
 		}
 		// Moves what's looked at with the drag: the ground follows the finger, zoomed out; zoomed in
 		// (closer than PanEven) it moves further than the finger, as though from sqrt(dist*PanEven)
@@ -264,7 +264,7 @@ Module.add('overview',function() {
 			this.on = true;
 			this.saved = { fog: this.render.fog, near: this.render.min, far: this.render.max };
 			this.render.fog = { color: [ 0.06, 0.07, 0.09 ], near: 4000, far: 5000 };
-			this.render.setPerspective( this.render.fov, 0.1, 5000 );	// near enough for zooming right in
+			this.render.setPerspective( this.render.fov, 0.05, 5000 );	// near enough for zooming right in
 			this.render.setWorld( this.cutWorld, this.render.chunkSize );
 			this.root.style.display = 'block';
 			document.body.classList.add('inOverview');
@@ -305,6 +305,11 @@ Module.add('overview',function() {
 			for( let m of c.markers() ) {
 				if( !Mark[m.kind] ) throw new Error( 'Overview: no mark for a marker of kind '+m.kind+' (js/overview.js, Mark)' );
 				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.level );
+			}
+			// The river's end, RV, and its way back, HR (js/river.js), where the walk check goes to them.
+			for( let w of ( c.river && c.river.waypoints ) || [] ) {
+				let at = c.worldPos( w.at );
+				this.addLabel( w.what, [ at[0]+0.5, at[1]+0.5, at[2]+2 ], 'room', Math.floor( w.at[2] / 3 ) );
 			}
 			// The walk check's problems, each a red ✕ where it is (Ken, 1 Dec 2026), the first 200.
 			for( let p of ( c.problemAt || [] ).slice( 0, 200 ) ) {

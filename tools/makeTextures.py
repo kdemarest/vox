@@ -943,6 +943,15 @@ def make():
     a = water('water_sheet', (150, 196, 206), 120)
     a[..., :3] += 30 * np.clip(smooth_noise(rng('water_sheet_glint'), 2 * S), 0, 1)[..., None]
     T['water_sheet'] = a
+    # the river's end's teleporter (js/river.js): a violet shimmer, brighter swirls through it,
+    # half see-through
+    r = rng('teleporter')
+    a = img((120, 70, 200), height=0.5)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    swirl = np.sin(2 * np.pi * (2 * xx / N + 3 * yy / N + 0.4 * smooth_noise(r, 8 * S)))
+    a[..., :3] += (50 * np.clip(swirl, 0, 1))[..., None] * np.array((1.0, 0.8, 1.2))
+    a[..., 3] = 150 + 60 * np.clip(swirl, 0, 1)
+    T['teleporter'] = a
     T['cistern_water'] = water('cistern_water', (22, 78, 92), 240)
 
     return T

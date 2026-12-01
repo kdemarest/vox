@@ -366,6 +366,17 @@ BlockData.WATER_SHEET = {
 	textureStem: ['block/water_sheet.png'],
 };
 
+// The teleporter at the river's end (js/river.js; Ken, 1 Dec 2026: "a one way teleporter that
+// returns player to starting position"): a shimmering violet column one walks or swims into.
+BlockData.TELEPORTER = {
+	transparent: true,
+	hasTranslucentTextures: true,
+	passable: true,
+	isSelfLit: true,
+	light: [ 9, 6, 14 ],
+	textureStem: ['block/teleporter.png'],
+};
+
 // The same with glowing moss on it, every few blocks of a chasm's sides (Ken, 30 Nov 2026): the moss
 // glows whitish green (its texture's alpha says where: glowMask) and lights about 4 blocks round.
 BlockData.CLIMBING_MOSS = {

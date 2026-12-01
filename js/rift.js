@@ -3,7 +3,9 @@ Module.add('rift',function() {
 	// The chasm (Ken, 30 Nov 2026), a meta feature: called the rift in the code, since rooms' small
 	// chasms (js/carve.js, carveFeatures) took the name first. A crack through the whole dungeon,
 	// splitting it in two:
-	//   - from RiftAbove blocks over the dungeon's highest block to RiftBelow under its lowest;
+	//   - from a head's height over the highest floor to RiftAbove blocks over the dungeon's highest
+	//     block, and from RiftBelow under its lowest up to a little under the average floor, by
+	//     chasm (extent);
 	//   - RiftTop blocks wide at its top, widening to RiftWide by half way down, and that wide from
 	//     there to its floor ("it narrows at the top, but not at the bottom");
 	//   - from room to room (Ken, 1 Dec 2026: "the chasm algorithm makes a bee line to the first,
@@ -46,6 +48,8 @@ Module.add('rift',function() {
 	let { U, Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
 	let { sin, cos, atan2, abs, sqrt, hypot, floor, ceil, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
 
+	let RiftLeast = 6;					// blocks from its floor to its top, at least
+	let RiftHead = 4;					// blocks over the highest floor its top is, at least: a body (2), and room to climb over a rim
 	let RiftAbove = 5, RiftBelow = 5;	// blocks it reaches over the highest block and under the lowest
 	let RiftTop = 1, RiftWide = 4;		// blocks wide at its top; from half way down to its floor
 	let RiftWiggle = 1.5;				// blocks it wanders either side of its line
@@ -81,8 +85,23 @@ Module.add('rift',function() {
 				if( z < lo ) lo = z;
 				if( z > hi ) hi = z;
 			} );
-			this.bottom = lo - RiftBelow;
-			this.top = hi + RiftAbove;
+			// How deep and how high, chasm to chasm (Ken, 1 Dec 2026: "a chasm can be 0 to n blocks
+			// above the highest normal standing point ... a relatively low roof is possible. further
+			// the floor can be fairly high resulting in a range of canyon heights - not all are deep
+			// and dramatic"): its top from a head's height over the highest floor one stands on up
+			// to RiftAbove over the highest block; its floor from RiftBelow under the lowest block
+			// up to a couple of blocks under the rooms' average floor.
+			let c = this.c, feet = [];
+			for( let id in c.layout.rooms ) feet.push( c.layout.rooms[id].z0*U );
+			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].path ) feet.push( p.z*U );
+			let highest = max( ...feet ), average = feet.reduce( (a,b) => a+b, 0 ) / feet.length;
+			let rand = c.story.rng( 'rift depth' );
+			// Never lower than RiftHead over the highest floor: room to climb over a rim out of it
+			// (cistern 6: a low roof left a place one climbed to and never got back from).
+			let topLo = highest + RiftHead, topHi = max( topLo, hi + RiftAbove );
+			let bottomLo = lo - RiftBelow, bottomHi = max( bottomLo, floor( average ) - 2 );
+			this.top = rand.intRange( topLo, topHi+1 );
+			this.bottom = min( rand.intRange( bottomLo, bottomHi+1 ), this.top - RiftLeast );
 			if( this.bottom-1 < g.z0 || this.top+1 > g.z0+g.sz-1 ) {
 				throw new Error( 'Rift: '+this.bottom+'..'+this.top+' and its seal don\'t fit the grid\'s '+g.z0+'..'+(g.z0+g.sz-1)+'; raise RiftMargin (js/rift.js)' );
 			}
