@@ -20,18 +20,21 @@ Module.add('rift',function() {
 	// It is cut last, into the finished blocks, so rooms and their furnishing never need to know of
 	// it (Ken, 30 Nov 2026: "not making every furnishing chasm and river aware"). One course, cut as
 	// it falls (Ken: "lets do only one line attempt and let the problems surface as i look at it"):
-	//   - halls cross it on wooden bridges at their floor's height ("a wooden bridge crosses it as
-	//     needed"); in a room, a path one block wide runs from each door to each other, straight
+	//   - halls cross it on wooden bridges a block wide at their floor's height (Ken, 1 Dec 2026:
+	//     "the floor collapsed, and they rebuilt clinging to the nearest wall, only crossing the
+	//     chasm when necessary"): each level stretch of a hall gets one path, from its end by a door
+	//     or a stair to its other end, over the floor the cut left where it can, and where it must
+	//     cross the cut, a bridge against a wall, turning as little as it can, and on the side away
+	//     from the chasm's line when both would do (d2); in a room, a path one block wide runs from each door to each other, straight
 	//     on till it must turn, and wherever the chasm opened it, it is a bridge (Ken, 1 Dec 2026:
 	//     "now doors always connect and the existence of a door does not halt a chasm"); a stair
 	//     it cuts goes otherwise, and one climbs its cut edge (Ken: "if the chasm cuts, the wall
 	//     there is climbable");
 	//   - a Notable (what gives treasure: a chest, a key's plinth, a barrel; BlockData's notable)
-	//     it cuts round stays on the block under it if floor one stands on is beside it; else it
-	//     moves to free floor in its room; else a bridge one block wide runs to it from the nearest
-	//     floor, straight on till it must turn (Ken: "first resort is just to test adjacency to a
-	//     floor block, second is to move the Notable, and third is to build a one block wide
-	//     wooden bridge to it"); a dais is no matter, only a Notable on it;
+	//     it cuts round is mended after the walk (mend; Ken, 1 Dec 2026, d3): it stays if a tap
+	//     reaches it from where one walks to and back from; else it moves to such floor in its
+	//     room; else a bridge one block wide runs to it from such floor, straight on till it must
+	//     turn; a dais is no matter, only a Notable on it;
 	//   - lights left with nothing to hang on or stand on go;
 	//   - every block its cut leaves beside it is climbing stone, with glowing moss here and there,
 	//     as rooms' chasms' are, so one who falls in climbs out (Ken: "d6 yes").
@@ -99,12 +102,7 @@ Module.add('rift',function() {
 			this.rooms = Object.keys( c.layout.rooms ).sort();
 			let main = {};
 			for( let beat of c.story.main ) main[beat.id] = true;
-			for( let id in c.layout.halls ) {
-				for( let p of c.layout.halls[id].path ) {
-					if( p.stair ) continue;	// a stair isn't bridged: cut, one climbs its edge
-					for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) this.walk[ g.index( p.x*U+i, p.y*U+j, p.z*U-1 ) ] = main[id] ? 2 : 1;
-				}
-			}
+			this.main = main;
 			this.at = {};	// grid x,y → { room id, and the room's block column }
 			this.rooms.forEach( (id,n) => {
 				let room = c.layout.rooms[id], columns = c.columns[id];
@@ -159,12 +157,19 @@ Module.add('rift',function() {
 		// fewest turns win, then the shortest. Null if there's none within the columns.
 		straightPath(p,way,done,may) {
 			let TurnCost = 1000;
-			let key = (x,y,d) => x+','+y+','+d;
 			let start = way ? Compass.findIndex( c => c.x == way.x && c.y == way.y ) : -1;
-			let open = [ { x: p[0], y: p[1], d: start, cost: 0, prev: null } ];
+			return this.cheapestPath( [ [ p[0], p[1], start ] ], done, may, (x,y,turned) => 1 + ( turned ? TurnCost : 0 ) );
+		}
+
+		// The cheapest path (Dijkstra, over block columns and the way one came in) from any of starts
+		// ([x, y, way: a Compass index, or -1 for none]) to a column done(x,y), through columns
+		// may(x,y), each step costing cost(x, y, turned). [[x,y]...] from its start, or null.
+		cheapestPath(starts,done,may,cost) {
+			let key = (x,y,d) => x+','+y+','+d;
+			let open = starts.map( ([x,y,d]) => ({ x: x, y: y, d: d, cost: 0, prev: null }) );
 			let seen = {};
 			while( open.length ) {
-				// The cheapest next (paths are short: a room's width or two).
+				// The cheapest next (paths are short: a room's width or two, a hall's stretch).
 				let bi = 0;
 				for( let k=1 ; k<open.length ; ++k ) if( open[k].cost < open[bi].cost ) bi = k;
 				let n = open.splice( bi, 1 )[0];
@@ -178,10 +183,77 @@ Module.add('rift',function() {
 				Compass.forEach( (c,d) => {
 					let x = n.x+c.x, y = n.y+c.y;
 					if( !may(x,y) || seen[key(x,y,d)] ) return;
-					open.push( { x: x, y: y, d: d, cost: n.cost + 1 + ( n.d >= 0 && n.d != d ? TurnCost : 0 ), prev: n } );
+					open.push( { x: x, y: y, d: d, cost: n.cost + cost( x, y, n.d >= 0 && n.d != d ), prev: n } );
 				} );
 			}
 			return null;
+		}
+
+		// Each hall's bridges (Ken, 1 Dec 2026): per level stretch of it (its units between stairs),
+		// one path from its first unit's way in to its last unit's way out (a door's middle block,
+		// or a stair's whole edge), free over the floor the cut left, and where it must cross the
+		// cut a bridge, dearer away from a wall, dearer for each turn, and dearer near the chasm's
+		// line. The blocks of it the cut opened become bridge. A stair isn't bridged: one climbs
+		// its cut edge.
+		hallBridges(course) {
+			let c = this.c, g = this.g, r = course.result;
+			// Each column of a stretch is floor the cut left (Floor), cut (Cut), or neither: a
+			// channel's water one wades (Wade), dearer than any bridge.
+			let Floor = 0, Cut = 1, Wade = 2;
+			let FloorCost = 0.01, BridgeCost = 1, OffWall = 4, TurnCost = 3, NearLine = 0.5, WadeCost = 20;
+			let half = RiftWide/2;
+			for( let id of Object.keys( c.layout.halls ).sort() ) {
+				let path = c.layout.halls[id].path, ends = c.layout.ends[id];
+				// Where a room's door meets the hall's unit p: the middle block of p's side toward it.
+				let doorEdge = (p,roomId) => {
+					let d = c.layout.rooms[roomId].doors.find( d => d.hall == id && d.x+Compass[d.dir].x == p.x && d.y+Compass[d.dir].y == p.y );
+					if( !d ) throw new Error( 'Rift: '+id+'\'s unit ('+bk(p.x,p.y,p.z)+') is beside no door of '+roomId );
+					let out = Compass[d.dir];
+					return [ [ p.x*U+1-out.x, p.y*U+1-out.y ] ];
+				};
+				// The blocks of p's side toward the unit q (a stair).
+				let sideEdge = (p,q) => {
+					let dx = q.x-p.x, dy = q.y-p.y, out = [];
+					for( let k=0 ; k<U ; ++k ) out.push( dx ? [ p.x*U + (dx > 0 ? U-1 : 0), p.y*U+k ] : [ p.x*U+k, p.y*U + (dy > 0 ? U-1 : 0) ] );
+					return out;
+				};
+				for( let a=0 ; a<path.length ; ++a ) {
+					if( path[a].stair ) continue;
+					let b = a;
+					while( b+1 < path.length && !path[b+1].stair ) ++b;
+					let run = path.slice( a, b+1 ), z = run[0].z*U-1;
+					if( run.some( p => p.z != run[0].z ) ) throw new Error( 'Rift: '+id+'\'s units '+a+'..'+b+' change level with no stair' );
+					let cells = {}, anyCut = false;
+					for( let p of run ) for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
+						let x = p.x*U+i, y = p.y*U+j, k = g.index(x,y,z);
+						let kind = g.mat[k] == Mat.OPEN && g.cut[k] == Opened ? Cut : isOpen( g.mat[k] ) ? Wade : Floor;
+						cells[ ck(x,y) ] = kind;
+						anyCut = anyCut || kind == Cut;
+					}
+					let from = a == 0 ? doorEdge( run[0], ends.from ) : sideEdge( run[0], path[a-1] );
+					let to = b == path.length-1 ? doorEdge( run[run.length-1], ends.to ) : sideEdge( run[run.length-1], path[b+1] );
+					a = b;
+					if( !anyCut ) continue;
+					let goal = {};
+					for( let [x,y] of to ) goal[ ck(x,y) ] = true;
+					let wall = (x,y) => Compass.some( d => cells[ ck(x+d.x,y+d.y) ] === undefined && !isOpen( g.get( x+d.x, y+d.y, z+1 ) ) );
+					let line = this.cheapestPath( from.map( ([x,y]) => [ x, y, -1 ] ), (x,y) => goal[ck(x,y)], (x,y) => cells[ck(x,y)] !== undefined, (x,y,turned) => {
+						let kind = cells[ck(x,y)];
+						if( kind == Floor ) return FloorCost;
+						if( kind == Wade ) return WadeCost + ( turned ? TurnCost : 0 );
+						let off = course.off[ (x-g.x0)*g.sy + (y-g.y0) ];
+						return BridgeCost + ( wall(x,y) ? 0 : OffWall ) + ( turned ? TurnCost : 0 ) + NearLine*( half - min( off, half ) );
+					} );
+					if( !line ) throw new Error( 'Rift: no way across '+id+'\'s units '+(b-run.length+1)+'..'+b );
+					for( let [x,y] of line ) {
+						if( cells[ck(x,y)] != Cut ) continue;
+						let i = g.index(x,y,z);
+						g.mat[i] = Mat.BRIDGE;
+						r.bridges += 1;
+						if( this.main[id] ) r.mainBridges += 1;
+					}
+				}
+			}
 		}
 
 		// Each room's crossings (blocks, x and y): { room, ns (true: north–south), a, b, name }, a and
@@ -334,8 +406,8 @@ Module.add('rift',function() {
 		apply(course) {
 			let c = this.c, g = this.g;
 			let keep = new Uint8Array( g.mat.length );
-			let r = course.result = { bridges: 0, mainBridges: 0, stairs: 0, beside: 0, moved: 0, bridged: 0, bridgedBlocks: 0, hung: 0, lightsLost: 0 };
-			// Notables it cuts round keep their place and the block under it, for now.
+			let r = course.result = { bridges: 0, mainBridges: 0, stairs: 0, reached: 0, moved: 0, bridged: 0, bridgedBlocks: 0, unmended: 0, lightsLost: 0 };
+			// Notables it cuts round keep their place and the block under it, till mend has walked.
 			let cutRound = [];
 			for( let n of this.notables ) {
 				let [x,y,z] = n.at;
@@ -344,6 +416,8 @@ Module.add('rift',function() {
 				keep[ g.index(x,y,z-1) ] = 1;
 				cutRound.push(n);
 			}
+			this.cutRound = cutRound;
+			this.keep = keep;
 			// The cut: open, but bridges where one walks and what's kept.
 			let opened = [];
 			this.each( course, (x,y,z,i) => {
@@ -362,7 +436,7 @@ Module.add('rift',function() {
 				}
 				opened.push( x, y, z );
 			} );
-			for( let n of cutRound ) this.mend( course, n, keep, opened );
+			this.hallBridges( course );
 			// Lights with nothing left to hang on or stand on go, near the cut: within a block and a
 			// half of its widest.
 			for( let pass of [ Hanging.concat(Standing), [Mat.FLAME] ] ) {
@@ -380,9 +454,14 @@ Module.add('rift',function() {
 					}
 				}
 			}
-			// Its seal (as Carving.seal), and its sides climbing stone (as Carving.climbWalls). Every
-			// opened block is a block inside the grid's edge (course and extent keep it so), so its
-			// neighbours are found by index, unchecked.
+			this.finish( opened );
+		}
+
+		// Round the blocks it opened (opened: x, y, z in threes), its seal (as Carving.seal), and its
+		// sides climbing stone (as Carving.climbWalls). Every opened block is a block inside the
+		// grid's edge (course and extent keep it so), so its neighbours are found by index, unchecked.
+		finish(opened) {
+			let g = this.g, keep = this.keep;
 			let near26 = [], sz = g.sz, sy = g.sy;
 			for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
 				if( dx || dy || dz ) near26.push( (dx*sy + dy)*sz + dz );
@@ -412,61 +491,68 @@ Module.add('rift',function() {
 			}
 		}
 
-		// One stands beside a block column x,y, its floor at z: floor there, not open, and room
-		// to stand over it.
-		standable(x,y,z) {
-			let g = this.g;
-			return !isOpen( g.get(x,y,z) ) && g.get(x,y,z) != Mat.VOID && isOpen( g.get(x,y,z+1) ) && isOpen( g.get(x,y,z+2) );
+		// Each Notable no tap reaches from where one walks to and back from (walk: Carving.walkAll's),
+		// cut round or left on a ledge the cut cut off (ruined seed 77: a plinth on a strip of floor
+		// beside the chasm), is mended (Ken, 1 Dec 2026, d3): moved to the nearest floor in its room
+		// one walks to and back from; else a bridge a block wide to it from such floor; else left,
+		// for the check to report. Whether it changed anything.
+		mend(walk) {
+			let c = this.c, g = this.g, r = this.chosen.result;
+			let changed = false, opened = [];
+			let ok = (x,y,z) => { let i = g.index(x,y,z); return walk.reached.seen[i] && walk.back[i]; };
+			for( let n of this.notables ) {
+				let [x,y,z] = n.at;
+				if( c.tapped( walk, x, y, z ) ) { r.reached += 1; continue; }
+				changed = true;
+				let to = this.freeFloor( n, ok );
+				if( to ) {
+					for( let dz of [0,-1] ) {
+						let i = g.index(x,y,z+dz);
+						if( !this.keep[i] ) continue;	// the floor under it, outside the cut, stays
+						this.keep[i] = 0;
+						g.mat[i] = Mat.OPEN;
+						g.cut[i] = Opened;
+						opened.push( x, y, z+dz );
+					}
+					if( g.get(x,y,z) == n.mat ) g.set( x, y, z, Mat.OPEN );
+					g.set( to.col.x, to.col.y, to.col.feet, n.mat );
+					[ n.item.bx, n.item.by ] = to.local;
+					n.at = [ to.col.x, to.col.y, to.col.feet ];
+					r.moved += 1;
+					continue;
+				}
+				let mine = (px,py) => { let a = this.at[ck(px,py)]; return a && a.room == n.room.id; };
+				let path = this.straightPath( [x,y], null, (px,py) => (px != x || py != y) && ok( px, py, z ), mine );
+				if( path ) {
+					for( let [px,py] of path.slice( 1, -1 ) ) {
+						let i = g.index( px, py, z-1 );
+						if( g.mat[i] != Mat.OPEN && g.mat[i] != Mat.BRIDGE ) throw new Error( 'Rift: a bridge to the '+MatName[n.mat]+' at ('+bk(x,y,z)+') meets '+MatName[g.mat[i]]+' at ('+bk(px,py,z-1)+'), not the open cut' );
+						if( g.mat[i] == Mat.OPEN ) { g.mat[i] = Mat.BRIDGE; r.bridgedBlocks += 1; }
+					}
+					r.bridged += 1;
+					continue;
+				}
+				r.unmended += 1;
+			}
+			if( opened.length ) this.finish( opened );
+			return changed;
 		}
 
-		// A Notable n the cut left on the block under it: kept so if there's floor one stands on
-		// beside it; else moved to free floor in its room; else bridged to, one block wide, from the
-		// nearest floor in its room at its height; else left hanging, and said so.
-		mend(course,n,keep,opened) {
-			let c = this.c, g = this.g, r = course.result;
-			let [x,y,z] = n.at;
-			if( Compass.some( d => this.standable( x+d.x, y+d.y, z-1 ) ) ) { r.beside += 1; return; }
-			let to = this.freeFloor( course, n, keep );
-			if( to ) {
-				for( let dz of [0,-1] ) {
-					let i = g.index(x,y,z+dz);
-					keep[i] = 0;
-					g.mat[i] = Mat.OPEN;
-					g.cut[i] = Opened;
-					opened.push( x, y, z+dz );
-				}
-				g.set( to.col.x, to.col.y, to.col.feet, n.mat );
-				[ n.item.bx, n.item.by ] = to.local;
-				r.moved += 1;
-				return;
-			}
-			let mine = (px,py) => { let a = this.at[ck(px,py)]; return a && a.room == n.room.id; };
-			let path = this.straightPath( [x,y], null, (px,py) => (px != x || py != y) && this.standable( px, py, z-1 ), mine );
-			if( path ) {
-				for( let [px,py] of path.slice( 1, -1 ) ) {
-					let i = g.index( px, py, z-1 );
-					if( g.mat[i] != Mat.OPEN && g.mat[i] != Mat.BRIDGE ) throw new Error( 'Rift: a bridge to the '+MatName[n.mat]+' at ('+bk(x,y,z)+') meets '+MatName[g.mat[i]]+' at ('+bk(px,py,z-1)+'), not the open cut' );
-					if( g.mat[i] == Mat.OPEN ) { g.mat[i] = Mat.BRIDGE; r.bridgedBlocks += 1; }
-				}
-				r.bridged += 1;
-				return;
-			}
-			c.unreachable[ bk(x,y,z+1) ] = 'a '+MatName[n.mat]+' hanging in the chasm, reached by a leap or a tap: no floor in its room at its height to bridge from';
-			r.hung += 1;
-		}
-
-		// Free floor in a Notable's room for it, nearest where it was: a block column off the rift,
-		// off the path, not a stair, open where it would stand and above, on solid floor.
-		freeFloor(course,n,keep) {
+		// Free floor in a Notable's room for it, nearest where it was: a block column one walks to
+		// and back from (ok), with a place beside it one does too, off the room's path, not a stair
+		// nor a bridge, open over it.
+		freeFloor(n,ok) {
 			let c = this.c, g = this.g, room = n.room;
 			let best = null;
 			for( let k in c.columns[room.id] ) {
 				let col = c.columns[room.id][k];
 				let [lbx,lby] = k.split(',').map(Number);
 				if( col.stair || room.inside.path[ ck( floor(lbx/U), floor(lby/U) ) ] ) continue;
-				if( [-1,0,1].some( dz => this.inside( course, col.x, col.y, col.feet+dz ) ) ) continue;
-				if( g.get(col.x,col.y,col.feet) != Mat.OPEN || !isOpen( g.get(col.x,col.y,col.feet+1) ) || isOpen( g.get(col.x,col.y,col.feet-1) ) ) continue;
-				if( keep[ g.index(col.x,col.y,col.feet) ] ) continue;
+				if( g.get(col.x,col.y,col.feet) != Mat.OPEN || !isOpen( g.get(col.x,col.y,col.feet+1) ) ) continue;
+				let under = g.get(col.x,col.y,col.feet-1);
+				if( isOpen(under) || under == Mat.BRIDGE || this.keep[ g.index(col.x,col.y,col.feet) ] ) continue;
+				if( !ok( col.x, col.y, col.feet ) ) continue;
+				if( !Compass.some( d => ok( col.x+d.x, col.y+d.y, col.feet ) ) ) continue;
 				let d = hypot( col.x-n.at[0], col.y-n.at[1] ) + abs( col.feet-n.at[2] )*U;
 				if( !best || d < best.d ) best = { d: d, col: col, local: [lbx,lby] };
 			}
@@ -475,7 +561,7 @@ Module.add('rift',function() {
 
 		text() {
 			let k = this.chosen, r = k.result;
-			return 'chasm: across '+k.rooms.join(', ')+', '+this.bottom+'..'+this.top+' high, '+r.bridges+' blocks of bridge ('+r.mainBridges+' on the main path), '+r.stairs+' steps cut, Notables '+r.beside+' with floor beside, '+r.moved+' moved, '+r.bridged+' bridged to ('+r.bridgedBlocks+' blocks) and '+r.hung+' left hanging, '+r.lightsLost+' lights lost';
+			return 'chasm: across '+k.rooms.join(', ')+', '+this.bottom+'..'+this.top+' high, '+r.bridges+' blocks of bridge ('+r.mainBridges+' on the main path), '+r.stairs+' steps cut, Notables: '+r.reached+' reached, '+r.moved+' moved, '+r.bridged+' bridged to ('+r.bridgedBlocks+' blocks), '+r.unmended+' not mended, '+r.lightsLost+' lights lost';
 		}
 	}
 	Rift.margin = RiftMargin;

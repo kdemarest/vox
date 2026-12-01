@@ -224,10 +224,10 @@ Module.add('renderer',function(){
 			this.uSampler	= gl.getUniformLocation( program, "uSampler" );
 			this.uFogColor	= gl.getUniformLocation( program, "uFogColor" );
 			this.uFogRange	= gl.getUniformLocation( program, "uFogRange" );
-			// Underground: distance fades to near black, as torchlight would, evenly from the eye to
+			// Underground: distance fades to grey, evenly from the eye to
 			// far, in blocks (Ken, 30 Nov 2026: "linear fog on all shaders. 20 blocks is the default
 			// limit, tweakable in settings"; js/settings.js sets far).
-			this.fog = { color: [ 0.02, 0.02, 0.03 ], near: 0, far: 20 };
+			this.fog = { color: [ 0.32, 0.32, 0.34 ], near: 0, far: 20 };	// a dim grey (Ken, 1 Dec 2026: "distant fog gray instead of black")
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
@@ -295,7 +295,7 @@ Module.add('renderer',function(){
 			let rgtc = need( 'EXT_texture_compression_rgtc', 'normal maps (BC5)' );
 			let base = window.IMG_BASE+'block/';
 			let load = async ( file, as ) => {
-				let response = await fetch( base+file );
+				let response = await fetch( base+file, { cache: 'no-cache' } );	// asks the server each time: makeTextures.py rewrites them often, and a cached atlas showed old textures
 				if( !response.ok ) {
 					throw new Error( 'Renderer: '+base+file+' did not load ('+response.status+'); python3 tools/makeTextures.py writes it' );
 				}

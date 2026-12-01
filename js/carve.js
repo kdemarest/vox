@@ -37,11 +37,7 @@ Module.add('carve',function() {
 		// a locked door across a hall's end, and its middle block, with a huge keyhole (lockDoors)
 		DOOR: 47, KEYHOLE: 48 };
 	let MatName = Object.keys(Mat);
-	// What one walks on (Carving.check): floors, a stair's steps, a dais, a runner, a bridge, a
-	// balcony (its tops are listed as out of reach), and climbing stone (a chasm's rim). Not a
-	// prop's top, nor a brazier's, nor rubble's.
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
-	let Floors = [ Mat.FLOOR, Mat.STEP, Mat.DAIS, Mat.RUNNER, Mat.BRIDGE, Mat.BALCONY, Mat.CLIMB, Mat.CLIMB_GLOW ];
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
@@ -360,7 +356,6 @@ Module.add('carve',function() {
 			// under them for the chasm's reach (js/rift.js).
 			this.grid = new BlockGrid( (b.x0-1)*U, (b.y0-1)*U, (b.z0-1)*U - Rift.margin, (b.w+2)*U, (b.d+2)*U, (b.h+2)*U + 2*Rift.margin );
 			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
-			this.unreachable = {};	// block key → why: places one can stand but isn't meant to reach
 			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
 			this.roomStyle = {};	// room id → its style (this.styles), by its purpose and natural
 			this.lights = [0,0,0,0,0];	// how many of each strength
@@ -383,8 +378,12 @@ Module.add('carve',function() {
 			// The chasm through the whole dungeon (Ken, 30 Nov 2026), cut last (js/rift.js).
 			this.rift = new Rift( this ).cut();
 			this.findSpawn();
+			// Notables walking can't get to and back from are moved, or bridged to (Ken, 1 Dec 2026,
+			// d3: "if it doesnt, we move the notable"); the check walks again only if that changed anything.
+			let walk = this.walkAll();
+			if( this.rift.mend( walk ) ) walk = null;
 			this.problems = null;
-			try { this.check(); }
+			try { this.check( walk ); }
 			catch( e ) {
 				if( !(options && options.lookAnyway) ) throw e;
 				this.problems = e.message;
@@ -621,7 +620,6 @@ Module.add('carve',function() {
 								if( along(i,j,s.wall) == 0 ) continue;	// the row nearest the room's middle stays open
 								let c = col( cx*U+i, cy*U+j );
 								this.grid.set( c.x, c.y, floorZ, Mat.BALCONY );
-								this.unreachable[bk(c.x,c.y,floorZ+1)] = room.id+'\'s balcony';
 							}
 						}
 						else if( t.feature == 'mezzanine' ) {
@@ -953,7 +951,6 @@ Module.add('carve',function() {
 					if( this.grid.get(col.x,col.y,z) != Mat.OPEN ) throw new Error( 'Carving '+room.id+': a '+p.name+' at ('+bk(col.x,col.y,z)+') would stand in '+MatName[this.grid.get(col.x,col.y,z)] );
 					this.grid.set( col.x, col.y, z, mat );
 				}
-				if( p.tall > 1 ) this.unreachable[bk(col.x,col.y,col.feet+p.tall)] = room.id+'\'s '+p.name+'\'s top';
 			}
 			// A runner down the path: its cells' middles and the blocks between them, where the
 			// floor is plain floor (not a step or a dais).
@@ -1113,6 +1110,14 @@ Module.add('carve',function() {
 				if( beat.kind != 'room' || beat === story.entry ) continue;
 				this.waypoints.push( { at: this.standIn(this.layout.rooms[beat.id]), what: beat.id } );
 			}
+			// Both ends of every hall (Ken, 1 Dec 2026, d4: a spur walled up shows, chest or none).
+			for( let id of Object.keys( this.layout.halls ).sort() ) {
+				let path = this.layout.halls[id].path.filter( p => !p.stair );
+				if( !path.length ) continue;	// a hall all stairs: its rooms' waypoints reach both its ends
+				for( let [p,end] of [ [path[0],'start'], [path[path.length-1],'end'] ] ) {
+					this.waypoints.push( { at: this.unitStand( p, id ), what: id+'\'s '+end } );
+				}
+			}
 			// With no loop back (the layout says why), home is back the way one came.
 			if( this.layout.noLoopBack ) {
 				this.waypoints.push( { at: this.spawn, what: entry.id+', home the way one came (no loop back)' } );
@@ -1123,14 +1128,17 @@ Module.add('carve',function() {
 			let half = loop.length >> 1;
 			let mid = loop.map( (p,n) => ({ p: p, off: Math.abs(n-half) }) ).filter( q => !q.p.stair ).sort( (a,b) => a.off - b.off )[0];
 			if( !mid ) throw new Error( 'Carving: the loop back '+story.loopBack.id+' is all stairs' );
-			// Its middle block, or beside it when that is a channel's water (js/dress.js, formHall).
-			let p = mid.p, at = null;
-			for( let [i,j,dz] of [[1,1,0],[0,1,0],[2,1,0],[1,0,0],[1,2,0],[1,1,-1]] ) {
-				if( this.standable( p.x*U+i, p.y*U+j, p.z*U+dz ) ) { at = [ p.x*U+i, p.y*U+j, p.z*U+dz ]; break; }
-			}
-			if( !at ) throw new Error( 'Carving: nowhere to stand in the middle unit of the loop back '+story.loopBack.id+' ('+bk(p.x,p.y,p.z)+')' );
-			this.waypoints.push( { at: at, what: story.loopBack.id } );
+			this.waypoints.push( { at: this.unitStand( mid.p, story.loopBack.id ), what: story.loopBack.id } );
 			this.waypoints.push( { at: this.spawn, what: entry.id+', home' } );
+		}
+
+		// A place to stand in a hall's level unit p: its middle block, or beside it when that is a
+		// channel's water (js/dress.js, formHall), or a pit's floor below.
+		unitStand(p,hallId) {
+			for( let [i,j,dz] of [[1,1,0],[0,1,0],[2,1,0],[1,0,0],[1,2,0],[0,0,0],[2,0,0],[0,2,0],[2,2,0],[1,1,-1],[1,1,-2]] ) {
+				if( this.standable( p.x*U+i, p.y*U+j, p.z*U+dz ) ) return [ p.x*U+i, p.y*U+j, p.z*U+dz ];
+			}
+			throw new Error( 'Carving: nowhere to stand in '+hallId+'\'s unit ('+bk(p.x,p.y,p.z)+')' );
 		}
 
 		// The player's rules (js/walkTest.js): one stands where the block below is solid and two
@@ -1256,57 +1264,60 @@ Module.add('carve',function() {
 			return back;
 		}
 
-		check() {
+		// Walking from the spawn (reach) and back to it (reachBack): what check and Rift.mend read.
+		walkAll() {
+			let reached = this.reach( this.spawn );
+			return { reached: reached, back: this.reachBack( reached ) };
+		}
+		// Whether a tap reaches the block x,y,z from a place walking gets to and back from (walk:
+		// walkAll's): within TapReach of the standing eye (EyeHeight over one's feet), to the
+		// nearest point of the block.
+		tapped(walk,x,y,z) {
+			let g = this.grid, seen = walk.reached.seen, back = walk.back;
+			for( let px=x-3 ; px<=x+3 ; ++px ) for( let py=y-3 ; py<=y+3 ; ++py ) for( let pz=z-4 ; pz<=z+2 ; ++pz ) {
+				if( !g.has(px,py,pz) ) continue;
+				let i = g.index(px,py,pz);
+				if( !seen[i] || !back[i] ) continue;
+				let ex = px+0.5, ey = py+0.5, ez = pz+EyeHeight;
+				let dx = Math.max( x-ex, 0, ex-x-1 ), dy = Math.max( y-ey, 0, ey-y-1 ), dz = Math.max( z-ez, 0, ez-z-1 );
+				if( dx*dx + dy*dy + dz*dz <= TapReach*TapReach ) return true;
+			}
+			return false;
+		}
+
+		// What must hold (Ken, 1 Dec 2026, d1, d2, d4): sealed; walking from the spawn reaches every
+		// waypoint (each main room, the loop back, home, both ends of every hall); every Notable is
+		// within a tap of somewhere one walks to and back from; and nowhere one walks to is a trap.
+		// Floor elsewhere needn't be reached: a ledge the chasm cut off is only a ledge. walk:
+		// walkAll's, when nothing has changed since it walked; left out (the tools' break tests
+		// change the grid after building), it walks here.
+		check(walk) {
 			let g = this.grid;
 			let problems = [];
 			// The seal: no open block beside the void.
 			let six = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+			let notables = [];
 			g.forEach( (x,y,z,m) => {
+				if( m == Mat.CHEST || m == Mat.PLINTH || m == Mat.BARREL ) notables.push( [x,y,z,m] );
 				if( !isOpen(m) ) return;
 				for( let c of six ) {
 					if( g.get(x+c[0],y+c[1],z+c[2]) == Mat.VOID ) problems.push( 'open space leaks at ('+bk(x,y,z)+')' );
 				}
 			} );
-			// The walk: from the spawn, every waypoint, every place one can stand on a floor (Floors:
-			// not a prop's top, nor a brazier's; Ken, 1 Dec 2026, d1: islands the chasm leaves on
-			// furniture don't matter) but the balconies' tops, and beside every Notable.
 			if( !this.standable(...this.spawn) ) problems.push( 'the spawn ('+bk(...this.spawn)+') is not a place to stand' );
-			let reached = this.reach(this.spawn);
+			walk = walk || this.walkAll();
+			let reached = walk.reached;
 			if( reached.outside ) problems.push( 'walking steps out of the grid '+reached.outside+' times' );
-			let was = (x,y,z) => g.has(x,y,z) && reached.seen[ g.index(x,y,z) ] == 1;
 			for( let w of this.waypoints ) {
-				if( !was(...w.at) ) problems.push( 'walking never reaches '+w.what+' at ('+bk(...w.at)+')' );
+				if( !(g.has(...w.at) && reached.seen[ g.index(...w.at) ]) ) problems.push( 'walking never reaches '+w.what+' at ('+bk(...w.at)+')' );
 			}
-			let standable = 0, unreached = 0, meant = 0;
-			let notables = [];
-			g.forEach( (x,y,z,m) => {
-				if( m == Mat.CHEST || m == Mat.PLINTH || m == Mat.BARREL ) notables.push( [x,y,z,m] );
-				if( !isOpen(m) || !this.standable(x,y,z) || !Floors.includes( g.get(x,y,z-1) ) ) return;
-				standable += 1;
-				if( reached.seen[ g.index(x,y,z) ] ) return;
-				if( this.unreachable[bk(x,y,z)] ) { meant += 1; return; }
-				unreached += 1;
-				if( unreached <= 10 ) problems.push( 'walking never reaches ('+bk(x,y,z)+'), a place to stand '+this.whose(x,y,z) );
-			} );
-			if( unreached > 10 ) problems.push( 'and '+(unreached-10)+' more places to stand that walking never reaches' );
-			// A Notable is reached if a tap reaches it from a place walking reaches: within TapReach
-			// of the standing eye (EyeHeight over one's feet), to the nearest point of its block.
 			for( let [x,y,z,m] of notables ) {
-				if( this.unreachable[bk(x,y,z+1)] ) continue;
-				let near = false;
-				for( let px=x-3 ; px<=x+3 && !near ; ++px ) for( let py=y-3 ; py<=y+3 && !near ; ++py ) for( let pz=z-4 ; pz<=z+2 && !near ; ++pz ) {
-					if( !was(px,py,pz) ) continue;
-					let ex = px+0.5, ey = py+0.5, ez = pz+EyeHeight;
-					let dx = Math.max( x-ex, 0, ex-x-1 ), dy = Math.max( y-ey, 0, ey-y-1 ), dz = Math.max( z-ez, 0, ez-z-1 );
-					near = dx*dx + dy*dy + dz*dz <= TapReach*TapReach;
-				}
-				if( !near ) problems.push( 'no tap reaches the '+MatName[m]+' at ('+bk(x,y,z)+') '+this.whose(x,y,z)+' from anywhere walking reaches' );
+				if( !this.tapped( walk, x, y, z ) ) problems.push( 'no tap reaches the '+MatName[m]+' at ('+bk(x,y,z)+') '+this.whose(x,y,z)+' from anywhere one walks to and back from' );
 			}
 			// Nowhere one can walk to is a trap one can't walk back from (a chasm's floor is climbed out of).
-			let back = this.reachBack( reached );
 			let stuck = 0;
 			for( let i of reached.list ) {
-				if( back[i] ) continue;
+				if( walk.back[i] ) continue;
 				stuck += 1;
 				let at = g.coords(i);
 				if( stuck <= 5 ) problems.push( 'one can walk to ('+bk(...at)+') '+this.whose(...at)+' and never back' );
@@ -1317,7 +1328,7 @@ Module.add('carve',function() {
 			}
 			let open = 0;
 			for( let m of g.mat ) if( isOpen(m) ) open += 1;
-			this.checked = { open: open, standable: standable, reached: standable - meant, balconyTops: meant, chasms: this.chasms.length };
+			this.checked = { open: open, reached: reached.list.length, notables: notables.length, waypoints: this.waypoints.length, chasms: this.chasms.length };
 		}
 
 		// Which room or hall a block is in, for messages.
@@ -1337,7 +1348,7 @@ Module.add('carve',function() {
 			if( this.problems ) return this.problems+'\n  '+this.rift.text();
 			let g = this.grid, c = this.checked;
 			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
-				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', and all '+c.reached+' places to stand'+(c.balconyTops ? ' but '+c.balconyTops+' on balconies and tall props, which nothing climbs to' : '')+'; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '')+'\n  '+this.rift.text();
+				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', both ends of every hall ('+c.waypoints+' waypoints, '+c.reached+' places walked to), and within a tap of all '+c.notables+' Notables; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '')+'\n  '+this.rift.text();
 		}
 
 		// The overview's cut (Ken, 29 Nov 2026: every room and hall cut in half, to see what it looks

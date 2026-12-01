@@ -618,20 +618,31 @@ def make():
     T['rough_stone'] = cracks(a, r, n=2)
     r = rng('mossy_rock')
     T['mossy_rock'] = moss(cells(r, (104, 102, 94), (74, 72, 66), n=7, roughness=1.8), r)
-    # rock one can climb (a chasm's sides): rougher and browner than rough stone, broken into
-    # ledges, each lit along its top and shadowed under its lip, so the holds read from afar
+    # rock one can climb (a chasm's sides; Ken, 1 Dec 2026: "smoother but with clear, deep
+    # handholds. maybe three such per block"): smooth brown rock, faintly mottled, with three
+    # deep pockets staggered up the tile, each well inside it (never cut by an edge). A pocket is
+    # black at its back, its upper inside in shadow, its lower lip lit (light falls from above),
+    # and its rim worn a little proud.
     r = rng('climbing_stone')
-    a = cells(r, (118, 104, 86), (70, 60, 50), n=5, roughness=2.4)
-    for k in range(3):
-        y = (k * N) // 3 + int(r.integers(0, 2 * S))
-        bend = np.rint(1.5 * S * smooth_noise(r, 8 * S)[0]).astype(int)
-        for x in range(N):
-            top = (y + bend[x]) % N
-            a[top:top + S, x, :3] *= 1.3                   # the ledge's lit top
-            a[top:top + S, x, H] += 0.25
-            lip = (top + S) % N
-            a[lip:lip + S, x, :3] *= 0.4                   # the shadow under its lip
-            a[lip:lip + S, x, H] = 0.05
+    a = img((112, 98, 82), height=0.55)
+    a[..., :3] += 9 * smooth_noise(r, 10 * S)[..., None] + noise(r, 3)
+    a[..., H] += 0.04 * smooth_noise(r, 8 * S)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    for cy, cx in ((0.22, 0.30), (0.52, 0.70), (0.80, 0.34)):
+        cy, cx = cy * N + r.uniform(-1, 1) * S, cx * N + r.uniform(-1, 1) * S
+        ry, rx = 1.9 * S, 3.4 * S                          # a slot, wider than tall, for fingers
+        e = ((yy - cy) / ry) ** 2 + ((xx - cx) / rx) ** 2  # < 1 inside the pocket
+        rim = (e >= 1) & (e < 1.7)
+        a[rim, :3] *= 1.12
+        a[rim, H] += 0.12
+        inside = e < 1
+        depth = np.clip(1 - e, 0, 1)
+        a[inside, :3] = np.array((22, 18, 15)) + 12 * (1 - depth[inside])[:, None]
+        lip = inside & (yy > cy + 0.3 * ry) & (e > 0.45)    # the lip one's fingers curl over, lit
+        a[lip, :3] = np.array((170, 150, 122)) * (0.7 + 0.3 * (e[lip] - 0.45) / 0.55)[:, None]
+        back = e < 0.3
+        a[back, :3] = (8, 7, 6)                             # the back of the pocket: black
+        a[inside, H] = 0.55 - 0.5 * depth[inside] ** 0.5
     T['climbing_stone'] = a
     # the same with glowing moss (Ken, 30 Nov 2026: "centered in its tile, and maybe more spidery,
     # never cut off at an edge"): a small tuft in the middle with thin tendrils creeping out from it,
