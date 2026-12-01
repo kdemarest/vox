@@ -123,20 +123,21 @@ Module.add('room',function() {
 				// left, right, and on the dais straight ahead"); last, so they take the walls the
 				// raised features leave.
 				spurEnd:	{ wall: 4, min: [2,2], shapes: { rectangle: 3, octagon: 1 }, recipes: null, ceilings: { flat: 1, barrel: 1 }, defining: [], optional: ['pilasters','niches'], chance: { niches: 60 } },
-				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 4, L: 2, octagon: 1, cross: 1, T: 1 }, recipes: { straight: 3, paperclip: 1, overlook: 1 }, ceilings: { flat: 1, barrel: 1 }, defining: [], optional: ['ledge','pilasters','niches'], chance: { niches: 60 } },
-				M:			{ wall: 6, min: [3,4], shapes: { rectangle: 4, L: 2, octagon: 1, cross: 1, T: 1, gallery: 1 }, recipes: { straight: 2, paperclip: 1, overlook: 1 }, ceilings: { flat: 1, barrel: 2 }, defining: [], optional: ['ledge','balcony','pilasters','niches'], chance: { niches: 60 } },
-				R:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, octagon: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['dais','ledge','pilasters','niches'], chance: { niches: 60 } },
+				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 4, L: 2, octagon: 1, cross: 1, T: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { flat: 1, barrel: 1 }, defining: [], optional: ['pilasters','niches'], chance: { niches: 60 } },
+				M:			{ wall: 6, min: [3,4], shapes: { rectangle: 4, L: 2, octagon: 1, cross: 1, T: 1, gallery: 1 }, recipes: { straight: 2, overlook: 1 }, ceilings: { flat: 1, barrel: 2 }, defining: [], optional: ['balcony','pilasters','niches'], chance: { niches: 60 } },
+				R:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, octagon: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['dais','pilasters','niches'], chance: { niches: 60 } },
 				// Columns are rare: they crowd the fighting, so only the biggest rooms get them, and
-				// not always (Ken, 29 Nov 2026). Raised ledges along the walls are common. A great
-				// hall may have a gallery round it, up a stair (a mezzanine), or a chasm.
-				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 3, gallery: 1, T: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['mezzanine','columns','ledge','balcony','chasm','pilasters','niches'], chance: { mezzanine: 50, columns: 35, chasm: 15, niches: 70 } },
+				// not always (Ken, 29 Nov 2026). A great hall may have a chasm. Ledges, mezzanines and the
+				// paperclip are gone (Ken, 1 Dec 2026: "kill ledges, mezzanine, paperclip as currently
+				// conceived"), to come back conceived anew.
+				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 3, gallery: 1, T: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','balcony','chasm','pilasters','niches'], chance: { columns: 35, chasm: 15, niches: 70 } },
 			},
 			purposes: {
 				vestibule:	{},
 				// Bones stacked on its walls first, then niches where the walls are free.
 				ossuary:	{ want: ['bonework','boneCorners','niches'] },
 				guardroom:	{ drop: ['niches'], light: 1 },
-				library:	{ drop: ['niches','ledge','balcony'], shapes: { rectangle: 3, L: 1, gallery: 1 } },
+				library:	{ drop: ['niches','balcony'], shapes: { rectangle: 3, L: 1, gallery: 1 } },
 				barracks:	{ drop: ['niches'], shapes: { rectangle: 2, L: 1 } },
 				shrine:		{ defining: ['dais'], shapes: { octagon: 3, cross: 2, rectangle: 1 }, ceilings: { dome: 3, barrel: 1 } },
 				treasury:	{ want: ['dais'] },
@@ -151,10 +152,10 @@ Module.add('room',function() {
 			rooms: {
 				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 4, min: [2,2], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
-				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, cross: 2, T: 2 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['ledge','pool','pilasters'], chance: { pool: 40 } },
-				M:			{ wall: 6, min: [3,4], shapes: { rectangle: 2, cross: 1, T: 1, gallery: 1 }, recipes: { straight: 2, overlook: 1, paperclip: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['mezzanine','ledge','pool','pilasters'], chance: { pool: 40, mezzanine: 40 } },
+				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, cross: 2, T: 2 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
+				M:			{ wall: 6, min: [3,4], shapes: { rectangle: 2, cross: 1, T: 1, gallery: 1 }, recipes: { straight: 2, overlook: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
 				R:			{ wall: 6, min: [3,3], shapes: { rectangle: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['dais','pilasters'] },
-				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 2, gallery: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['mezzanine','columns','ledge','pool','pilasters'], chance: { mezzanine: 50, columns: 40 } },
+				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 2, gallery: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','pool','pilasters'], chance: { columns: 40 } },
 			},
 			purposes: {
 				outfall:			{},
@@ -174,10 +175,10 @@ Module.add('room',function() {
 			rooms: {
 				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 5, min: [2,2], shapes: { rectangle: 2, octagon: 1 }, recipes: null, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 50 } },
-				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, octagon: 1, gallery: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 2, dome: 1 }, defining: [], optional: ['columns','pool','pilasters','ledge'], chance: { columns: 60, pool: 70 } },
-				M:			{ wall: 8, min: [3,4], shapes: { rectangle: 2, gallery: 2, octagon: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 2, dome: 1 }, defining: [], optional: ['columns','mezzanine','pool','pilasters'], chance: { columns: 60, pool: 70, mezzanine: 40 } },
+				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 2, octagon: 1, gallery: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 2, dome: 1 }, defining: [], optional: ['columns','pool','pilasters'], chance: { columns: 60, pool: 70 } },
+				M:			{ wall: 8, min: [3,4], shapes: { rectangle: 2, gallery: 2, octagon: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { barrel: 2, dome: 1 }, defining: [], optional: ['columns','pool','pilasters'], chance: { columns: 60, pool: 70 } },
 				R:			{ wall: 6, min: [3,3], shapes: { rectangle: 1, octagon: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['dais','pool','pilasters'], chance: { pool: 50 } },
-				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 2, gallery: 2 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','mezzanine','pool','pilasters'], chance: { columns: 80, mezzanine: 50 } },
+				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 2, gallery: 2 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','pool','pilasters'], chance: { columns: 80 } },
 			},
 			purposes: {
 				gatehouse:		{},
@@ -350,21 +351,6 @@ Module.add('room',function() {
 		if( cells.length >= 2 ) plan.sites.push( site( 'pit', [], cells.map( c => [c.x,c.y,0] ) ) );
 	};
 
-	// A mezzanine: a gallery a level up along each long wall, two blocks deep, each with a stair up
-	// to it beside its near end, climbing from the room onto it (stair: [x, y, the way it climbs]),
-	// so it starts and ends on a landing (Ken, 30 Nov 2026; it stood in the corner, climbing along
-	// the wall from nothing). Each side stands alone (the path may take one's stair), the other its
-	// twin.
-	let mezzanineSites = (plan,w,d) => {
-		if( w < 5 || d < 5 ) return;
-		let west = [], east = [];
-		for( let y=1 ; y<=d-2 ; ++y ) { west.push([0,y,1]); east.push([w-1,y,1]); }
-		let a = site( 'mezzanine', ['twin:m'], west, 3 ), b = site( 'mezzanine', ['twin:m'], east, 1 );
-		a.stair = [1,1,3];
-		b.stair = [w-2,1,1];
-		plan.sites.push( a, b );
-	};
-
 	// A position's hash, 0..1, for a cavern's ragged edge: the same seed, the same cavern.
 	let hash01 = (seed,x,y) => {
 		let h = Math.imul( seed ^ Math.imul(x+101, 73856093) ^ Math.imul(y+307, 19349663), 0x5bd1e995 );
@@ -385,7 +371,7 @@ Module.add('room',function() {
 
 	RoomShapes.rectangle = {
 		name: 'rectangle',
-		recipes: ['straight','paperclip','overlook'],
+		recipes: ['straight','overlook'],
 		start: (min) => ({ w: min[0], d: min[1] }),
 		grow: (s,why) => why=='height'
 			? ( s.w <= s.d ? { w: s.w+1, d: s.d } : { w: s.w, d: s.d+1 } )
@@ -401,27 +387,6 @@ Module.add('room',function() {
 			let recipe = program.recipe;
 			let wants = (f) => program.features.includes(f);
 			let nearSpine = (x) => Math.abs( x - (w-1)/2 ) <= 0.5;
-			if( recipe == 'paperclip' ) {
-				// The east half is raised a level; a stair at its north end climbs onto it from the
-				// west. In by the low half, out by the raised half, both on the south wall.
-				if( w < 4 || d < 3 ) return { problem: 'height' };
-				let low = Math.floor(w/2);
-				for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) {
-					let c = { x: x, y: y, floor: x < low ? 0 : 1 };
-					if( x == low && y == d-1 ) { c.floor = 0; c.stairUp = 1; }
-					plan.cells.push(c);
-				}
-				for( let y=1 ; y<=d-2 ; y+=2 ) {
-					plan.sites.push( site( 'pilaster', ['mirror:p'+y], [[0,y,0]], 3 ) );
-					plan.sites.push( site( 'pilaster', ['mirror:p'+y], [[w-1,y,1]], 1 ) );
-				}
-				for( let y=2 ; y<=d-2 ; y+=2 ) {
-					plan.sites.push( site( 'niche', ['mirror:n'+y,'over:ledge'], [[0,y,0]], 3 ) );
-					plan.sites.push( site( 'niche', ['mirror:n'+y,'over:ledge'], [[w-1,y,1]], 1 ) );
-				}
-				finishPlan( plan, (p) => p.dir==2 && p.floor==0, (p) => p.dir==2 && p.floor==1 );
-				return plan;
-			}
 			if( recipe == 'overlook' ) {
 				// A terrace across the entry end, a level up, looking over the room below: in on the
 				// terrace, down a stair on the spine, out at the far end (Ken, 30 Nov 2026: a balcony
@@ -469,25 +434,13 @@ Module.add('room',function() {
 			// Niches between the pilasters, in facing pairs, and one in the far wall on the spine,
 			// behind the dais if there is one.
 			for( let y=2 ; y<=d-2 ; y+=2 ) {
-				plan.sites.push( site( 'niche', ['mirror:n'+y,'over:ledge'], [[0,y,0]], 3 ) );
-				plan.sites.push( site( 'niche', ['mirror:n'+y,'over:ledge'], [[w-1,y,0]], 1 ) );
+				plan.sites.push( site( 'niche', ['mirror:n'+y], [[0,y,0]], 3 ) );
+				plan.sites.push( site( 'niche', ['mirror:n'+y], [[w-1,y,0]], 1 ) );
 			}
 			// The dais at the far end of the spine, facing the entry.
 			let dais = w%2 ? [[(w-1)/2, d-1, 0]] : [[w/2-1, d-1, 0],[w/2, d-1, 0]];
 			if( d >= 3 ) plan.sites.push( site( 'dais', ['end','focus'], dais ) );
-			if( d >= 3 ) plan.sites.push( site( 'niche', ['end','focus','over:dais','over:ledge'], dais, 0 ) );
-			// Ledges: a strip along a wall raised a level, a stair at its near end. Each side alone,
-			// its twin across the spine taken too at times, or one across the far end.
-			if( d >= 4 && w >= 3 ) {
-				let west = [], east = [], far = [];
-				for( let y=1 ; y<=d-1 ; ++y ) { west.push([0,y,0]); east.push([w-1,y,0]); }
-				plan.sites.push( site( 'ledge', ['twin:l','side'], west ) );
-				plan.sites.push( site( 'ledge', ['twin:l','side'], east ) );
-				if( w >= 5 ) {
-					for( let x=1 ; x<=w-2 ; ++x ) far.push([x,d-1,0]);
-					plan.sites.push( site( 'ledge', ['end'], far ) );
-				}
-			}
+			if( d >= 3 ) plan.sites.push( site( 'niche', ['end','focus','over:dais'], dais, 0 ) );
 			// Balconies a level up: one alone on the far wall, or a facing pair on the long walls.
 			if( w >= 3 ) {
 				let end = [];
@@ -500,7 +453,6 @@ Module.add('room',function() {
 				plan.sites.push( site( 'balcony', ['mirror:b'], west, 3 ) );
 				plan.sites.push( site( 'balcony', ['mirror:b'], east, 1 ) );
 			}
-			mezzanineSites( plan, w, d );
 			pitSite( plan );
 			let clear = wants('dais') ? dais : null;
 			if( !recipe ) {
@@ -551,12 +503,12 @@ Module.add('room',function() {
 			// Niches between the pilasters, in facing pairs, clear of the inner corner (its wall is
 			// the other arm's).
 			for( let y=2 ; y<=d-b-2 ; y+=2 ) {
-				plan.sites.push( site( 'niche', ['mirror:na'+y,'over:ledge'], [[0,y,0]], 3 ) );
-				plan.sites.push( site( 'niche', ['mirror:na'+y,'over:ledge'], [[a-1,y,0]], 1 ) );
+				plan.sites.push( site( 'niche', ['mirror:na'+y], [[0,y,0]], 3 ) );
+				plan.sites.push( site( 'niche', ['mirror:na'+y], [[a-1,y,0]], 1 ) );
 			}
 			for( let x=a+2 ; x<=w-2 ; x+=2 ) {
-				plan.sites.push( site( 'niche', ['mirror:nb'+x,'over:ledge'], [[x,d-1,0]], 0 ) );
-				plan.sites.push( site( 'niche', ['mirror:nb'+x,'over:ledge'], [[x,d-b,0]], 2 ) );
+				plan.sites.push( site( 'niche', ['mirror:nb'+x], [[x,d-1,0]], 0 ) );
+				plan.sites.push( site( 'niche', ['mirror:nb'+x], [[x,d-b,0]], 2 ) );
 			}
 			// Columns down the first arm, when it's wide enough for an aisle between them.
 			if( a >= 5 ) {
@@ -565,12 +517,6 @@ Module.add('room',function() {
 					plan.sites.push( site( 'column', ['mirror:c'+y,'row:east'], [[a-2,y,0]] ) );
 				}
 			}
-			// A ledge along the first arm's outer wall, and one along the second arm's far wall.
-			let armWall = [], farWall = [];
-			for( let y=1 ; y<=d-2 ; ++y ) armWall.push([0,y,0]);
-			for( let x=a ; x<=w-2 ; ++x ) farWall.push([x,d-1,0]);
-			if( armWall.length >= 3 ) plan.sites.push( site( 'ledge', ['side'], armWall ) );
-			if( farWall.length >= 3 ) plan.sites.push( site( 'ledge', ['side'], farWall ) );
 			// The focus: the dais in the outer corner, ahead of the player coming up the first arm.
 			let dx = Math.round(sx);
 			plan.sites.push( site( 'dais', ['corner','focus'], [[dx,d-1,0]] ) );
@@ -745,7 +691,6 @@ Module.add('room',function() {
 			let dais = [[c,d-1,0]];
 			plan.sites.push( site( 'dais', ['end','focus'], dais ) );
 			plan.sites.push( site( 'niche', ['end','focus','over:dais'], dais, 0 ) );
-			mezzanineSites( plan, w, d );
 			finishPlan( plan,
 				(p) => p.dir==2 && p.x==c,
 				(p) => p.dir==0 && ( wants('dais') || p.x==c ),
@@ -820,7 +765,7 @@ Module.add('room',function() {
 	// onPath: it may stand on the path (it's in the wall, in no one's way); doorGap: none in the cell
 	// beside a door on the same wall. aroundPath: it takes what's left of its site once the path and
 	// the doors' cells are kept out, least: the fewest cells it needs then. A site's stair (a
-	// mezzanine's) is a cell it takes at the floor as well, to climb by.
+	// mezzanine's, gone 1 Dec 2026; none has one now) is a cell it takes at the floor as well, to climb by.
 
 	let RoomFeatures = {
 		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true },
@@ -828,12 +773,6 @@ Module.add('room',function() {
 		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true },
 		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: true,  prefer: 'focus' },
 		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U },
-		// A raised strip: its first cell a stair up, the rest a level higher. twin: the % chance it
-		// takes the site tagged as its twin as well.
-		ledge:		{ site: 'ledge',    mode: 'one', min: 1, role: 'ledge',   blocks: false, wall: 2*U, raises: true, twin: 40 },
-		// A gallery a level up round a great hall, reached by its stairs (Ken, 30 Nov 2026: a
-		// two-level hall). Its floor is a balcony's; its stairs stand in the way at the floor.
-		mezzanine:	{ site: 'mezzanine', mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U, twin: 70 },
 		// The room's middle sunk: a chasm (two blocks deep, a fall one can't climb out of; the path
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
 		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 2 },
@@ -954,8 +893,8 @@ Module.add('room',function() {
 			let defining = [...new Set( spec.defining.concat( shape.defining || [] ) )];
 			let program = {
 				shape: shapeName, recipe: recipe, ceiling: ceiling, purpose: beat.purpose,
-				// The paperclip's raised half and the overlook's terrace need a level of headroom above them.
-				wall: recipe == 'paperclip' || recipe == 'overlook' ? Math.max( spec.wall, 2*U ) : spec.wall,
+				// The overlook's terrace needs a level of headroom above it.
+				wall: recipe == 'overlook' ? Math.max( spec.wall, 2*U ) : spec.wall,
 				defining: defining,
 				optional: spec.optional.filter( f => !defining.includes(f) && (!spec.chance || spec.chance[f] === undefined || rand.chance100(spec.chance[f])) ),
 				mirror: rand.chance100(50),

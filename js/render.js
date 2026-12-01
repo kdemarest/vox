@@ -228,6 +228,11 @@ Module.add('renderer',function(){
 			// far, in blocks (Ken, 30 Nov 2026: "linear fog on all shaders. 20 blocks is the default
 			// limit, tweakable in settings"; js/settings.js sets far).
 			this.fog = { color: [ 0.32, 0.32, 0.34 ], near: 0, far: 20 };	// a dim grey (Ken, 1 Dec 2026: "distant fog gray instead of black")
+			// With the eye under water (underwater, set each frame by the game), the fog is the
+			// water's: blue, hiding everything at far, 8 blocks unless the settings say (Ken, 1 Dec
+			// 2026: "when in water lets fog blue at about 8 blocks distance, settable in settings").
+			this.waterFog = { color: [ 0.07, 0.20, 0.34 ], near: 0, far: 8 };
+			this.underwater = false;
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
@@ -368,7 +373,7 @@ Module.add('renderer',function(){
 			gl.viewport( 0, 0, gl.viewportWidth, gl.viewportHeight );
 			gl.enable( gl.BLEND );
 			gl.blendFunc( gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA );
-			let fog = this.fog;
+			let fog = this.fogNow();
 			gl.clearColor( fog.color[0], fog.color[1], fog.color[2], 1.0 );
 			gl.clear( gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT );
 			gl.uniform3fv( this.uFogColor, fog.color );
@@ -417,11 +422,16 @@ Module.add('renderer',function(){
 				}
 
 
+				// See-through faces show from both sides: from inside water one sees its surface, and
+				// where it meets air beside (Ken, 1 Dec 2026: "i still need to see the interface
+				// between the water i am in and the air above or nearby").
+				gl.disable( gl.CULL_FACE );
 				for ( var i = 0; i < chunks.length; i++ )
 				{
 					if ( chunks[i].bTrans != null && chunks[i].bTrans.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bTrans );
 				}
+				gl.enable( gl.CULL_FACE );
 			}
 			
 			mat4.identity( this.modelMatrix );
@@ -583,6 +593,11 @@ Module.add('renderer',function(){
 			this.max = max;
 			
 			mat4.perspective( fov, gl.viewportWidth / gl.viewportHeight, min, max, this.projMatrix );
+		}
+
+		// The fog to draw with now: the water's with the eye under water, else the usual.
+		fogNow() {
+			return this.underwater ? this.waterFog : this.fog;
 		}
 
 		// setCamera( pos, ang )

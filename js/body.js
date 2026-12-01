@@ -3,12 +3,22 @@ Module.add('body',function(){
 	// Blocks and seconds.
 	let Physics = {
 		gravity: -25,			// jumpSpeed 8 clears one block (8*8/50 = 1.28)
-		gravityInFluid: -3,
+		floatStill: 4,			// in water, idle: how fast a rise or fall dies away (a share a second)
 		jumpSpeed: 8,
 		fallMax: 40,
-		sinkMax: 1.5,
 		swimUp: 3,
 		swimOut: 6,
+		walk: 4.3,				// blocks a second, walking
+		sprint: 6,
+		crouch: 1.3,			// crouching or crawling
+		swim: 1.3,
+		// The river's current (js/river.js, BlockGrid.flow), added to one's own swimming (Ken, 1 Dec
+		// 2026: "additive not multiplicative"): a level current's strength 1..7 in these blocks per
+		// second each, so the tunnel's 3 is a third of a swim (1.3): upstream 2/3 of it, downstream
+		// 4/3; a falling one's strength in tenths of a block per second, above swimUp in a shaft or
+		// a fall, so one can't swim up them.
+		currentStep: 0.15,
+		fallStep: 0.1,
 		halfWidth: 0.3,
 		stepHeight: 1,			// the hall's slopes rise a block at a time
 		stepSmooth: 6,			// blocks per second the eye catches up after a step
@@ -59,6 +69,9 @@ Module.add('body',function(){
 			this.sideways = 0;
 			this.up = 0;
 			this.pace = 1;
+			// What carried treasure does to the body (js/play.js, Treasures; Play.frame sets them): none, to start.
+			this.perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0 };
+			this.swept = false;	// out of air under water: no headway against the current (Play.frame)
 			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
 			this.yaw = 0;
 			this.yawRate = Math.PI/100.0;
@@ -114,10 +127,14 @@ Module.add('body',function(){
 			return Physics.jumpSpeed*Physics.jumpSpeed / (-2*Physics.gravity);
 		}
 		// A leap at speed along the unit way ux,uy, landing level.
-		leapAlong(ux,uy,speed) {
+		// more: blocks further (a golden frog's, perks).
+		leapAlong(ux,uy,speed,more=0) {
 			let t = 2*Physics.jumpSpeed / -Physics.gravity;
-			return this.leapTo( ux*speed*t, uy*speed*t, 0 );
+			return this.leapTo( ux*(speed*t+more), uy*(speed*t+more), 0 );
 		}
+		// The speed one moves at, walking or sprinting: a golden cheetah sprints faster (perks).
+		walkSpeed() { return Physics.walk; }
+		sprintSpeed() { return Physics.sprint + this.perks.sprintMore; }
 
 		getHeadHeight(forceStand) {
 			return this.getEyeHeight(forceStand)+0.1;
@@ -146,13 +163,19 @@ Module.add('body',function(){
 			this.angles[0] = this.pitch;
 			this.angles[1] = this.yaw;
 
-			let maxSpeed = ( (this.inFluid || this.crouch || this.crawl) ? 1.3 : this.sprint ? 6 : 4.3 ) * this.pace;
+			let swim = this.perks.swimAsWalk ? Physics.walk : Physics.swim;	// a golden fish swims as fast as one walks
+			// A golden mouse crawls at crawlAs of the walk (Ken, 1 Dec 2026: "80% the speed of walking").
+			let crawl = this.crawl && this.perks.crawlAs ? Physics.walk * this.perks.crawlAs : Physics.crouch;
+			let maxSpeed = ( this.inFluid ? swim : this.crawl ? crawl : this.crouch ? Physics.crouch : this.sprint ? this.sprintSpeed() : Physics.walk ) * this.pace;
 			let fx = Math.cos( Math.PI / 2 - this.yaw );
 			let fy = Math.sin( Math.PI / 2 - this.yaw );
 			let sx = Math.cos( Math.PI - this.yaw );
 			let sy = Math.sin( Math.PI - this.yaw );
-			let vx = (fx * this.forward + sx * this.sideways) * maxSpeed;
-			let vy = (fy * this.forward + sy * this.sideways) * maxSpeed;
+			// In water one swims the way one looks, up or down too (Ken, 1 Dec 2026: "if i look up while
+			// swimming i should swim up in the look direction"): forward's part along the ground.
+			let level = this.inFluid ? Math.cos( this.pitch ) : 1;
+			let vx = (fx * this.forward * level + sx * this.sideways) * maxSpeed;
+			let vy = (fy * this.forward * level + sy * this.sideways) * maxSpeed;
 			let speed = Math.sqrt( vx*vx + vy*vy );
 			if( speed > maxSpeed ) {
 				vx *= maxSpeed / speed;
@@ -190,10 +213,28 @@ Module.add('body',function(){
 			this.atSurface = !eye.isFluid;
 
 			if( this.inFluid ) {
-				if( this.jump ) {
-					velocity.z = this.atSurface ? Physics.swimOut : Physics.swimUp;
+				let look = this.forward * Math.sin( this.pitch ) * maxSpeed;	// swimming up or down the way one looks
+				if( this.jump ) velocity.z = this.atSurface ? Physics.swimOut : Physics.swimUp;
+				else if( Math.abs(look) > 0.01 ) velocity.z = look;
+				// Idle, one floats where one is (Ken, 1 Dec 2026: "one does not sink in water by
+				// default"): whatever rise or fall one had dies away.
+				else velocity.z *= Math.max( 0, 1 - Physics.floatStill * delta );
+				// The current where one's feet are, if this world has currents (a carved one's;
+				// js/carve.js, toWorld): level, added to one's swimming, so idle it drifts one;
+				// falling, it carries one down faster than one swims up.
+				let flow = this.world.flow ? this.world.flow[ this.world.index( Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z) ) ] : 0;
+				if( flow & 128 ) {
+					velocity.z = ( this.jump ? Physics.swimUp : look > 0 ? look : Math.min( velocity.z, 0 ) ) - (flow & 127) * Physics.fallStep;
 				}
-				velocity.z = Math.max( velocity.z + Physics.gravityInFluid * delta, -Physics.sinkMax );
+				else if( flow ) {
+					let way = (flow & 15) * Math.PI / 8, speed = ((flow >> 4) & 7) * Physics.currentStep;
+					let cx = Math.cos(way), cy = Math.sin(way);
+					velocity.x += cx * speed;
+					velocity.y += cy * speed;
+					// Out of air, one makes no headway against it; every other way still swims (Ken, 1 Dec 2026).
+					let against = velocity.x*cx + velocity.y*cy;
+					if( this.swept && against < 0 ) { velocity.x -= against*cx; velocity.y -= against*cy; }
+				}
 			}
 			else {
 				if( this.jump && this.onGround ) {
@@ -361,8 +402,10 @@ Module.add('body',function(){
 			return n.x > 0 ? wx - (p.x+hw) : n.x < 0 ? (p.x-hw) - (wx+1) : n.y > 0 ? wy - (p.y+hw) : (p.y-hw) - (wy+1);
 		}
 
+		// Climbing stone; or with a golden spider (perks), any solid block (Ken, 1 Dec 2026: "lets you climb any wall").
 		isClimbable( x, y, z ) {
-			return !!this.world.getBlock( x, y, z ).climbable;
+			let b = this.world.getBlock( x, y, z );
+			return !!b.climbable || ( this.perks.climbAny && !b.passable && !b.isFluid );
 		}
 
 		// Whether a body at p holds climbable wall n of it: its holding point on a climbable block, or
@@ -494,7 +537,7 @@ Module.add('body',function(){
 		// first, but over a gap if there is wall beyond it. { to, top }: top is the wall's top when
 		// the jump carries over it, to climb out onto.
 		climbJumpTo( p, n, dir ) {
-			let reach = jumpReach( this.sprint ? 6 : 4.3 ) * Physics.climbJump;
+			let reach = jumpReach( this.sprint ? this.sprintSpeed() : Physics.walk ) * Physics.climbJump;
 			let to = p.z + this.toEdge( p, n, dir * reach );
 			let top = null;
 			if( dir > 0 ) {

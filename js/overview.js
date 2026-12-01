@@ -8,7 +8,22 @@ Module.add('overview',function() {
 	// The cut-away world is built the first time it's opened, and kept; the game's world keeps its
 	// chunks meanwhile (Renderer.setWorld), so going back is instant.
 
+	let PanEven = 30;	// blocks away, closer than which a drag pans further than the finger (pan)
 	let Bright = 11;	// the overview's least light level (0..15), so dark halls still show from above
+
+	// Dungeons to look at, in the dropdown at the overview's top (Ken, 1 Dec 2026): a label and the
+	// page's query; picking one loads it, opening in the overview (index.html, view=overview).
+	let Looks = [
+		{ label: 'cave 5: rimstone, 20 dams in 4 runs', query: 'seed=5&plan=cave' },
+		{ label: 'sewer 7: rimstone, 16 dams in 3 runs, a long drop', query: 'seed=7&plan=sewer' },
+		{ label: 'sewer 3: rimstone, 12 dams in 2 runs, a long drop', query: 'seed=3&plan=sewer' },
+		{ label: 'crypt 1: stream, stops short of its end', query: 'seed=1&plan=crypt' },
+		{ label: 'cistern 3: stream, trough, stops short of its end', query: 'seed=3&plan=cistern' },
+		{ label: 'sewer 6: rimstone, a 46-block trough over the chasm', query: 'seed=6&plan=sewer' },
+		{ label: 'crypt 5: stream crossing the chasm in a trough', query: 'seed=5&plan=crypt' },
+		{ label: 'cave 6: rimstone keeping clear of the chasm, stops short', query: 'seed=6&plan=cave' },
+		{ label: 'sewer 8: stream dropping into the chasm', query: 'seed=8&plan=sewer' },
+	];
 
 	// The menu (Ken, 30 Nov 2026): its button (☰, or the pack's icon when playing, setIcon) opens
 	// its first page, the pack (js/play.js) and Debug; the button again closes it, whatever page
@@ -104,6 +119,8 @@ Module.add('overview',function() {
 			root.id = 'overview';
 			root.innerHTML =
 				'<div id="overviewLabels"></div>' +
+				'<select id="overviewLooks"><option value="">Look at…</option>' +
+					Looks.map( l => '<option value="'+l.query+'">'+l.label+'</option>' ).join('') + '</select>' +
 				'<div id="overviewBar">' +
 					'<button data-do="back">Back</button>' +
 					'<button data-do="left" aria-label="turn left">⟲</button>' +
@@ -118,6 +135,10 @@ Module.add('overview',function() {
 				'</div>';
 			document.body.appendChild(root);
 			this.labelsEl = root.querySelector('#overviewLabels');
+			let looks = root.querySelector('#overviewLooks');
+			for( let o of looks.options ) if( o.value && location.search.slice(1).startsWith(o.value+'&view') ) o.selected = true;
+			looks.addEventListener( 'pointerdown', (event) => event.stopPropagation() );
+			looks.addEventListener( 'change', () => { if( looks.value ) location.search = '?'+looks.value+'&view=overview'; } );
 			let acts = {
 				back:	() => this.close(),
 				left:	() => { this.yaw -= Math.PI/4; },
@@ -176,12 +197,16 @@ Module.add('overview',function() {
 			}, { passive: false } );
 		}
 
+		// In as close as a block and a half (Ken, 1 Dec 2026: "permit more zoom"; it was 4).
 		zoom(f) {
-			this.dist = Math.max( 4, Math.min( 2000, this.dist * f ) );
+			this.dist = Math.max( 1.5, Math.min( 2000, this.dist * f ) );
 		}
-		// Moves what's looked at with the drag: the ground follows the finger.
+		// Moves what's looked at with the drag: the ground follows the finger, zoomed out; zoomed in
+		// (closer than PanEven) it moves further than the finger, as though from sqrt(dist*PanEven)
+		// away (Ken, 1 Dec 2026: "pan faster when im zoomed in").
 		pan(dx,dy) {
-			let scale = 1.15 * this.dist / Math.max( 1, this.render.canvas.clientWidth );
+			let from = Math.max( this.dist, Math.sqrt( this.dist * PanEven ) );
+			let scale = 1.15 * from / Math.max( 1, this.render.canvas.clientWidth );
 			let s = Math.sin(this.yaw), c = Math.cos(this.yaw);
 			// Right is (cos, -sin) of the yaw, ahead (sin, cos): a drag right moves the view left,
 			// a drag down moves it ahead.
@@ -239,7 +264,7 @@ Module.add('overview',function() {
 			this.on = true;
 			this.saved = { fog: this.render.fog, near: this.render.min, far: this.render.max };
 			this.render.fog = { color: [ 0.06, 0.07, 0.09 ], near: 4000, far: 5000 };
-			this.render.setPerspective( this.render.fov, 0.5, 5000 );
+			this.render.setPerspective( this.render.fov, 0.1, 5000 );	// near enough for zooming right in
 			this.render.setWorld( this.cutWorld, this.render.chunkSize );
 			this.root.style.display = 'block';
 			document.body.classList.add('inOverview');
@@ -280,6 +305,11 @@ Module.add('overview',function() {
 			for( let m of c.markers() ) {
 				if( !Mark[m.kind] ) throw new Error( 'Overview: no mark for a marker of kind '+m.kind+' (js/overview.js, Mark)' );
 				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.level );
+			}
+			// The walk check's problems, each a red ✕ where it is (Ken, 1 Dec 2026), the first 200.
+			for( let p of ( c.problemAt || [] ).slice( 0, 200 ) ) {
+				let at = c.worldPos( p.at );
+				this.addLabel( '✕', [ at[0]+0.5, at[1]+0.5, at[2]+0.5 ], 'problem', Math.floor( p.at[2] / 3 ) ).el.title = p.what;
 			}
 			let p = this.player.body.pos;
 			this.you = this.addLabel( 'you', [ p.x, p.y, p.z+2 ], 'you', Math.floor( (p.z + c.grid.z0) / 3 ) );

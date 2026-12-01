@@ -20,6 +20,7 @@ const AIR = { passable: true, isFluid: false, climbable: false };
 
 const world = {
 	spawnPoint: new vox.Vector(4.5, 4.5, 1),
+	flow: null,		// no water here, so no currents (js/body.js)
 	getBlock(x, y, z) {
 		if (x < 0 || x > 9 || y < 0 || y > 9 || z < 0 || z > 8) return SOLID;
 		if (x <= 2 && z >= 6) return SOLID;					// the low ceiling over the -x rim

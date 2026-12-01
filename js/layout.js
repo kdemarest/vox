@@ -1005,7 +1005,7 @@ Module.add('layout',function() {
 					}
 				}
 				// The story's rise is between the rooms' floors; the hall's own runs between its doors, which
-				// stand on raised floors in some rooms (a paperclip's way out).
+				// stand on raised floors in some rooms (the overlook's way in).
 				let from = this.rooms[ends.from], to = this.rooms[ends.to];
 				if( from && to && to.z0 - from.z0 != hall.beat.rise ) problems.push( 'hall '+id+' joins floors '+from.z0+' and '+to.z0+'; the story says it rises '+hall.beat.rise );
 				let max = this.plan_.halls[hall.beat.role].maxTurns;

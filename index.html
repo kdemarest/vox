@@ -80,6 +80,7 @@
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
 <script src="js/rift.js" charset="utf-8"></script>
+<script src="js/river.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
 <script src="js/settings.js" charset="utf-8"></script>
@@ -100,8 +101,17 @@
 <!-- Initialisation code -->
 <script type="text/javascript">
 
+// A tap on the errors clears them away (Ken, 1 Dec 2026: "the red warning encroaches too much. let
+// me tap them away"); a drag scrolls a long one (no click comes of it). The next error shows again.
 window.voxShowError = (msg) => {
 	let box = document.getElementById('voxErrors');
+	if( !box.dataset.tapAway ) {
+		box.dataset.tapAway = '1';
+		let away = (event) => { event.preventDefault(); event.stopPropagation(); box.textContent = ''; box.style.display = 'none'; };
+		box.addEventListener( 'click', away );
+		box.addEventListener( 'pointerdown', (event) => event.stopPropagation() );
+		box.addEventListener( 'touchstart', (event) => event.stopPropagation(), { passive: true } );
+	}
 	let line = document.createElement('div');
 	line.textContent = msg;
 	box.appendChild(line);
@@ -347,6 +357,8 @@ RoomBrush
 		overview = new Overview( render, world, carving, player );
 		menu.add( 'debug', () => overview.on ? 'Back to the game' : 'Overview', () => overview.toggle() );
 		window.overview = overview;
+		// ?view=overview opens in the overview (its dropdown's dungeons load so).
+		if( new URLSearchParams(location.search).get('view') == 'overview' ) overview.open();
 	}
 	// A random dungeon of a theme: the page again, with that plan and no seed (Ken, 30 Nov 2026).
 	menu.link( 'debug', 'Go to theme >', 'theme' );
@@ -381,8 +393,12 @@ RoomBrush
 		touchControls.frame();
 		showReticle( !player.body.climb ? '' : player.body.climbUp ? 'climbUp' : 'climbDown' );
 		
-		// Draw world
-		render.setCamera( player.body.getEyePos().toArray(), player.body.angles );
+		// Draw world. Under water (the eye in water, below its surface, drawn 0.8 up a top block:
+		// js/world.js), the water's fog (js/render.js, waterFog); never in the overview.
+		let eye = player.body.getEyePos();
+		let ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
+		render.underwater = !(overview && overview.on) && world.getBlock(ex,ey,ez).isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 );
+		render.setCamera( eye.toArray(), player.body.angles );
 		render.draw();
 	}
 

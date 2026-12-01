@@ -23,7 +23,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'story.js', 'room.js', 'layout.js', 'dress.js', 'carve.js', 'rift.js']);
+const vox = voxload(['utilities.js', 'story.js', 'room.js', 'layout.js', 'dress.js', 'carve.js', 'rift.js', 'river.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -227,7 +227,11 @@ const tryBreak = (name, built, breakIt, check) => {
 	}
 };
 for (const [name, breakIt] of Object.entries(layoutBreaks)) tryBreak(name, lay(7), breakIt, (l) => l.check());
-for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dungeon(7), breakIt, (i) => i.check());
+// Seed 7, but for a break that needs pilasters: the first seed whose rooms have some (seed 7's
+// lost them with the ledges, 1 Dec 2026).
+const hasPilasters = (i) => Object.values(i.layout.rooms).some((r) => r.inside.taken.some((t) => t.feature === 'pilasters'));
+const pilasterSeed = [7, 1, 2, 3, 4, 5, 6, 8, 9, 10].find((s) => hasPilasters(dungeon(s)));
+for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dungeon(name === 'half a mirrored pair' ? pilasterSeed : 7), breakIt, (i) => i.check());
 for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dungeon(7), breakIt, (i) => i.dressed.check());
 // The chasm and pit breaks take the first crypt seed that has one (a change to any layer moves
 // them); the rest break seed 7. None in 50 seeds is itself a failure.

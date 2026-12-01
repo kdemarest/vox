@@ -48,6 +48,7 @@ class World extends Rect3d {
 		this.light = new VoxelLight( this );
 		this.quadGlow = 0;		// 8 while pushVertices lays a block whose texture says what glows (glowMask)
 		this.quadWater = 0;		// 16 while it lays water one sees into (js/render.js, its alpha by the view)
+		this.flow = null;		// each cell's current (js/river.js), as its cells; a carved world's (Carving.toWorld), none in others
 		this.bulk = false;
 		this.spawnPoint = new Vector( this.sx / 2 + 0.5, this.sy / 2 + 0.5, Math.floor(sz/2) );
 		return this;

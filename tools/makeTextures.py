@@ -644,6 +644,17 @@ def make():
         a[back, :3] = (8, 7, 6)                             # the back of the pocket: black
         a[inside, H] = 0.55 - 0.5 * depth[inside] ** 0.5
     T['climbing_stone'] = a
+    # calcite (a rimstone river's dams; Ken, 1 Dec 2026, of O9 Well): cream flowstone in soft
+    # rippled bands across the tile, wet-glossy ridges, faint darker drip streaks down it
+    r = rng('calcite')
+    a = img((222, 208, 180), height=0.5)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    band = np.sin(2 * np.pi * (3 * yy / N + 0.12 * np.sin(2 * np.pi * xx / N) + 0.15 * smooth_noise(r, 6 * S)))  # three bands, tiling
+    a[..., :3] += (14 * band)[..., None] + noise(r, 3)
+    a[..., H] += 0.12 * band
+    streak = smooth_noise(r, 3 * S)
+    a[..., :3] -= (10 * np.clip(streak - 0.3, 0, 1))[..., None] * np.array((0.6, 0.8, 1.0))
+    T['calcite'] = a
     # the same with glowing moss (Ken, 30 Nov 2026: "centered in its tile, and maybe more spidery,
     # never cut off at an edge"): a small tuft in the middle with thin tendrils creeping out from it,
     # forking, all well inside the tile; whitish green, and its alpha below 255 says it glows
@@ -705,6 +716,23 @@ def make():
     a[khole, :3] = (12, 9, 6)
     a[khole, H] = 0.0
     T['locked_door_keyhole'] = a
+
+    # a barred door (js/carve.js, barDoor): the locked door's planks and bands, no keyhole; its
+    # middle block bears a heavy wooden bar across it in two iron brackets (Ken, 30 Nov 2026: "Skyrim
+    # style", one taps the bar to lift it)
+    a = T['locked_door'].copy()
+    T['barred_door'] = a
+    a = a.copy()
+    yy, xx = np.mgrid[0:N, 0:N]
+    bar = abs(yy - 8 * S + 0.5) < 2.5 * S
+    a[bar, :3] = (124, 84, 44)
+    a[bar, H] = 1.0
+    a[bar & (abs(yy - 8 * S + 0.5) > 1.8 * S), :3] = (84, 56, 28)     # its edges, in shadow
+    for cx in (3 * S, 13 * S):                                        # the brackets
+        br = (abs(xx - cx + 0.5) < 1.2 * S) & (abs(yy - 8 * S + 0.5) < 3.5 * S)
+        a[br, :3] = (70, 70, 76)
+        a[br, H] = 1.0
+    T['barred_door_bar'] = a
 
     # a runner: deep red with a gold border down both edges (it runs along x or y, so all four)
     r = rng('runner')
@@ -911,6 +939,10 @@ def make():
         return a
 
     T['sewer_water'] = water('sewer_water', (70, 82, 44), 250)
+    # the thin sheet of water over a rimstone dam's top (js/river.js): pale, bright, mostly clear
+    a = water('water_sheet', (150, 196, 206), 120)
+    a[..., :3] += 30 * np.clip(smooth_noise(rng('water_sheet_glint'), 2 * S), 0, 1)[..., None]
+    T['water_sheet'] = a
     T['cistern_water'] = water('cistern_water', (22, 78, 92), 240)
 
     return T

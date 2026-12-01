@@ -45,8 +45,8 @@ let BlockDataDefaults = {
 	light: null,			// [r,g,b], each 0..15: the light it gives off (js/voxelLight.js)
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
 	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
-	door: false,			// a locked door: a key opens it, every door block touching it at once (js/play.js, Play.unlock)
-	notable: false,			// it gives treasure (a chest, a key's plinth, a barrel): the chasm spares it (js/rift.js, Notable)
+	door: false,			// a locked door: a key opens it, every door block touching it at once (js/play.js, Play.unbar)
+	notable: false,			// it gives treasure (a chest, a key's plinth, a barrel, a crate): the chasm spares it (js/rift.js, Notable)
 	glowMask: false,		// its texture's alpha marks what glows: 255 lit as usual, 128 or less fully bright (js/render.js)
 };
 
@@ -218,7 +218,9 @@ BlockData.BARREL = {
 	textureStem: ['block/barrel_top.png','block/barrel_top.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png','block/barrel_side.png'],
 };
 
+// A crate always holds its level's gold (Ken, 1 Dec 2026; js/play.js, Play.open): a Notable.
 BlockData.CRATE = {
+	notable: true,
 	transparent: true,
 	indent: [ 0/16, 14/16, 1/16, 15/16, 1/16, 15/16 ],
 	textureStem: ['block/crate.png'],
@@ -346,6 +348,24 @@ BlockData.CLIMBING_STONE = {
 	textureStem: ['block/climbing_stone.png'],
 };
 
+// A rimstone river's dam (js/river.js; Ken, 1 Dec 2026: "pools behind calcite dams ... make them
+// climbable"): cream flowstone, rippled, one climbs it like climbing stone.
+BlockData.CALCITE = {
+	climbable: true,
+	textureStem: ['block/calcite.png'],
+};
+
+// The thin sheet of water over a dam's top (Ken: "water at 1/8th height on the top of each calcite
+// dam, with a flow direction that doesn't push the player"): an eighth of a block, see-through,
+// walked through, no current, not water one swims in.
+BlockData.WATER_SHEET = {
+	transparent: true,
+	hasTranslucentTextures: true,
+	passable: true,
+	indent: [ 0, 2/16, 0, 1, 0, 1 ],
+	textureStem: ['block/water_sheet.png'],
+};
+
 // The same with glowing moss on it, every few blocks of a chasm's sides (Ken, 30 Nov 2026): the moss
 // glows whitish green (its texture's alpha says where: glowMask) and lights about 4 blocks round.
 BlockData.CLIMBING_MOSS = {
@@ -356,7 +376,7 @@ BlockData.CLIMBING_MOSS = {
 };
 
 // A locked door across a hall's end (js/carve.js, lockDoors); a key opens it, the whole door at once
-// (js/play.js, Play.unlock). Its middle block bears the keyhole.
+// (js/play.js, Play.unbar). Its middle block bears the keyhole.
 BlockData.LOCKED_DOOR = {
 	door: true,
 	textureStem: ['block/locked_door.png'],
@@ -365,6 +385,21 @@ BlockData.LOCKED_DOOR = {
 BlockData.LOCKED_DOOR_KEYHOLE = {
 	door: true,
 	textureStem: ['block/locked_door_keyhole.png'],
+};
+
+// A door barred from one side (js/carve.js, barDoors): across the loop back and the river's way back, at the entry. From the
+// hall's side a tap lifts the bar and the whole door opens; from the other it stays shut (js/play.js,
+// Play.unbar). Its middle block bears the bar.
+BlockData.BARRED_DOOR = {
+	door: true,
+	barred: true,
+	textureStem: ['block/barred_door.png'],
+};
+
+BlockData.BARRED_DOOR_BAR = {
+	door: true,
+	barred: true,
+	textureStem: ['block/barred_door_bar.png'],
 };
 
 BlockData.MOSSY_ROCK = {

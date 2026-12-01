@@ -30,7 +30,7 @@ Module.add('rift',function() {
 	//     "now doors always connect and the existence of a door does not halt a chasm"); a stair
 	//     it cuts goes otherwise, and one climbs its cut edge (Ken: "if the chasm cuts, the wall
 	//     there is climbable");
-	//   - a Notable (what gives treasure: a chest, a key's plinth, a barrel; BlockData's notable)
+	//   - a Notable (what gives treasure: a chest, a key's plinth, a barrel, a crate; BlockData's notable)
 	//     it cuts round is mended after the walk (mend; Ken, 1 Dec 2026, d3): it stays if a tap
 	//     reaches it from where one walks to and back from; else it moves to such floor in its
 	//     room; else a bridge one block wide runs to it from such floor, straight on till it must
@@ -44,12 +44,14 @@ Module.add('rift',function() {
 	//   new Rift( carving ).cut()	once the carving is dressed, before the spawn and the walk check
 
 	let { U, Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
-	let { sin, cos, abs, sqrt, hypot, floor, ceil, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
+	let { sin, cos, atan2, abs, sqrt, hypot, floor, ceil, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
 
 	let RiftAbove = 5, RiftBelow = 5;	// blocks it reaches over the highest block and under the lowest
 	let RiftTop = 1, RiftWide = 4;		// blocks wide at its top; from half way down to its floor
 	let RiftWiggle = 1.5;				// blocks it wanders either side of its line
 	let RiftWave = [ 24, 40 ];			// blocks along it a wander takes, from..to
+	let Behind = 8;						// blocks behind the river's spring a room it runs through must be, for the river to miss it
+	let Across = [ 60, 90 ];			// degrees off the river's way it runs, when the river leads (js/river.js; Ken, 1 Dec 2026)
 	let RiftTurn = 75;					// degrees a bee line to the next room may turn from the last crossing's way
 	let RiftInset = 3;					// blocks from a room's side to its crossings near the ends
 	let RiftGlow = 8;					// % of its side blocks with glowing moss (Ken: half rooms' chasms' 16)
@@ -60,7 +62,7 @@ Module.add('rift',function() {
 	let RiftMargin = 2*U;
 	let Opened = 32767;	// BlockGrid.cut for the blocks it opens: the overview never cuts round them
 
-	let Notable = [ Mat.CHEST, Mat.PLINTH, Mat.BARREL ];
+	let Notable = [ Mat.CHEST, Mat.PLINTH, Mat.BARREL, Mat.CRATE ];
 	// as BlockData's notable (js/dataBlocks.js); Carving.toWorld checks they agree
 	let Hanging = [ Mat.SCONCE, Mat.TORCH, Mat.SPENT ];	// lights on a wall
 	let Standing = [ Mat.CANDLE, Mat.BRAZIER, Mat.COLD ];	// lights on the floor
@@ -281,13 +283,19 @@ Module.add('rift',function() {
 
 		// The course: crossings and the bee lines between them, as a line of points, and each
 		// column's distance across from it, wandering, in blocks: off[column].
-		course(rand) {
+		course(rand,across) {
 			let c = this.c, g = this.g;
 			let all = this.crossings();
 			let mains = c.story.main.filter( b => b.kind == 'room' && b !== c.story.entry ).map( b => b.id );
 			let first = all.filter( k => mains.includes( k.room ) );
 			if( !first.length ) throw new Error( 'Rift: no room on the main path past the entry ('+mains.join(', ')+') offers a crossing' );
-			let start = first[ rand.intRange( 0, first.length ) ];
+			// Missing the river (across.behind, js/river.js): through a room behind its spring, if any is.
+			let pool = first;
+			if( across && across.behind ) {
+				let behind = all.filter( k => ( (k.a[0]+k.b[0])/2 - across.from.x ) * across.way[0] + ( (k.a[1]+k.b[1])/2 - across.from.y ) * across.way[1] < -Behind );
+				if( behind.length ) pool = behind;
+			}
+			let start = pool[ rand.intRange( 0, pool.length ) ];
 			let flip = rand.intRange( 0, 2 ) == 1;
 			let [a0,b0] = flip ? [ start.b, start.a ] : [ start.a, start.b ];
 			let unit = (p,q) => { let l = hypot( q[0]-p[0], q[1]-p[1] ); return [ (q[0]-p[0])/l, (q[1]-p[1])/l ]; };
@@ -316,12 +324,23 @@ Module.add('rift',function() {
 					h = unit( best.e, best.x );
 				}
 			};
-			let ahead = [], behind = [];
-			let back = [ -way[0], -way[1] ];
-			let [pEnd,hEnd] = onward( b0, way, way, ahead, (id) => rooms.push(id) );
-			let [pStart,hStart] = onward( a0, back, back, behind, (id) => rooms.unshift(id) );
 			let far = g.sx + g.sy;	// past the grid's edge either way, as the last crossing ran
-			let points = [ [ pStart[0]+hStart[0]*far, pStart[1]+hStart[1]*far ], ...behind.reverse(), a0, b0, ...ahead, [ pEnd[0]+hEnd[0]*far, pEnd[1]+hEnd[1]*far ] ];
+			let points, pStart, pEnd;
+			if( across ) {
+				// Straight through the middle of the first crossing, 60 to 90 degrees off the river.
+				let a = atan2( across.way[1], across.way[0] ) + rand.floatRange( Across[0], Across[1] ) * PI/180 * ( rand.intRange( 0, 2 ) ? 1 : -1 );
+				let d = [ cos(a), sin(a) ], m = [ (a0[0]+b0[0])/2, (a0[1]+b0[1])/2 ];
+				pStart = [ m[0]-d[0], m[1]-d[1] ]; pEnd = [ m[0]+d[0], m[1]+d[1] ];
+				points = [ [ m[0]-d[0]*far, m[1]-d[1]*far ], [ m[0]+d[0]*far, m[1]+d[1]*far ] ];
+			}
+			else {
+				let ahead = [], behind = [];
+				let back = [ -way[0], -way[1] ];
+				let hEnd, hStart;
+				[pEnd,hEnd] = onward( b0, way, way, ahead, (id) => rooms.push(id) );
+				[pStart,hStart] = onward( a0, back, back, behind, (id) => rooms.unshift(id) );
+				points = [ [ pStart[0]+hStart[0]*far, pStart[1]+hStart[1]*far ], ...behind.reverse(), a0, b0, ...ahead, [ pEnd[0]+hEnd[0]*far, pEnd[1]+hEnd[1]*far ] ];
+			}
 			// Its wandering line: points along the course every half block, each moved across it by
 			// the wander there. Each column's off is its distance from the nearest point of that line,
 			// stamped round each point within RiftWide/2+1 (what the lights' pass looks at); half a
@@ -374,7 +393,14 @@ Module.add('rift',function() {
 				near.push( x, y );
 				if( off[k] <= half ) cols.push( x, y );
 			}
-			return { rooms: rooms, points: points, off: off, cols: cols, near: near };
+			// Its way, overall: from its first crossing's start to its last's end (js/river.js runs
+			// off it).
+			let overall = unit( pStart, pEnd );
+			// Running straight, the rooms it crosses are whichever its cut meets.
+			if( across ) {
+				rooms = Object.keys( c.layout.rooms ).filter( id => Object.values( c.columns[id] ).some( col => off[ (col.x-gx0)*sy + (col.y-gy0) ] <= half ) );
+			}
+			return { rooms: rooms, points: points, off: off, cols: cols, near: near, way: overall, at: pStart };
 		}
 
 		// Calls fn( x, y, z, index ) for each block a course opens, each column bottom up.
@@ -395,10 +421,16 @@ Module.add('rift',function() {
 			return course.off[ (x-g.x0)*g.sy + (y-g.y0) ] <= this.width(z)/2;
 		}
 
-		cut() {
+		// across: { way, from, behind }, when the river leads (js/river.js, River.prepare): the chasm
+		// then runs straight, 60 to 90 degrees off its way, through a main room (one behind its
+		// spring at from, if behind and there is one), crossing whatever else it meets (Ken, 1 Dec
+		// 2026: "it is ok if the chasm only intersects a few rooms"). Else it leads, from room to
+		// room, and the river runs off it.
+		cut(across) {
+			this.across = across || null;
 			this.extent();
 			this.survey();
-			this.chosen = this.course( this.c.story.rng( 'rift' ) );
+			this.chosen = this.course( this.c.story.rng( 'rift' ), this.across );
 			this.apply( this.chosen );
 			return this;
 		}
@@ -526,7 +558,8 @@ Module.add('rift',function() {
 				if( path ) {
 					for( let [px,py] of path.slice( 1, -1 ) ) {
 						let i = g.index( px, py, z-1 );
-						if( g.mat[i] != Mat.OPEN && g.mat[i] != Mat.BRIDGE ) throw new Error( 'Rift: a bridge to the '+MatName[n.mat]+' at ('+bk(x,y,z)+') meets '+MatName[g.mat[i]]+' at ('+bk(px,py,z-1)+'), not the open cut' );
+						// Floor already there (walking didn't reach it: the check will say so) needs no bridge.
+						if( isOpen( g.mat[i] ) && g.mat[i] != Mat.OPEN ) throw new Error( 'Rift: a bridge to the '+MatName[n.mat]+' at ('+bk(x,y,z)+') meets '+MatName[g.mat[i]]+' at ('+bk(px,py,z-1)+'), not the open cut' );
 						if( g.mat[i] == Mat.OPEN ) { g.mat[i] = Mat.BRIDGE; r.bridgedBlocks += 1; }
 					}
 					r.bridged += 1;
@@ -566,6 +599,7 @@ Module.add('rift',function() {
 	}
 	Rift.margin = RiftMargin;
 	Rift.notable = Notable;
+	Rift.opened = Opened;
 
 	return {
 		Rift: Rift,

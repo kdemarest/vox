@@ -62,10 +62,6 @@ Module.add('story',function() {
 				{ lock: 'jammed door',			key: 'hammer' },
 				{ lock: 'secret stone door',	key: 'pull tab' },
 			],
-			shortcutDoors: [			// opens only from the climax's side
-				'barred door, opened from the far side',
-				'lever gate, worked from the far side',
-			],
 			purposes: {
 				entry:		{ vestibule: 1 },
 				E:			{ ossuary: 3, guardroom: 2, library: 1, barracks: 1 },
@@ -91,7 +87,6 @@ Module.add('story',function() {
 			{ lock: 'collapsed tunnel',	key: 'pickaxe' },
 			{ lock: 'locked grate',		key: 'iron key' },
 		],
-		shortcutDoors: [ 'grate, unbolted from the far side', 'sluice gate, wound open from the far side' ],
 		purposes: {
 			entry:		{ outfall: 1 },
 			E:			{ junction: 3, storeroom: 1, 'rat nest': 2 },
@@ -113,7 +108,6 @@ Module.add('story',function() {
 			{ lock: 'flooded passage',	key: 'drain lever' },
 			{ lock: 'locked door',			key: 'iron key' },
 		],
-		shortcutDoors: [ 'sluice gate, wound open from the far side', 'barred door, opened from the far side' ],
 		purposes: {
 			entry:		{ gatehouse: 1 },
 			E:			{ reservoir: 2, 'pump room': 2, 'filter beds': 1 },
@@ -135,7 +129,6 @@ Module.add('story',function() {
 			{ lock: 'web-choked passage',	key: 'torch' },
 			{ lock: 'narrow squeeze',		key: 'rope' },
 		],
-		shortcutDoors: [ 'rope ladder, let down from the far side', 'boulder, rolled aside from the far side' ],
 		purposes: {
 			entry:		{ mouth: 1 },
 			E:			{ grotto: 3, 'mushroom garden': 2, 'bat roost': 1 },
@@ -164,7 +157,7 @@ Module.add('story',function() {
 			this.seed  = seed;
 			this.plan  = plan;
 			this.beats = [];		// rooms and halls
-			this.doors = [];		// { a, b, oneWay, lock }: a beat to a beat; a one-way door passes only a → b
+			this.doors = [];		// { a, b, oneWay, lock, barred }: a beat to a beat; a one-way door passes only a → b, a barred one only b → a
 			this.byId  = {};
 			this.rand  = rng( seed, plan.name, 'story' );	// the story's own choices
 		}
@@ -317,11 +310,11 @@ Module.add('story',function() {
 		}
 
 		// After the climax, a one-way hall back to the entry: its door opens only from the climax's
-		// side, so it is a reward for finishing, never a way around (design.md, The loop back).
+		// side, so it is a reward for finishing, never a way around (design.md, The loop back). It is
+		// barred (Ken, 1 Dec 2026: "so from the entry room there is only
+		// one passage forward"; js/carve.js, barDoors).
 		makeLoopBack() {
-			let r = this.rng('loopBack');
-			let doorKind = this.plan.shortcutDoors[ r.intRange(0,this.plan.shortcutDoors.length) ];
-			let hall = this.addBeat( { id: 'HB', kind: 'hall', role: 'loopBack', rise: this.entry.level - this.climax.level, door: doorKind } );
+			let hall = this.addBeat( { id: 'HB', kind: 'hall', role: 'loopBack', rise: this.entry.level - this.climax.level, door: 'barred door, lifted from the far side' } );
 			this.addDoor( this.climax, hall );
 			this.addDoor( hall, this.entry, { oneWay: true } );
 			this.loopBack = hall;
@@ -412,7 +405,7 @@ Module.add('story',function() {
 					for( let door of this.doors ) {
 						if( door.lock && !held[door.lock.id] ) continue;
 						if( !useLoopBack && (door.a == this.loopBack.id || door.b == this.loopBack.id) ) continue;
-						let pairs = door.oneWay ? [[door.a,door.b]] : [[door.a,door.b],[door.b,door.a]];
+						let pairs = door.oneWay ? [[door.a,door.b]] : door.barred ? [[door.b,door.a]] : [[door.a,door.b],[door.b,door.a]];
 						for( let [from,to] of pairs ) {
 							if( reached[from] && !reached[to] ) {
 								reached[to] = true;
