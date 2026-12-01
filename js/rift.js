@@ -61,6 +61,8 @@ Module.add('rift',function() {
 	let RiftGlow = 8;					// % of its side blocks with glowing moss (Ken: half rooms' chasms' 16)
 	// What its cut leaves beside it that turns to climbing stone.
 	let Climbable = [ Mat.FLOOR, Mat.WALL, Mat.CEILING, Mat.STEP, Mat.DAIS, Mat.RUNNER, Mat.BALCONY ];
+	let ClimbableOf = new Uint8Array( MatName.length );	// the same, looked up (finish asks it per block)
+	for( let m of Climbable ) ClimbableOf[m] = 1;
 	// The grid's rock over its highest space and under its lowest, beyond its usual unit, for the
 	// rift's reach and its seal (Carving.build).
 	let RiftMargin = 2*U;
@@ -80,11 +82,14 @@ Module.add('rift',function() {
 		// The rift's height, from the blocks built: [bottom, top].
 		extent() {
 			let g = this.g, lo = Infinity, hi = -Infinity;
-			g.forEach( (x,y,z,m) => {
-				if( m == Mat.VOID ) return;
+			// One pass by index: each block's height is its index mod the grid's height.
+			let mat = g.mat, sz = g.sz;
+			for( let i=0 ; i<mat.length ; ++i ) {
+				if( mat[i] == Mat.VOID ) continue;
+				let z = i % sz + g.z0;
 				if( z < lo ) lo = z;
 				if( z > hi ) hi = z;
-			} );
+			}
 			// How deep and how high, chasm to chasm (Ken, 1 Dec 2026: "a chasm can be 0 to n blocks
 			// above the highest normal standing point ... a relatively low roof is possible. further
 			// the floor can be fairly high resulting in a range of canyon heights - not all are deep
@@ -491,11 +496,13 @@ Module.add('rift',function() {
 			// Lights with nothing left to hang on or stand on go, near the cut: within a block and a
 			// half of its widest.
 			for( let pass of [ Hanging.concat(Standing), [Mat.FLAME] ] ) {
+				let inPass = new Uint8Array( MatName.length );	// looked up per block, not searched
+				for( let m of pass ) inPass[m] = 1;
 				for( let k=0 ; k<course.near.length ; k+=2 ) {
 					let x = course.near[k], y = course.near[k+1], i = g.index(x,y,this.bottom);
 					for( let z=this.bottom ; z<=this.top ; ++z, ++i ) {
 						let m = g.mat[i];
-						if( !pass.includes(m) ) continue;
+						if( !inPass[m] ) continue;
 						let held = m == Mat.FLAME ? g.get(x,y,z-1) == Mat.BRAZIER
 							: Standing.includes(m) ? !isOpen( g.get(x,y,z-1) )
 							: Compass.some( d => !isOpen( g.get(x+d.x,y+d.y,z) ) );
@@ -536,7 +543,7 @@ Module.add('rift',function() {
 				let x = opened[k], y = opened[k+1], z = opened[k+2], i = g.index(x,y,z);
 				for( let c=0 ; c<4 ; ++c ) {
 					let d = Compass[c], n = i + near4[c], m = mat[n];
-					if( keep[n] || !Climbable.includes(m) ) continue;
+					if( keep[n] || !ClimbableOf[m] ) continue;
 					g.mat[n] = m == Mat.WALL && hash100( x+d.x, y+d.y, z+1000 ) < RiftGlow ? Mat.CLIMB_GLOW : Mat.CLIMB;
 				}
 			}

@@ -14,15 +14,15 @@ Module.add('overview',function() {
 	// Dungeons to look at, in the dropdown at the overview's top (Ken, 1 Dec 2026): a label and the
 	// page's query; picking one loads it, opening in the overview (index.html, view=overview).
 	let Looks = [
-		{ label: 'cave 4: RV with its chest and teleporter', query: 'seed=4&plan=cave' },
-		{ label: 'cistern 8: RV with its chest and teleporter', query: 'seed=8&plan=cistern' },
-		{ label: 'crypt 4: no room for RV, a teleporter at the end', query: 'seed=4&plan=crypt' },
-		{ label: 'sewer 8: no room for RV, a teleporter at the end', query: 'seed=8&plan=sewer' },
-		{ label: 'crypt 1: chasm 7 high, a low roof', query: 'seed=1&plan=crypt' },
-		{ label: 'sewer 1: chasm 10 high', query: 'seed=1&plan=sewer' },
-		{ label: 'crypt 8: chasm 28 high, deep', query: 'seed=8&plan=crypt' },
-		{ label: 'cistern 6: FAILS, a trap under the chasm\'s low roof', query: 'seed=6&plan=cistern' },
-		{ label: 'sewer 5: FAILS, the walk never reaches RV', query: 'seed=5&plan=sewer' },
+		{ label: 'cave 4: RV with its chest and teleporter', query: 'chasm=1&river=1&seed=4&plan=cave' },
+		{ label: 'cistern 8: RV with its chest and teleporter', query: 'chasm=1&river=1&seed=8&plan=cistern' },
+		{ label: 'crypt 4: no room for RV, a teleporter at the end', query: 'chasm=1&river=1&seed=4&plan=crypt' },
+		{ label: 'sewer 8: no room for RV, a teleporter at the end', query: 'chasm=1&river=1&seed=8&plan=sewer' },
+		{ label: 'crypt 1: chasm 7 high, a low roof', query: 'chasm=1&river=1&seed=1&plan=crypt' },
+		{ label: 'sewer 1: chasm 10 high', query: 'chasm=1&river=1&seed=1&plan=sewer' },
+		{ label: 'crypt 8: chasm 28 high, deep', query: 'chasm=1&river=1&seed=8&plan=crypt' },
+		{ label: 'cistern 6: FAILS, a trap under the chasm\'s low roof', query: 'chasm=1&river=1&seed=6&plan=cistern' },
+		{ label: 'sewer 5: FAILS, the walk never reaches RV', query: 'chasm=1&river=1&seed=5&plan=sewer' },
 	];
 
 	// The menu (Ken, 30 Nov 2026): its button (☰, or the pack's icon when playing, setIcon) opens

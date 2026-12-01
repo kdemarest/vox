@@ -44,7 +44,11 @@ if (!storyPlan || !layoutPlan) throw new Error(`layout.js: plan "${planName}" mu
 
 const lay = (seed, sp = storyPlan, lp = layoutPlan) => new vox.Layout(new vox.Story(seed, sp).build(), lp).build();
 const dungeon = (seed, sp = storyPlan, lp = layoutPlan) => { const i = new vox.Interiors(lay(seed, sp, lp)).build(); new vox.Dressing(i).build(); return i; };
-const carve = (seed, sp = storyPlan, lp = layoutPlan) => new vox.Carving(dungeon(seed, sp, lp)).build();
+// The test builds every dungeon with both meta features (js/carve.js rolls each for a fifth of
+// dungeons in the game), so they are always tested; the break tests build without them, unless a
+// break needs the chasm, so a river doesn't carry the walk check round what they break.
+const both = { chasm: true, river: true }, neither = { chasm: false, river: false };
+const carve = (seed, sp = storyPlan, lp = layoutPlan, meta = both) => new vox.Carving(dungeon(seed, sp, lp)).build(meta);
 
 if (!test) {
 	for (const seed of nums.length ? nums : [1, 2, 3]) {
@@ -235,9 +239,9 @@ for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dun
 for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dungeon(7), breakIt, (i) => i.dressed.check());
 // The chasm and pit breaks take the first crypt seed that has one (a change to any layer moves
 // them); the rest break seed 7. None in 50 seeds is itself a failure.
-const firstWith = (what, has) => { for (let s = 1; s <= 50; s++) { const c = carve(s); if (has(c)) return c; } throw new Error(`no crypt seed in 1..50 has ${what} to break`); };
-const withChasm = () => firstWith('a chasm', (c) => c.chasms.length > 0);
-const withPit = () => firstWith('a hall pit', (c) => Object.values(c.layout.halls).some((h) => h.dress.forms.some((f) => f.pit)));
-for (const [name, breakIt] of Object.entries(blockBreaks)) tryBreak(name, /chasm/.test(name) ? withChasm() : /pit/.test(name) ? withPit() : carve(7), breakIt, (c) => c.check());
+const firstWith = (what, has, meta) => { for (let s = 1; s <= 50; s++) { const c = carve(s, storyPlan, layoutPlan, meta); if (has(c)) return c; } throw new Error(`no crypt seed in 1..50 has ${what} to break`); };
+const withChasm = () => firstWith('a chasm', (c) => c.chasms.length > 0, { chasm: true, river: false });
+const withPit = () => firstWith('a hall pit', (c) => Object.values(c.layout.halls).some((h) => h.dress.forms.some((f) => f.pit)), neither);
+for (const [name, breakIt] of Object.entries(blockBreaks)) tryBreak(name, /chasm/.test(name) ? withChasm() : /pit/.test(name) ? withPit() : carve(7, storyPlan, layoutPlan, neither), breakIt, (c) => c.check());
 if (failed || caught !== breaks) process.exit(1);
 }

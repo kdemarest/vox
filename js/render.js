@@ -269,6 +269,7 @@ Module.add('renderer',function(){
 			// loadBlockAtlas() before anything is drawn.
 			this.colourAtlas = null;
 			this.normalAtlas = null;
+			this.drawSpecks = null;		// draws the river's specks, likewise (js/specks.js); none until set
 			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
 
 			// Create canvas used to draw name tags
@@ -406,12 +407,13 @@ Module.add('renderer',function(){
 				// The things lying about (js/play.js), after the solid blocks and before the
 				// see-through ones, so water in front of them covers them. They use their own
 				// program; this one's state comes back after.
-				if( this.drawThings ) {
+				if( this.drawThings || this.drawSpecks ) {
 					gl.disableVertexAttribArray( this.aPos );
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
 					gl.disableVertexAttribArray( this.aLight );
-					this.drawThings( this );
+					if( this.drawThings ) this.drawThings( this );
+					if( this.drawSpecks ) this.drawSpecks( this );
 					gl.useProgram( this.blockShaders.program );
 					gl.enableVertexAttribArray( this.aPos );
 					gl.enableVertexAttribArray( this.aColor );

@@ -108,7 +108,9 @@ Module.add('river',function() {
 		// "fifty fifty for river to get more crossings, or for chasm to get more crossings"). If it
 		// does, leads is its way, which the chasm runs 60 to 90 degrees off (Rift.cut); else null,
 		// and it runs off the chasm's way.
-		prepare() {
+		// chasm: whether the dungeon has one; with none, the river leads.
+		prepare(chasm) {
+			this.hasChasm = chasm;
 			let c = this.c;
 			this.rand = c.story.rng( 'river' );
 			this.stats = { steps: 0, water: 0, falls: 0, plunges: 0, pockets: 0, shores: 0, propsTaken: 0, lightsLost: 0, sunk: 0, rooms: [], halls: [], asides: [], flooded: 0, pillars: 0, dams: 0, damRuns: 0, longDrops: 0, trough: 0 };
@@ -120,7 +122,7 @@ Module.add('river',function() {
 			let ranked = this.rooms.slice().sort( (a,b) => ( b.floor + (b.watery ? 2*U : 0) ) - ( a.floor + (a.watery ? 2*U : 0) ) );
 			this.first = ranked[ this.rand.intRange( 0, min( 3, ranked.length ) ) ] || null;
 			this.springKind = this.pick( Springs );
-			this.leads = this.first && this.rand.intRange( 0, 100 ) < Leads ? this.bestWay() : null;
+			this.leads = this.first && ( this.rand.intRange( 0, 100 ) < Leads || !chasm ) ? this.bestWay() : null;
 			this.chasmMode = this.pick( Canyon );
 			return this;
 		}
@@ -274,7 +276,7 @@ Module.add('river',function() {
 			// 2026: the two "often run the same way ... i dont really think this is desireable"),
 			// whichever way along that runs further from the first room to the layout's edge. Its
 			// end, EndOut beyond that edge.
-			let m = first.mid, cw = this.c.rift.chosen.way, dx, dy;
+			let m = first.mid, cw = this.c.rift ? this.c.rift.chosen.way : null, dx, dy;
 			if( this.leads ) [dx,dy] = this.leads;
 			else {
 				let a = atan2( cw[1], cw[0] ) + this.rand.floatRange( Turn[0], Turn[1] ) * PI/180 * ( this.rand.intRange( 0, 2 ) ? 1 : -1 );
@@ -286,8 +288,10 @@ Module.add('river',function() {
 					else this.chasmMode = 'trough';
 				}
 			}
-			let turn = ( ( atan2(dy,dx) - atan2( cw[1], cw[0] ) ) * 180/PI % 180 + 180 ) % 180;
-			this.turn = round( min( turn, 180-turn ) );	// between the two lines, 0..90
+			if( cw ) {
+				let turn = ( ( atan2(dy,dx) - atan2( cw[1], cw[0] ) ) * 180/PI % 180 + 180 ) % 180;
+				this.turn = round( min( turn, 180-turn ) );	// between the two lines, 0..90
+			}
 			let far = this.out(dx,dy) + EndOut;
 			this.endAt = { x: round( m.x + dx*far ), y: round( m.y + dy*far ) };
 			this.endAt.s = this.lowest - 1 - this.rand.intRange( 0, 4 );
@@ -975,7 +979,7 @@ Module.add('river',function() {
 			let s = this.stats;
 			let spring = this.springKind == 'shaft' ? 'a '+this.shaft+'-block shaft' : this.springKind;
 			let end = s.rv ? 'RV at unit ('+s.rv.at.join(',')+') with its teleporter' : 'no RV, a teleporter at its end ('+this.noVault+')';
-			return end+'; '+this.form+( this.form == 'rimstone' ? ' ('+s.dams+' dams in '+s.damRuns+' runs, '+s.longDrops+' long drops)' : '' )+', '+spring+' of '+this.first.room.id+', '+( this.leads ? 'leading the chasm' : 'led by the chasm' )+', '+this.turn+'° off it, waving '+round(this.wave.amp)+' every '+round(this.wave.wave)+', chasm: '+this.chasmMode+( s.trough ? ' ('+s.trough+' blocks of trough)' : '' )+', air '+this.kindOfAir+', '+s.asides.length+' asides, '+s.rooms.length+' rooms'+( s.flooded ? ', a hall flooded' : '' )+', '+s.falls+' falls'+( s.pillars ? ' ('+s.pillars+' into pillars)' : '' )+', '+s.steps+' steps, '+this.ended;
+			return end+'; '+this.form+( this.form == 'rimstone' ? ' ('+s.dams+' dams in '+s.damRuns+' runs, '+s.longDrops+' long drops)' : '' )+', '+spring+' of '+this.first.room.id+', '+( !this.hasChasm ? 'no chasm' : ( this.leads ? 'leading the chasm' : 'led by the chasm' )+', '+this.turn+'° off it' )+', waving '+round(this.wave.amp)+' every '+round(this.wave.wave)+( this.hasChasm ? ', chasm: '+this.chasmMode : '' )+( s.trough ? ' ('+s.trough+' blocks of trough)' : '' )+', air '+this.kindOfAir+', '+s.asides.length+' asides, '+s.rooms.length+' rooms'+( s.flooded ? ', a hall flooded' : '' )+', '+s.falls+' falls'+( s.pillars ? ' ('+s.pillars+' into pillars)' : '' )+', '+s.steps+' steps, '+this.ended;
 		}
 		text() {
 			if( this.none ) return 'river: NONE ('+this.none+')';

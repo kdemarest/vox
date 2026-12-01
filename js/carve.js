@@ -47,14 +47,26 @@ Module.add('carve',function() {
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
 	// Units of rock round the layout's open units, every side: room for the river to run outside
 	// them (js/river.js; Ken, 1 Dec 2026: "seems like false savings to keep an ungenerous margin").
-	let GridMargin = 6;	// 4, and 2 more for the river's end, RV, built past the layout (js/river.js), and HR round it
+	let ChasmChance = 20, RiverChance = 20;	// % of dungeons with a chasm, with a river (Ken, 1 Dec 2026)
+	let GridMargin = 6;	// units of rock round the layout, either side: the river runs out past it to RV (js/river.js)
+	let GridMarginZ = 2;	// and over and under it (and the chasm's more, Rift.margin): the river only ever falls, and its
+						// spring's shaft and RV stand within that; fewer blocks, faster (Ken, 1 Dec 2026: "just speed up the blocks")
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
 	// A locked door is open to the walk check (check, steps): the story puts its key before it, and
 	// in play a key opens it (js/play.js, Play.unlock). Doors go in after everything that could
 	// mistake one for air (lockDoors, after the dressing).
-	let isOpen = (m) => m == Mat.OPEN || m == Mat.CANDLE || m == Mat.SCONCE || m == Mat.TORCH || m == Mat.FLAME || m == Mat.SPENT || m == Mat.WATER || m == Mat.DOOR || m == Mat.KEYHOLE || m == Mat.SHEET || m == Mat.TELEPORT;
+	// A table by material, looked up: the walk check and the seals ask it millions of times.
+	let OpenOf = new Uint8Array( MatName.length );
+	for( let m of [ Mat.OPEN, Mat.CANDLE, Mat.SCONCE, Mat.TORCH, Mat.FLAME, Mat.SPENT, Mat.WATER, Mat.DOOR, Mat.KEYHOLE, Mat.SHEET, Mat.TELEPORT ] ) OpenOf[m] = 1;
+	let isOpen = (m) => OpenOf[m] === 1;
+	// What the walk check finds in its way (Carving.solid): 0 nothing, 1 a wall, 2 a barred door
+	// (solid but from its side). A container is no obstacle: a tap takes it.
+	let SolidOf = new Uint8Array( MatName.length );
+	MatName.forEach( (name,m) => { SolidOf[m] = OpenOf[m] ? 0 : 1; } );
+	for( let m of [ Mat.CHEST, Mat.BARREL, Mat.CRATE, Mat.SACK ] ) SolidOf[m] = 0;
+	SolidOf[ Mat.BARRED ] = 2; SolidOf[ Mat.BAR ] = 2;
 	// Each light strength (js/room.js, Light) as a material, and whether it hangs on the wall a
 	// block above the floor or stands on the floor.
 	let LightMat = [ null,
@@ -226,6 +238,7 @@ Module.add('carve',function() {
 	// A local offset turned r quarter turns clockwise, as the layout turns rooms (js/layout.js).
 	let turn = (x,y,r) => r==0 ? [x,y] : r==1 ? [y,-x] : r==2 ? [-x,-y] : [-y,x];
 	let ck = (x,y) => x+','+y;
+	let unitKey = (ux,uy) => (ux+32768)*65536 + (uy+32768);	// a unit's x,y as one number (Carving.passage), no string
 	let bk = (x,y,z) => x+','+y+','+z;
 	// How far along a stair (0, 1, 2) a block at (i,j) in its unit is, climbing toward dir.
 	let along = (i,j,dir) => dir==0 ? j : dir==1 ? i : dir==2 ? 2-j : 2-i;
@@ -369,10 +382,10 @@ Module.add('carve',function() {
 		build(options) {
 			let t0 = Date.now();
 			let b = this.layout.bounds;
-			// The layout's open units, and GridMargin units of rock round them on every side, and more
-			// over and under them for the chasm's reach (js/rift.js).
-			let M = GridMargin;
-			this.grid = new BlockGrid( (b.x0-M)*U, (b.y0-M)*U, (b.z0-M)*U - Rift.margin, (b.w+2*M)*U, (b.d+2*M)*U, (b.h+2*M)*U + 2*Rift.margin );
+			// The layout's open units, GridMargin units of rock round them across and GridMarginZ over
+			// and under, and more over and under for the chasm's reach (js/rift.js).
+			let M = GridMargin, MZ = GridMarginZ;
+			this.grid = new BlockGrid( (b.x0-M)*U, (b.y0-M)*U, (b.z0-MZ)*U - Rift.margin, (b.w+2*M)*U, (b.d+2*M)*U, (b.h+2*MZ)*U + 2*Rift.margin );
 			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
 			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
 			this.roomStyle = {};	// room id → its style (this.styles), by its purpose and natural
@@ -395,16 +408,23 @@ Module.add('carve',function() {
 			this.lockDoors();
 			this.barDoors();
 			// The chasm through the whole dungeon (Ken, 30 Nov 2026), cut last but for the river
-			// (js/rift.js); the underground river after it (js/river.js). Which leads, and the other
-			// runs 60 to 90 degrees off it, the river says first (River.prepare).
-			let river = new River( this ).prepare();
-			this.rift = new Rift( this ).cut( river.leads ? { way: river.leads, from: river.first.mid, behind: river.chasmMode == 'avoid' } : null );
-			this.river = river.cut();
+			// (js/rift.js); the underground river after it (js/river.js). Each in a fifth of dungeons,
+			// by the seed (Ken, 1 Dec 2026: "a chasm 20% chance per dungeon, and a river a separate
+			// 20% chance"); options.chasm and options.river, true or false, say instead (?chasm=1,
+			// the tools' tests). Which leads, and the other runs 60 to 90 degrees off it, the river
+			// says first (River.prepare).
+			let roll = this.story.rng( 'meta' );
+			let hasChasm = roll.intRange( 0, 100 ) < ChasmChance, hasRiver = roll.intRange( 0, 100 ) < RiverChance;
+			if( options && options.chasm !== undefined ) hasChasm = !!options.chasm;	// optional: said, not rolled
+			if( options && options.river !== undefined ) hasRiver = !!options.river;
+			let river = hasRiver ? new River( this ).prepare( hasChasm ) : null;
+			this.rift = hasChasm ? new Rift( this ).cut( river && river.leads ? { way: river.leads, from: river.first.mid, behind: river.chasmMode == 'avoid' } : null ) : null;
+			this.river = river ? river.cut() : null;
 			this.findSpawn();
 			// Notables walking can't get to and back from are moved, or bridged to (Ken, 1 Dec 2026,
 			// d3: "if it doesnt, we move the notable"); the check walks again only if that changed anything.
 			let walk = this.walkAll();
-			if( this.rift.mend( walk ) ) walk = null;
+			if( this.rift && this.rift.mend( walk ) ) walk = null;
 			this.problems = null;
 			try { this.check( walk ); }
 			catch( e ) {
@@ -616,7 +636,12 @@ Module.add('carve',function() {
 				let [i,j] = dir==0 ? [1,2] : dir==1 ? [2,1] : dir==2 ? [1,0] : [0,1];
 				return col( cx*U+i, cy*U+j );
 			};
-			for( let t of room.inside.taken ) {
+			// The dais first: it raises its columns' floor (feet), and whatever stands at a wall over
+			// it, a pilaster, a column, a niche, a light, a prop, stands on it, a block up (Ken, 1 Dec
+			// 2026: "if dias starts covering wall sites then those sites need to rise in altitude
+			// when the dias is built").
+			let taken = room.inside.taken.filter( t => t.feature == 'dais' ).concat( room.inside.taken.filter( t => t.feature != 'dais' ) );
+			for( let t of taken ) {
 				for( let s of t.sites ) {
 					for( let [cx,cy,l] of s.cells ) {
 						if( t.feature == 'columns' ) {
@@ -627,7 +652,7 @@ Module.add('carve',function() {
 						else if( t.feature == 'pilasters' ) {
 							// Against the wall, up to where the ceiling springs from it, under a capital.
 							let c = edge( cx, cy, s.wall );
-							for( let z=F0+U*l ; z<=c.top ; ++z ) this.grid.set( c.x, c.y, z, z==c.top ? Mat.CAPITAL : Mat.COLUMN );
+							for( let z=c.feet+U*l ; z<=c.top ; ++z ) this.grid.set( c.x, c.y, z, z==c.top ? Mat.CAPITAL : Mat.COLUMN );
 						}
 						else if( t.feature == 'dais' ) {
 							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
@@ -725,20 +750,23 @@ Module.add('carve',function() {
 
 		// Every void block touching open space (all 26 ways) becomes floor under it, ceiling over
 		// it, or wall beside it.
+		// One pass over the grid's arrays by index, its 26 neighbours by offset (no calls per block).
 		seal() {
-			let g = this.grid;
-			let sealed = 0;
-			g.forEach( (x,y,z,m) => {
-				if( !isOpen(m) ) return;
-				for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
-					let nx = x+dx, ny = y+dy, nz = z+dz;
-					if( g.get(nx,ny,nz) != Mat.VOID ) continue;
-					if( !g.has(nx,ny,nz) ) throw new Error( 'Carving: open space at ('+bk(x,y,z)+') reaches the edge of the grid' );
-					g.set( nx, ny, nz, isOpen(g.get(nx,ny,nz+1)) ? Mat.FLOOR : isOpen(g.get(nx,ny,nz-1)) ? Mat.CEILING : Mat.WALL );
-					g.style[g.index(nx,ny,nz)] = g.style[g.index(x,y,z)];
+			let g = this.grid, mat = g.mat, style = g.style, sx = g.sx, sy = g.sy, sz = g.sz;
+			let near = [];
+			for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) if( dx || dy || dz ) near.push( (dx*sy + dy)*sz + dz );
+			let sealed = 0, i = 0;
+			for( let x=0 ; x<sx ; ++x ) for( let y=0 ; y<sy ; ++y ) for( let z=0 ; z<sz ; ++z, ++i ) {
+				if( !OpenOf[ mat[i] ] ) continue;
+				if( x == 0 || y == 0 || z == 0 || x == sx-1 || y == sy-1 || z == sz-1 ) throw new Error( 'Carving: open space at ('+bk(x+g.x0,y+g.y0,z+g.z0)+') reaches the edge of the grid' );
+				for( let o of near ) {
+					let n = i+o;
+					if( mat[n] != Mat.VOID ) continue;
+					mat[n] = OpenOf[ mat[n+1] ] ? Mat.FLOOR : OpenOf[ mat[n-1] ] ? Mat.CEILING : Mat.WALL;
+					style[n] = style[i];
 					sealed += 1;
 				}
-			} );
+			}
 			this.sealed = sealed;
 		}
 
@@ -1075,7 +1103,7 @@ Module.add('carve',function() {
 			}
 			if( !blocks.some( ([x,y,z]) => g.get(x,y,z) == Mat.BAR ) ) throw new Error( 'Carving: '+id+'\'s barred door has no open block in its middle for the bar' );
 			this.barred.push( { hall: id, blocks: blocks, inward: { x: -sx, y: -sy } } );
-			for( let p of hall.path ) this.passage[ ck(p.x,p.y) ] = true;
+			for( let p of hall.path ) this.passage[ unitKey(p.x,p.y) ] = true;
 		}
 
 		// What lies about to pick up (js/play.js): on each plinth a key, counted in the pack like
@@ -1198,43 +1226,47 @@ Module.add('carve',function() {
 		// A container (a chest, a barrel, a crate, a sack) is no obstacle: a tap takes it, and it's gone
 		// (Ken, 1 Dec 2026: "tappable containers ARE NOT OBSTACLES"; js/play.js, Play.open).
 		solid(x,y,z) {
-			let m = this.grid.get(x,y,z);
-			if( m == Mat.BARRED || m == Mat.BAR ) return !this.barSide;
-			if( m == Mat.CHEST || m == Mat.BARREL || m == Mat.CRATE || m == Mat.SACK ) return false;
-			return !isOpen(m);
+			let g = this.grid;
+			// grid.get, inline: outside the grid is void, solid.
+			if( x < g.x0 || y < g.y0 || z < g.z0 || x >= g.x0+g.sx || y >= g.y0+g.sy || z >= g.z0+g.sz ) return true;
+			let s = SolidOf[ g.mat[ ((x-g.x0)*g.sy + (y-g.y0))*g.sz + (z-g.z0) ] ];
+			return s == 2 ? !this.barSide : s == 1;
 		}
 		// Where one goes from x,y,z (stepsFrom), a barred door open only from its passage's side
-		// (barDoors): from a place in one of its hall's units.
-		// A teleporter (js/river.js, at the river's end) takes one to the spawn, and nowhere else.
+		// (barDoors): from a place in one of its hall's units. A teleporter (js/river.js, at the
+		// river's end) takes one to the spawn, and nowhere else. The places, as x, y, z in threes in
+		// this.out, a list used again each time (the walk asks this hundreds of thousands of times:
+		// no arrays made per step); their number of them, returned.
 		steps(x,y,z) {
-			if( this.grid.get(x,y,z) == Mat.TELEPORT ) return [ this.spawn ];
-			this.barSide = !!( this.passage && this.passage[ ck( Math.floor(x/U), Math.floor(y/U) ) ] );
-			let out = this.grid.get(x,y,z) == Mat.WATER ? this.swim(x,y,z) : this.stepsFrom(x,y,z);
+			let out = this.out || ( this.out = [] );
+			out.length = 0;
+			let m = this.grid.get(x,y,z);
+			if( m == Mat.TELEPORT ) { out.push( this.spawn[0], this.spawn[1], this.spawn[2] ); return 1; }
+			this.barSide = !!( this.passage && this.passage[ unitKey( Math.floor(x/U), Math.floor(y/U) ) ] );
+			if( m == Mat.WATER ) this.swim(x,y,z,out); else this.stepsFrom(x,y,z,out);
 			this.barSide = false;
-			return out;
+			return out.length/3;
 		}
 		// In water (js/river.js): one sinks; rises but where it falls (a shaft, a waterfall: one can't
 		// swim up them); swims any way, its current only adding to one's own (Ken, 1 Dec 2026: "up
 		// river swimming is perhaps 66% of regular swim speed"); and climbs out onto a place to stand
 		// at one's level or a block up. Room for one's body, two blocks, all the way.
-		swim(x,y,z) {
-			let g = this.grid, out = [];
-			let flowAt = (px,py,pz) => River.flowOf( g.flow[ g.index(px,py,pz) ] );
-			let here = flowAt(x,y,z);
-			if( !this.solid(x,y,z-1) ) out.push( [x,y,z-1] );
-			if( here[2] >= 0 && !this.solid(x,y,z+1) && !this.solid(x,y,z+2) ) out.push( [x,y,z+1] );
+		swim(x,y,z,out) {
+			let g = this.grid;
+			let falling = g.flow[ g.index(x,y,z) ] & 128;
+			if( !this.solid(x,y,z-1) ) out.push( x, y, z-1 );
+			if( !falling && !this.solid(x,y,z+1) && !this.solid(x,y,z+2) ) out.push( x, y, z+1 );
 			for( let c of Compass ) {
 				let nx = x+c.x, ny = y+c.y;
-				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+2) ) { out.push( [nx,ny,z+1] ); continue; }
+				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+2) ) { out.push( nx, ny, z+1 ); continue; }
 				if( this.solid(nx,ny,z) || this.solid(nx,ny,z+1) ) continue;
-				if( g.get(nx,ny,z) == Mat.WATER ) { out.push( [nx,ny,z] ); continue; }
+				if( g.get(nx,ny,z) == Mat.WATER ) { out.push( nx, ny, z ); continue; }
 				// Out of the water into air: one stands there, or drops.
 				for( let nz=z ; nz>=g.z0 ; --nz ) {
 					if( this.solid(nx,ny,nz) ) break;
-					if( this.standable(nx,ny,nz) || g.get(nx,ny,nz) == Mat.WATER ) { out.push( [nx,ny,nz] ); break; }
+					if( this.standable(nx,ny,nz) || g.get(nx,ny,nz) == Mat.WATER ) { out.push( nx, ny, nz ); break; }
 				}
 			}
-			return out;
 		}
 		standable(x,y,z) {
 			return !this.solid(x,y,z) && !this.solid(x,y,z+1) && this.solid(x,y,z-1);
@@ -1243,15 +1275,14 @@ Module.add('carve',function() {
 			let m = this.grid.get(x,y,z);
 			return m == Mat.CLIMB || m == Mat.CLIMB_GLOW || m == Mat.CALCITE;
 		}
-		stepsFrom(x,y,z) {
-			let out = [];
+		stepsFrom(x,y,z,out) {
 			let bottom = this.grid.z0;	// one drops any height (nothing hurts yet)
 			let beside = false;
 			for( let c of Compass ) {
 				if( !this.climbable(x+c.x,y+c.y,z) ) continue;
 				beside = true;
-				if( !this.solid(x,y,z+1) && this.climbable(x+c.x,y+c.y,z+1) ) out.push([x,y,z+1]);
-				else if( !this.solid(x,y,z+1) && this.standable(x+c.x,y+c.y,z+1) ) out.push([x+c.x,y+c.y,z+1]);
+				if( !this.solid(x,y,z+1) && this.climbable(x+c.x,y+c.y,z+1) ) out.push( x, y, z+1 );
+				else if( !this.solid(x,y,z+1) && this.standable(x+c.x,y+c.y,z+1) ) out.push( x+c.x, y+c.y, z+1 );
 			}
 			// Along the wall (js/body.js: one climbs along it as up it), to the place beside with
 			// climbable rock beside it too, round a corner of it included.
@@ -1259,26 +1290,26 @@ Module.add('carve',function() {
 				for( let d of Compass ) {
 					let nx = x+d.x, ny = y+d.y;
 					if( this.solid(nx,ny,z) || this.solid(nx,ny,z+1) ) continue;
-					if( Compass.some( e => this.climbable(nx+e.x,ny+e.y,z) ) ) out.push([nx,ny,z]);
+					for( let e of Compass ) if( this.climbable(nx+e.x,ny+e.y,z) ) { out.push( nx, ny, z ); break; }
 				}
 			}
 			if( !this.standable(x,y,z) ) {
 				for( let nz=z-1 ; nz>=bottom ; --nz ) {
 					if( this.solid(x,y,nz) ) break;
-					if( this.standable(x,y,nz) ) { out.push([x,y,nz]); break; }
+					if( this.standable(x,y,nz) ) { out.push( x, y, nz ); break; }
 				}
-				return out;
+				return;
 			}
 			for( let c of Compass ) {
 				let nx = x+c.x, ny = y+c.y;
 				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+2) ) {
-					out.push([nx,ny,z+1]);
+					out.push( nx, ny, z+1 );
 					continue;
 				}
 				for( let nz=z ; nz>=bottom ; --nz ) {
 					if( this.solid(nx,ny,nz) || this.solid(nx,ny,nz+1) ) break;
 					if( this.standable(nx,ny,nz) ) {
-						out.push([nx,ny,nz]);
+						out.push( nx, ny, nz );
 						break;
 					}
 				}
@@ -1291,12 +1322,11 @@ Module.add('carve',function() {
 						let gx = x+k*c.x, gy = y+k*c.y;
 						if( this.solid(gx,gy,z) || this.solid(gx,gy,z+1) || this.solid(gx,gy,z+2) || this.standable(gx,gy,z) ) break;
 						let lx = gx+c.x, ly = gy+c.y;
-						let land = [0,-1].find( dz => this.standable(lx,ly,z+dz) && !this.solid(lx,ly,z+dz+2) );
-						if( land !== undefined ) { out.push([lx,ly,z+land]); break; }
+						if( this.standable(lx,ly,z) && !this.solid(lx,ly,z+2) ) { out.push( lx, ly, z ); break; }
+						if( this.standable(lx,ly,z-1) && !this.solid(lx,ly,z+1) ) { out.push( lx, ly, z-1 ); break; }
 					}
 				}
 			}
-			return out;
 		}
 		// Where walking reaches from a place: seen (1 by grid index where reached), list (their
 		// indices, in the order reached), and edges (each step taken from a place reached, as from
@@ -1308,17 +1338,19 @@ Module.add('carve',function() {
 			let s = g.index( from[0], from[1], from[2] );
 			seen[s] = 1;
 			list.push(s);
-			let queue = [from];
+			let queue = [ from[0], from[1], from[2] ];	// x, y, z in threes
 			while( queue.length ) {
-				let c = queue.pop(), ci = g.index( c[0], c[1], c[2] );
-				for( let n of this.steps( c[0], c[1], c[2] ) ) {
-					if( !g.has( n[0], n[1], n[2] ) ) { outside += 1; continue; }
-					let ni = g.index( n[0], n[1], n[2] );
+				let cz = queue.pop(), cy = queue.pop(), cx = queue.pop(), ci = g.index( cx, cy, cz );
+				let n = this.steps( cx, cy, cz ), out = this.out;
+				for( let k=0 ; k<3*n ; k+=3 ) {
+					let nx = out[k], ny = out[k+1], nz = out[k+2];
+					if( !g.has( nx, ny, nz ) ) { outside += 1; continue; }
+					let ni = g.index( nx, ny, nz );
 					edges.push( ci, ni );
 					if( seen[ni] ) continue;
 					seen[ni] = 1;
 					list.push(ni);
-					queue.push(n);
+					queue.push( nx, ny, nz );
 				}
 			}
 			return { seen: seen, list: list, edges: edges, outside: outside };
@@ -1391,13 +1423,21 @@ Module.add('carve',function() {
 			// Notables by material, looked up once: not Rift.notable per block (a global in Node's vm, slow).
 			let notable = new Uint8Array( MatName.length );
 			for( let m of Rift.notable ) notable[m] = 1;
-			g.forEach( (x,y,z,m) => {
-				if( notable[m] ) notables.push( [x,y,z,m] );
-				if( !isOpen(m) ) return;
-				for( let c of six ) {
-					if( g.get(x+c[0],y+c[1],z+c[2]) == Mat.VOID ) { problems.push( 'open space leaks at ('+bk(x,y,z)+')' ); flag( [x,y,z], 'leak' ); }
+			// One pass by index (no calls per block); an open block at the grid's edge leaks outward.
+			let mat = g.mat, sx = g.sx, sy = g.sy, sz = g.sz, i = 0;
+			let offs = six.map( c => (c[0]*sy + c[1])*sz + c[2] );
+			for( let x=0 ; x<sx ; ++x ) for( let y=0 ; y<sy ; ++y ) for( let z=0 ; z<sz ; ++z, ++i ) {
+				let m = mat[i];
+				if( notable[m] ) notables.push( [x+g.x0,y+g.y0,z+g.z0,m] );
+				if( !OpenOf[m] ) continue;
+				let edge = x == 0 || y == 0 || z == 0 || x == sx-1 || y == sy-1 || z == sz-1;
+				for( let k=0 ; k<6 ; ++k ) {
+					if( edge ? g.get( x+g.x0+six[k][0], y+g.y0+six[k][1], z+g.z0+six[k][2] ) == Mat.VOID : mat[ i+offs[k] ] == Mat.VOID ) {
+						let at = [ x+g.x0, y+g.y0, z+g.z0 ];
+						problems.push( 'open space leaks at ('+bk(...at)+')' ); flag( at, 'leak' );
+					}
 				}
-			} );
+			}
 			if( !this.standable(...this.spawn) ) problems.push( 'the spawn ('+bk(...this.spawn)+') is not a place to stand' );
 			walk = walk || this.walkAll();
 			let reached = walk.reached;
@@ -1440,10 +1480,11 @@ Module.add('carve',function() {
 		}
 
 		text() {
-			if( this.problems ) return this.problems+'\n  '+this.rift.text()+'\n  '+this.river.text();
+			let meta = '\n  '+( this.rift ? this.rift.text() : 'chasm: none' )+'\n  '+( this.river ? this.river.text() : 'river: none' );
+			if( this.problems ) return this.problems+meta;
 			let g = this.grid, c = this.checked;
 			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
-				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', both ends of every hall ('+c.waypoints+' waypoints, '+c.reached+' places walked to), and within a tap of all '+c.notables+' Notables; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '')+', swimming the river with its current\n  '+this.rift.text()+'\n  '+this.river.text();
+				'  checked: sealed, no leak; walking from the entry reaches every room'+(this.layout.noLoopBack ? ' and home the way it came (NO LOOP BACK)' : ', the loop back and home')+', both ends of every hall ('+c.waypoints+' waypoints, '+c.reached+' places walked to), and within a tap of all '+c.notables+' Notables; one can walk back from every place'+(c.chasms ? ', climbing out of chasms' : '')+( this.river ? ', swimming the river with its current' : '' )+meta;
 		}
 
 		// The overview's cut (Ken, 29 Nov 2026: every room and hall cut in half, to see what it looks
