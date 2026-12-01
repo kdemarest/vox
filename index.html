@@ -262,10 +262,25 @@ RoomBrush
 		let rooms = new Interiors( layout ).build();
 		new Dressing( rooms ).build();
 		carving = new Carving( rooms ).build( { lookAnyway: true } );
-		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		if( carving.problems ) window.voxShowError( carving.problems+'\n(?at=problem in the address starts there)' );	// played anyway, to look at it
 		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text() );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
+		// ?at=x,y,z starts there instead (Ken, 1 Dec 2026: "a url can put me at a position, so i
+		// dont have to search for the problem"): the block one's feet are in, in the game's
+		// coordinates, as a tap shows them at the top of the screen; ?at=problem, the first place
+		// the walk check names (Carving.problems, in the carving's own coordinates).
+		let atParam = params.get('at');
+		if( atParam == 'problem' ) {
+			let m = carving.problems && carving.problems.match( /\((-?\d+),(-?\d+),(-?\d+)\)/ );
+			if( !m ) throw new Error( '?at=problem: this dungeon has no problem with a place in it'+( carving.problems ? ' ('+carving.problems+')' : '' ) );
+			at = carving.worldPos( [ +m[1], +m[2], +m[3] ] );
+			console.log( 'dungeon: starting at the first problem, ('+m[1]+','+m[2]+','+m[3]+') in the carving, '+at.join(',')+' in the game' );
+		}
+		else if( atParam !== null ) {
+			at = atParam.split(',').map( Number );
+			if( at.length != 3 || !at.every( Number.isInteger ) ) throw new Error( '?at must be x,y,z (whole numbers, as a tap shows them) or problem, not "'+atParam+'"' );
+		}
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 		startYaw = carving.spawnYaw;
 		window.carving = carving;

@@ -169,7 +169,7 @@ else {
 		console.log('features held: ' + Object.entries(held).map(([k, n]) => `${k} ${n}`).join(', ') + '; dropped: ' + Object.entries(dropped).map(([k, n]) => `${k} ${n}`).join(', '));
 		console.log('rooms by purpose: ' + Object.entries(purposes).map(([k, n]) => `${k} ${n}`).join(', '));
 		for (const theme of Object.keys(vox.StoryPlans)) {
-			const twice = [0, 1].map(() => carve(42, vox.StoryPlans[theme], vox.LayoutPlans[theme]).text().replace(/\d+ ms/g, ''));
+			const twice = [0, 1].map(() => new vox.Carving(dungeon(42, vox.StoryPlans[theme], vox.LayoutPlans[theme])).build({ lookAnyway: true }).text().replace(/\d+ ms/g, ''));	// a failed walk check is the other tests' to report; this only compares
 			if (twice[0] !== twice[1]) { failed++; console.log(`NOT DETERMINISTIC: ${theme} seed 42 built two ways`); }
 		}
 		console.log('the same seed builds the same way, in every theme');

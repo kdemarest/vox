@@ -37,6 +37,11 @@ Module.add('carve',function() {
 		// a locked door across a hall's end, and its middle block, with a huge keyhole (lockDoors)
 		DOOR: 47, KEYHOLE: 48 };
 	let MatName = Object.keys(Mat);
+	// What one walks on (Carving.check): floors, a stair's steps, a dais, a runner, a bridge, a
+	// balcony (its tops are listed as out of reach), and climbing stone (a chasm's rim). Not a
+	// prop's top, nor a brazier's, nor rubble's.
+	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
+	let Floors = [ Mat.FLOOR, Mat.STEP, Mat.DAIS, Mat.RUNNER, Mat.BRIDGE, Mat.BALCONY, Mat.CLIMB, Mat.CLIMB_GLOW ];
 	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
 	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
@@ -247,6 +252,11 @@ Module.add('carve',function() {
 		}
 		index(x,y,z) {
 			return ((x-this.x0)*this.sy + (y-this.y0))*this.sz + (z-this.z0);
+		}
+		// A block's position from its index (index's inverse).
+		coords(i) {
+			let z = i % this.sz, xy = (i - z) / this.sz, y = xy % this.sy, x = (xy - y) / this.sy;
+			return [ x + this.x0, y + this.y0, z + this.z0 ];
 		}
 		// Outside the grid is void: nothing is built there.
 		get(x,y,z) {
@@ -1071,7 +1081,8 @@ Module.add('carve',function() {
 			return Math.floor( (z + this.grid.z0) / U );
 		}
 
-		// Where one stands in a room: the middle of the path cell nearest its middle, at its feet.
+		// Where one stands in a room: the middle of the path cell nearest its middle, at its feet;
+		// if the chasm took that, the nearest of its other blocks, or the next cell's (js/rift.js).
 		standIn(room) {
 			let cells = Object.keys(room.inside.path).map( k => k.split(',').map(Number) ).filter( ([x,y]) => room.inside.at[ck(x,y)].stairUp === undefined );
 			if( !cells.length ) throw new Error( 'Carving: '+room.id+' has no level cell on its path to stand in' );
@@ -1079,8 +1090,13 @@ Module.add('carve',function() {
 			for( let c of room.plan.cells ) { mx += c.x; my += c.y; }
 			mx /= room.plan.cells.length; my /= room.plan.cells.length;
 			cells.sort( (a,b) => (Math.abs(a[0]-mx)+Math.abs(a[1]-my)) - (Math.abs(b[0]-mx)+Math.abs(b[1]-my)) || a[0]-b[0] || a[1]-b[1] );
-			let col = this.columns[room.id][ck(cells[0][0]*U+1, cells[0][1]*U+1)];
-			return [ col.x, col.y, col.feet ];
+			for( let [cx,cy] of cells ) {
+				for( let [i,j] of [[1,1],[0,1],[2,1],[1,0],[1,2],[0,0],[2,0],[0,2],[2,2]] ) {
+					let col = this.columns[room.id][ck(cx*U+i, cy*U+j)];
+					if( col && this.standable( col.x, col.y, col.feet ) ) return [ col.x, col.y, col.feet ];
+				}
+			}
+			throw new Error( 'Carving: nowhere to stand on '+room.id+'\'s path, of '+cells.length+' level cells' );
 		}
 
 		// The player starts in the entry, facing its door on along the main path. The walk goes
@@ -1187,37 +1203,53 @@ Module.add('carve',function() {
 			}
 			return out;
 		}
+		// Where walking reaches from a place: seen (1 by grid index where reached), list (their
+		// indices, in the order reached), and edges (each step taken from a place reached, as from
+		// and to indices in pairs, for reachBack). Steps out of the grid (only through a leak, which
+		// check reports) are counted in outside, not taken.
 		reach(from) {
-			let seen = { [bk(...from)]: from };
+			let g = this.grid;
+			let seen = new Uint8Array( g.mat.length ), list = [], edges = [], outside = 0;
+			let s = g.index( from[0], from[1], from[2] );
+			seen[s] = 1;
+			list.push(s);
 			let queue = [from];
 			while( queue.length ) {
-				let c = queue.pop();
-				for( let n of this.steps(...c) ) {
-					let k = bk(...n);
-					if( seen[k] ) continue;
-					seen[k] = n;
+				let c = queue.pop(), ci = g.index( c[0], c[1], c[2] );
+				for( let n of this.steps( c[0], c[1], c[2] ) ) {
+					if( !g.has( n[0], n[1], n[2] ) ) { outside += 1; continue; }
+					let ni = g.index( n[0], n[1], n[2] );
+					edges.push( ci, ni );
+					if( seen[ni] ) continue;
+					seen[ni] = 1;
+					list.push(ni);
 					queue.push(n);
 				}
 			}
-			return seen;
+			return { seen: seen, list: list, edges: edges, outside: outside };
 		}
 
 		// Of the places reached, those from which one can walk back to the spawn: walking the steps
-		// backward from it.
+		// backward from it. 1 by grid index.
 		reachBack(reached) {
-			let into = {};
-			for( let k in reached ) for( let n of this.steps(...reached[k]) ) {
-				let nk = bk(...n);
-				(into[nk] = into[nk] || []).push(k);
+			let g = this.grid, edges = reached.edges;
+			// The steps into each place, as linked lists: head by index, next by step.
+			let head = new Int32Array( g.mat.length ).fill(-1), next = new Int32Array( edges.length/2 );
+			for( let e=0 ; e<next.length ; ++e ) {
+				let to = edges[2*e+1];
+				next[e] = head[to];
+				head[to] = e;
 			}
-			let s = bk(...this.spawn);
-			let back = { [s]: true };
+			let s = g.index( ...this.spawn );
+			let back = new Uint8Array( g.mat.length );
+			back[s] = 1;
 			let queue = [s];
 			while( queue.length ) {
 				let k = queue.pop();
-				for( let from of into[k] || [] ) {
+				for( let e=head[k] ; e>=0 ; e=next[e] ) {
+					let from = edges[2*e];
 					if( back[from] ) continue;
-					back[from] = true;
+					back[from] = 1;
 					queue.push(from);
 				}
 			}
@@ -1228,36 +1260,56 @@ Module.add('carve',function() {
 			let g = this.grid;
 			let problems = [];
 			// The seal: no open block beside the void.
+			let six = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 			g.forEach( (x,y,z,m) => {
 				if( !isOpen(m) ) return;
-				for( let c of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] ) {
+				for( let c of six ) {
 					if( g.get(x+c[0],y+c[1],z+c[2]) == Mat.VOID ) problems.push( 'open space leaks at ('+bk(x,y,z)+')' );
 				}
 			} );
-			// The walk: from the spawn, every waypoint, and every place one can stand but the
-			// balconies' tops.
+			// The walk: from the spawn, every waypoint, every place one can stand on a floor (Floors:
+			// not a prop's top, nor a brazier's; Ken, 1 Dec 2026, d1: islands the chasm leaves on
+			// furniture don't matter) but the balconies' tops, and beside every Notable.
 			if( !this.standable(...this.spawn) ) problems.push( 'the spawn ('+bk(...this.spawn)+') is not a place to stand' );
 			let reached = this.reach(this.spawn);
+			if( reached.outside ) problems.push( 'walking steps out of the grid '+reached.outside+' times' );
+			let was = (x,y,z) => g.has(x,y,z) && reached.seen[ g.index(x,y,z) ] == 1;
 			for( let w of this.waypoints ) {
-				if( !reached[bk(...w.at)] ) problems.push( 'walking never reaches '+w.what+' at ('+bk(...w.at)+')' );
+				if( !was(...w.at) ) problems.push( 'walking never reaches '+w.what+' at ('+bk(...w.at)+')' );
 			}
 			let standable = 0, unreached = 0, meant = 0;
+			let notables = [];
 			g.forEach( (x,y,z,m) => {
-				if( !isOpen(m) || !this.standable(x,y,z) ) return;
+				if( m == Mat.CHEST || m == Mat.PLINTH || m == Mat.BARREL ) notables.push( [x,y,z,m] );
+				if( !isOpen(m) || !this.standable(x,y,z) || !Floors.includes( g.get(x,y,z-1) ) ) return;
 				standable += 1;
-				if( reached[bk(x,y,z)] ) return;
+				if( reached.seen[ g.index(x,y,z) ] ) return;
 				if( this.unreachable[bk(x,y,z)] ) { meant += 1; return; }
 				unreached += 1;
 				if( unreached <= 10 ) problems.push( 'walking never reaches ('+bk(x,y,z)+'), a place to stand '+this.whose(x,y,z) );
 			} );
 			if( unreached > 10 ) problems.push( 'and '+(unreached-10)+' more places to stand that walking never reaches' );
+			// A Notable is reached if a tap reaches it from a place walking reaches: within TapReach
+			// of the standing eye (EyeHeight over one's feet), to the nearest point of its block.
+			for( let [x,y,z,m] of notables ) {
+				if( this.unreachable[bk(x,y,z+1)] ) continue;
+				let near = false;
+				for( let px=x-3 ; px<=x+3 && !near ; ++px ) for( let py=y-3 ; py<=y+3 && !near ; ++py ) for( let pz=z-4 ; pz<=z+2 && !near ; ++pz ) {
+					if( !was(px,py,pz) ) continue;
+					let ex = px+0.5, ey = py+0.5, ez = pz+EyeHeight;
+					let dx = Math.max( x-ex, 0, ex-x-1 ), dy = Math.max( y-ey, 0, ey-y-1 ), dz = Math.max( z-ez, 0, ez-z-1 );
+					near = dx*dx + dy*dy + dz*dz <= TapReach*TapReach;
+				}
+				if( !near ) problems.push( 'no tap reaches the '+MatName[m]+' at ('+bk(x,y,z)+') '+this.whose(x,y,z)+' from anywhere walking reaches' );
+			}
 			// Nowhere one can walk to is a trap one can't walk back from (a chasm's floor is climbed out of).
 			let back = this.reachBack( reached );
 			let stuck = 0;
-			for( let k in reached ) {
-				if( back[k] ) continue;
+			for( let i of reached.list ) {
+				if( back[i] ) continue;
 				stuck += 1;
-				if( stuck <= 5 ) problems.push( 'one can walk to ('+k+') '+this.whose(...reached[k])+' and never back' );
+				let at = g.coords(i);
+				if( stuck <= 5 ) problems.push( 'one can walk to ('+bk(...at)+') '+this.whose(...at)+' and never back' );
 			}
 			if( stuck > 5 ) problems.push( 'and '+(stuck-5)+' more places one can walk to and never back from' );
 			if( problems.length ) {
