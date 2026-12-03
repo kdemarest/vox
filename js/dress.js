@@ -8,8 +8,9 @@ Module.add('dress',function() {
 	//     chosen here, as halls have no shapes yet): the dead, some a sleeper who wakes (a spawner);
 	//     in a dilapidated dungeon some niches broken open, and rubble along the walls;
 	//   - the halls' lights (rooms decide their own);
-	//   - monsters and traps by each beat's difficulty. These are markers only: nothing in the game
-	//     acts yet (js/entity.js is a stub). map.html and the overview show them.
+	//   - monsters by each beat's difficulty. map.html and the overview show them. (Traps are
+	//     js/traps.js's, placed by the carving: Ken, 3 Dec 2026, h7, dropped the themes' older trap
+	//     markers that were here.)
 	// A room's places are block columns in its own frame (bx, by; js/room.js); a hall's are units
 	// of its path (n) and a side (a direction). It writes no blocks: js/carve.js does.
 	//
@@ -18,22 +19,32 @@ Module.add('dress',function() {
 	let U = 3;
 	let ck = (x,y) => x+','+y;
 	let wk = (x,y,dir) => x+','+y+'|'+dir;
+	// Squeezes in rough natural halls (roughHall; Ken, 2 Dec 2026: "a true cave tends to require
+	// crawling"): % of natural halls with one; its length in blocks, from and to; % of them 1 wide
+	// as well as 1 high.
+	let Squeeze = { chance: 30, from: 2, to: 3, narrow: 33 };
 
 	// What each theme dresses with (RoomThemes names the theme, js/room.js). Counts and chances are
 	// by a room's difficulty (E, M, H, R) or its role (entry, spurEnd).
 	//   halls: the halls' forms (Ken, 30 Nov 2026: hall variety): an arch every so many units of a
 	//     straight run (0: none); % of straight runs raised a block (tall); % of straight units
 	//     widened a block to one side (wide); % of runs of 3 or more widened both sides behind a
-	//     row of columns (colonnade); % of halls with a pit crossed by a bridge.
+	//     row of columns (colonnade); % of halls with a pit crossed by a bridge; worked: whether the
+	//     theme's halls are made by people (true) or natural passages (false: a cave's), the one
+	//     place a hall's flag comes from (hallWorked); archShare (optional), % of halls with arches
+	//     at all; sets (optional), each arch a full timber set, beam and posts (a mine's).
 	//   water: the halls' water, as rules (Ken, 30 Nov 2026: "all hallways have a central water
 	//     channel, or half of hallways have water"), read top to bottom, the last that matches a
-	//     hall winning: { role, share, water }. role: a hall's role or a list of them (main, spur,
-	//     loopBack), share: % of those halls, each decided by the hall's own seed; water: 'channel',
+	//     hall winning: { role, share, water }. role: a hall's role or a list of them (main,
+	//     spur), share: % of those halls, each decided by the hall's own seed; water: 'channel',
 	//     a block deep down the middle, 'flooded', a block deep across the whole hall, or 'none'.
 	//     Either is on every level unit but the ends and pits; a hall no rule matches has none.
 	//   purposes: by room purpose (js/story.js, StoryPlans purposes): props, { prop: weight } along
 	//     its free walls, on % of them (walls); kinds, its monsters in place of the theme's; a runner
 	//     down its path (runner). Every purpose a theme's story names must be here.
+	// The way home's room, a foyer in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."; js/story.js,
+	// HomePurposes): a modest, tidy entrance hall, a bench or two and maybe a table, nothing to loot.
+	let Foyer = { props: { BENCH: 3, TABLE: 1 }, walls: 25 };
 	let DressThemes = {
 		crypt: {
 			niches:		{ hall: 45 },				// % of a hall's free walls (a unit's side) with a burial niche
@@ -42,10 +53,8 @@ Module.add('dress',function() {
 			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,0], spurEnd: [0,1] },	// least and most standing in a room
 			kinds:		[ 'ghoul', 'giant rat' ],	// no skeletons: they rise from bone piles (Ken, 1 Dec 2026; js/monsters.js, rise)
 			boss:		'barrow lord',				// on the climax's dais
-			traps:		{ E: 15, M: 30, H: 50, R: 0 },	// % chance the hall into a room of that difficulty holds a trap
-			trapKinds:	[ 'pressure plate and darts', 'swinging blade', 'falling floor' ],
 			rubble:		30,							// % of free walls with rubble, when dilapidated
-			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15 },
+			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15, worked: true },
 			water:		[],
 			purposes: {
 				vestibule:	{ props: { URN: 1 }, walls: 30 },
@@ -56,6 +65,7 @@ Module.add('dress',function() {
 				shrine:		{ props: { ALTAR: 1, URN: 2 }, walls: 30, runner: true, kinds: [ 'ghoul', 'wraith' ] },
 				treasury:	{ props: { URN: 2, CRATE: 1 }, walls: 50 },
 				tomb:		{ props: { URN: 2, BONEPILE: 1, CRATE: 0.1 }, walls: 40, runner: true },
+				foyer:		Foyer,
 			},
 		},
 		sewer: {
@@ -65,10 +75,8 @@ Module.add('dress',function() {
 			monsters:	{ entry: [0,0], E: [1,3], M: [2,3], H: [3,5], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'giant rat', 'sewer ooze', 'cultist' ],
 			boss:		'rat king',
-			traps:		{ E: 15, M: 30, H: 45, R: 0 },
-			trapKinds:	[ 'rotten boards', 'gas pocket', 'tripwire and net' ],
 			rubble:		25,
-			halls:		{ arches: 4, tall: 10, wide: 5, colonnade: 0, pit: 10 },
+			halls:		{ arches: 4, tall: 10, wide: 5, colonnade: 0, pit: 10, worked: true },
 			water:		[ { water: 'channel' } ],
 			purposes: {
 				outfall:			{ props: { BARREL: 1 }, walls: 20 },
@@ -78,6 +86,7 @@ Module.add('dress',function() {
 				'smugglers\' den':	{ props: { CRATE: 3, BARREL: 2, SACK: 2, TABLE: 1 }, walls: 80, kinds: [ 'smuggler', 'cutthroat' ] },
 				storeroom:			{ props: { CRATE: 2, BARREL: 2, SACK: 1 }, walls: 75 },
 				lair:				{ props: { NEST: 2, BONEPILE: 1 }, walls: 50 },
+				foyer:				Foyer,
 			},
 		},
 		cistern: {
@@ -87,10 +96,8 @@ Module.add('dress',function() {
 			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'drowned one', 'giant frog', 'water snake' ],
 			boss:		'the thing beneath',
-			traps:		{ E: 10, M: 25, H: 40, R: 0 },
-			trapKinds:	[ 'slick stones', 'sudden sluice', 'falling grate' ],
 			rubble:		25,
-			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5 },
+			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5, worked: true },
 			water:		[ { water: 'channel' }, { share: 50, water: 'flooded' } ],
 			purposes: {
 				gatehouse:		{ props: { BARREL: 1 }, walls: 20 },
@@ -100,6 +107,7 @@ Module.add('dress',function() {
 				shrine:			{ props: { ALTAR: 1, URN: 2 }, walls: 30, runner: true, kinds: [ 'drowned priest', 'drowned one' ] },
 				storeroom:		{ props: { CRATE: 2, BARREL: 2 }, walls: 70 },
 				'drowned hall':	{ props: { URN: 1 }, walls: 15 },
+				foyer:			Foyer,
 			},
 		},
 		cave: {
@@ -109,10 +117,8 @@ Module.add('dress',function() {
 			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'cave spider', 'goblin', 'cave bear' ],
 			boss:		'troll',
-			traps:		{ E: 15, M: 30, H: 45, R: 0 },
-			trapKinds:	[ 'loose rocks', 'pit under leaves', 'spider web' ],
 			rubble:		45,
-			halls:		{ arches: 3, tall: 35, wide: 40, colonnade: 0, pit: 25 },
+			halls:		{ arches: 3, archShare: 50, tall: 35, wide: 40, colonnade: 0, pit: 25, worked: false },	// timber arches in half the halls (Ken, 2 Dec 2026, o10: "fifty fifty")
 			water:		[],
 			purposes: {
 				mouth:				{ props: { MUSHROOM: 1, BONEPILE: 1 }, walls: 25 },
@@ -123,6 +129,31 @@ Module.add('dress',function() {
 				'ore vein':			{ props: { ORE: 3, CRATE: 1 }, walls: 60, kinds: [ 'kobold miner', 'goblin' ] },
 				chasm:				{ props: { STALAGMITE: 1 }, walls: 30, kinds: [ 'giant bat', 'cave spider' ] },
 				den:				{ props: { BONEPILE: 2, NEST: 1 }, walls: 50 },
+				foyer:				Foyer,
+			},
+		},
+		// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
+		// worked."): a timber set every second unit of every hall's straight runs (arches with sets),
+		// shafts under bridges (pits), ore, carts' loads in crates and barrels, winches.
+		mines: {
+			niches:		{ hall: 0 },
+			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
+			broken:		40,
+			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
+			kinds:		[ 'kobold miner', 'goblin', 'giant rat', 'cave spider' ],
+			boss:		'kobold foreman',
+			rubble:		40,
+			halls:		{ arches: 2, sets: true, tall: 10, wide: 15, colonnade: 0, pit: 20, worked: true },	// every hall timbered, no archShare
+			water:		[],
+			purposes: {
+				adit:				{ props: { CRATE: 1, BARREL: 1 }, walls: 25 },
+				gallery:			{ props: { ORE: 2, CRATE: 1, BARREL: 1 }, walls: 40 },
+				'tool store':		{ props: { RACK: 2, CRATE: 2, BARREL: 1, SACK: 1 }, walls: 75 },
+				'ore face':			{ props: { ORE: 3, CRATE: 1, SACK: 1 }, walls: 70, kinds: [ 'kobold miner', 'kobold miner', 'goblin' ] },
+				'winch room':		{ props: { WHEEL: 2, BARREL: 1, CRATE: 1 }, walls: 50 },
+				'miners\' bunks':	{ props: { BED: 4, TABLE: 1, BARREL: 1 }, walls: 70, kinds: [ 'goblin', 'kobold miner' ] },
+				'deep working':		{ props: { ORE: 2, BONEPILE: 1, CRATE: 1 }, walls: 50 },
+				foyer:				Foyer,
 			},
 		},
 	};
@@ -134,6 +165,7 @@ Module.add('dress',function() {
 		RACK:		{ tall: 2 },
 		BED:		{ tall: 1, row: true },
 		TABLE:		{ tall: 1 },
+		BENCH:		{ tall: 1, row: true },
 		BARREL:		{ tall: 1 },
 		CRATE:		{ tall: 1 },
 		SACK:		{ tall: 1 },
@@ -222,6 +254,9 @@ Module.add('dress',function() {
 			for( let c of plan.cells ) {
 				let at = inside.at[ck(c.x,c.y)];
 				if( at.stairUp !== undefined ) continue;
+				// Districts (a blu room's, js/roomDistricts.js): nothing stands on a cell with a stair
+				// between districts or a pit's rings on it (as features, js/room.js furnish).
+				if( plan.districts && plan.districts.flatCell(c.x,c.y) === null ) continue;
 				for( let d=0 ; d<4 ; ++d ) {
 					if( plan.at[ck(c.x+Compass[d].x, c.y+Compass[d].y)] || doorOn[wk(c.x,c.y,d)] ) continue;
 					let held = inside.walls[wk(c.x,c.y,d)+'@'+at.floor];
@@ -315,18 +350,19 @@ Module.add('dress',function() {
 
 		// A hall's lights (one every lighting.hallEvery units on alternate walls, never on a stair
 		// or at its ends; spurs a step dimmer; the way on starting a step stronger; one at the foot
-		// of each stair), its niches on the walls left, and a trap on the way into a hard room.
+		// of each stair), and its niches on the walls left.
 		dressHall(hall) {
 			let beat = hall.beat, role = beat.role, path = hall.path;
 			let rand = this.story.rng( 'dress', hall.id );
-			let dress = hall.dress = { lights: [], niches: [], traps: [], unlit: [], forms: this.formHall( hall, this.story.rng( 'hall forms', hall.id ) ) };
+			hall.worked = this.hallWorked( hall );	// before its forms, so they (and the carving) can follow it
+			let dress = hall.dress = { lights: [], niches: [], unlit: [], crawls: [], forms: this.formHall( hall, this.story.rng( 'hall forms', hall.id ) ) };
 			let forms = dress.forms;
 			let every = this.lighting.hallEvery[role];
 			if( !every ) throw new Error( 'Dressing: RoomThemes lighting.hallEvery has nothing for hall role '+role+' (js/room.js)' );
 			let base = role == 'spur' ? Math.max( 1, this.base-1 ) : this.base;
 			let want = {};	// path index → strength
 			for( let n=2 ; n<path.length-2 ; n+=every ) want[n] = base;
-			if( role == 'main' || role == 'loopBack' ) {
+			if( role == 'main' ) {
 				let n = path.findIndex( (p,i) => i >= 1 && !p.stair );
 				if( n > 0 && n < path.length-1 ) { delete want[n+1]; delete want[n-1]; want[n] = Math.min( 3, base+1 ); }
 			}
@@ -387,17 +423,171 @@ Module.add('dress',function() {
 					dress.niches.push( { n: n, side: d, broken: broken, sleeper: !broken && rand.chance100(sleepers) } );
 				}
 			}
-			// A trap on the way into a room, by its difficulty: on a level unit in the hall's middle half.
-			if( role == 'main' ) {
-				let chance = this.theme.traps[toRoom.difficulty];
-				if( chance === undefined ) throw new Error( 'DressThemes.'+this.layout.theme.name+'.traps has nothing for '+toRoom.difficulty );
-				if( rand.chance100(chance) ) {
-					let units = [];
-					for( let n=Math.floor(path.length/4) ; n<=Math.floor(path.length*3/4) ; ++n ) if( n > 0 && n < path.length-1 && !path[n].stair && !forms[n].pit ) units.push(n);
-					if( units.length ) dress.traps.push( { n: units[ rand.intRange(0,units.length) ], kind: this.theme.trapKinds[ rand.intRange(0,this.theme.trapKinds.length) ] } );
-					else dress.unlit.push( hall.id+': no level unit in its middle for a trap' );
+			// A natural hall is rough, last, round what's placed above, on its own rolls, so the
+			// rest of its dressing comes out as it did before halls were rough.
+			if( !hall.worked ) this.roughHall( hall, this.story.rng( 'hall rough', hall.id ) );
+			if( !hall.worked ) this.squeezeHall( hall, this.story.rng( 'hall squeeze', hall.id ) );
+		}
+
+		// A natural hall's rough walls and ceiling (Ken, 2 Dec 2026: "if rough cave hallways don't
+		// yet exist they should, with little one block swerves and plus or minus ceiling of block for
+		// short stretches. leave their floor flat for now"). Along each stretch of level units, block
+		// by block: its walls bulge out, pinch in, or jog a block to a side, for 2 to 4 blocks at a
+		// time between plain stretches; and its ceiling rises or drops a block, the same. A wall's
+		// pinch and the ceiling's drop may land on the same row (Ken, 2 Dec 2026, r7: "allow."). Never
+		// both walls in at once, and the ceiling never under 2, so it's at least 2 wide and 2 high;
+		// only a squeeze (squeezeHall) is less. Its floor stays flat. A wall swerves out only where a
+		// widening could (the units beside are no one's) and not on a side already widened; the
+		// ceiling rises only where a raised one could, and not on a unit already raised. Held
+		// straight, so what's there still fits: a light's middle row on its side, an arch's middle
+		// row, a niche's wall (and its neighbours' on that side swerve no further out), a pit's and a
+		// flooded unit's walls.
+		// Round turns and near stairs too (Ken, 2 Dec 2026, r5: "yes. when in doubt, widen."): the
+		// walls' tracks run on through a turn, whose outer walls (the side it turns from, and the
+		// wall ahead) follow the outer side's track, the wall ahead mirroring the side about the
+		// corner; a turn's walls only bulge, never pinch (when in doubt, widen), and where both bulge
+		// at the corner the corner's block opens too (js/carve.js, roughTop), and none bulges out on a
+		// turn with a niche. A unit beside a stair or a hall's end (a landing) keeps its row against
+		// it plain, for the stair's rising ceiling and the doorway; a turn beside one stays plain.
+		// forms[n].rough: { walls: [ { side, along, rows } ], ceilAlong, ceil: rows }, each rows
+		// three offsets, the rows from the unit's middle -1, 0, +1 along its along (a way): a wall's
+		// -1 in, +1 out; the ceiling's -1 down, +1 up (js/carve.js, roughTop). A straight unit's two
+		// walls are its sides, along its way; a turn's are its outer two.
+		roughHall(hall,rand) {
+			let path = hall.path, forms = hall.dress.forms, grid = this.layout.hallGrid( hall ), last = path.length-1;	// on the hall's own lattice (js/bluLayout.js, BluDungeon.hallGrid)
+			let dirAt = (n) => Compass.findIndex( c => c.x==path[n].x-path[n-1].x && c.y==path[n].y-path[n-1].y );
+			let edge = (n) => n == 0 || n == last || path[n].stair;	// a stair or an end, whose neighbours are landings
+			let turn = (n) => dirAt(n) != dirAt(n+1);
+			let roughs = (n) => n >= 1 && n <= last-1 && !path[n].stair && !( turn(n) && ( edge(n-1) || edge(n+1) ) );
+			let open = (x,y,z) => { let c = grid.get(x,y,z); return !!c && (c.kind == 'room' || c.kind == 'hall'); };
+			let clear = (x,y,z) => [-1,0,1].every( i => [-1,0,1].every( j => !open(x+i,y+j,z) ) );
+			let canWiden = (n,side,along) => {
+				let p = path[n], C = Compass[side], P = Compass[along];
+				return [-1,0,1].every( k => [-1,0,1].every( dz => !open( p.x+C.x+P.x*k, p.y+C.y+P.y*k, p.z+dz ) ) );
+			};
+			let niched = (n,side) => hall.dress.niches.some( x => x.n == n && x.side == side );
+			let lit = (n,side) => hall.dress.lights.some( l => l.n == n && l.side == side );
+			// A track of offsets along L blocks: plain stretches of 2 to 5 between turns of 2 to 4,
+			// each turn's offsets one of shapes.
+			let track = (L,shapes,none) => {
+				let out = [], plain = true;
+				while( out.length < L ) {
+					let len = plain ? rand.intRange(2,6) : rand.intRange(2,5);
+					let v = plain ? none : shapes[ rand.intRange(0,shapes.length) ];
+					for( let i=0 ; i<len && out.length < L ; ++i ) out.push( v );
+					plain = !plain;
 				}
+				return out;
+			};
+			let runs = [], run = [];
+			for( let n=0 ; n<path.length ; ++n ) {
+				if( roughs(n) ) { run.push(n); continue; }
+				if( run.length ) runs.push(run);
+				run = [];
 			}
+			if( run.length ) runs.push(run);
+			for( let r of runs ) {
+				let L = r.length*U;
+				// Bulge, pinch or jog, to either side: [ the right side's offset, the left's ], as one goes along.
+				let walls = track( L, [ [1,0], [0,1], [-1,0], [0,-1], [1,-1], [-1,1] ], [0,0] );
+				let ceil = track( L, [ 1, -1 ], 0 );
+				r.forEach( (n,m) => {
+					let f = forms[n], p = path[n], a = dirAt(n), b = dirAt(n+1), bends = a != b;
+					let raise = !f.tall && clear( p.x, p.y, p.z+1 ) && clear( p.x, p.y, p.z+2 );
+					// The row against a stair or an end stays plain (a landing).
+					let plain = (k) => (k == 0 && edge(n-1)) || (k == U-1 && edge(n+1));
+					// Its walls: a straight unit's sides (right, track 0; left, 1); a turn's outer two,
+					// on the outer side's track (the right on a left turn), the wall ahead mirrored.
+					let outer = b == (a+3)%4 ? 0 : 1;
+					let list = !bends ? [ { side: (a+1)%4, along: a, track: 0 }, { side: (a+3)%4, along: a, track: 1 } ]
+						: [ { side: (b+2)%4, along: a, track: outer }, { side: a, along: b, track: outer, mirror: true } ];
+					let rough = { walls: list.map( w => ({ side: w.side, along: w.along, rows: [] }) ), ceilAlong: a, ceil: [] };
+					let any = false;
+					for( let k=0 ; k<U ; ++k ) {
+						let c = plain(k) ? 0 : ceil[m*U+k];
+						if( (c > 0 && !raise) || (k == 1 && f.arch) ) c = 0;
+						rough.ceil.push( c );
+						any = any || c != 0;
+					}
+					list.forEach( (w,i) => {
+						for( let k=0 ; k<U ; ++k ) {
+							let o = plain(k) ? 0 : walls[ m*U + (w.mirror ? U-1-k : k) ][ w.track ];
+							if( bends && o < 0 ) o = 1;	// a turn only bulges: when in doubt, widen (r5)
+							if( f.pit || f.water == 'flooded' || niched(n,w.side) || (k == 1 && (f.arch || lit(n,w.side))) ) o = 0;
+							if( o > 0 && bends && hall.dress.niches.some( x => x.n == n ) ) o = 0;
+							if( o > 0 && !( !f.wide.includes(w.side) && canWiden(n,w.side,w.along) && !niched(n-1,w.side) && !niched(n+1,w.side) ) ) o = 0;
+							rough.walls[i].rows.push( o );
+							any = any || o != 0;
+						}
+					} );
+					if( any ) f.rough = rough;
+				} );
+			}
+		}
+
+		// A squeeze in a natural hall (Ken, 2 Dec 2026: "for a real cave feel, a 1 high or even 1x1
+		// should be allowed, but it needs a torch laying on the ground flush with the floor. a true
+		// cave tends to require crawling."): in Squeeze.chance% of them, a stretch of Squeeze.from to
+		// .to blocks 1 high (the body crawls at 0.8, js/body.js), Squeeze.narrow% of them 1 wide too,
+		// on a straight level stretch (no turn, no landing's row), on units with nothing on them (no
+		// light, niche, arch, pit, water, widening or raised ceiling). Its walls elsewhere are
+		// as roughHall left them. A torch lies on the floor (FLOOR_TORCH, js/bluHall.js) at
+		// its first block from the hall's start, the way the story walks it, as a sign of the crawl.
+		// hall.dress.crawls: [ { rows: [ [n,k] ], narrow, torch: { n, dx, dy } } ], each row a unit
+		// and its row (0..2) along its way; the torch's column from its unit's middle.
+		squeezeHall(hall,rand) {
+			if( !rand.chance100( Squeeze.chance ) ) return;
+			let path = hall.path, dress = hall.dress, forms = dress.forms, last = path.length-1;
+			let dirAt = (n) => Compass.findIndex( c => c.x==path[n].x-path[n-1].x && c.y==path[n].y-path[n-1].y );
+			let edge = (n) => n == 0 || n == last || path[n].stair;
+			let bare = (n) => {
+				let f = forms[n];
+				return n >= 1 && n <= last-1 && !path[n].stair && dirAt(n) == dirAt(n+1) && !f.pit && !f.water && !f.arch && !f.tall && !f.wide.length
+					&& !dress.lights.some( l => l.n == n ) && !dress.niches.some( x => x.n == n );
+			};
+			// Every row one might squeeze, in order along the path; a squeeze is rows in a line.
+			let rows = [];
+			for( let n=1 ; n<last ; ++n ) if( bare(n) ) for( let k=0 ; k<U ; ++k ) {
+				if( (k == 0 && edge(n-1)) || (k == U-1 && edge(n+1)) ) continue;
+				rows.push( [n,k] );
+			}
+			let len = rand.intRange( Squeeze.from, Squeeze.to+1 ), narrow = rand.chance100( Squeeze.narrow );
+			let next = ([n,k],[m,j]) => (m == n && j == k+1) || (m == n+1 && k == U-1 && j == 0 && dirAt(m) == dirAt(n));
+			// Where a squeeze of len rows can start: its rows in a line.
+			let startsOf = (len) => {
+				let out = [];
+				for( let i=0 ; i+len <= rows.length ; ++i ) {
+					let ok = true;
+					for( let j=i+1 ; j<i+len && ok ; ++j ) ok = next( rows[j-1], rows[j] );
+					if( ok ) out.push( i );
+				}
+				return out;
+			};
+			let starts = startsOf( len );
+			while( !starts.length && len > Squeeze.from ) starts = startsOf( --len );	// shorter where it must be
+			if( !starts.length ) { dress.unlit.push( hall.id+': no straight bare stretch of '+len+' blocks for a squeeze' ); return; }
+			let at = starts[ rand.intRange( 0, starts.length ) ], squeeze = rows.slice( at, at+len );
+			for( let [n,k] of squeeze ) {
+				let f = forms[n], a = dirAt(n);
+				if( !f.rough ) f.rough = { walls: [ (a+1)%4, (a+3)%4 ].map( s => ({ side: s, along: a, rows: [0,0,0] }) ), ceilAlong: a, ceil: [0,0,0] };
+				f.rough.ceil[k] = 1-U;	// 1 high
+				if( narrow ) for( let w of f.rough.walls ) w.rows[k] = -1;
+			}
+			let [n,k] = squeeze[0], P = Compass[dirAt(n)];
+			dress.crawls.push( { rows: squeeze, narrow: narrow, torch: { n: n, dx: P.x*(k-1), dy: P.y*(k-1) } } );
+		}
+
+		// Whether a hall is worked, made by people (Ken, 2 Dec 2026: "only worked rooms, which get a
+		// flag saying it is made by people. hallways need this too"), or a natural passage: the one
+		// place that says it, read as hall.worked (decor, and rough natural halls: roughHall). Its theme's
+		// hall forms say it (DressThemes halls.worked: a cave's are natural, the rest worked), and
+		// its form must agree: a colonnade is built, so a natural theme can't have one. A room's
+		// flag is its program.worked (js/room.js, planRoom).
+		hallWorked(hall) {
+			let h = this.theme.halls, where = 'DressThemes.'+this.layout.theme.name+'.halls';
+			if( typeof h.worked != 'boolean' ) throw new Error( where+'.worked is '+h.worked+', not true or false (js/dress.js): whether its halls are made by people' );
+			if( !h.worked && h.colonnade ) throw new Error( where+' is natural (worked: false) but has colonnades ('+h.colonnade+'%), which are built: one of them is wrong' );
+			return h.worked;
 		}
 
 		// A hall's forms (DressThemes halls; Ken, 30 Nov 2026: hall variety), one per unit of its
@@ -406,7 +596,7 @@ Module.add('dress',function() {
 		// one's space: a widening or a raised ceiling eats a block of the unit of rock beside it,
 		// leaving two; a pit digs two blocks into the unit below.
 		formHall(hall,rand) {
-			let path = hall.path, h = this.theme.halls, grid = this.layout.grid;
+			let path = hall.path, h = this.theme.halls, grid = this.layout.hallGrid( hall );	// on the hall's own lattice (js/bluLayout.js, BluDungeon.hallGrid)
 			for( let k of ['arches','tall','wide','colonnade','pit'] ) if( h[k] === undefined ) throw new Error( 'DressThemes.'+this.layout.theme.name+'.halls has no '+k+' (js/dress.js)' );
 			let forms = path.map( () => ({ wide: [] }) );
 			let dirAt = (n) => Compass.findIndex( c => c.x==path[n].x-path[n-1].x && c.y==path[n].y-path[n-1].y );
@@ -437,7 +627,23 @@ Module.add('dress',function() {
 				// Raised: the unit above and the one over it no one's, so no pit or pool dug down
 				// from a space two up meets the raised ceiling.
 				if( rand.chance100(h.tall) ) for( let n of r ) if( clear( path[n].x, path[n].y, path[n].z+1 ) && clear( path[n].x, path[n].y, path[n].z+2 ) ) forms[n].tall = true;
-				if( h.arches ) r.forEach( (n,i) => { if( i % h.arches == (h.arches >> 1) && !forms[n].colonnade ) forms[n].arch = true; } );
+				// archShare: the % of halls with arches at all (optional: none says every hall), by the
+				// hall's own id, so no roll of the dungeon's shifts.
+				let arched = h.archShare === undefined || [...hall.id].reduce( (a,ch) => ( a*31 + ch.charCodeAt(0) ) % 1000003, 7 ) % 100 < h.archShare;
+				if( h.arches && arched && !h.sets ) r.forEach( (n,i) => { if( i % h.arches == (h.arches >> 1) && !forms[n].colonnade ) forms[n].arch = true; } );
+			}
+			// sets (optional: none or false, an arch is two blocks hung at the ceiling's sides, on straight
+			// runs only, above): a mine's timber sets (Ken, 2 Dec 2026: "have timber regularly"), every
+			// 'arches' units along the whole hall, counted from its start, on each unit there that it
+			// passes straight through, level, away from its ends: a cap beam across under the ceiling
+			// on posts in the walls (js/carve.js, carveHallForm and timberPosts). Short runs between
+			// turns and stairs get theirs too, which arches on runs would miss.
+			if( h.sets && h.arches ) {
+				for( let n=1 ; n<path.length-1 ; ++n ) {
+					if( n % h.arches != 1 % h.arches || path[n].stair || dirAt(n) != dirAt(n+1) || forms[n].colonnade ) continue;
+					forms[n].arch = true;
+					forms[n].set = true;
+				}
 			}
 			// A pit: one or two units of a straight run, crossed by a bridge.
 			if( rand.chance100(h.pit) ) {
@@ -466,7 +672,7 @@ Module.add('dress',function() {
 			rules.forEach( (r,i) => {
 				for( let k in r ) if( !['role','share','water'].includes(k) ) throw new Error( where+'['+i+'] has '+k+', not role, share or water' );
 				if( !['channel','flooded','none'].includes(r.water) ) throw new Error( where+'['+i+'].water is '+r.water+', not channel, flooded or none' );
-				for( let role of [].concat( r.role || [] ) ) if( !['main','spur','loopBack'].includes(role) ) throw new Error( where+'['+i+'] names role '+role+', not main, spur or loopBack' );
+				for( let role of [].concat( r.role || [] ) ) if( !['main','spur'].includes(role) ) throw new Error( where+'['+i+'] names role '+role+', not main or spur' );
 				if( r.role !== undefined && ![].concat(r.role).includes(hall.beat.role) ) return;
 				if( r.share !== undefined && !rand.chance100(r.share) ) return;
 				water = r.water;
@@ -506,14 +712,31 @@ Module.add('dress',function() {
 			for( let id in this.layout.halls ) {
 				let hall = this.layout.halls[id], dress = hall.dress;
 				if( !dress ) { problems.push( id+': not dressed' ); continue; }
-				for( let t of dress.traps ) if( hall.path[t.n].stair ) problems.push( id+': a trap on a stair' );
 				dress.forms.forEach( (f,n) => {
 					let p = hall.path[n];
 					if( (f.wide.length || f.pit || f.tall || f.arch || f.water) && (p.stair || n == 0 || n == hall.path.length-1) ) problems.push( id+': unit '+n+' changes shape, but it is a stair or an end' );
 					if( f.pit && f.water ) problems.push( id+': unit '+n+' is both a pit and water' );
 					if( f.pit && f.wide.length ) problems.push( id+': unit '+n+' is both widened and a pit' );
 					if( f.colonnade && f.wide.length != 2 ) problems.push( id+': unit '+n+' has a colonnade, but is not widened both sides' );
+					if( !f.rough ) return;
+					if( hall.worked ) problems.push( id+': unit '+n+' is rough, but the hall is worked' );
+					if( p.stair || n == 0 || n == hall.path.length-1 ) problems.push( id+': unit '+n+' is rough, but it is a stair or an end' );
+					// A straight unit's walls are its two sides; a turn's, its outer two, which only bulge.
+					let w = f.rough.walls, sides = w.length == 2 && w[0].side == (w[1].side+2)%4;
+					for( let k=0 ; k<U ; ++k ) {
+						if( !sides && w.some( x => x.rows[k] < 0 ) ) problems.push( id+': unit '+n+' turns, but a wall pinches in at its row '+k+': a turn only bulges (roughHall)' );
+						let wide = sides ? U + f.wide.length + w[0].rows[k] + w[1].rows[k] : U;
+						let high = U + (f.tall ? 1 : 0) + f.rough.ceil[k];
+						if( wide < 1 || high < 1 ) problems.push( id+': unit '+n+' is rough down to '+wide+' wide and '+high+' high in its row '+k+': shut' );
+						else if( (wide < 2 || high < 2) && !dress.crawls.some( c => c.rows.some( ([m,j]) => m == n && j == k ) ) ) problems.push( id+': unit '+n+' is rough down to '+wide+' wide and '+high+' high in its row '+k+', under 2 by 2, but is in no squeeze (squeezeHall)' );
+					}
 				} );
+				// Each squeeze is 1 high on rough units, its torch at one of its rows.
+				for( let c of dress.crawls ) {
+					for( let [m,j] of c.rows ) if( !dress.forms[m].rough || dress.forms[m].rough.ceil[j] != 1-U ) problems.push( id+': a squeeze\'s row '+j+' of unit '+m+' is not 1 high' );
+					let t = c.torch, f = dress.forms[t.n], P = f.rough ? Compass[f.rough.ceilAlong] : null;
+					if( !P || !c.rows.some( ([m,j]) => m == t.n && j == t.dx*P.x + t.dy*P.y + 1 ) ) problems.push( id+': a squeeze\'s torch (unit '+t.n+', '+t.dx+','+t.dy+') is not in the squeeze' );
+				}
 				for( let n of dress.niches ) if( hall.path[n.n].stair ) problems.push( id+': a niche on a stair' );
 			}
 			if( problems.length ) throw new Error( 'Dressing seed '+this.story.seed+' is broken:\n  '+problems.join('\n  ') );
@@ -522,7 +745,7 @@ Module.add('dress',function() {
 		}
 
 		text() {
-			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, monsters: 0, traps: 0, short: 0, props: 0, arch: 0, tall: 0, wide: 0, colonnade: 0, pit: 0 };
+			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, monsters: 0, short: 0, props: 0, arch: 0, tall: 0, wide: 0, colonnade: 0, pit: 0, rough: 0, crawls: 0, narrow: 0 };
 			for( let id in this.layout.rooms ) {
 				let d = this.layout.rooms[id].dress;
 				for( let l of d.loot ) l.kind == 'chest' ? n.chests++ : n.keys++;
@@ -535,14 +758,15 @@ Module.add('dress',function() {
 			for( let id in this.layout.halls ) {
 				let d = this.layout.halls[id].dress;
 				for( let x of d.niches ) { n.niches++; if( x.sleeper ) n.sleepers++; if( x.broken ) n.broken++; }
-				n.traps += d.traps.length;
 				for( let f of d.forms ) for( let k of ['arch','tall','colonnade','pit'] ) if( f[k] ) n[k]++;
 				for( let f of d.forms ) if( f.wide.length && !f.colonnade ) n.wide++;
+				for( let f of d.forms ) if( f.rough ) n.rough++;
+				for( let c of d.crawls ) { n.crawls++; if( c.narrow ) n.narrow++; }
 			}
 			let many = (k,one,more) => k+' '+(k==1 ? one : more);
 			return 'dressing'+(this.ruined ? ' (dilapidated)' : '')+': '+many(n.chests,'chest','chests')+', '+many(n.keys,'key','keys')+' on plinths, '+n.niches+' burial niches ('+n.sleepers+' with sleepers who wake'+(n.broken ? ', '+n.broken+' broken open' : '')+')'
-				+ (n.rubble ? ', '+n.rubble+' heaps of rubble' : '')+', '+n.props+' props, '+n.monsters+' monsters'+(n.short ? ' ('+n.short+' short: no floor left)' : '')+', '+n.traps+' traps'
-				+ '; halls: '+n.arch+' arches, '+n.tall+' units raised, '+n.wide+' widened, '+n.colonnade+' in colonnades, '+n.pit+' over pits, in '+this.ms+' ms';
+				+ (n.rubble ? ', '+n.rubble+' heaps of rubble' : '')+', '+n.props+' props, '+n.monsters+' monsters'+(n.short ? ' ('+n.short+' short: no floor left)' : '')
+				+ '; halls: '+n.arch+' arches, '+n.tall+' units raised, '+n.wide+' widened, '+n.colonnade+' in colonnades, '+n.pit+' over pits'+(n.rough ? ', '+n.rough+' rough' : '')+(n.crawls ? ', '+many(n.crawls,'squeeze','squeezes')+' to crawl ('+n.narrow+' 1×1)' : '')+', in '+this.ms+' ms';
 		}
 	}
 

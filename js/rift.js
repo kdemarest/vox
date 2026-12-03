@@ -2,62 +2,25 @@ Module.add('rift',function() {
 
 	// The chasm (Ken, 30 Nov 2026), a meta feature: called the rift in the code, since rooms' small
 	// chasms (js/carve.js, carveFeatures) took the name first. A crack through the whole dungeon,
-	// splitting it in two:
-	//   - from a head's height over the highest floor to RiftAbove blocks over the dungeon's highest
-	//     block, and from RiftBelow under its lowest up to a little under the average floor, by
-	//     chasm (extent);
-	//   - RiftTop blocks wide at its top, widening to RiftWide by half way down, and that wide from
-	//     there to its floor ("it narrows at the top, but not at the bottom");
-	//   - from room to room (Ken, 1 Dec 2026: "the chasm algorithm makes a bee line to the first,
-	//     then a line to that room's matching other side point, then continues. artificial, but it
-	//     will work"): each room offers crossings, straight across it from one side to the other,
-	//     north to south or east to west, near each end of its sides and at their middle; the chasm
-	//     crosses a room on the main path past the entry, then runs in bee lines to the nearest room
-	//     ahead and across it, each way, till no room lies ahead, then on to the dungeon's edge;
-	//   - ahead: each bee line turns at most RiftTurn from the way the last crossing ran, and
-	//     everything moves on along the first crossing's way, never back, so it reads as one crack
-	//     across the dungeon, if a crooked one;
-	//   - nothing strikes a crossing (Ken, 1 Dec 2026): what it cuts is mended after (below);
-	//   - wandering a little either side of its line (RiftWiggle).
+	// splitting it in two, made by Method B (Pull, below): a line across it, the blocks on its far side
+	// pulled apart. Rift holds what any chasm needs: its height (extent), from a head's height over the
+	// highest floor to RiftAbove over the dungeon's highest block, and from RiftBelow under its lowest
+	// up to a little under the average floor; and its finish, the seal round what it opened and the
+	// climbing stone beside it, so one who falls in climbs out (Ken: "d6 yes").
+	// Method A, a course from room to room across each room it met with bridges and mending, was set
+	// aside on 2 Dec 2026 and deleted in u3 (Ken, 3 Dec 2026, u6: "as is", delete it); ?chasm=A is a
+	// loud error naming Method B (js/carve.js).
 	// It is cut last, into the finished blocks, so rooms and their furnishing never need to know of
-	// it (Ken, 30 Nov 2026: "not making every furnishing chasm and river aware"). One course, cut as
-	// it falls (Ken: "lets do only one line attempt and let the problems surface as i look at it"):
-	//   - halls cross it on wooden bridges a block wide at their floor's height (Ken, 1 Dec 2026:
-	//     "the floor collapsed, and they rebuilt clinging to the nearest wall, only crossing the
-	//     chasm when necessary"): each level stretch of a hall gets one path, from its end by a door
-	//     or a stair to its other end, over the floor the cut left where it can, and where it must
-	//     cross the cut, a bridge against a wall, turning as little as it can, and on the side away
-	//     from the chasm's line when both would do (d2); in a room, a path one block wide runs from each door to each other, straight
-	//     on till it must turn, and wherever the chasm opened it, it is a bridge (Ken, 1 Dec 2026:
-	//     "now doors always connect and the existence of a door does not halt a chasm"); a stair
-	//     it cuts goes otherwise, and one climbs its cut edge (Ken: "if the chasm cuts, the wall
-	//     there is climbable");
-	//   - a Notable (what gives treasure: a chest, a key's plinth, a barrel, a crate; BlockData's notable)
-	//     it cuts round is mended after the walk (mend; Ken, 1 Dec 2026, d3): it stays if a tap
-	//     reaches it from where one walks to and back from; else it moves to such floor in its
-	//     room; else a bridge one block wide runs to it from such floor, straight on till it must
-	//     turn; a dais is no matter, only a Notable on it;
-	//   - lights left with nothing to hang on or stand on go;
-	//   - every block its cut leaves beside it is climbing stone, with glowing moss here and there,
-	//     as rooms' chasms' are, so one who falls in climbs out (Ken: "d6 yes").
-	// The walk check (Carving.check) follows; if it fails, the build throws, saying where, or the
-	// game shows it and plays on (Carving.build, lookAnyway).
-	//
-	//   new Rift( carving ).cut()	once the carving is dressed, before the spawn and the walk check
+	// it (Ken, 30 Nov 2026: "not making every furnishing chasm and river aware"). The walk check
+	// (Carving.check) follows; if it fails, the build throws, saying where, or the game shows it and
+	// plays on (Carving.build, lookAnyway).
 
 	let { U, Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
-	let { sin, cos, atan2, abs, sqrt, hypot, floor, ceil, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
+	let { abs, hypot, floor, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
 
 	let RiftLeast = 6;					// blocks from its floor to its top, at least
 	let RiftHead = 4;					// blocks over the highest floor its top is, at least: a body (2), and room to climb over a rim
 	let RiftAbove = 5, RiftBelow = 5;	// blocks it reaches over the highest block and under the lowest
-	let RiftTop = 1, RiftWide = 4;		// blocks wide at its top; from half way down to its floor
-	let RiftWiggle = 1.5;				// blocks it wanders either side of its line
-	let RiftWave = [ 24, 40 ];			// blocks along it a wander takes, from..to
-	let Behind = 8;						// blocks behind the river's spring a room it runs through must be, for the river to miss it
-	let Across = [ 60, 90 ];			// degrees off the river's way it runs, when the river leads (js/river.js; Ken, 1 Dec 2026)
-	let RiftTurn = 75;					// degrees a bee line to the next room may turn from the last crossing's way
-	let RiftInset = 3;					// blocks from a room's side to its crossings near the ends
 	let RiftGlow = 8;					// % of its side blocks with glowing moss (Ken: half rooms' chasms' 16)
 	// What its cut leaves beside it that turns to climbing stone.
 	let Climbable = [ Mat.FLOOR, Mat.WALL, Mat.CEILING, Mat.STEP, Mat.DAIS, Mat.RUNNER, Mat.BALCONY ];
@@ -68,10 +31,10 @@ Module.add('rift',function() {
 	let RiftMargin = 2*U;
 	let Opened = 32767;	// BlockGrid.cut for the blocks it opens: the overview never cuts round them
 
-	let Notable = [ Mat.CHEST, Mat.PLINTH, Mat.BARREL, Mat.CRATE ];
+	// Every container is a Notable (Ken, 2 Dec 2026: "all containers are notables"; js/play.js, Containers),
+	// and a key's plinth.
+	let Notable = [ Mat.CHEST, Mat.PLINTH, Mat.BARREL, Mat.CRATE, Mat.SACK, Mat.URN ];
 	// as BlockData's notable (js/dataBlocks.js); Carving.toWorld checks they agree
-	let Hanging = [ Mat.SCONCE, Mat.TORCH, Mat.SPENT ];	// lights on a wall
-	let Standing = [ Mat.CANDLE, Mat.BRAZIER, Mat.COLD ];	// lights on the floor
 
 	class Rift {
 		constructor(carving) {
@@ -97,8 +60,11 @@ Module.add('rift',function() {
 			// to RiftAbove over the highest block; its floor from RiftBelow under the lowest block
 			// up to a couple of blocks under the rooms' average floor.
 			let c = this.c, feet = [];
-			for( let id in c.layout.rooms ) feet.push( c.layout.rooms[id].z0*U );
-			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].path ) feet.push( p.z*U );
+			for( let id in c.layout.rooms ) feet.push( c.roomFeet( c.layout.rooms[id] ) );
+			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].path ) {
+				if( !Number.isInteger( p.feet ) ) throw new Error( 'Rift: '+id+'\'s unit ('+bk(p.bx,p.by,p.z)+') has no feet: its hall isn\'t built (Carving.build)' );
+				feet.push( p.feet );
+			}
 			let highest = max( ...feet ), average = feet.reduce( (a,b) => a+b, 0 ) / feet.length;
 			let rand = c.story.rng( 'rift depth' );
 			// Never lower than RiftHead over the highest floor: room to climb over a rim out of it
@@ -107,417 +73,12 @@ Module.add('rift',function() {
 			let bottomLo = lo - RiftBelow, bottomHi = max( bottomLo, floor( average ) - 2 );
 			this.top = rand.intRange( topLo, topHi+1 );
 			this.bottom = min( rand.intRange( bottomLo, bottomHi+1 ), this.top - RiftLeast );
-			if( this.bottom-1 < g.z0 || this.top+1 > g.z0+g.sz-1 ) {
-				throw new Error( 'Rift: '+this.bottom+'..'+this.top+' and its seal don\'t fit the grid\'s '+g.z0+'..'+(g.z0+g.sz-1)+'; raise RiftMargin (js/rift.js)' );
-			}
 			this.mid = (this.bottom + this.top) / 2;
-		}
-
-		// Its width at height z, in blocks.
-		width(z) {
-			if( z <= this.mid ) return RiftWide;
-			return RiftTop + (RiftWide-RiftTop) * (this.top - z) / (this.top - this.mid);
-		}
-
-		// What the cut needs to know, by grid index: the floor blocks one walks on (bridged where cut;
-		// 2 on the main path), each room's floor (its number in rooms, plus one), and the Notables.
-		survey() {
-			let c = this.c, g = this.g;
-			this.walk = new Uint8Array( g.mat.length );
-			this.floor = new Int16Array( g.mat.length );
-			this.rooms = Object.keys( c.layout.rooms ).sort();
-			let main = {};
-			for( let beat of c.story.main ) main[beat.id] = true;
-			this.main = main;
-			this.at = {};	// grid x,y → { room id, and the room's block column }
-			this.rooms.forEach( (id,n) => {
-				let room = c.layout.rooms[id], columns = c.columns[id];
-				for( let k in columns ) {
-					let col = columns[k];
-					this.floor[ g.index( col.x, col.y, col.feet-1 ) ] = n+1;
-					this.at[ ck(col.x,col.y) ] = Object.assign( { room: id, local: k }, col );
-				}
-				for( let [x,y] of this.doorPaths( room, columns ) ) {
-					let col = this.at[ ck(x,y) ];
-					this.walk[ g.index( x, y, col.feet-1 ) ] = main[id] ? 2 : 1;
-				}
-			} );
-			// Each Notable, with what to change when it moves: a loot's or a prop's local block.
-			this.notables = [];
-			for( let id of this.rooms ) {
-				let room = c.layout.rooms[id], columns = c.columns[id];
-				let add = (item,mat) => {
-					let col = columns[ck(item.bx,item.by)];
-					if( !col ) throw new Error( 'Rift: '+id+'\'s '+MatName[mat]+' at local ('+ck(item.bx,item.by)+') has no block column' );
-					if( g.get( col.x, col.y, col.feet ) != mat ) throw new Error( 'Rift: '+id+'\'s '+MatName[mat]+' isn\'t at ('+bk(col.x,col.y,col.feet)+'), where its column says' );
-					this.notables.push( { room: room, item: item, mat: mat, at: [ col.x, col.y, col.feet ] } );
-				};
-				for( let l of room.dress.loot ) add( l, l.kind == 'chest' ? Mat.CHEST : Mat.PLINTH );
-				for( let p of room.dress.props ) if( Notable.includes( Mat[p.name] ) ) add( p, Mat[p.name] );
-			}
-		}
-
-		// The block columns (grid x,y) of a path one block wide from each of a room's doors to each
-		// other: from the room's block just inside the door, straight on till it must turn.
-		doorPaths(room,columns) {
-			let ins = room.doors.map( d => {
-				let out = Compass[d.dir];
-				let x = d.x*U + 1 + out.x, y = d.y*U + 1 + out.y;	// the room's edge, in the door's middle
-				let col = this.at[ck(x,y)];
-				if( !col || col.room != room.id ) throw new Error( 'Rift: '+room.id+'\'s door to '+d.hall+' at ('+x+','+y+') has no block column of the room inside it' );
-				return { x: x, y: y, way: { x: -out.x, y: -out.y } };
-			} );
-			let out = [];
-			for( let i=0 ; i<ins.length ; ++i ) for( let j=i+1 ; j<ins.length ; ++j ) {
-				let path = this.straightPath( [ins[i].x,ins[i].y], ins[i].way, (x,y) => x == ins[j].x && y == ins[j].y, (x,y) => { let a = this.at[ck(x,y)]; return a && a.room == room.id; } );
-				if( !path ) throw new Error( 'Rift: no path through '+room.id+' from its door at ('+ins[i].x+','+ins[i].y+') to the one at ('+ins[j].x+','+ins[j].y+')' );
-				out.push( ...path );
-			}
-			return out;
-		}
-
-		// A path of block columns from p, first along way (a compass step, or null), to a column
-		// where done(x,y), through columns where may(x,y): straight on till it must turn, at each
-		// turn the way that nears the goal (Ken, 1 Dec 2026: "continues in its direction until it
-		// MUST turn"); found by search, each turn costing as much as a long way straight, so the
-		// fewest turns win, then the shortest. Null if there's none within the columns.
-		straightPath(p,way,done,may) {
-			let TurnCost = 1000;
-			let start = way ? Compass.findIndex( c => c.x == way.x && c.y == way.y ) : -1;
-			return this.cheapestPath( [ [ p[0], p[1], start ] ], done, may, (x,y,turned) => 1 + ( turned ? TurnCost : 0 ) );
-		}
-
-		// The cheapest path (Dijkstra, over block columns and the way one came in) from any of starts
-		// ([x, y, way: a Compass index, or -1 for none]) to a column done(x,y), through columns
-		// may(x,y), each step costing cost(x, y, turned). [[x,y]...] from its start, or null.
-		cheapestPath(starts,done,may,cost) {
-			let key = (x,y,d) => x+','+y+','+d;
-			let open = starts.map( ([x,y,d]) => ({ x: x, y: y, d: d, cost: 0, prev: null }) );
-			let seen = {};
-			while( open.length ) {
-				// The cheapest next (paths are short: a room's width or two, a hall's stretch).
-				let bi = 0;
-				for( let k=1 ; k<open.length ; ++k ) if( open[k].cost < open[bi].cost ) bi = k;
-				let n = open.splice( bi, 1 )[0];
-				if( seen[key(n.x,n.y,n.d)] ) continue;
-				seen[key(n.x,n.y,n.d)] = true;
-				if( done(n.x,n.y) ) {
-					let path = [];
-					for( let m = n ; m ; m = m.prev ) path.push( [m.x,m.y] );
-					return path.reverse();
-				}
-				Compass.forEach( (c,d) => {
-					let x = n.x+c.x, y = n.y+c.y;
-					if( !may(x,y) || seen[key(x,y,d)] ) return;
-					open.push( { x: x, y: y, d: d, cost: n.cost + cost( x, y, n.d >= 0 && n.d != d ), prev: n } );
-				} );
-			}
-			return null;
-		}
-
-		// Each hall's bridges (Ken, 1 Dec 2026): per level stretch of it (its units between stairs),
-		// one path from its first unit's way in to its last unit's way out (a door's middle block,
-		// or a stair's whole edge), free over the floor the cut left, and where it must cross the
-		// cut a bridge, dearer away from a wall, dearer for each turn, and dearer near the chasm's
-		// line. The blocks of it the cut opened become bridge. A stair isn't bridged: one climbs
-		// its cut edge.
-		hallBridges(course) {
-			let c = this.c, g = this.g, r = course.result;
-			// Each column of a stretch is floor the cut left (Floor), cut (Cut), or neither: a
-			// channel's water one wades (Wade), dearer than any bridge.
-			let Floor = 0, Cut = 1, Wade = 2;
-			let FloorCost = 0.01, BridgeCost = 1, OffWall = 4, TurnCost = 3, NearLine = 0.5, WadeCost = 20;
-			let half = RiftWide/2;
-			for( let id of Object.keys( c.layout.halls ).sort() ) {
-				let path = c.layout.halls[id].path, ends = c.layout.ends[id];
-				// Where a room's door meets the hall's unit p: the middle block of p's side toward it.
-				let doorEdge = (p,roomId) => {
-					let d = c.layout.rooms[roomId].doors.find( d => d.hall == id && d.x+Compass[d.dir].x == p.x && d.y+Compass[d.dir].y == p.y );
-					if( !d ) throw new Error( 'Rift: '+id+'\'s unit ('+bk(p.x,p.y,p.z)+') is beside no door of '+roomId );
-					let out = Compass[d.dir];
-					return [ [ p.x*U+1-out.x, p.y*U+1-out.y ] ];
-				};
-				// The blocks of p's side toward the unit q (a stair).
-				let sideEdge = (p,q) => {
-					let dx = q.x-p.x, dy = q.y-p.y, out = [];
-					for( let k=0 ; k<U ; ++k ) out.push( dx ? [ p.x*U + (dx > 0 ? U-1 : 0), p.y*U+k ] : [ p.x*U+k, p.y*U + (dy > 0 ? U-1 : 0) ] );
-					return out;
-				};
-				for( let a=0 ; a<path.length ; ++a ) {
-					if( path[a].stair ) continue;
-					let b = a;
-					while( b+1 < path.length && !path[b+1].stair ) ++b;
-					let run = path.slice( a, b+1 ), z = run[0].z*U-1;
-					if( run.some( p => p.z != run[0].z ) ) throw new Error( 'Rift: '+id+'\'s units '+a+'..'+b+' change level with no stair' );
-					let cells = {}, anyCut = false;
-					for( let p of run ) for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-						let x = p.x*U+i, y = p.y*U+j, k = g.index(x,y,z);
-						let kind = g.mat[k] == Mat.OPEN && g.cut[k] == Opened ? Cut : isOpen( g.mat[k] ) ? Wade : Floor;
-						cells[ ck(x,y) ] = kind;
-						anyCut = anyCut || kind == Cut;
-					}
-					let from = a == 0 ? doorEdge( run[0], ends.from ) : sideEdge( run[0], path[a-1] );
-					let to = b == path.length-1 ? doorEdge( run[run.length-1], ends.to ) : sideEdge( run[run.length-1], path[b+1] );
-					a = b;
-					if( !anyCut ) continue;
-					let goal = {};
-					for( let [x,y] of to ) goal[ ck(x,y) ] = true;
-					let wall = (x,y) => Compass.some( d => cells[ ck(x+d.x,y+d.y) ] === undefined && !isOpen( g.get( x+d.x, y+d.y, z+1 ) ) );
-					let line = this.cheapestPath( from.map( ([x,y]) => [ x, y, -1 ] ), (x,y) => goal[ck(x,y)], (x,y) => cells[ck(x,y)] !== undefined, (x,y,turned) => {
-						let kind = cells[ck(x,y)];
-						if( kind == Floor ) return FloorCost;
-						if( kind == Wade ) return WadeCost + ( turned ? TurnCost : 0 );
-						let off = course.off[ (x-g.x0)*g.sy + (y-g.y0) ];
-						return BridgeCost + ( wall(x,y) ? 0 : OffWall ) + ( turned ? TurnCost : 0 ) + NearLine*( half - min( off, half ) );
-					} );
-					if( !line ) throw new Error( 'Rift: no way across '+id+'\'s units '+(b-run.length+1)+'..'+b );
-					for( let [x,y] of line ) {
-						if( cells[ck(x,y)] != Cut ) continue;
-						let i = g.index(x,y,z);
-						g.mat[i] = Mat.BRIDGE;
-						r.bridges += 1;
-						if( this.main[id] ) r.mainBridges += 1;
-					}
-				}
-			}
-		}
-
-		// Each room's crossings (blocks, x and y): { room, ns (true: north–south), a, b, name }, a and
-		// b the middle of its two ends at the room's sides.
-		crossings() {
-			let c = this.c, out = [];
-			for( let id of this.rooms ) {
-				let columns = Object.values( c.columns[id] );
-				for( let ns of [ true, false ] ) {
-					// ns: across x, from the least y to the most; else across y, from the least x.
-					let u = (col) => ns ? col.x : col.y, v = (col) => ns ? col.y : col.x;
-					let lo = Infinity, hi = -Infinity;
-					for( let col of columns ) { lo = min( lo, u(col) ); hi = max( hi, u(col) ); }
-					let at = [ lo+RiftInset, floor( (lo+hi)/2 ), hi-RiftInset ].filter( (w,k,all) => w >= lo && w <= hi && all.indexOf(w) == k );
-					for( let w of at ) {
-						let line = columns.filter( col => u(col) == w );
-						if( !line.length ) continue;
-						let v0 = min( ...line.map(v) ), v1 = max( ...line.map(v) ) + 1, mid = w + 0.5;
-						out.push( { room: id, ns: ns, a: ns ? [ mid, v0 ] : [ v0, mid ], b: ns ? [ mid, v1 ] : [ v1, mid ], name: (ns ? 'north–south' : 'east–west')+' at '+w } );
-					}
-				}
-			}
-			return out;
-		}
-
-		// The course: crossings and the bee lines between them, as a line of points, and each
-		// column's distance across from it, wandering, in blocks: off[column].
-		course(rand,across) {
-			let c = this.c, g = this.g;
-			let all = this.crossings();
-			let mains = c.story.main.filter( b => b.kind == 'room' && b !== c.story.entry ).map( b => b.id );
-			let first = all.filter( k => mains.includes( k.room ) );
-			if( !first.length ) throw new Error( 'Rift: no room on the main path past the entry ('+mains.join(', ')+') offers a crossing' );
-			// Missing the river (across.behind, js/river.js): through a room behind its spring, if any is.
-			let pool = first;
-			if( across && across.behind ) {
-				let behind = all.filter( k => ( (k.a[0]+k.b[0])/2 - across.from.x ) * across.way[0] + ( (k.a[1]+k.b[1])/2 - across.from.y ) * across.way[1] < -Behind );
-				if( behind.length ) pool = behind;
-			}
-			let start = pool[ rand.intRange( 0, pool.length ) ];
-			let flip = rand.intRange( 0, 2 ) == 1;
-			let [a0,b0] = flip ? [ start.b, start.a ] : [ start.a, start.b ];
-			let unit = (p,q) => { let l = hypot( q[0]-p[0], q[1]-p[1] ); return [ (q[0]-p[0])/l, (q[1]-p[1])/l ]; };
-			let way = unit( a0, b0 );	// the first crossing's way, onward
-			let used = { [start.room]: true };
-			let rooms = [ start.room ];
-			let turn = cos( RiftTurn*PI/180 );
-			// Onward from p, the last crossing having run along h, everything moving on along w: the
-			// nearest crossing ahead, entered at its end nearer p, and so on.
-			let onward = (p,h,w,list,add) => {
-				for( ;; ) {
-					let best = null, bestD = Infinity;
-					for( let k of all ) {
-						if( used[k.room] ) continue;
-						let [e,x] = hypot( k.a[0]-p[0], k.a[1]-p[1] ) <= hypot( k.b[0]-p[0], k.b[1]-p[1] ) ? [ k.a, k.b ] : [ k.b, k.a ];
-						let vx = e[0]-p[0], vy = e[1]-p[1], d = hypot( vx, vy );
-						if( d < 1e-6 || (vx*h[0] + vy*h[1]) / d < turn ) continue;	// turns too far
-						if( vx*w[0] + vy*w[1] <= 0 || (x[0]-e[0])*w[0] + (x[1]-e[1])*w[1] < 0 ) continue;	// goes back
-						if( d < bestD ) { best = { k: k, e: e, x: x }; bestD = d; }
-					}
-					if( !best ) return [ p, h ];
-					used[best.k.room] = true;
-					add( best.k.room );
-					list.push( best.e, best.x );
-					p = best.x;
-					h = unit( best.e, best.x );
-				}
-			};
-			let far = g.sx + g.sy;	// past the grid's edge either way, as the last crossing ran
-			let points, pStart, pEnd;
-			if( across ) {
-				// Straight through the middle of the first crossing, 60 to 90 degrees off the river.
-				let a = atan2( across.way[1], across.way[0] ) + rand.floatRange( Across[0], Across[1] ) * PI/180 * ( rand.intRange( 0, 2 ) ? 1 : -1 );
-				let d = [ cos(a), sin(a) ], m = [ (a0[0]+b0[0])/2, (a0[1]+b0[1])/2 ];
-				pStart = [ m[0]-d[0], m[1]-d[1] ]; pEnd = [ m[0]+d[0], m[1]+d[1] ];
-				points = [ [ m[0]-d[0]*far, m[1]-d[1]*far ], [ m[0]+d[0]*far, m[1]+d[1]*far ] ];
-			}
-			else {
-				let ahead = [], behind = [];
-				let back = [ -way[0], -way[1] ];
-				let hEnd, hStart;
-				[pEnd,hEnd] = onward( b0, way, way, ahead, (id) => rooms.push(id) );
-				[pStart,hStart] = onward( a0, back, back, behind, (id) => rooms.unshift(id) );
-				points = [ [ pStart[0]+hStart[0]*far, pStart[1]+hStart[1]*far ], ...behind.reverse(), a0, b0, ...ahead, [ pEnd[0]+hEnd[0]*far, pEnd[1]+hEnd[1]*far ] ];
-			}
-			// Its wandering line: points along the course every half block, each moved across it by
-			// the wander there. Each column's off is its distance from the nearest point of that line,
-			// stamped round each point within RiftWide/2+1 (what the lights' pass looks at); half a
-			// block apart, a point's distance is within a sixtieth of a block of the line's. An
-			// unsigned distance from the drawn line, so a bend makes no slivers, as a signed one from
-			// the nearest segment did (Ken, 1 Dec 2026: a 1×1 shaft beside a bend). Only points
-			// within reach of the grid are stamped: the course runs far past it either way.
-			let wave = rand.floatRange( RiftWave[0], RiftWave[1] ), phase = rand.floatRange( 0, 2*PI );
-			let reach = RiftWide/2 + 1, reach2 = reach*reach;
-			let gx0 = g.x0, gy0 = g.y0, sy = g.sy;
-			let off2 = new Float32Array( g.sx*g.sy ).fill( Infinity );
-			// A block of rock between it and the grid's edge on every side, for its seal.
-			let xLo = g.x0+1, xHi = g.x0+g.sx-2, yLo = g.y0+1, yHi = g.y0+g.sy-2;
-			let along = 0;
-			for( let i=0 ; i+1<points.length ; ++i ) {
-				let [ax,ay] = points[i], [bx,by] = points[i+1];
-				let len = hypot( bx-ax, by-ay ), dx = (bx-ax)/len, dy = (by-ay)/len;
-				for( let t=0 ; t<len ; t+=0.5 ) {
-					let w = RiftWiggle*sin( 2*PI*(along+t)/wave + phase );
-					let px = ax + dx*t - dy*w, py = ay + dy*t + dx*w;
-					let xa = max( xLo, floor(px-reach) ), xb = min( xHi, ceil(px+reach) );
-					let ya = max( yLo, floor(py-reach) ), yb = min( yHi, ceil(py+reach) );
-					for( let x=xa ; x<=xb ; ++x ) {
-						let ex = x+0.5-px, k0 = (x-gx0)*sy - gy0;
-						for( let y=ya ; y<=yb ; ++y ) {
-							let ey = y+0.5-py, d2 = ex*ex + ey*ey;
-							if( d2 < off2[k0+y] ) off2[k0+y] = d2;
-						}
-					}
-				}
-				along += len;
-			}
-			// A column at its full width with at most one such beside it is a nub, a one-block nook
-			// off its side: not cut.
-			let half = RiftWide/2, half2 = half*half, nubs = [];
-			for( let x=xLo ; x<=xHi ; ++x ) for( let y=yLo ; y<=yHi ; ++y ) {
-				let k = (x-gx0)*sy + (y-gy0);
-				if( off2[k] > half2 ) continue;
-				let n = (off2[k-sy] <= half2) + (off2[k+sy] <= half2) + (off2[k-1] <= half2) + (off2[k+1] <= half2);
-				if( n <= 1 ) nubs.push(k);
-			}
-			for( let k of nubs ) off2[k] = Infinity;
-			// Each column's distance, and the columns it cuts (cols) and those within reach (near),
-			// as x,y pairs, so the passes over the cut visit only those.
-			let off = new Float32Array( g.sx*g.sy ).fill( Infinity ), cols = [], near = [];
-			for( let x=xLo ; x<=xHi ; ++x ) for( let y=yLo ; y<=yHi ; ++y ) {
-				let k = (x-gx0)*sy + (y-gy0);
-				if( off2[k] > reach2 ) continue;
-				off[k] = sqrt( off2[k] );
-				near.push( x, y );
-				if( off[k] <= half ) cols.push( x, y );
-			}
-			// Its way, overall: from its first crossing's start to its last's end (js/river.js runs
-			// off it).
-			let overall = unit( pStart, pEnd );
-			// Running straight, the rooms it crosses are whichever its cut meets.
-			if( across ) {
-				rooms = Object.keys( c.layout.rooms ).filter( id => Object.values( c.columns[id] ).some( col => off[ (col.x-gx0)*sy + (col.y-gy0) ] <= half ) );
-			}
-			return { rooms: rooms, points: points, off: off, cols: cols, near: near, way: overall, at: pStart };
-		}
-
-		// Calls fn( x, y, z, index ) for each block a course opens, each column bottom up.
-		each(course,fn) {
-			let g = this.g, cols = course.cols, halves = [];
-			for( let z=this.bottom ; z<=this.top ; ++z ) halves.push( this.width(z)/2 );
-			for( let k=0 ; k<cols.length ; k+=2 ) {
-				let x = cols[k], y = cols[k+1];
-				let d = course.off[ (x-g.x0)*g.sy + (y-g.y0) ], i = g.index(x,y,this.bottom);
-				for( let z=this.bottom ; z<=this.top ; ++z, ++i ) {
-					if( d <= halves[z-this.bottom] ) fn( x, y, z, i );
-				}
-			}
-		}
-		inside(course,x,y,z) {
-			let g = this.g;
-			if( !g.has(x,y,z) || z < this.bottom || z > this.top ) return false;
-			return course.off[ (x-g.x0)*g.sy + (y-g.y0) ] <= this.width(z)/2;
-		}
-
-		// across: { way, from, behind }, when the river leads (js/river.js, River.prepare): the chasm
-		// then runs straight, 60 to 90 degrees off its way, through a main room (one behind its
-		// spring at from, if behind and there is one), crossing whatever else it meets (Ken, 1 Dec
-		// 2026: "it is ok if the chasm only intersects a few rooms"). Else it leads, from room to
-		// room, and the river runs off it.
-		cut(across) {
-			this.across = across || null;
-			this.extent();
-			this.survey();
-			this.chosen = this.course( this.c.story.rng( 'rift' ), this.across );
-			this.apply( this.chosen );
-			return this;
-		}
-
-		apply(course) {
-			let c = this.c, g = this.g;
-			let keep = new Uint8Array( g.mat.length );
-			let r = course.result = { bridges: 0, mainBridges: 0, stairs: 0, reached: 0, moved: 0, bridged: 0, bridgedBlocks: 0, unmended: 0, lightsLost: 0 };
-			// Notables it cuts round keep their place and the block under it, till mend has walked.
-			let cutRound = [];
-			for( let n of this.notables ) {
-				let [x,y,z] = n.at;
-				if( !this.inside(course,x,y,z) && !this.inside(course,x,y,z-1) ) continue;
-				keep[ g.index(x,y,z) ] = 1;
-				keep[ g.index(x,y,z-1) ] = 1;
-				cutRound.push(n);
-			}
-			this.cutRound = cutRound;
-			this.keep = keep;
-			// The cut: open, but bridges where one walks and what's kept.
-			let opened = [];
-			this.each( course, (x,y,z,i) => {
-				if( keep[i] ) return;
-				if( this.walk[i] ) {
-					g.mat[i] = Mat.BRIDGE;
-					r.bridges += 1;
-					if( this.walk[i] == 2 ) r.mainBridges += 1;
-					return;
-				}
-				if( g.mat[i] == Mat.STEP ) r.stairs += 1;
-				if( g.mat[i] != Mat.OPEN ) {
-					g.mat[i] = Mat.OPEN;
-					g.cut[i] = Opened;
-					g.level[i] = floor( z/U );
-				}
-				opened.push( x, y, z );
-			} );
-			this.hallBridges( course );
-			// Lights with nothing left to hang on or stand on go, near the cut: within a block and a
-			// half of its widest.
-			for( let pass of [ Hanging.concat(Standing), [Mat.FLAME] ] ) {
-				let inPass = new Uint8Array( MatName.length );	// looked up per block, not searched
-				for( let m of pass ) inPass[m] = 1;
-				for( let k=0 ; k<course.near.length ; k+=2 ) {
-					let x = course.near[k], y = course.near[k+1], i = g.index(x,y,this.bottom);
-					for( let z=this.bottom ; z<=this.top ; ++z, ++i ) {
-						let m = g.mat[i];
-						if( !inPass[m] ) continue;
-						let held = m == Mat.FLAME ? g.get(x,y,z-1) == Mat.BRAZIER
-							: Standing.includes(m) ? !isOpen( g.get(x,y,z-1) )
-							: Compass.some( d => !isOpen( g.get(x+d.x,y+d.y,z) ) );
-						if( held ) continue;
-						g.mat[i] = Mat.OPEN;
-						if( m != Mat.FLAME ) r.lightsLost += 1;
-					}
-				}
-			}
-			this.finish( opened );
 		}
 
 		// Round the blocks it opened (opened: x, y, z in threes), its seal (as Carving.seal), and its
 		// sides climbing stone (as Carving.climbWalls). Every opened block is a block inside the
-		// grid's edge (course and extent keep it so), so its neighbours are found by index, unchecked.
+		// grid's edge (Pull.gap keeps it so), so its neighbours are found by index, unchecked.
 		finish(opened) {
 			let g = this.g, keep = this.keep;
 			let near26 = [], sz = g.sz, sy = g.sy;
@@ -548,86 +109,348 @@ Module.add('rift',function() {
 				}
 			}
 		}
+	}
 
-		// Each Notable no tap reaches from where one walks to and back from (walk: Carving.walkAll's),
-		// cut round or left on a ledge the cut cut off (ruined seed 77: a plinth on a strip of floor
-		// beside the chasm), is mended (Ken, 1 Dec 2026, d3): moved to the nearest floor in its room
-		// one walks to and back from; else a bridge a block wide to it from such floor; else left,
-		// for the check to report. Whether it changed anything.
-		mend(walk) {
-			let c = this.c, g = this.g, r = this.chosen.result;
-			let changed = false, opened = [];
-			let ok = (x,y,z) => { let i = g.index(x,y,z); return walk.reached.seen[i] && walk.back[i]; };
-			for( let n of this.notables ) {
-				let [x,y,z] = n.at;
-				if( c.tapped( walk, x, y, z ) ) { r.reached += 1; continue; }
-				changed = true;
-				let to = this.freeFloor( n, ok );
-				if( to ) {
-					for( let dz of [0,-1] ) {
-						let i = g.index(x,y,z+dz);
-						if( !this.keep[i] ) continue;	// the floor under it, outside the cut, stays
-						this.keep[i] = 0;
-						g.mat[i] = Mat.OPEN;
-						g.cut[i] = Opened;
-						opened.push( x, y, z+dz );
-					}
-					if( g.get(x,y,z) == n.mat ) g.set( x, y, z, Mat.OPEN );
-					g.set( to.col.x, to.col.y, to.col.feet, n.mat );
-					[ n.item.bx, n.item.by ] = to.local;
-					n.at = [ to.col.x, to.col.y, to.col.feet ];
-					r.moved += 1;
-					continue;
-				}
-				let mine = (px,py) => { let a = this.at[ck(px,py)]; return a && a.room == n.room.id; };
-				let path = this.straightPath( [x,y], null, (px,py) => (px != x || py != y) && ok( px, py, z ), mine );
-				if( path ) {
-					for( let [px,py] of path.slice( 1, -1 ) ) {
-						let i = g.index( px, py, z-1 );
-						// Floor already there (walking didn't reach it: the check will say so) needs no bridge.
-						if( isOpen( g.mat[i] ) && g.mat[i] != Mat.OPEN ) throw new Error( 'Rift: a bridge to the '+MatName[n.mat]+' at ('+bk(x,y,z)+') meets '+MatName[g.mat[i]]+' at ('+bk(px,py,z-1)+'), not the open cut' );
-						if( g.mat[i] == Mat.OPEN ) { g.mat[i] = Mat.BRIDGE; r.bridgedBlocks += 1; }
-					}
-					r.bridged += 1;
-					continue;
-				}
-				r.unmended += 1;
+	// Chasm Method B (Ken, 2 Dec 2026: "simply choose a single cut line, and pull apart the squares.
+	// for example, a chasm running roughly east to west, all northerly squares simply move north four
+	// squares. no rearrangement of any squares. no overwriting except one lining of solid squares to
+	// make the chasm's climbable edge"). The only method since u3 (Method A, from room to room, deleted).
+	//   - One straight line across the whole dungeon, running east–west or north–south, leaning up to
+	//     PullTilt off it ("roughly"), through the middle half of the layout. With a river (cut
+	//     first, js/river.js), the line runs the way more across the river's.
+	//   - Every block on the line's far side (greater y, or greater x) moves PullApart blocks away;
+	//     the grid grows by as much. Nothing else moves, and nothing is rearranged.
+	//   - The gap is the chasm: open from its floor to its roof (extent), and above
+	//     that wherever both sides are open (a room's air goes on over it); rock elsewhere. Its
+	//     rock is sealed (finish), and every block beside it that one could climb is
+	//     climbing stone (finish): the one lining, with a rib down the gap's edge wherever it hangs
+	//     over air (ribs; Ken, 2 Dec 2026, f2). Nothing else is overwritten: no bridges, no
+	//     mending; a hall or a door the line cuts is cut, and one climbs down and out; a doorway
+	//     it cuts loses its lips and lintel (unframe; Ken, f1).
+	//   - Everything the carving knows by grid block moves with its block (columns, niches, the
+	//     rooms' chasms, doors, the river's waypoints), and what it works out
+	//     from the layout's blocks goes through Carving.pullAt (blockOf, unitStand, markers).
+	//
+	//   new Pull( carving ).cut( riverWay )	once the river is cut, before the spawn and the walk check
+	let PullApart = 4;		// blocks the far side moves (Ken: "move north four squares")
+	let PullTilt = 20;		// degrees the line may lean off east–west or north–south
+	let PullTries = 12;		// lines tried through the main path's rooms, the best kept (Pull.aim)
+
+	class Pull extends Rift {
+		// riverWay: the river's way when it leads ([dx,dy], js/river.js, leads), or null.
+		cut(riverWay) {
+			let c = this.c, g = this.g, rand = c.story.rng( 'rift' );
+			this.extent();
+			// alongX: the line runs east–west (along x) and the far side moves +y; else north–south, +x.
+			this.apart = PullApart;
+			let crosses = (cols) => cols.some( ([x,y]) => this.far(x,y) ) && cols.some( ([x,y]) => !this.far(x,y) );
+			this.aim( rand, crosses, riverWay );
+			// What the line crosses, before anything moves: rooms with columns either side of it.
+			this.rooms = Object.keys( c.layout.rooms ).sort().filter( id => crosses( Object.values( c.columns[id] ).map( col => [ col.x, col.y ] ) ) );
+			this.halls = Object.keys( c.layout.halls ).sort().filter( id => crosses( c.layout.halls[id].path.map( p => [ p.bx+1, p.by+1 ] ) ) );
+			this.move();
+			this.unframe();
+			this.gap();
+			this.ribs();
+			this.vines();
+			return this;
+		}
+		// Where the line runs and which way (u2, 3 Dec 2026: on the blu's straight spine a line through
+		// the layout's middle half, either way, often ran down the spine through every doorway, or
+		// crossed only a hall): through a room of the main path past the entry, splitting it, across the
+		// way the path goes through that room (its way in to its way out, or to its middle for the
+		// climax), so one climbs down and out once; across the river's way instead when the river leads
+		// (it runs where most rooms lie, along the path: Ken, 1 Dec 2026, not the same way as the chasm).
+		// PullTries lines, each through the middle half of one such room along v, leaning up to
+		// PullTilt; the best: one that splits its room, then one that keeps out of the entry (where one
+		// starts), then the fewest doorways beside its gap (each one unframe would take), then the seed. Sets alongX, middle, at0, tilt, slope, and aimed.
+		aim(rand,crosses,riverWay) {
+			let c = this.c, main = c.story.main;
+			let rooms = main.filter( b => b.kind == 'room' && b !== c.story.entry );
+			if( !rooms.length ) throw new Error( 'Pull: the story\'s main path has no room past the entry to cross (js/story.js)' );
+			// The middle block of the doorway between room id and hall h.
+			let door = (id,h) => {
+				let d = c.doorways.find( d => d.room == id && d.hall == h.id );
+				if( !d ) throw new Error( 'Pull: no doorway between '+id+' and '+h.id+' (Carving.doorways)' );
+				return d.cols[1];
+			};
+			let entry = Object.values( c.columns[ c.story.entry.id ] ).map( col => [ col.x, col.y ] );
+			let best = null;
+			for( let k=0 ; k<PullTries ; ++k ) {
+				let beat = rooms[ rand.intRange( 0, rooms.length ) ], id = beat.id, cols = c.columns[id];
+				if( !cols ) throw new Error( 'Pull: room '+id+' has no block columns (Carving.columns)' );
+				let n = main.indexOf( beat ), xy = [], mx = 0, my = 0;
+				for( let k2 in cols ) { xy.push( [ cols[k2].x, cols[k2].y ] ); mx += cols[k2].x; my += cols[k2].y; }
+				let from = door( id, main[n-1] ), to = main[n+1] ? door( id, main[n+1] ) : [ mx/xy.length, my/xy.length ];
+				// alongX: the line runs east–west (along x) and the far side moves +y; else north–south, +x.
+				let alongX = riverWay ? abs( riverWay[1] ) > abs( riverWay[0] ) : abs( to[1]-from[1] ) >= abs( to[0]-from[0] );
+				let uv = (x,y) => alongX ? [x,y] : [y,x];
+				let uLo = Infinity, uHi = -Infinity, vLo = Infinity, vHi = -Infinity;
+				for( let [x,y] of xy ) { let [u,v] = uv(x,y); uLo = min( uLo, u ); uHi = max( uHi, u ); vLo = min( vLo, v ); vHi = max( vHi, v ); }
+				let aim = { aimed: id, alongX: alongX, middle: ( uLo + uHi + 1 ) / 2, at0: vLo + rand.floatRange( 0.25, 0.75 ) * ( vHi - vLo + 1 ), tilt: rand.floatRange( -PullTilt, PullTilt ) };
+				aim.slope = Math.tan( aim.tilt * PI/180 );
+				Object.assign( this, aim );
+				let near = 0;
+				for( let d of c.doorways ) if( d.cols.some( ([x,y]) => { let [u,v] = uv(x,y), L = this.line(u); return v >= L-1 && v <= L; } ) ) near += 1;
+				aim.score = ( crosses( xy ) ? 0 : 1000 ) + ( crosses( entry ) ? 100 : 0 ) + 10*near + rand.floatRange( 0, 1 );
+				if( !best || aim.score < best.score ) best = aim;
 			}
-			if( opened.length ) this.finish( opened );
-			return changed;
+			delete best.score;
+			Object.assign( this, best );
+		}
+		// The line at u (x, running east–west; else y): the first v (y; else x) on its far side.
+		line(u) { return floor( this.at0 + this.slope * ( u + 0.5 - this.middle ) ); }
+		// Whether block column x,y, before the pull, lies on the far side.
+		far(x,y) { return this.alongX ? y >= this.line(x) : x >= this.line(y); }
+		// A block column's place after the pull, from its place before.
+		at(x,y) {
+			if( !this.far(x,y) ) return [ x, y ];
+			return this.alongX ? [ x, y+this.apart ] : [ x+this.apart, y ];
+		}
+		// A block column's place before the pull, from its place after; null in the gap.
+		back(x,y) {
+			let [u,v] = this.alongX ? [x,y] : [y,x], cut = this.line(u);
+			if( v >= cut && v < cut+this.apart ) return null;
+			if( v >= cut ) v -= this.apart;
+			return this.alongX ? [ u, v ] : [ v, u ];
 		}
 
-		// Free floor in a Notable's room for it, nearest where it was: a block column one walks to
-		// and back from (ok), with a place beside it one does too, off the room's path, not a stair
-		// nor a bridge, open over it.
-		freeFloor(n,ok) {
-			let c = this.c, g = this.g, room = n.room;
-			let best = null;
-			for( let k in c.columns[room.id] ) {
-				let col = c.columns[room.id][k];
-				let [lbx,lby] = k.split(',').map(Number);
-				if( col.stair || room.inside.path[ ck( floor(lbx/U), floor(lby/U) ) ] ) continue;
-				if( g.get(col.x,col.y,col.feet) != Mat.OPEN || !isOpen( g.get(col.x,col.y,col.feet+1) ) ) continue;
-				let under = g.get(col.x,col.y,col.feet-1);
-				if( isOpen(under) || under == Mat.BRIDGE || this.keep[ g.index(col.x,col.y,col.feet) ] ) continue;
-				if( !ok( col.x, col.y, col.feet ) ) continue;
-				if( !Compass.some( d => ok( col.x+d.x, col.y+d.y, col.feet ) ) ) continue;
-				let d = hypot( col.x-n.at[0], col.y-n.at[1] ) + abs( col.feet-n.at[2] )*U;
-				if( !best || d < best.d ) best = { d: d, col: col, local: [lbx,lby] };
+		// The grid, pulled apart: a new grid PullApart wider, each column copied to its place.
+		move() {
+			let c = this.c, g = this.g, P = this.apart;
+			// Its floor's seal and its roof's within the grid, a block inside its edge (Rift.finish).
+			let z0 = Math.min( g.z0, this.bottom-2 ), z1 = Math.max( g.z0+g.sz-1, this.top+2 );
+			let n = new BlockGrid( g.x0, g.y0, z0, g.sx + ( this.alongX ? 0 : P ), g.sy + ( this.alongX ? P : 0 ), z1-z0+1 );
+			let frames = new Uint8Array( n.mat.length ), sz = g.sz;
+			for( let x=g.x0 ; x<g.x0+g.sx ; ++x ) for( let y=g.y0 ; y<g.y0+g.sy ; ++y ) {
+				let i = g.index(x,y,g.z0), [nx,ny] = this.at(x,y), j = n.index(nx,ny,g.z0);
+				for( let a of [ 'mat', 'cut', 'level', 'style', 'flow' ] ) n[a].set( g[a].subarray( i, i+sz ), j );
+				frames.set( c.frames.subarray( i, i+sz ), j );
 			}
-			return best;
+			c.grid = this.g = n;
+			c.frames = frames;
+			// What the carving knows by grid block moves with its block.
+			let move = (b) => { [ b[0], b[1] ] = this.at( b[0], b[1] ); };
+			for( let id in c.columns ) for( let k in c.columns[id] ) { let col = c.columns[id][k]; [ col.x, col.y ] = this.at( col.x, col.y ); }
+			for( let ch of c.chasms ) move( ch );
+			for( let { blocks } of c.niches ) blocks.forEach( move );
+			for( let d of c.doors ) d.blocks.forEach( move );
+			for( let d of c.doorways ) { d.cols.forEach( move ); d.blocks.forEach( move ); }
+			if( c.river ) {
+				for( let w of c.river.waypoints || [] ) move( w.at );
+				if( c.river.teleport ) move( c.river.teleport );
+			}
+			c.pull = this;
+		}
+
+		// The gap: open from the floor to the roof, and over that where both its sides are open;
+		// sealed, and lined with climbing stone (finish).
+		gap() {
+			let g = this.g, P = this.apart, opened = [], rock = [];
+			let [uLo,uHi] = this.alongX ? [ g.x0, g.x0+g.sx-1 ] : [ g.y0, g.y0+g.sy-1 ];
+			let [vLo,vHi] = this.alongX ? [ g.y0, g.y0+g.sy-1 ] : [ g.x0, g.x0+g.sx-1 ];
+			let xy = (u,v) => this.alongX ? [u,v] : [v,u];
+			for( let u=uLo+1 ; u<uHi ; ++u ) {
+				let cut = this.line(u);
+				let [sx,sy] = xy( u, cut-1 ), [nx,ny] = xy( u, cut+P );
+				for( let v=max( cut, vLo+1 ) ; v<=min( cut+P-1, vHi-1 ) ; ++v ) {
+					let [x,y] = xy(u,v);
+					for( let z=g.z0+1 ; z<g.z0+g.sz-1 ; ++z ) {
+						let s = g.get(sx,sy,z), n = g.get(nx,ny,z), i = g.index(x,y,z);
+						if( !( z >= this.bottom && z <= this.top ) && !( isOpen(s) && isOpen(n) ) ) { rock.push(i); continue; }
+						g.mat[i] = Mat.OPEN;
+						g.cut[i] = Opened;
+						g.level[i] = floor( z/U );
+						g.style[i] = s != Mat.VOID ? g.style[ g.index(sx,sy,z) ] : n != Mat.VOID ? g.style[ g.index(nx,ny,z) ] : 0;
+						opened.push( x, y, z );
+					}
+				}
+			}
+			// The gap's rock beside open space is sealed: where the line leans, a column's gap is
+			// beside the next column's blocks that didn't move, a room's air over the roof among them.
+			let mat = g.mat, sz = g.sz;
+			for( let i of rock ) {
+				let [x,y,z] = g.coords(i), style = -1;
+				for( let dx=-1 ; dx<=1 && style < 0 ; ++dx ) for( let dy=-1 ; dy<=1 && style < 0 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+					if( isOpen( g.get(x+dx,y+dy,z+dz) ) ) { style = g.style[ g.index(x+dx,y+dy,z+dz) ]; break; }
+				}
+				if( style < 0 ) continue;
+				mat[i] = isOpen( mat[i+1] ) ? Mat.FLOOR : isOpen( mat[i-1] ) ? Mat.CEILING : Mat.WALL;	// the gap is inside the grid's top and bottom
+				g.style[i] = style;
+			}
+			this.opened = opened.length/3;
+			this.keep = new Uint8Array( g.mat.length );	// finish's: nothing kept from the lining
+			this.finish( opened );
+		}
+
+		// A doorway (js/carve.js, hallDoorways) the line cuts, or whose row the gap is beside (Ken,
+		// 2 Dec 2026, f1: "yes, take the lips and lintel with it"): its lips and lintel go, back to
+		// the hall's open air they were, as if the doorway were plain wall the chasm cut through;
+		// the gap's lining (finish) follows as usual. (Sewer 74: the line cut SH0's doorway, and a
+		// lip left standing on the far side, three high and lined, filled the one place one could
+		// climb out.)
+		unframe() {
+			let c = this.c, g = this.g;
+			this.unframed = [];
+			this.unframedCols = [];	// [x,y] each taken doorway's columns: vines keep clear of them
+			let inGap = (x,y) => this.back(x,y) === null;
+			for( let d of c.doorways ) {
+				let sides = d.cols.map( ([x,y]) => {
+					let b = this.back(x,y);
+					if( !b ) throw new Error( 'Pull: '+d.hall+'\'s doorway into '+d.room+' has its column ('+x+','+y+') in the gap, where nothing moves to' );
+					return this.far( b[0], b[1] );
+				} );
+				let cut = sides.some( s => s != sides[0] );
+				let beside = d.cols.some( ([x,y]) => Compass.some( e => inGap( x+e.x, y+e.y ) ) );
+				if( !cut && !beside ) continue;
+				for( let [x,y,z,style] of d.blocks ) {
+					let i = g.index(x,y,z);
+					if( !c.frames[i] || isOpen( g.mat[i] ) ) throw new Error( 'Pull: '+d.hall+'\'s doorway into '+d.room+' at ('+bk(x,y,z)+') is '+MatName[ g.mat[i] ]+( c.frames[i] ? '' : ', unmarked' )+', not its lip or lintel (js/carve.js, hallDoorways; something after it changed it)' );
+					g.mat[i] = Mat.OPEN;
+					g.style[i] = style;
+					c.frames[i] = 0;
+				}
+				this.unframed.push( d.hall+' into '+d.room );
+				this.unframedCols.push( ...d.cols );
+			}
+		}
+
+		// A cut edge hanging over open air (Ken, 2 Dec 2026, f2, option a): where the line cuts a
+		// hall or a room right over another space (a room, a hall, the river's channel), the gap is
+		// open on both sides under it and has no lining there, so the climbing stone at the upper
+		// one's cut edge hangs over air, and nothing reaches it from below (deep 71, with the loop back HB it had then: HB's edge over
+		// R5). So a rib one block wide runs down the gap's edge column, beside that side, from the
+		// bottom of the lining to the floor below (that side's, which the lining covers, or the
+		// chasm's own): climbing stone standing in the gap's edge, part of the one lining.
+		//   - It hangs: the side's block is climbing stone, the gap beside it open, and under both
+		//     open air.
+		//   - It leads somewhere: the lining's run goes up to a space on that side (the upper hall
+		//     or room, its cut floor); a ceiling's lining, running up to the chasm's roof, needs none.
+		//   - One rib for each stretch of such edge, the columns along the line where it hangs at
+		//     heights that meet, in the stretch's middle column (the first of the middle two): a
+		//     climber goes along the lining from there (Carving.stepsFrom, along the wall).
+		//   - The rib is only ever in the gap, at heights where the gap is open (it stops at the
+		//     chasm's floor), never in the space beside.
+		ribs() {
+			let g = this.g, P = this.apart;
+			let [uLo,uHi] = this.alongX ? [ g.x0, g.x0+g.sx-1 ] : [ g.y0, g.y0+g.sy-1 ];
+			let xy = (u,v) => this.alongX ? [u,v] : [v,u];
+			let open = (x,y,z) => isOpen( g.get(x,y,z) );
+			let climb = (x,y,z) => { let m = g.get(x,y,z); return m == Mat.CLIMB || m == Mat.CLIMB_GLOW; };
+			this.ribbed = [];	// [x, y, zLo, zHi] each rib
+			for( let far of [ false, true ] ) {
+				let active = [];	// stretches still running: { cols: [ { x, y, sx, sy, lo, z, top } ], last }
+				let close = (s) => this.rib( s.cols[ floor( (s.cols.length-1)/2 ) ] );
+				for( let u=uLo+1 ; u<uHi ; ++u ) {
+					let cut = this.line(u);
+					let [sx,sy] = xy( u, far ? cut+P : cut-1 ), [ex,ey] = xy( u, far ? cut+P-1 : cut );
+					let next = [];
+					for( let z=g.z0+1 ; z<g.z0+g.sz-1 ; ++z ) {
+						if( !( climb(sx,sy,z) && open(ex,ey,z) && open(sx,sy,z-1) && open(ex,ey,z-1) ) ) continue;
+						let top = z;
+						while( climb(sx,sy,top+1) && open(ex,ey,top+1) ) ++top;
+						if( !( open(sx,sy,top+1) && open(ex,ey,top+1) ) ) { z = top; continue; }
+						// Down the gap's edge column: to the side's floor (it, beside the lining, too),
+						// or to the chasm's floor (not it).
+						let lo = z;
+						for( let zz=z-1 ; zz>g.z0 && open(ex,ey,zz) ; --zz ) {
+							lo = zz;
+							if( !open(sx,sy,zz) ) break;
+						}
+						let col = { x: ex, y: ey, sx: sx, sy: sy, lo: lo, z: z, top: top };
+						let s = active.find( s => s.last.z <= top && s.last.top >= z && !next.includes(s) );
+						if( s ) { s.cols.push( col ); s.last = col; }
+						else s = { cols: [ col ], last: col };
+						next.push( s );
+						z = top;
+					}
+					for( let s of active ) if( !next.includes(s) ) close(s);
+					active = next;
+				}
+				for( let s of active ) close(s);
+			}
+		}
+		// A rib: the gap's edge column at x,y climbing stone from lo up to under the lining at z.
+		rib({ x, y, sx, sy, lo, z }) {
+			let g = this.g, style = g.style[ g.index(sx,sy,z) ];
+			for( let zz=lo ; zz<z ; ++zz ) {
+				let i = g.index(x,y,zz);
+				if( g.mat[i] != Mat.OPEN || g.cut[i] != Opened ) throw new Error( 'Pull: a rib at ('+bk(x,y,zz)+') meets '+MatName[ g.mat[i] ]+', not the gap\'s open air' );
+				g.mat[i] = hash100( x, y, zz+1000 ) < RiftGlow ? Mat.CLIMB_GLOW : Mat.CLIMB;
+				g.style[i] = style;
+			}
+			this.ribbed.push( [ x, y, lo, z-1 ] );
+		}
+
+		// Vines down the chasm's wall in each room it crosses (Ken, 3 Dec 2026: "put vines from each
+		// room crossing to a canyon floor"), so one climbs down into the canyon and back up: on each
+		// side of the gap, one column of vines in the gap's edge column, against the lining (VINE_*,
+		// its climbIn into that wall, js/dataBlocks.js), from beside the room's floor rim down to the
+		// chasm's floor. A climber at its top steps off onto the room's floor (js/body.js).
+		//   - Where: the room's columns along that side of the gap, from the middle of them outward,
+		//     the first that fits: a level floor (no stair), its rim lined with room over it; the
+		//     gap's open air beside it all the way down to the chasm's floor, the lining behind it
+		//     all the way; not beside a doorway the chasm took (unframe), nor where a rib stands
+		//     (it fills the gap's edge column). None fits: none on that side (text says so).
+		//   - Only ever the gap's open air (Opened), never the lining or the space beside.
+		vines() {
+			let c = this.c, g = this.g, P = this.apart;
+			let [uLo,uHi] = this.alongX ? [ g.x0, g.x0+g.sx-1 ] : [ g.y0, g.y0+g.sy-1 ];
+			let xy = (u,v) => this.alongX ? [u,v] : [v,u];
+			let climb = (x,y,z) => { let m = g.get(x,y,z); return m == Mat.CLIMB || m == Mat.CLIMB_GLOW; };
+			let gapAir = (x,y,z) => { let i = g.index(x,y,z); return g.mat[i] == Mat.OPEN && g.cut[i] == Opened; };
+			let taken = (x,y) => this.unframedCols.some( ([dx,dy]) => abs(dx-x) <= 1 && abs(dy-y) <= 1 );
+			this.vined = [];	// [room, x, y, zLo, zHi] each vine
+			this.unvined = [];	// 'room side' where none fit
+			for( let id of this.rooms ) {
+				let mine = {};	// the room's columns, by their place after the pull
+				for( let k in c.columns[id] ) { let col = c.columns[id][k]; mine[ ck(col.x,col.y) ] = col; }
+				for( let far of [ false, true ] ) {
+					let side = this.alongX ? ( far ? 'BACK' : 'FRONT' ) : ( far ? 'RIGHT' : 'LEFT' );	// the wall's side of the vine's block
+					let spots = [];
+					for( let u=uLo+1 ; u<uHi ; ++u ) {
+						let cut = this.line(u), [sx,sy] = xy( u, far ? cut+P : cut-1 );
+						if( mine[ ck(sx,sy) ] ) spots.push(u);
+					}
+					let mid = (spots.length-1)/2;
+					let order = spots.map( (u,k) => [ abs(k-mid), k, u ] ).sort( (a,b) => a[0]-b[0] || a[1]-b[1] ).map( a => a[2] );
+					let fit = null;
+					for( let u of order ) {
+						let cut = this.line(u), [sx,sy] = xy( u, far ? cut+P : cut-1 ), [ex,ey] = xy( u, far ? cut+P-1 : cut );
+						let col = mine[ ck(sx,sy) ], rim = col.feet-1;
+						if( col.stair || taken(sx,sy) || taken(ex,ey) ) continue;
+						if( !climb(sx,sy,rim) || !isOpen( g.get(sx,sy,rim+1) ) || !isOpen( g.get(sx,sy,rim+2) ) ) continue;	// the floor's rim, lined, room over it
+						if( !gapAir(ex,ey,rim+1) || !gapAir(ex,ey,rim+2) ) continue;	// room to step off the vine's top onto it
+						let lo = null;
+						for( let zz=rim ; zz>g.z0 ; --zz ) {
+							if( !gapAir(ex,ey,zz) || !climb(sx,sy,zz) ) break;
+							if( !isOpen( g.get(ex,ey,zz-1) ) ) { lo = zz; break; }	// the chasm's floor under it
+						}
+						if( lo === null || lo == rim ) continue;	// it didn't reach the floor, or the floor is the rim's height
+						fit = { x: ex, y: ey, lo: lo, hi: rim };
+						break;
+					}
+					if( !fit ) { this.unvined.push( id+' '+( far ? 'far' : 'near' ) ); continue; }
+					for( let zz=fit.lo ; zz<=fit.hi ; ++zz ) g.mat[ g.index(fit.x,fit.y,zz) ] = Mat[ 'VINE_'+side ];
+					this.vined.push( [ id, fit.x, fit.y, fit.lo, fit.hi ] );
+				}
+			}
 		}
 
 		text() {
-			let k = this.chosen, r = k.result;
-			return 'chasm: across '+k.rooms.join(', ')+', '+this.bottom+'..'+this.top+' high, '+r.bridges+' blocks of bridge ('+r.mainBridges+' on the main path), '+r.stairs+' steps cut, Notables: '+r.reached+' reached, '+r.moved+' moved, '+r.bridged+' bridged to ('+r.bridgedBlocks+' blocks), '+r.unmended+' not mended, '+r.lightsLost+' lights lost';
+			let way = this.alongX ? 'east–west' : 'north–south';
+			return 'chasm (method B): a line '+way+', leaning '+Math.round( this.tilt )+'°, '+( this.alongX ? 'y' : 'x' )+' '+Math.round( this.at0 )+' at its middle (through '+this.aimed+'), the far side pulled '+this.apart+' apart; '+this.bottom+'..'+this.top+' high, '+this.opened+' blocks opened; across rooms '+( this.rooms.join(', ') || 'none' )+', halls '+( this.halls.join(', ') || 'none' )+
+				'; doorways taken: '+( this.unframed.join(', ') || 'none' )+'; ribs: '+( this.ribbed.map( ([x,y,lo,hi]) => '('+x+','+y+') '+lo+'..'+hi ).join(', ') || 'none' )+
+				'; vines: '+( this.vined.map( ([id,x,y,lo,hi]) => id+' ('+x+','+y+') '+lo+'..'+hi ).join(', ') || 'none' )+( this.unvined.length ? ' (none fit: '+this.unvined.join(', ')+')' : '' );
 		}
 	}
+
 	Rift.margin = RiftMargin;
 	Rift.notable = Notable;
 	Rift.opened = Opened;
 
 	return {
 		Rift: Rift,
+		Pull: Pull,
 	};
 });

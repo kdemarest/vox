@@ -33,19 +33,33 @@ Module.add('body',function(){
 		grabInto: 0.3,			// pushing into a wall at this much of one's speed or more grabs it
 		grabFacing: Math.cos( Math.PI/4 ),	// and only facing it within 45° (Ken: accidental climbing kept to a minimum)
 		climbLook: 20 * Math.PI/180,	// gaze within this of level keeps the way it climbed (Ken: 20°)
+		jumpClimbDown: 30 * Math.PI/180,	// a grab from a jump climbs up unless the gaze is down past this (Ken, 2 Dec 2026: "lets make the down threshold 30 degrees")
 		grabGap: 0.5,			// blocks between body and wall face, at most, to take hold of it in mid air, or hold it (Ken: "within about a half block")
 		climbFlush: 3,			// blocks per second the body closes on the wall it holds
 		standHeights: [ 'stand', 'crouch', 'crawl' ],
+		// With one's middle in a wall spear's speared blocks while its spears are out (world.bars,
+		// js/traps.js), its box meeting the band they fill, one moves at this much of the base
+		// crawl, whichever way (Ken, 2 Dec 2026: "slowing movement to 1/3 base crawl speed, really
+		// slow"; then "halve the speed moving through spears"), never stopped by them, and can't
+		// leap; and no body walks into them from outside, unless it's over them (feet over their top).
+		speared: 1/6,
 	};
 	// How far a jump carries one along the ground at a speed: up at jumpSpeed and down again under
 	// gravity, moving the while.
 	let jumpReach = (speed) => speed * 2 * Physics.jumpSpeed / -Physics.gravity;
+	// What Body.meets is asked.
+	let Meet = { any: 0, top: 1, flush: 2 };
 	// The four ways into a wall.
 	let WallWays = [ { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 } ];
 
 	class Body {
 		constructor(owner) {
 			this.owner = owner;
+			this.burns = 0;			// times a trap's flame has burned it (js/traps.js); no health yet
+			this.burnedAt = -1e9;	// when last, in seconds
+			this.stabs = 0;			// times a trap's spears have struck it (js/traps.js, strike)
+			this.stabbedAt = -1e9;	// when last
+			this.speared = false;	// its middle in a wall spear's speared blocks now (Physics.speared)
 		}
 		// setWorld( world )
 		//
@@ -64,6 +78,20 @@ Module.add('body',function(){
 			this.sprite = false;
 			this.climb = null;		// while climbing: the way into the wall, {x,y}, a compass step
 			this.climbUp = true;	// while climbing: whether w climbs up (looking up) or down; kept while the gaze is near level
+			// Which way forward climbs (Ken, 2 Dec 2026, to test both: "don't lose the old climb code"):
+			// true, by push: forward (w, the stick pushed up) up, back down, whatever the gaze; false,
+			// by look: climbUp's way, from the gaze. The settings set the player's (js/settings.js,
+			// Climb); any other body (a monster's) climbs by look, as before.
+			this.climbByPush = false;
+			// How a climb starts (Ken, 2 Dec 2026: "let's make climbing so that the player has to tap a
+			// climbable wall block. otherwise no matter what your angle is you don't start climbing.
+			// leave the old way in as an option just in case."): true, by tap: a tap on a climbable
+			// wall (takeHoldTapped), or a jump or leap arriving at one (a tap's leap toward a wall out
+			// of reach is one: "we just tapped the wall in order to jump to it right?"); walking or
+			// pushing into a wall, on the ground or in the air, never does. False, the old way: those
+			// too (update). The settings set the player's (js/settings.js, Climb starts); any other
+			// body (a monster's) starts the old way.
+			this.climbByTap = false;
 			this.lunge = null;		// a jump along the wall under way: { to: the z it lands at, top: the wall top it carries over, or null }
 			this.forward = 0;
 			this.sideways = 0;
@@ -72,8 +100,10 @@ Module.add('body',function(){
 			// What carried treasure does to the body (js/play.js, Treasures; Play.frame sets them): none, to start.
 			this.perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
 			this.swept = false;	// out of air under water: no headway against the current (Play.frame)
+			this.slide = null;		// a step under way to a spot on one's own block (slideTo): { x, y }
 			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
 			this.awry = 0;			// the chance a leap goes awry (leapTo): a disease sets it (js/play.js, Diseases)
+			this.jumped = false;	// in the air from a jump or a leap, till it lands or takes hold: reaching a climbable wall then takes hold (update)
 			this.yaw = 0;
 			this.yawRate = Math.PI/100.0;
 			this.pitch = 0;
@@ -120,12 +150,13 @@ Module.add('body',function(){
 			let t = (-v - Math.sqrt(disc)) / g;	// the later of the two times the jump is dz up: coming down
 			// Awry (a disease, js/play.js, Diseases): now and then it veers 40 to 100 degrees either
 			// way and carries 60% to 120% as far.
-			let awry = Math.random() < this.awry;
+			let awry = Random.Play.randomFloat < this.awry;
 			if( awry ) {
-				let a = ( 40 + 60*Math.random() ) * Math.PI/180 * ( Math.random() < 0.5 ? -1 : 1 ), k = 0.6 + 0.6*Math.random();
+				let a = ( 40 + 60*Random.Play.randomFloat ) * Math.PI/180 * ( Random.Play.randomFloat < 0.5 ? -1 : 1 ), k = 0.6 + 0.6*Random.Play.randomFloat;
 				[ dx, dy ] = [ ( dx*Math.cos(a) - dy*Math.sin(a) )*k, ( dx*Math.sin(a) + dy*Math.cos(a) )*k ];
 			}
 			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: awry };
+			this.jumped = true;
 			this.velocity.z = v;
 			this.onGround = false;
 			return true;
@@ -140,6 +171,28 @@ Module.add('body',function(){
 			let t = 2*Physics.jumpSpeed / -Physics.gravity;
 			return this.leapTo( ux*(speed*t+more), uy*(speed*t+more), 0 );
 		}
+		// A short step on the ground to x,y (js/play.js, tap: one's own block's edge), at walking
+		// speed, whatever the keys say meanwhile till one presses them (update). No leap: one stays on the ground.
+		slideTo(x,y) {
+			this.leap = null;
+			this.slide = { x: x, y: y };
+		}
+		// Where on the block bx,by the body's footprint lies flush with its edge or corner nearest the
+		// way it faces (yaw), snapped to the 8 ways (the 4 sides and the 4 corners): { x, y } (Ken,
+		// 2 Dec 2026: "if I look down, and tap my own block, I am moved to the very edge of it, with
+		// 8 main directions depending on my facing"). Toward a side, it keeps its place along that
+		// side, but wholly on the block. A hair inside the edge, as a sweep stops flush (sweep), so
+		// the box never reaches into the next column.
+		edgeOf(bx,by) {
+			let hw = Physics.halfWidth, eps = 1e-4;
+			let oct = Math.round( Math.atan2( Math.cos(this.yaw), Math.sin(this.yaw) ) / (Math.PI/4) );	// 0 east (+x), 2 north (+y)
+			let wx = Math.round( Math.cos( oct*Math.PI/4 ) ), wy = Math.round( Math.sin( oct*Math.PI/4 ) );
+			let lo = (b) => b + hw + eps, hi = (b) => b + 1 - hw - eps;
+			let at = (w,b,p) => w > 0 ? hi(b) : w < 0 ? lo(b) : Math.clamp( p, lo(b), hi(b) );
+			return { x: at( wx, bx, this.pos.x ), y: at( wy, by, this.pos.y ) };
+		}
+		// Blocks from the body's middle to each side of its footprint (js/play.js draws it, FootDraw).
+		halfWidth() { return Physics.halfWidth; }
 		// The speed one moves at, walking or sprinting: a golden cheetah sprints faster (perks).
 		walkSpeed() { return Physics.walk; }
 		sprintSpeed() { return Physics.sprint + this.perks.sprintMore; }
@@ -175,6 +228,11 @@ Module.add('body',function(){
 			// A golden mouse crawls at crawlAs of the walk (Ken, 1 Dec 2026: "80% the speed of walking").
 			let crawl = this.crawl && this.perks.crawlAs ? Physics.walk * this.perks.crawlAs : Physics.crouch;
 			let maxSpeed = ( this.inFluid ? swim : this.crawl ? crawl : this.crouch ? Physics.crouch : this.sprint ? this.sprintSpeed() : Physics.walk ) * this.pace;
+			// The blocks no body walks into (js/traps.js: a wall spear's spears, out), if this world
+			// has traps; in one, in the band its spears fill, a sixth of the base crawl, and no leap.
+			let bars = this.world.bars;
+			this.speared = !!bars && bars.count > 0 && this.barred( Math.floor(this.pos.x), Math.floor(this.pos.y), this.pos.z, this.getHeadHeight() );
+			if( this.speared ) { maxSpeed = Physics.crouch * Physics.speared * this.pace; this.leap = null; }
 			let fx = Math.cos( Math.PI / 2 - this.yaw );
 			let fy = Math.sin( Math.PI / 2 - this.yaw );
 			let sx = Math.cos( Math.PI - this.yaw );
@@ -198,6 +256,17 @@ Module.add('body',function(){
 				velocity.x = this.leap.vx;
 				velocity.y = this.leap.vy;
 			}
+			// A step to a spot on one's own block (slideTo) goes on at walking speed till it's there;
+			// a key or stick, a leap, or leaving the ground ends it where it is.
+			if( this.slide ) {
+				let s = this.slide, dx = s.x - this.pos.x, dy = s.y - this.pos.y, dist = Math.hypot( dx, dy );
+				if( dist < 1e-6 || this.forward || this.sideways || this.leap || this.climb || this.inFluid || !this.onGround || this.collide === false ) this.slide = null;
+				else {
+					let v = Math.min( Physics.walk, dist/delta );	// arriving exactly, not past it
+					velocity.x = dx/dist*v;
+					velocity.y = dy/dist*v;
+				}
+			}
 
 			if( this.climb && this.collide !== false ) {
 				this.updateClimb( delta, vx, vy, maxSpeed );
@@ -208,6 +277,7 @@ Module.add('body',function(){
 				// Flying: no gravity, no walls; r and f (or the touch buttons) rise and sink.
 				this.climb = null;
 				this.lunge = null;
+				this.jumped = false;
 				velocity.z = (this.up || 0) * maxSpeed;
 				this.jump = false;
 				this.pos = new Vector( this.pos.x + velocity.x*delta, this.pos.y + velocity.y*delta, this.pos.z + velocity.z*delta );
@@ -247,6 +317,7 @@ Module.add('body',function(){
 			else {
 				if( this.jump && this.onGround ) {
 					velocity.z = Physics.jumpSpeed;
+					this.jumped = true;
 				}
 				velocity.z = Math.max( velocity.z + Physics.gravity * delta, -Physics.fallMax );
 			}
@@ -260,16 +331,24 @@ Module.add('body',function(){
 			for( let axis of ['x','y'] ) {
 				let want = velocity[axis] * delta;
 				if( want == 0 ) continue;
+				let from = p[axis];
 				let blocked = this.sweep( p, axis, want, h );
 				if( blocked && (wasOnGround || this.inFluid) && this.tryStepUp( p, axis, want, h ) ) {
 					blocked = false;
 				}
+				if( bars && bars.count && this.keepOut( p, axis, from, h ) ) blocked = true;
 				if( blocked ) {
 					// From the ground, pushing into a climbable wall grabs it, facing it within 45° and
-					// looking up (looking down, one would climb down at once onto the floor).
+					// looking up (looking down, one would climb down at once onto the floor). In the air
+					// from a jump or a leap, the body's motion into it grabs it on contact, whatever the
+					// keys or the facing (Ken, 2 Dec 2026: "if the player jumps at a wall they can climb,
+					// when they arrive at the wall they start climbing").
 					let n = axis == 'x' ? { x: Math.sign(want), y: 0 } : { x: 0, y: Math.sign(want) };
 					let facing = fx*n.x + fy*n.y >= Physics.grabFacing;
-					if( !this.inFluid && wasOnGround && facing && this.pitch > 0 && Math.abs(velocity[axis]) >= Physics.grabInto * maxSpeed && this.onWall( p, n ) ) grab = n;
+					let into = Math.abs(velocity[axis]) >= Physics.grabInto * maxSpeed;
+					let fromGround = !this.climbByTap && wasOnGround && facing && this.pitch > 0;	// by tap, walking in never takes hold
+					let jumpedAt = !wasOnGround && this.jumped;
+					if( !this.inFluid && into && ( fromGround || jumpedAt ) && this.onWall( p, n ) ) grab = n;
 					velocity[axis] = 0;
 				}
 			}
@@ -284,13 +363,15 @@ Module.add('body',function(){
 			}
 			this.onGround = landed || !this.boxFree( p.x, p.y, p.z - 0.02, h );
 			this.falling = !this.onGround;
+			if( this.onGround || this.inFluid ) this.jumped = false;
 			// A leap ends on landing (or if, a few frames on, it never left the ground: a low ceiling).
 			if( this.leap && this.onGround && ( this.leap.frames++ > 0 && velocity.z <= 0 ) ) this.leap = null;
 			// Walking off an edge is a fall. In the air, wanting to move toward a climbable wall
 			// within half a block takes hold of it at once, whichever way one faces (Ken, 30 Nov
 			// 2026: "if I walk off an edge with W and immediately change to S, I grab the wall"):
-			// the keys' way, not the body's motion, is what counts.
-			if( !grab && !this.onGround && !this.inFluid ) {
+			// the keys' way, not the body's motion, is what counts. By tap, only in a jump or leap: a
+			// walk off an edge is a fall.
+			if( !grab && !this.onGround && !this.inFluid && ( !this.climbByTap || this.jumped ) ) {
 				let best = Physics.grabInto * maxSpeed;
 				for( let n of WallWays ) {
 					let toward = vx*n.x + vy*n.y;
@@ -298,13 +379,10 @@ Module.add('body',function(){
 				}
 			}
 			if( grab ) {
-				this.leap = null;
-				this.climb = grab;
-				this.climbUp = this.pitch > 0;
-				this.lunge = null;
-				velocity.x = velocity.y = velocity.z = 0;
-				this.onGround = false;
-				this.falling = false;
+				// From a jump, w climbs up unless the gaze is down past 30° (jumpClimbDown): one jumped
+				// at the wall to climb it. Otherwise up only looking up (a walk off an edge, s climbs back up).
+				// (By look only: by push, forward always climbs up; updateClimb.)
+				this.takeHold( grab, this.jumped ? this.pitch >= -Physics.jumpClimbDown : this.pitch > 0 );
 			}
 
 			this.eyeLag = Math.max( 0, (this.eyeLag || 0) - delta * Physics.stepSmooth );
@@ -320,21 +398,94 @@ Module.add('body',function(){
 			}
 		}
 
+		// Whether a box from z, h tall, meets the spears in block x,y,bz (world.bars: each entry a
+		// wall spear, js/traps.js, whose lo and hi are the heights its spears fill). Feet over hi
+		// are over them (Ken, t27: "a natural jump ... no special exception").
+		barAt( x, y, bz, z, h ) {
+			let list = this.world.bars.at( x, y, bz );
+			for( let i=0 ; i<list.length ; ++i ) if( z < list[i].hi && z+h > list[i].lo ) return true;
+			return false;
+		}
+		// Whether a box from z, h tall, in column x,y meets the spears there, in any block it's in.
+		barred( x, y, z, h ) {
+			for( let bz=Math.floor(z) ; bz<=Math.floor(z+h-1e-6) ; ++bz ) if( this.barAt( x, y, bz, z, h ) ) return true;
+			return false;
+		}
+
+		// Keeps the box out of the spears in world.bars (js/traps.js: a wall spear's spears, out,
+		// the band of heights they fill in its speared blocks): moving along axis (from: where it was
+		// along it) into one it wasn't in, its box meeting the band, it stops flush against the face
+		// it would cross; a box whose feet are over the band passes over. A body whose middle is in
+		// one, in the band, is free, only slowed (Physics.speared), any way it goes, into the
+		// speared blocks beside it too (Ken, 2 Dec 2026, t26: backing out is quick, going on through
+		// slow, never blocked); one only overlapping one's edge (it has just stepped out, or the
+		// spears came out beside it) may move only away from it. True if it was stopped.
+		keepOut( p, axis, from, h ) {
+			let hw = Physics.halfWidth, stopped = false;
+			let ox = axis == 'x' ? from : p.x, oy = axis == 'y' ? from : p.y, d = p[axis] - from;
+			let z0 = Math.floor(p.z), z1 = Math.floor(p.z+h-1e-6);
+			if( this.barred( Math.floor(ox), Math.floor(oy), p.z, h ) ) return false;	// its middle in the spears
+			for( let bx=Math.floor(p.x-hw) ; bx<=Math.floor(p.x+hw) ; ++bx )
+				for( let by=Math.floor(p.y-hw) ; by<=Math.floor(p.y+hw) ; ++by )
+					for( let bz=z0 ; bz<=z1 ; ++bz ) {
+						if( !this.barAt( bx, by, bz, p.z, h ) ) continue;
+						if( ox+hw > bx && ox-hw < bx+1 && oy+hw > by && oy-hw < by+1 ) {	// in it before
+							if( Math.floor(ox) == bx && Math.floor(oy) == by ) continue;	// its middle in it: in the spears
+							let c = ( axis == 'x' ? bx : by ) + 0.5;
+							if( Math.abs( p[axis] - c ) >= Math.abs( from - c ) ) continue;	// away from it
+							p[axis] = from;
+							stopped = true;
+							continue;
+						}
+						let face = axis == 'x' ? bx : by;
+						p[axis] = d > 0 ? face - hw - 1e-4 : face + 1 + hw + 1e-4;
+						stopped = true;
+					}
+			return stopped;
+		}
+
 		isSolid( x, y, z ) {
 			let block = this.world.getBlock( x, y, z );
 			return !block.passable && !block.isFluid;
 		}
 
 		boxFree( x, y, z, h ) {
-			let hw = Physics.halfWidth;
+			return this.meets( x, y, z, h, Meet.any, null, 0 ) == 0;
+		}
+
+		// The solid the body's box at x,y,z, h tall, meets: each block's whole, or its boxes, a
+		// slab's or a stair's halves (js/dataBlocks.js, Block.boxes; Ken, 3 Dec 2026, r14: "real
+		// half-height blocks"). What it says, by ask: Meet.any, 1 if it meets any, else 0; Meet.top,
+		// the highest top it meets (-Infinity if none); Meet.flush, where along axis the box stands
+		// flush against what it meets, come the way s (its sign), meeting none of it. A whole block
+		// meets the box whenever the box reaches into its cell (touching an x or y face counts, so
+		// sweep stops 1e-4 clear); a box only where they overlap by more than a hair, so feet on a
+		// slab's top stand on it. No allocation: it runs every sub-step.
+		meets( x, y, z, h, ask, axis, s ) {
+			let hw = Physics.halfWidth, e = 1e-6, eps = 1e-4;
 			let x0 = Math.floor(x-hw), x1 = Math.floor(x+hw);
 			let y0 = Math.floor(y-hw), y1 = Math.floor(y+hw);
 			let z0 = Math.floor(z), z1 = Math.floor(z+h-1e-6);
+			let best = ask == Meet.flush && s > 0 ? Infinity : -Infinity;
 			for( let bx=x0 ; bx<=x1 ; ++bx )
 				for( let by=y0 ; by<=y1 ; ++by )
-					for( let bz=z0 ; bz<=z1 ; ++bz )
-						if( this.isSolid(bx,by,bz) ) return false;
-			return true;
+					for( let bz=z0 ; bz<=z1 ; ++bz ) {
+						let block = this.world.getBlock( bx, by, bz );
+						if( block.passable || block.isFluid ) continue;
+						let b = block.boxes, n = b ? b.length : 6;
+						for( let k=0 ; k<n ; k+=6 ) {
+							let lz = bz, hz = bz+1, lx = bx, hx = bx+1, ly = by, hy = by+1;
+							if( b ) {
+								lz = bz+b[k]; hz = bz+b[k+1]; lx = bx+b[k+2]; hx = bx+b[k+3]; ly = by+b[k+4]; hy = by+b[k+5];
+								if( !( z < hz-e && z+h > lz+e && x-hw < hx-e && x+hw > lx+e && y-hw < hy-e && y+hw > ly+e ) ) continue;
+							}
+							if( ask == Meet.any ) return 1;
+							if( ask == Meet.top ) { if( hz > best ) best = hz; continue; }
+							let at = axis == 'z' ? ( s < 0 ? hz : lz - h - eps ) : axis == 'x' ? ( s < 0 ? hx + hw + eps : lx - hw - eps ) : ( s < 0 ? hy + hw + eps : ly - hw - eps );
+							if( s < 0 ? at > best : at < best ) best = at;
+						}
+					}
+			return ask == Meet.any ? 0 : best;
 		}
 
 		// Moves p along axis by d, in sub-steps under Physics.maxStep, stopping flush against the
@@ -342,8 +493,6 @@ Module.add('body',function(){
 		sweep( p, axis, d, h ) {
 			let n = Math.max( 1, Math.ceil( Math.abs(d) / Physics.maxStep ) );
 			let s = d / n;
-			let hw = Physics.halfWidth;
-			let eps = 1e-4;
 			for( let i=0 ; i<n ; ++i ) {
 				let next = p[axis] + s;
 				let q = { x: p.x, y: p.y, z: p.z };
@@ -352,14 +501,9 @@ Module.add('body',function(){
 					p[axis] = next;
 					continue;
 				}
-				// Flush against the block face that stopped us.
-				if( axis == 'z' ) {
-					p.z = s < 0 ? Math.floor(next) + 1 : Math.floor(next + h) - h - eps;
-				}
-				else {
-					p[axis] = s < 0 ? Math.floor(next - hw) + 1 + hw + eps : Math.floor(next + hw) - hw - eps;
-				}
-				if( !this.boxFree( p.x, p.y, p.z, h ) ) {
+				// Flush against the face that stopped us: a block's, or a slab's or stair's half's (meets).
+				p[axis] = this.meets( q.x, q.y, q.z, h, Meet.flush, axis, s );
+				if( !isFinite( p[axis] ) || !this.boxFree( p.x, p.y, p.z, h ) ) {
 					// Never leave the body inside a block: undo this sub-step.
 					p[axis] = next - s;
 				}
@@ -369,10 +513,14 @@ Module.add('body',function(){
 		}
 
 		// Blocked walking along axis: if the rise ahead is one block or less and there is headroom,
-		// climb onto it and carry on.
+		// climb onto it and carry on. The rise is the top of what's in the way a few hundredths on
+		// (meets): a block's, or half a block, a slab's or a stair's lower half, so a stair is
+		// climbed half a block at a time (Ken, 3 Dec 2026, r14: "rise half a block at a time and
+		// feel smooth underfoot").
 		tryStepUp( p, axis, want, h ) {
-			let top = Math.floor(p.z) + 1;		// standing on the next block up
-			if( top - p.z > Physics.stepHeight + 1e-6 ) return false;
+			let d = Math.sign(want) * Math.min( Math.abs(want), 0.05 );
+			let top = this.meets( axis == 'x' ? p.x + d : p.x, axis == 'y' ? p.y + d : p.y, p.z, h, Meet.top, null, 0 );
+			if( top <= p.z + 1e-6 || top - p.z > Physics.stepHeight + 1e-6 ) return false;
 			if( !this.boxFree( p.x, p.y, top, h ) ) return false;
 			let q = { x: p.x, y: p.y, z: top };
 			if( this.sweep( q, axis, want, h ) && q[axis] == p[axis] ) return false;
@@ -383,7 +531,8 @@ Module.add('body',function(){
 
 		// ---- Climbing (Ken, 30 Nov 2026) ----
 		// On a climbable wall the body hangs where it is, out of gravity's reach. Moving, it climbs:
-		// w the way it looks (up or down), s the other way, at half the speed it would walk
+		// by push (climbByPush), w (or the stick pushed up) up and s down, whatever the gaze; by look,
+		// w the way it looks (up or down), s the other way. Either way at half the speed it would walk
 		// (sprinting faster, as on the ground); along the wall the same. A jump goes along the wall, up or down the same way (up when no key is held),
 		// half as far as a jump along the ground carries, so it can pass a block of wall one can't
 		// climb. Nothing takes it off the wall but two things: climbing down onto a floor, or climbing
@@ -416,13 +565,30 @@ Module.add('body',function(){
 			return !!b.climbable || ( this.perks.climbAny && !b.passable && !b.isFluid );
 		}
 
+		// Whether the block at height z in the column the body at p is in is a ladder or vine on wall
+		// n of it (BlockData climbIn; Ken, 2 Dec 2026: "air equivalent blocks that allow player to
+		// climb"): one in it holds that wall as if it were climbable rock.
+		rungAt( p, n, z ) {
+			let r = this.world.getBlock( Math.floor(p.x), Math.floor(p.y), z ).climbIn;
+			return !!r && r.x == n.x && r.y == n.y;
+		}
+
 		// Whether a body at p holds climbable wall n of it: its holding point on a climbable block, or
-		// just over the wall's top with its feet no higher than that top.
+		// in a ladder or vine on that wall (rungAt), or just over the top of either with its feet no
+		// higher than that top. Over a ladder's top the wall may go on up (a ladder up through a
+		// hole): one climbs till one's feet are level with the top, to step off there (overRungs).
 		onWall( p, n, z = p.z ) {
 			let w = this.wallAt( p, n, z );
 			if( !w ) return false;
-			if( this.isClimbable( w.x, w.y, w.z ) ) return true;
-			return !this.isSolid( w.x, w.y, w.z ) && this.isClimbable( w.x, w.y, w.z-1 ) && z <= w.z;
+			if( this.isClimbable( w.x, w.y, w.z ) || this.rungAt( p, n, w.z ) ) return true;
+			if( z > w.z ) return false;
+			if( this.rungAt( p, n, w.z-1 ) ) return true;
+			return !this.isSolid( w.x, w.y, w.z ) && this.isClimbable( w.x, w.y, w.z-1 );
+		}
+		// Whether the body at p holds wall n by a ladder or vine (or just over one's top), not rock.
+		onRungs( p, n ) {
+			let z = Math.floor( p.z + 0.5 );
+			return this.rungAt( p, n, z ) || ( this.rungAt( p, n, z-1 ) && p.z <= z );
 		}
 
 		// The tallest of standing, crouching and crawling that fits at (x,y,z), or null.
@@ -449,13 +615,18 @@ Module.add('body',function(){
 			let side = { x: -n.y, y: n.x };
 			let moving = vx != 0 || vy != 0;
 			let along = vx*side.x + vy*side.y;
-			// W climbs the way one looks, s the other way, whichever way one faces the wall (Ken,
+			// By push: forward climbs up and back climbs down, whatever the gaze and whichever way one
+			// faces the wall (Ken, 2 Dec 2026: "pushing up with my finger, on the left side of the
+			// phone, always climb up no matter the look direction, and pushing down always climbs
+			// down"). The touch stick and w and s set the same forward (js/touchControls.js,
+			// js/playerControls.js).
+			// By look: w climbs the way one looks, s the other way, whichever way one faces the wall (Ken,
 			// 30 Nov 2026, in place of "toward the wall"); a gaze within 20° of level keeps the way
 			// it went, so a wobble at the horizon doesn't turn it. Moving only along the wall (a, d)
 			// climbs neither way.
 			if( this.pitch > Physics.climbLook ) this.climbUp = true;
 			else if( this.pitch < -Physics.climbLook ) this.climbUp = false;
-			let climbDir = this.forward == 0 ? 0 : (this.climbUp == (this.forward > 0)) ? 1 : -1;
+			let climbDir = this.forward == 0 ? 0 : this.climbByPush ? Math.sign( this.forward ) : (this.climbUp == (this.forward > 0)) ? 1 : -1;
 			// The body fits itself to the room beside the wall: crouching or crawling where it is low.
 			let fit = this.fitAt( p.x, p.y, p.z );
 			if( fit ) this.setFit( fit );
@@ -509,6 +680,9 @@ Module.add('body',function(){
 				let q = { x: p.x, y: p.y, z: p.z };
 				q[axis] += s;
 				if( this.onWall( q, n ) ) this.sweep( p, axis, s, h );
+				// Off a ladder or vine's side one lets go (Ken: "or by moving away off it"), to fall
+				// or stand where one is (below): it's no edge to hold at, as rock is.
+				else if( this.onRungs( p, n ) ) this.sweep( p, axis, s, h );
 				else {
 					let edge = this.edgeAlong( p, n, axis, s );
 					if( edge ) this.sweep( p, axis, edge, h );
@@ -528,9 +702,10 @@ Module.add('body',function(){
 				return;
 			}
 			if( !this.lunge && !this.onWall( p, n ) ) {
-				// The wall is gone from under one's hands (dug away): fall. (A jump may pass a gap:
-				// it was sure of wall where it lands.)
-				this.leaveWall( p, false );
+				// The wall is gone from under one's hands (dug away), or one moved off a ladder's
+				// side: fall, or stand if one is on a floor. (A jump may pass a gap: it was sure of
+				// wall where it lands.)
+				this.leaveWall( p, !this.boxFree( p.x, p.y, p.z - 0.02, h ) );
 				return;
 			}
 			velocity.x = velocity.y = velocity.z = 0;
@@ -562,6 +737,10 @@ Module.add('body',function(){
 			if( !w ) return null;
 			if( this.isClimbable( w.x, w.y, w.z ) && !this.isSolid( w.x, w.y, w.z+1 ) ) return w.z + 1;
 			if( !this.isSolid( w.x, w.y, w.z ) && this.isClimbable( w.x, w.y, w.z-1 ) ) return w.z;
+			// A ladder's or vine's top, with room over it in its own column.
+			let cx = Math.floor(p.x), cy = Math.floor(p.y);
+			if( this.rungAt( p, n, w.z ) && !this.rungAt( p, n, w.z+1 ) && !this.isSolid( cx, cy, w.z+1 ) ) return w.z + 1;
+			if( !this.rungAt( p, n, w.z ) && this.rungAt( p, n, w.z-1 ) && !this.isSolid( cx, cy, w.z ) ) return w.z;
 			return null;
 		}
 
@@ -592,12 +771,23 @@ Module.add('body',function(){
 		// over the floor there, at the same speed; it stands once any of its footprint is over that
 		// floor (updateClimb). It crouches or crawls if the room beside the top, or over the floor
 		// just past the edge, is low. False, and nothing moved, if there is no room for crawling.
+		// Over a ladder's or vine's top (onRungs) one steps off onto a floor there: the wall's top
+		// if one can, else beside, either side, or behind (a ladder up through a hole in a floor:
+		// Ken, 2 Dec 2026, "off at its top onto a floor or at its bottom").
 		overTop( p, n, top, rest ) {
+			if( !this.onRungs( p, n ) ) return this.overTo( p, n, top, rest );
+			let side = { x: -n.y, y: n.x };
+			for( let d of [ n, side, { x: -side.x, y: -side.y }, { x: -n.x, y: -n.y } ] ) if( this.overTo( p, d, top, rest ) ) return true;
+			return false;
+		}
+		// overTop, onto the floor the way d (a compass step) from the body's column.
+		overTo( p, d, top, rest ) {
 			let hw = Physics.halfWidth;
-			let w = this.wallAt( p, n, p.z );
+			let w = { x: Math.floor(p.x) + d.x, y: Math.floor(p.y) + d.y };
+			if( !this.isSolid( w.x, w.y, top-1 ) ) return false;	// no floor there (a wall's top always is)
 			let q = { x: p.x, y: p.y, z: top };
-			if( n.x ) q.x = n.x > 0 ? w.x + hw + 0.05 : w.x + 1 - hw - 0.05;
-			else q.y = n.y > 0 ? w.y + hw + 0.05 : w.y + 1 - hw - 0.05;
+			if( d.x ) q.x = d.x > 0 ? w.x + hw + 0.05 : w.x + 1 - hw - 0.05;
+			else q.y = d.y > 0 ? w.y + hw + 0.05 : w.y + 1 - hw - 0.05;
 			let here = this.fitAt( p.x, p.y, top ), there = this.fitAt( q.x, q.y, q.z );
 			if( !here || !there ) return false;
 			let order = Physics.standHeights;
@@ -606,7 +796,65 @@ Module.add('body',function(){
 			p.z = top;
 			// Something in the way over the floor (fitAt above should have seen it): the jump that
 			// carried it here ends, and climbing on goes no farther.
-			if( this.sweep( p, n.x ? 'x' : 'y', (n.x || n.y) * rest, this.headFor( fit ) ) ) this.lunge = null;
+			if( this.sweep( p, d.x ? 'x' : 'y', (d.x || d.y) * rest, this.headFor( fit ) ) ) this.lunge = null;
+			return true;
+		}
+
+		// Onto climbable wall n (a compass step into it), hanging still; up: whether w then climbs up
+		// by look (climbUp).
+		takeHold( n, up ) {
+			this.climbUp = up;
+			this.jumped = false;
+			this.leap = null;
+			this.climb = n;
+			this.lunge = null;
+			this.velocity.x = this.velocity.y = this.velocity.z = 0;
+			this.onGround = false;
+			this.falling = false;
+		}
+
+		// A tap on the climbable block x,y,z's face toward the body, n the compass step into it
+		// (js/play.js, tap; climbByTap): takes hold of the wall at once if it's within reach, its
+		// face the wall beside the body (within grabGap, as any hold), the block no more than one
+		// along the wall from the body's own column and from a block under its feet to a block over
+		// its head, and the body's holding point on climbable wall there. True if it took hold;
+		// false if not (climbing already, flying, swimming, or out of reach), for the tap to do
+		// what it otherwise does: a leap toward the wall, which takes hold on arrival (update).
+		// By look, w then climbs up unless the gaze is down past jumpClimbDown, as from a jump:
+		// one tapped the wall to climb it.
+		takeHoldTapped( x, y, z, n ) {
+			if( this.climb || this.collide === false || this.inFluid ) return false;
+			// A tap passes through a ladder or vine (passable: js/play.js, castRay) to the wall it's on.
+			let r = this.world.getBlock( x - n.x, y - n.y, z ).climbIn;
+			if( r && r.x == n.x && r.y == n.y ) return this.takeHoldRungs( x - n.x, y - n.y, z, n );
+			if( !this.isClimbable( x, y, z ) ) return false;
+			let p = this.pos, cx = Math.floor(p.x), cy = Math.floor(p.y);
+			let beside = n.x ? x == cx + n.x && Math.abs( y - cy ) <= 1 : y == cy + n.y && Math.abs( x - cx ) <= 1;
+			let high = z >= Math.floor(p.z) - 1 && z <= Math.floor( p.z + this.getHeadHeight() ) + 1;
+			if( !beside || !high || !this.onWall( p, n ) ) return false;
+			this.takeHold( n, this.pitch >= -Physics.jumpClimbDown );
+			return true;
+		}
+
+		// takeHoldTapped for the ladder or vine block x,y,z on wall n: within reach (the body in its
+		// column, or the column beside it, along the wall or out from it, and the block from under its
+		// feet to over its head), the body steps into its column, against the wall (a step of a
+		// block at most, through open space only), and holds it at the height it's at, if that is
+		// on the ladder or vine (onWall). False if not, for the tap to do what it otherwise does.
+		takeHoldRungs( x, y, z, n ) {
+			let p = this.pos, cx = Math.floor(p.x), cy = Math.floor(p.y);
+			if( Math.abs( x - cx ) + Math.abs( y - cy ) > 1 ) return false;
+			if( z < Math.floor(p.z) - 1 || z > Math.floor( p.z + this.getHeadHeight() ) + 1 ) return false;
+			let hw = Physics.halfWidth, h = this.getHeadHeight();
+			// Where it holds: its column's middle along the wall, a whisker off the wall.
+			let to = { x: x + 0.5, y: y + 0.5, z: p.z };
+			if( n.x ) to.x = n.x > 0 ? x + 1 - hw - 1e-3 : x + hw + 1e-3;
+			else to.y = n.y > 0 ? y + 1 - hw - 1e-3 : y + hw + 1e-3;
+			if( !this.onWall( to, n ) ) return false;
+			let q = { x: p.x, y: p.y, z: p.z };
+			for( let axis of ['x','y'] ) if( to[axis] != q[axis] && this.sweep( q, axis, to[axis] - q[axis], h ) ) return false;
+			this.pos = new Vector( q.x, q.y, q.z );
+			this.takeHold( n, this.pitch >= -Physics.jumpClimbDown );
 			return true;
 		}
 

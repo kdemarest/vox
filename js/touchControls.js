@@ -4,7 +4,12 @@ Module.add('touchControls',function() {
 	// the left half of the screen is a movement stick (touch, then drag), the right half looks
 	// around (drag), and a button at the lower right changes how one stands. A tap on either
 	// half (a short touch that barely moves) is a tap on the world (js/play.js, Play.tap): taking,
-	// or a leap, which is the jump (Ken, 30 Nov 2026: the Jump button is gone).
+	// or a leap, which is the jump (Ken, 30 Nov 2026: the Jump button is gone). In Use mode with
+	// bone meal held, no touch moves or looks, on either half (Ken, 2 Dec 2026, w3: "let's just
+	// make look and move not happen when drawing. if you put bone meal in Use mode, you can draw,
+	// and must leave use mode to look and move"): a touch is the pen's (js/floorPaint.js), and
+	// moved past TapSlop it draws wherever it's on a floor or wall in reach; one that doesn't is
+	// still a tap, which grows moss or leaves a dot of chalk (js/play.js, use). Leaving Use mode, or running out of bone meal, gives looking and moving back.
 	//
 	// The posture button (Ken, 30 Nov 2026: "fly button can be removed. down button turns into a
 	// down arrow for crouch, modal. then down arrow with two heads, one midpoint on the line, for
@@ -25,12 +30,17 @@ Module.add('touchControls',function() {
 
 	class TouchControls {
 		// onTap(x,y): a tap on the world at x,y (CSS px), a touch that barely moved and was short.
-		constructor(canvas,body,onTap) {
+		// pen: what draws on floors and walls (js/floorPaint.js: press, drag, release), or null where
+		// nothing can be drawn (the Wright's dungeon, which has no Play).
+		constructor(canvas,body,onTap,pen) {
 			console.assert( canvas && body );
 			if( typeof onTap != 'function' ) throw new Error( 'TouchControls: needs onTap, what a tap on the world does (index.html)' );
 			this.canvas = canvas;
 			this.body = body;
 			this.onTap = onTap;
+			if( pen === undefined ) throw new Error( 'TouchControls: needs pen, what draws on the floor (js/floorPaint.js), or null for none (index.html)' );
+			this.pen = pen;
+			this.penId = null;		// the touch that's the pen's, if one is
 			this.taps = {};			// each touch that may yet be a tap, by its id: { x, y, t }
 			this.stick = null;		// { id, x0, y0 }
 			this.look = null;		// { id, x, y }
@@ -113,8 +123,13 @@ Module.add('touchControls',function() {
 			this.frame();
 		}
 		// Each frame (index.html): the button's icon, if the body's posture changed (climbing over a
-		// wall's top crouches it, for one).
+		// wall's top crouches it, for one). And if Use mode with bone meal came on while a finger
+		// moved or looked (the other tapped the hand), it stops moving and looking.
 		frame() {
+			if( ( this.stick || this.look ) && this.penOn() ) {
+				if( this.stick ) this.endStick();
+				this.look = null;
+			}
 			let next = this.postureNext();
 			if( next == this.postureShown ) return;
 			this.postureShown = next;
@@ -134,7 +149,11 @@ Module.add('touchControls',function() {
 				event.preventDefault();		// no synthetic click: a tap must not break a block
 				for( let t of event.changedTouches ) {
 					this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: performance.now() };
-					if( t.clientX < window.innerWidth/2 && !this.stick ) {
+					if( this.penOn() ) {
+						// The pen's, if it has no touch yet (one line at a time); a second may only tap.
+						if( this.penId === null && this.pen.press( t.clientX, t.clientY ) ) this.penId = t.identifier;
+					}
+					else if( t.clientX < window.innerWidth/2 && !this.stick ) {
 						this.stick = { id: t.identifier, x0: t.clientX, y0: t.clientY };
 						this.stickEl.style.display = 'block';
 						this.stickEl.style.left = (t.clientX - this.stickRadius) + 'px';
@@ -152,6 +171,8 @@ Module.add('touchControls',function() {
 				for( let t of event.changedTouches ) {
 					let tap = this.taps[t.identifier];
 					if( tap && Math.hypot( t.clientX-tap.x, t.clientY-tap.y ) > TapSlop ) delete this.taps[t.identifier];
+					// The pen's touch draws once it's moved past a tap's slop (its tap is gone).
+					if( t.identifier === this.penId && !this.taps[t.identifier] ) this.pen.drag( t.clientX, t.clientY );
 					if( this.stick && t.identifier == this.stick.id ) {
 						let dx = t.clientX - this.stick.x0;
 						let dy = t.clientY - this.stick.y0;
@@ -179,13 +200,11 @@ Module.add('touchControls',function() {
 					let tap = this.taps[t.identifier];
 					delete this.taps[t.identifier];
 					if( tap && event.type == 'touchend' && performance.now() - tap.t < TapTime ) this.onTap( tap.x, tap.y );
-					if( this.stick && t.identifier == this.stick.id ) {
-						this.stick = null;
-						this.stickEl.style.display = 'none';
-						this.body.forward = 0;
-						this.body.sideways = 0;
-						this.body.sprint = false;
+					if( t.identifier === this.penId ) {
+						this.penId = null;
+						this.pen.release();
 					}
+					if( this.stick && t.identifier == this.stick.id ) this.endStick();
 					if( this.look && t.identifier == this.look.id ) {
 						this.look = null;
 					}
@@ -193,6 +212,18 @@ Module.add('touchControls',function() {
 			};
 			c.addEventListener('touchend', end);
 			c.addEventListener('touchcancel', end);
+		}
+
+		endStick() {
+			this.stick = null;
+			this.stickEl.style.display = 'none';
+			this.body.forward = 0;
+			this.body.sideways = 0;
+			this.body.sprint = false;
+		}
+		// Whether the pen has every touch: Use mode with bone meal held (js/floorPaint.js, active).
+		penOn() {
+			return this.pen !== null && this.pen.active();
 		}
 
 		moveKnob(dx,dy) {

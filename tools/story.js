@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prints the story of vox dungeons (js/story.js; design.md, 1. Story): the main path, its spurs,
-// keys and locks, and the loop back, checked. No browser, no 3D.
+// keys and locks, and the way home (a spur off the climax), checked. No browser, no 3D.
 //
 //   node tools/story.js [seed ...] [--plan crypt]   the story of each seed (default: 1 2 3)
 //   node tools/story.js --test                      checks many seeds, then breaks stories on
@@ -39,12 +39,11 @@ const shapes = [
 	plan,
 	Object.assign({}, plan, { pacing: 'EEMERMEHRH', keyLocks: 3, treasureSpurs: 2 }),
 	Object.assign({}, plan, { pacing: 'MH', keyLocks: 1 }),
-	Object.assign({}, plan, { pacing: 'EEEEEEEEH', descend: 100, climb: 0 }),	// must still end within the loop back's reach
+	Object.assign({}, plan, { pacing: 'EEEEEEEEH', descend: 100, climb: 0 }),	// down all the way: the climax's depth has no limit (Ken, 3 Dec 2026, l2)
 ];
 for (const shape of shapes) {
 	for (let seed = 1; seed <= 500; seed++) {
-		const story = new vox.Story(seed, shape).build();
-		if (-story.climax.level > shape.shortcutRiseMax) throw new Error(`seed ${seed}: the climax is ${-story.climax.level} levels down, beyond the loop back's ${shape.shortcutRiseMax}`);
+		new vox.Story(seed, shape).build();
 		built++;
 	}
 }
@@ -63,7 +62,8 @@ const breaks = {
 		behind.holds.push('key:' + kl.id);
 	},
 	'a lock with no key': (s) => { for (const b of s.beats) b.holds = b.holds.filter((h) => !h.startsWith('key:')); },
-	'the loop back opening from the entry': (s) => { s.doors.find((d) => d.a === s.loopBack.id).oneWay = false; s.doors.find((d) => d.a === s.loopBack.id).a = s.entry.id; s.doors.find((d) => d.b === s.entry.id && d.a === s.entry.id).b = s.loopBack.id; },
+	'the way home off the entry, not the climax': (s) => { s.doors.find((d) => d.b === s.home.hall.id).a = s.entry.id; },
+	'no way home': (s) => { s.home.end.holds = []; },
 	'a hall that rises too far': (s) => { s.climax.level += 5; },
 	'a room cut off': (s) => { s.doors.splice(s.doors.findIndex((d) => d.b === s.climax.id), 1); },
 };

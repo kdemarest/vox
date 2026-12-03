@@ -10,33 +10,11 @@
 <link href="style/main.css" rel="stylesheet" type="text/css">
 
 <!-- Modules -->
-<script src="js/jquery.3.3.1.js" charset="utf-8"></script>
 <script src="js/glMatrix-1.2.min.js" type="text/javascript"></script>
-
-
-<!-- https://webglfundamentals.org/webgl/resources/webgl-utils.js -->
-<script src="js/webgl-utils.js"></script>
 <script src="js/utilModule.js" type="text/javascript"></script>
-<script src="js/utilPlugin.js" type="text/javascript"></script>
 <script src="js/utilities.js" type="text/javascript"></script>
-<script src="js/utilPick.js" type="text/javascript"></script>
-<script src="js/utilChance.js" type="text/javascript"></script>
 <script src="js/utilTextMapParser.js" charset="utf-8"></script>
 <script src="js/utilRoller.js" charset="utf-8"></script>
-<script src="js/types.js" type="text/javascript"></script>
-<script src="js/data.js" type="text/javascript"></script>
-<script src="js/dataStickers.js" type="text/javascript"></script>
-<script src="js/rules.js" charset="utf-8"></script>
-<script src="js/dataPicker.js" charset="utf-8"></script>
-<script src="js/dataTiles.js" charset="utf-8"></script>
-<script src="js/dataEffects.js" charset="utf-8"></script>
-<script src="js/dataItems.js" charset="utf-8"></script>
-<script src="js/dataMonsters.js" charset="utf-8"></script>
-<script src="js/dataThemes.js" charset="utf-8"></script>
-<script src="js/dataPlaces.js" charset="utf-8"></script>
-<script src="js/dataChecker.js" charset="utf-8"></script>
-<script src="js/dataPicker.js" charset="utf-8"></script>
-<script src="js/dataMason.js" charset="utf-8"></script>
 <script src="js/dataSeedTile.js" charset="utf-8"></script>
 <script src="js/dataBlocks.js" type="text/javascript"></script>
 <script src="js/dataSeed.js" charset="utf-8"></script>
@@ -51,42 +29,52 @@
 <script src="js/head.js" charset="utf-8"></script>
 <script src="js/makerStub.js" charset="utf-8"></script>
 <script src="js/dataWright.js" charset="utf-8"></script>
-<script src="js/path.js" charset="utf-8"></script>
-<script src="js/place.js" charset="utf-8"></script>
-
-<script src="js/map.js" type="text/javascript"></script>
-
 
 <!-- Block textures come from the compressed atlases (Renderer.loadBlockAtlas); jimp.js, textureRepo.js,
-     textureAtlas.js and textureWriter.js loaded and packed the PNGs one by one before that. -->
-<script src="js/config.js" type="text/javascript"></script>
-<script src="js/light.js" type="text/javascript"></script>
+     textureAtlas.js and textureWriter.js loaded and packed the PNGs one by one before that (removed
+     3 Dec 2026, with Flogue's files: design.md, Flogue's files removed). -->
 <script src="js/voxelLight.js" type="text/javascript"></script>
 <script src="js/world.js" type="text/javascript"></script>
+<script src="js/clock.js" type="text/javascript"></script>
+<script src="js/sun.js" type="text/javascript"></script>
 <script src="js/helpers.js" type="text/javascript"></script>
 <script src="js/pickBlock.js" type="text/javascript"></script>
 <script src="js/render.js" type="text/javascript"></script>
 <script src="js/controls.js" type="text/javascript"></script>
 <script src="js/body.js" type="text/javascript"></script>
 <script src="js/viewMaterial.js" type="text/javascript"></script>
-<script src="js/entity.js" type="text/javascript"></script>
 <script src="js/player.js" type="text/javascript"></script>
 <script src="js/playerControls.js" type="text/javascript"></script>
 <script src="js/touchControls.js" type="text/javascript"></script>
 <script src="js/walkTest.js" type="text/javascript"></script>
 <script src="js/story.js" charset="utf-8"></script>
 <script src="js/room.js" charset="utf-8"></script>
-<script src="js/layout.js" charset="utf-8"></script>
+<script src="js/roomDistricts.js" charset="utf-8"></script>
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
+<script src="js/decor.js" charset="utf-8"></script>
 <script src="js/rift.js" charset="utf-8"></script>
 <script src="js/river.js" charset="utf-8"></script>
+<script src="js/massive.js" charset="utf-8"></script>
+<script src="js/bluLayout.js" charset="utf-8"></script>
+<script src="js/bluHall.js" charset="utf-8"></script>
+<script src="js/greybox.js" charset="utf-8"></script>
+<script src="js/townVenues.js" charset="utf-8"></script>
+<script src="js/town.js" charset="utf-8"></script>
+<script src="js/pit.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
+<script src="js/floorPaint.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
 <script src="js/specks.js" charset="utf-8"></script>
 <script src="js/monsters.js" charset="utf-8"></script>
+<script src="js/blockIndex.js" charset="utf-8"></script>
+<script src="js/traps.js" charset="utf-8"></script>
+<script src="js/flame.js" charset="utf-8"></script>
+<script src="js/areas.js" charset="utf-8"></script>
+<script src="js/box.js" charset="utf-8"></script>
+<script src="js/boxes.js" charset="utf-8"></script>
 <script src="js/settings.js" charset="utf-8"></script>
-<script src="js/game.js" type="text/javascript"></script>
+<script src="js/sights.js" charset="utf-8"></script>
 
 </head>
 
@@ -94,7 +82,7 @@
 <!-- Render surface -->
 <canvas id="renderSurface"></canvas>
 
-<!-- The reticle; climbing, a caret over or under it says which way w climbs (style/main.css). -->
+<!-- The reticle; climbing, a caret over or under it says which way w climbs, or by push which way one climbs now (style/main.css). -->
 <div id="reticle"><div class="caret up"></div><div class="caret down"></div></div>
 
 <!-- Errors show here as well as in the console: on a phone there is no console to read. -->
@@ -124,7 +112,9 @@ window.addEventListener('error', (event) => {
 });
 window.addEventListener('unhandledrejection', (event) => {
 	let r = event.reason;
-	window.voxShowError( 'Unhandled: ' + (r && r.message ? r.message : r) );
+	// Where it came from: the first lines of its stack (a rejection has no file and line of its own).
+	let at = r && r.stack ? r.stack.split('\n').slice(1,4).map( l => l.trim().replace(/https?:\/\/[^/]+\//,'') ).join(' < ') : '';
+	window.voxShowError( 'Unhandled: ' + (r && r.message ? r.message : r) + ( at ? ' (' + at + ')' : '' ) );
 });
 
 let consoleLog = console.log;
@@ -132,58 +122,6 @@ let consoleCount = 10000;
 console.log = (...args) => {
 	consoleCount++;
 	consoleLog(consoleCount,...args);
-}
-
-function mapGenerate() {
-
-	let palette = {
-		bridge:			"bridge",
-		door:			"door",
-		fillFloor:		"floorDirt",
-		fillWall:		"wallCave",
-		floor:			"floorDirt",
-		outlineWall:	"wallCave",
-		passageFloor:	"floorStone",
-		wall:			"wallCave"
-	};
-
-	let sideDimension = 150; //Random.intRange(40,150);
-
-	// Floor Density
-	// 0.10 - 0.30 - spindly maps. Below 0.10 it is all just passage.
-	// 0.40 - 0.50 - lanky, with generally thick passages
-	// 0.60 - 0.70 - Pretty chunky rooms
-	// 0.80 - 0.90 - Vast open spaces with stone columns intruding
-	// Seed Percent
-	// Lower number (0.05) means each room is more consolidated
-	// Higher number (0.50) means lots of little rooms that connect.
-	// floor=0.50, seed 0.02, passageWander false, makes nice connected rooms
-
-	let level = 1;
-	let theme = ThemeList.coreBridges; //caveRoomsNarrowlyConnected; //coreBridges; //dwarfVillage; //coreCavernRooms;
-	theme = Object.assign( {}, theme, ScapeList[theme.scapeId]() );
-	theme.dim = sideDimension;
-	theme.depth = level;
-	//debugger;
-	//theme.palette = palette;
-	// NOTICE that I am NOT passing the theme's scape, but instead overriding it
-	// so that you can tweak it.
-
-
-	console.log(theme);
-
-	let injectList = [];
-	let tileQuota  = [];
-	let siteList   = [];
-
-	let masonMap = (new Mason).construct(
-		theme,
-		tileQuota,
-		injectList,
-		siteList
-	);
-	
-	return masonMap.renderToString();
 }
 
 // Copies what the Wright built (its box, rect) into the world, rect's corner at world 0,0,0.
@@ -212,29 +150,29 @@ let wrightToWorld = (blockMap,world,rect) => {
 async function main(){
 
 	window.IMG_BASE = "media/";
+	// The game (Ken, 3 Dec 2026: "start the player in town"): a page that asks for nothing (no
+	// seed, plan, frame, box or maker) goes on in the area the saved game is in (js/areas.js), or,
+	// with none saved, a new game: the home town (HomeTown). It builds that area as its own address
+	// would (areaQuery). Anything asked for (the dropdown, a link) is built as asked.
+	let query = location.search;
+	let asked = new URLSearchParams(query);
+	let resumed = !['seed','plan','frame','box','maker'].some( k => asked.has(k) );
+	if( resumed ) {
+		let area = Play.savedArea() || HomeTown;
+		query = '?'+areaQuery(area);
+		console.log( 'game: '+( Play.savedArea() ? 'going on in the saved game\'s area' : 'a new game, in the home town' )+', '+query );
+	}
 	// ?seed=N rebuilds that same dungeon; without it each load is a new one (the seed is logged).
-	let seedParam = new URLSearchParams(location.search).get('seed');
+	let seedParam = new URLSearchParams(query).get('seed');
 	let pseudoRandomSeed = seedParam === null ? Random.True.intRange(0,100000) : parseInt(seedParam,10);
 	if( !Number.isInteger(pseudoRandomSeed) ) {
 		throw new Error( 'seed must be a whole number, not "'+seedParam+'"' );
 	}
-	let flogueConfigEnvVariableId = 'flogueConfigId';
 
 	window.openGl = new OpenGl( "renderSurface" );
-
-	let game = new Game( pseudoRandomSeed, flogueConfigEnvVariableId );
-
-	let nullChecker = {
-		checkSupply: ()=>{},
-		checkLoot: ()=>{},
-		checkResistance: ()=>{}
-	};
-
-	window.PLUGIN_BASE = "js/";
-
-	await game.initPlugins( [ 'pkgPlantsBasic' ] );
-	await game.initTypes( ()=>nullChecker );
-
+	// The seed every maker below rolls from (Random.Pseudo, js/utilities.js). Flogue's Game, which set
+	// it and loaded Flogue's data types and plugins that vox never read, is gone (design.md).
+	Random.Pseudo.seed( pseudoRandomSeed );
 
 	let world = new World();
 
@@ -251,14 +189,98 @@ RoomBrush
 
 	// Which generator builds the dungeon: the layers (design.md: story, layout, rooms, blocks), or
 	// with ?maker=wright the Wright, which stays until the layers beat it.
-	let maker = new URLSearchParams(location.search).get('maker') || 'layers';
+	let maker = new URLSearchParams(query).get('maker') || 'layers';
 	let carving = null, startYaw = Math.PI/2;	// the layers' Carving; which way the player faces
+	let areaSpec = null;	// the area it is (js/areas.js): a town or a dungeon; null, a page's own (a Test Box, a greybox, the Massive)
 	let t0 = performance.now();
-	if( maker == 'layers' ) {
-		// ?plan=crypt|sewer|cistern|cave: the theme (StoryPlans, js/story.js). With no seed and no
+	// ?box=<name or JSON>: a Test Box instead of a dungeon (js/box.js), to test monsters in.
+	let boxParam = new URLSearchParams(query).get('box');
+	let boxSpec = boxParam ? TestBox.spec( boxParam ) : null;
+	if( boxSpec ) {
+		carving = TestBox.carve( world, boxSpec );
+		areaSpec = boxSpec.area || null;	// a box in an area (js/box.js): that town or dungeon
+		window.carving = carving;
+	}
+	else if( new URLSearchParams(query).get('frame') == 'greybox' ) {
+		// ?frame=greybox: the blu's step 3 prototype's layout (js/bluLayout.js) in plain blocks, to
+		// walk (js/greybox.js; design.md, The room ↔ layout contract). ?plan= its theme, a crypt if left out.
+		let params = new URLSearchParams(query);
+		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
+		let gb = new Greybox( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
+		carving = gb.carving;
+		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		console.log( gb.text()+'\n(this one again: ?frame=greybox&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
+		window.greybox = gb;
+	}
+	else if( new URLSearchParams(query).get('frame') == 'town' ) {
+		// ?frame=town: the Town, stage 1 (js/town.js; design.md, Towns and Areas): its districts'
+		// footprints sprung together on flat ground in a cavern, lanes between, as a greybox to walk.
+		// ?plan= the theme's cavern rock, a crypt if left out.
+		let params = new URLSearchParams(query);
+		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
+		let town = new Town( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
+		carving = town.carving;
+		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		console.log( town.text()+'\n(this one again: ?frame=town&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
+		window.town = town;
+		areaSpec = { kind: 'town', plan: planName, seed: pseudoRandomSeed };
+	}
+	else if( new URLSearchParams(query).get('frame') == 'pit' ) {
+		// ?frame=pit: the pit, an Organizer (js/pit.js; design.md, The pit), a real dungeon (Ken, 3 Dec
+		// 2026, b32): the story's rooms laid level by level round a shaft straight down, the entry at
+		// the top and the climax at the bottom, its halls galleries round the shaft; interiors,
+		// dressing, traps and monsters as every dungeon's, and the carving cuts the shaft
+		// (layout.organizer, js/carve.js). ?plan= the theme, a crypt if left out.
+		let params = new URLSearchParams(query);
+		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
+		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
+		let story = new Story( pseudoRandomSeed, StoryPlans[planName] ).build();
+		let pit = new Pit( story, planName ).build();
+		let rooms = new Interiors( pit.layout ).build();
+		new Dressing( rooms ).build();
+		carving = new Carving( rooms ).build( { lookAnyway: true } );
+		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		console.log( story.text()+'\n'+pit.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n(this one again: ?frame=pit&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
+		window.pit = pit;
+	}
+	else if( new URLSearchParams(query).get('frame') !== null ) {
+		// ?frame=massive: a dungeon laid out by the blueprint (js/massive.js; design.md, Blueprint),
+		// arranged round its Organizer (the pit has its own, above). ?plan= picks the theme's
+		// blocks (CarvePalettes, js/carve.js); a crypt if it's left out, as for a seed alone.
+		let params = new URLSearchParams(query);
+		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js), greybox (js/greybox.js) or town (js/town.js), not "'+params.get('frame')+'"' );
+		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
+		let blu = new Massive( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
+		carving = blu.carving;
+		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		console.log( blu.text()+'\n(this one again: ?frame=massive&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
+		window.blu = blu;
+	}
+	else if( maker == 'layers' ) {
+		// ?plan=crypt|sewer|cistern|cave|mines: the theme (StoryPlans, js/story.js). With no seed and no
 		// plan, a theme at random (Ken, 30 Nov 2026); a seed with no plan is a crypt, as seeds were
 		// before there were themes, so an old link builds the same dungeon.
-		let params = new URLSearchParams(location.search);
+		let params = new URLSearchParams(query);
 		let planName = params.get('plan');
 		if( planName === null ) {
 			let names = Object.keys(StoryPlans);
@@ -268,14 +290,21 @@ RoomBrush
 		console.log( 'dungeon: '+planName+', seed '+pseudoRandomSeed+' (this one again: ?seed='+pseudoRandomSeed+'&plan='+planName+')' );
 		// ?dilapidated=1: the dungeon fallen into ruin (StoryPlans, js/story.js).
 		let ruined = params.get('dilapidated') == '1';
-		let story = new Story( pseudoRandomSeed, ruined ? Object.assign( {}, StoryPlans[planName], { dilapidated: true } ) : StoryPlans[planName] ).build();
-		let layout = new Layout( story, LayoutPlans[planName] ).build();
-		if( layout.noLoopBack ) console.warn( 'dungeon: NO LOOP BACK ('+layout.noLoopBack+'): home is back the way one came' );
+		// ?traps=none|low|medium|high: the theme's level of traps, whatever its plan says (js/traps.js, Traps.chance).
+		let storyPlan = Object.assign( {}, StoryPlans[planName], ruined ? { dilapidated: true } : {}, params.get('traps') !== null ? { traps: params.get('traps') } : {} );
+		let story = new Story( pseudoRandomSeed, storyPlan ).build();
+		// Laid out by the blu (js/bluLayout.js: the straight spine, the real rooms), the only layout
+		// since 3 Dec 2026 (u2: the old grid layout, ?layout=old, was deleted). An old address that
+		// names a layout is a loud error, not quietly another dungeon than it meant.
+		if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu. Take ?layout= out of the address.' );
+		let layout = layDungeon( story, planName );
 		let rooms = new Interiors( layout ).build();
 		new Dressing( rooms ).build();
 		// ?chasm=1 or 0, ?river=1 or 0: has one or not, whatever the seed rolls (js/carve.js).
 		let meta = (name) => params.get(name) === null ? undefined : params.get(name) == '1';
-		carving = new Carving( rooms ).build( { lookAnyway: true, chasm: meta('chasm'), river: meta('river') } );
+		// ?chasm=A or B: one, made by that method (js/carve.js, ChasmMethod).
+		let chasm = /^[AB]$/i.test( params.get('chasm') || '' ) ? params.get('chasm').toUpperCase() : meta('chasm');
+		carving = new Carving( rooms ).build( { lookAnyway: true, chasm: chasm, river: meta('river') } );
 		if( carving.problems ) window.voxShowError( carving.problems+'\n(?at=problem in the address starts there)' );	// played anyway, to look at it
 		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text() );
 		carving.toWorld( world, false );
@@ -298,6 +327,9 @@ RoomBrush
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
+		// The area this is (js/areas.js), for the saved game; what ?chasm=, ?river= and the
+		// like change isn't kept: going on from the save builds the seed's dungeon as it rolls.
+		areaSpec = { kind: 'dungeon', plan: planName, seed: pseudoRandomSeed };
 	}
 	else if( maker == 'wright' ) {
 		let pathControls = {
@@ -346,27 +378,70 @@ RoomBrush
 	// The menu (js/overview.js): the pack, and Debug: the overview of the layers' dungeon, cut in
 	// half to see it whole, and a new dungeon of a theme.
 	let menu = new GameMenu();
-	new Settings( render, menu );	// the pack's gear (js/settings.js): brightness
+	new Settings( render, menu, player.body );	// the pack's gear (js/settings.js): brightness, fog, relief, climbing
 	// Playing (js/play.js): things to take, throw and use, chests and barrels, food, gold, the pack,
 	// statuses. The Wright builds no chests or keys, so it plays without.
 	let play = carving ? new Play( render, world, player.body, carving, menu ) : null;
 	if( carving && carving.river ) new Specks( render, world );	// specks drifting in the river (js/specks.js)
-	let monsters = carving && new URLSearchParams(location.search).get('monsters') !== '0' ? new Monsters( render, world, carving, player.body, play ) : null;	// js/monsters.js; ?monsters=0 for none
+	let monsters = carving && new URLSearchParams(query).get('monsters') !== '0' ? new Monsters( render, world, carving, player.body, play ) : null;	// js/monsters.js; ?monsters=0 for none
 	window.monsters = monsters;
+	let traps = carving ? new Traps( world, player.body, monsters, play ) : null;	// js/traps.js
+	window.traps = traps;
+	// The dungeon's traps, where the carving put them (Carving.build, TrapKinds' sites). A Test Box
+	// places its own (js/box.js); the blueprint's Massive (?frame=massive) places none yet.
+	if( traps && !boxSpec && !window.blu ) traps.placeAll( carving );
+	if( traps ) new FlameDraw( render, world, traps );	// js/flame.js: the gouts' flames, the fireballs and the spears, drawn
 	window.play = play;
+	// A town's magic sun (js/sun.js), over its main plaza, on the game's clock (js/clock.js); a town in
+	// five has none (js/town.js, sunSite). The carving's town: ?frame=town's, or a Test Box's in a town.
+	// Unless it was taken; and the suns put down in this area (js/play.js, sunsArrive).
+	if( play ) window.sun = play.sunsArrive( areaSpec );
 	// A tap on the world (a click: at the screen's middle, the pointer locked) is play's.
 	// A monster's blow being swept takes a tap first: in its arc, it's blocked (js/monsters.js).
-	let tapWorld = (x,y) => { if( window.monsters && window.monsters.tap(x,y) ) return; if( play ) play.tap(x,y); };
+	// Either way, what the tap fell on is named at the top of the screen (js/play.js, tapName).
+	let tapWorld = (x,y) => { if( window.monsters && window.monsters.tap(x,y) ) { if( play ) play.nameAt(x,y); return; } if( play ) play.tap(x,y); };
 	let controls = new PlayerControls(canvas,player.body,tapWorld);
-	let touchControls = new TouchControls(canvas,player.body,tapWorld);
+	let touchControls = new TouchControls(canvas,player.body,tapWorld,play ? play.paint : null);	// play.paint: drawing on the floor with bone meal (js/floorPaint.js)
+	// Places to see (js/sights.js; Ken, 3 Dec 2026): a button in the pack, each sight of the area one is in a tap away.
+	if( play ) Sights.menu( menu, play );
 	menu.link( 'main', 'Debug', 'debug' );
 	let overview = null;
-	if( carving ) {
+	if( carving && !boxSpec ) {	// a Test Box has no layers to look over
 		overview = new Overview( render, world, carving, player );
 		menu.add( 'debug', () => overview.on ? 'Back to the game' : 'Overview', () => overview.toggle() );
 		window.overview = overview;
-		// ?view=overview opens in the overview (its dropdown's dungeons load so).
-		if( new URLSearchParams(location.search).get('view') == 'overview' ) overview.open();
+		// ?view=overview opens in the overview (the pack's dropdown of dungeons loads them so; js/overview.js, looksElement).
+		if( new URLSearchParams(query).get('view') == 'overview' ) overview.open();
+	}
+	// The areas (js/areas.js): this page's own the first, current; a town's gates make the others
+	// as they're gone through, and the game goes on in them on this page. played: what a step plays
+	// and draws, its world, carving, monsters and traps kept current by the areas (show sets this
+	// page's own names to them too); a Test Box plays it.
+	let played = { world, carving, player, play, monsters, traps, render, canvas, step: stepGame, draw: drawGame };
+	if( play ) {
+		let monstersOn = new URLSearchParams(query).get('monsters') !== '0';
+		let areas = new Areas( played, {
+			monsters: monstersOn,
+			// A new area's flames, specks and overview, as this page makes its first's.
+			extras: (a) => {
+				new FlameDraw( render, a.world, a.traps );
+				if( a.carving.river ) new Specks( render, a.world );
+			},
+			show: (a) => {
+				render.setWorld( a.world, 8 );
+				touchControls.pen = play.paint;		// the area's own bone-meal dust (js/floorPaint.js)
+				world = a.world; carving = a.carving; monsters = a.monsters; traps = a.traps;
+				Object.assign( window, { carving: a.carving, monsters: a.monsters, traps: a.traps, town: a.carving.town || null, sun: a.sun } );
+				if( overview ) {	// the overview looks over the area one is in
+					if( overview.on ) overview.close();
+					Object.assign( overview, { world: a.world, carving: a.carving, cutWorld: null } );
+				}
+				// The address asks for nothing now, so a reload goes on in this area (the saved game's).
+				if( location.search ) history.replaceState( null, '', location.pathname );
+			},
+		} );
+		areas.adopt( areaSpec, { world, carving, monsters, traps, sun: window.sun } );
+		window.areas = areas;
 	}
 	// A random dungeon of a theme: the page again, with that plan and no seed (Ken, 30 Nov 2026).
 	menu.link( 'debug', 'Go to theme >', 'theme' );
@@ -374,8 +449,9 @@ RoomBrush
 		menu.add( 'theme', name, () => { if( play ) play.save(); location.search = '?plan='+name; } );
 	}
 
-	// The reticle's class: while climbing, which way w climbs (js/body.js, climbUp); set only when
-	// it changes.
+	// The reticle's class: while climbing by look, which way w climbs (js/body.js, climbUp); by
+	// push, where w always climbs up, which way it climbs now, up for forward (w, the stick
+	// pushed up), down for back, none hanging still (climbByPush). Set only when it changes.
 	let reticle = document.getElementById('reticle');
 	let showReticle = (state) => {
 		if( reticle.className !== state ) reticle.className = state;
@@ -395,20 +471,36 @@ RoomBrush
 			return;
 		}
 
-		// Update local player
+		stepGame();
+		touchControls.frame();
+		let b = player.body;
+		showReticle( !b.climb ? '' : !b.climbByPush ? ( b.climbUp ? 'climbUp' : 'climbDown' ) : b.forward > 0 ? 'climbUp' : b.forward < 0 ? 'climbDown' : '' );
+		drawGame();
+	}
+	// A step of the game: the player, the monsters, then the traps they stand on; then the area the
+	// player left last, which goes on unseen (js/areas.js, stepPrevious; a page with no Play, the
+	// Wright's, has no areas). A Test Box steps it too, js/box.js.
+	function stepGame() {
 		if( play ) play.frame();
 		player.body.update();
 		if( monsters ) monsters.frame();
-		touchControls.frame();
-		showReticle( !player.body.climb ? '' : player.body.climbUp ? 'climbUp' : 'climbDown' );
-		
-		// Draw world. Under water (the eye in water, below its surface, drawn 0.8 up a top block:
-		// js/world.js), the water's fog (js/render.js, waterFog); never in the overview.
+		if( traps ) traps.frame();
+		if( played.areas ) played.areas.stepPrevious();
+	}
+	// Draw world. Under water (the eye in water, below its surface, drawn 0.8 up a top block:
+	// js/world.js), the water's fog (js/render.js, waterFog); never in the overview.
+	function drawGame() {
 		let eye = player.body.getEyePos();
+		if( traps ) eye.z -= traps.eyeDip;	// a plate clicking down under one dips the view (js/traps.js); no traps without a carving
+		if( traps && traps.eyeShake ) {	// the spears striking one shake it sideways (js/traps.js), along its side (as js/body.js moves sideways)
+			eye.x += traps.eyeShake * Math.cos( Math.PI - player.body.yaw );
+			eye.y += traps.eyeShake * Math.sin( Math.PI - player.body.yaw );
+		}
 		let ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
 		render.underwater = !(overview && overview.on) && world.getBlock(ex,ey,ez).isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 );
 		render.setCamera( eye.toArray(), player.body.angles );
 		render.draw();
+		if( play ) play.throwShots();	// right after the frame draws, while the canvas still holds it (js/play.js)
 	}
 
 	window.tick = function() {
@@ -416,7 +508,15 @@ RoomBrush
 		window.requestAnimationFrame(window.tick)
 	}
 
-	window.requestAnimationFrame(window.tick);
+	// A Test Box plays its steps: with &fast=1 in game time, the page not ticking (tools/box.js);
+	// else live, as the game plays on.
+	let box = boxSpec ? new TestBox( boxSpec, played ) : null;
+	window.box = box;
+	if( box && new URLSearchParams(query).get('fast') == '1' ) await box.run( true );
+	else {
+		window.requestAnimationFrame(window.tick);
+		if( box ) await box.run( false );
+	}
 }
 
 Module.entryPoint( () => {

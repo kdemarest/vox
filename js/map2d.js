@@ -88,58 +88,6 @@ Module.add('map2d',function(extern) {
 		}
 	}
 
-	class Circle2d {
-		set(cx,cy,radius) {
-			this.cx = cx;
-			this.cy = cy;
-			this.radius = radius;
-			return this;
-		}
-		get xMin() {
-			return this.cx-this.radius;
-		}
-		get yMin() {
-			return this.cy-this.radius;
-		}
-		get xLen() {
-			return this.radius*2;
-		}
-		get yLen() {
-			return this.radius*2;
-		}
-		traverse(fn) {
-			function strip(sx,ex,y) {
-				console.assert(sx<=ex);
-				while( sx <= ex ) {
-					count += fn(self,sx,y) ? 1 : 0;
-					sx++;
-				}
-			}
-			let self = this;
-			let count = 0;
-			let x = radius;
-			let y = 0;
-			let radiusError = 1 - x;
-
-			while (x >= y) {
-				strip( x0-x, x0+x, y0-y );
-				strip( x0-x, x0+x, y0+y );
-				strip( x0-y, x0+y, y0-x );
-				strip( x0-y, x0+y, y0+x );
-				y++;
-				if (radiusError < 0) {
-					radiusError += 2 * y + 1;
-				}
-				else {
-					x--;
-					radiusError+= 2 * (y - x + 1);
-				}
-			}
-			return count;
-		}
-	}
-
-
 	class Map2d extends Rect2d {
 		constructor(tileList,_unknown) {
 			super();
@@ -241,7 +189,6 @@ Module.add('map2d',function(extern) {
 	return {
 		Dir: Dir,
 		Rect2d: Rect2d,
-		Circle2d: Circle2d,
 		Map2d: Map2d,
 	}
 

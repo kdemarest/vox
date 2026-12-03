@@ -1,0 +1,276 @@
+Module.add('flame',function() {
+
+	// A fire gout's flame, drawn (Ken, 2 Dec 2026: "the flame needs to be an arbitrary renderable, a
+	// translucent Flame, not a bunch of boxes"). Three upright quads crossed on the nozzle's axis,
+	// each shaded in the fragment shader with value noise scrolling upward: a flame that rises out
+	// of the vent narrow, swells, and tapers to licking tongues, white-yellow at its core, orange,
+	// then red at its edges. It is added to what's behind it (additive blending) and writes no
+	// depth, so it hides nothing; fog fades it as it does the blocks. Its light is a block's
+	// (GOUT_LIGHT, js/traps.js), since the blocks' lighting is per block.
+	//
+	//   new FlameDraw( render, world, traps )	draws every burning plate's flame (traps.lit), every
+	//											fireball in flight (traps.balls) and every wall spear's
+	//											spears while out (traps.spears) each frame
+	//											(Renderer.drawGlows), in the game's world only
+	//
+	// A fireball (the fireball shooter's, js/traps.js) is the same three quads, as tall as wide,
+	// round about its middle (uBall): a ball of the flame's colours, its rim ragged with the same
+	// noise. Its light would mean a block lit and put out every step it moves, so it has none: it
+	// glows only of itself.
+	//
+	// The quads are one buffer made once; each flame is a draw of it with its nozzle, height and
+	// how far it has risen as uniforms. Nothing is allocated in a frame.
+	//
+	// A wall spear's spears (js/traps.js, WallSpear) are drawn here too, solid (SpearDraw): seven
+	// iron shafts, square, at the holes of each of its wall's blocks (SpearHoles; SpearHigh blocks
+	// stacked, so fourteen; tools/makeTextures.py, spear_wall), shooting out across the speared
+	// span in SpearOut s, as far as its reach (2.8 blocks across a three wide hall), lit by the
+	// light at its button.
+
+	let Quads = 3;			// crossed about the axis, 60 degrees apart
+	let HalfWidth = 0.45;	// blocks from the axis to a quad's side
+	let RiseTime = 0.15;	// seconds a flame takes to shoot up to its full height
+	let Floats = 4;			// a corner's x, y across (blocks from the axis), u and v (0..1 across and up)
+	let BallDrawn = 1.6;	// a fireball is drawn this much bigger than it hits: its ragged rim is mostly dark
+
+	let vertex = `
+		uniform mat4 uProjMatrix;
+		uniform mat4 uViewMatrix;
+		uniform vec3 uBase;		// the nozzle: the middle of the plate's top
+		uniform float uHigh;	// blocks tall now
+		uniform float uWide;	// times the quads' width (a fireball's is its own)
+		attribute vec4 aCorner;	// x, y across; u, v
+		varying vec2 vUV;
+		varying float vSeed;
+		varying float vDist;
+		void main() {
+			vec3 p = uBase + vec3( aCorner.xy * uWide, aCorner.w * uHigh );
+			vec4 viewPos = uViewMatrix * vec4( p, 1.0 );
+			gl_Position = uProjMatrix * viewPos;
+			vDist = length( viewPos.xyz );
+			vUV = aCorner.zw;
+			vSeed = aCorner.x * 3.1 + aCorner.y * 7.3;	// each quad its own noise
+		}
+	`;
+	let fragment = `
+		precision highp float;
+		uniform vec3 uFogColor;
+		uniform vec2 uFogRange;
+		uniform float uTime;
+		uniform float uHigh;
+		uniform float uBall;	// 1: a fireball, round, its noise churning; 0: a gout's flame
+		varying vec2 vUV;
+		varying float vSeed;
+		varying float vDist;
+		float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+		float noise( vec2 p ) {
+			vec2 i = floor( p ), f = fract( p );
+			f = f*f*( 3.0 - 2.0*f );
+			return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+		}
+		void main() {
+			float v = vUV.y;
+			// Noise flowing upward, faster in its fine octave: the flame's tongues and flicker.
+			vec2 q = vec2( vUV.x * 2.5 + vSeed, v * uHigh * 1.6 );
+			float n = 0.6 * noise( q - vec2( 0.0, uTime * 2.2 ) ) + 0.4 * noise( q * 2.3 - vec2( 0.0, uTime * 4.5 ) );
+			// Its width at this height: out of the vent narrow, swelling, tapering to the top.
+			float w = mix( 0.22, 0.85, smoothstep( 0.0, 0.25, v ) ) * ( 1.0 - 0.75 * pow( v, 1.4 ) );
+			float x = abs( vUV.x - 0.5 ) * 2.0 + ( n - 0.5 ) * 0.55 * v;	// swayed by the noise, more higher up
+			float heat = ( 1.0 - x / w ) * ( 1.15 - 0.8 * v ) + ( n - 0.5 ) * 0.7;
+			// A fireball: hottest at its middle, ragged at its rim by the same noise.
+			if( uBall > 0.5 ) heat = ( 1.0 - length( vUV - 0.5 ) * 2.0 ) * 1.6 + ( n - 0.5 ) * 0.8;
+			if( heat <= 0.0 ) discard;
+			heat = clamp( heat, 0.0, 1.0 );
+			vec3 c = mix( vec3( 0.7, 0.12, 0.02 ), vec3( 1.0, 0.48, 0.08 ), smoothstep( 0.0, 0.45, heat ) );
+			c = mix( c, vec3( 1.0, 0.9, 0.55 ), smoothstep( 0.5, 0.95, heat ) );
+			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
+			// Added to what's behind: fog fades it to nothing, as it fades a block to the fog.
+			// Three quads overlap at the core, so each adds only part: the sum is bright, not blown out.
+			gl_FragColor = vec4( c * 0.7 * smoothstep( 0.0, 0.35, heat ) * ( 1.0 - fog ), 1.0 );
+		}
+	`;
+
+	// The spears: where each comes out of its wall's face (WallSpear.holes, js/traps.js, where a
+	// plug goes in too), as tools/makeTextures.py's spear_wall has its holes; their thickness, their
+	// length made (the most any reaches: WallSpear.reach, js/traps.js), and their points' length
+	// (blocks). Each trap's reach (uReach) slides them back so only that much is out of the wall;
+	// the rest is pressed flat into its face.
+	if( typeof TrapKinds == 'undefined' || !TrapKinds['wall spear'] || !TrapKinds['wall spear'].holes ) throw new Error( 'flame.js: the spears come out of WallSpear.holes (js/traps.js, TrapKinds), which isn\'t loaded: load js/traps.js before js/flame.js' );
+	let SpearHoles = TrapKinds['wall spear'].holes;
+	let SpearThick = 0.06, SpearMost = 2.8, SpearPoint = 0.12, SpearOut = 0.08;
+	let SpearHigh = 2;	// the wall's blocks, each with SpearHoles' spears (WallSpear.high, js/traps.js; Ken, t28)
+	let spearVertex = `
+		uniform mat4 uProjMatrix;
+		uniform mat4 uViewMatrix;
+		uniform vec3 uFace;		// the wall's face, at the middle of its foot
+		uniform vec2 uOut;		// the way the spears go, out of the wall
+		uniform float uExt;		// how far out, 0..1
+		uniform float uReach;	// how far their points reach out, fully out
+		attribute vec4 aSpear;	// along (0 at the wall), across, up; its face's shade
+		varying float vShade;
+		varying float vDist;
+		void main() {
+			vec2 across = vec2( -uOut.y, uOut.x );
+			float along = max( 0.0, aSpear.x - ${SpearMost.toFixed(2)} + uExt * uReach );
+			vec3 p = uFace + vec3( uOut * along + across * aSpear.y, aSpear.z );
+			vec4 viewPos = uViewMatrix * vec4( p, 1.0 );
+			gl_Position = uProjMatrix * viewPos;
+			vDist = length( viewPos.xyz );
+			vShade = aSpear.w;
+		}
+	`;
+	let spearFragment = `
+		precision highp float;
+		uniform vec3 uFogColor;
+		uniform vec2 uFogRange;
+		uniform vec3 uLight;
+		varying float vShade;
+		varying float vDist;
+		void main() {
+			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
+			vec3 iron = vec3( 0.55, 0.56, 0.6 ) * vShade * uLight;
+			gl_FragColor = vec4( mix( iron, uFogColor, fog ), 1.0 );
+		}
+	`;
+
+	class SpearDraw {
+		constructor(gl) {
+			this.gl = gl;
+			this.shaders = new ShaderSet().fetch( spearVertex, gl.VERTEX_SHADER ).fetch( spearFragment, gl.FRAGMENT_SHADER ).link();
+			let p = this.shaders.program;
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uFace', 'uOut', 'uExt', 'uReach', 'uLight', 'uFogColor', 'uFogRange' ] ) this[u] = gl.getUniformLocation( p, u );
+			this.aSpear = gl.getAttribLocation( p, 'aSpear' );
+			// Each spear a long box (its end at the wall left open: it's in the wall), its point
+			// tapered; SpearHoles' in each of the wall's SpearHigh blocks.
+			let d = [], h = SpearThick/2;
+			this.spears = SpearHoles.length * SpearHigh;
+			for( let j=0 ; j<SpearHigh ; ++j ) for( let [u,hole] of SpearHoles ) {
+				let v = hole + j;
+				let a = u-0.5;
+				let quad = (p0,p1,p2,p3,shade) => { for( let q of [ p0, p1, p2, p0, p2, p3 ] ) d.push( q[0], q[1], q[2], shade ); };
+				let c = (al,da,dv) => [ al, a+da, v+dv ];
+				let tip = SpearMost, L = tip - SpearPoint;
+				quad( c(0,-h,h), c(L,-h,h), c(L,h,h), c(0,h,h), 1.0 );		// top
+				quad( c(0,h,-h), c(L,h,-h), c(L,-h,-h), c(0,-h,-h), 0.45 );	// under
+				quad( c(0,-h,-h), c(L,-h,-h), c(L,-h,h), c(0,-h,h), 0.7 );	// sides
+				quad( c(0,h,h), c(L,h,h), c(L,h,-h), c(0,h,-h), 0.7 );
+				// the point: four triangles to the tip, as degenerate quads
+				let t = c(tip,0,0);
+				quad( c(L,-h,h), t, t, c(L,h,h), 0.95 );
+				quad( c(L,h,-h), t, t, c(L,-h,-h), 0.5 );
+				quad( c(L,-h,-h), t, t, c(L,-h,h), 0.75 );
+				quad( c(L,h,h), t, t, c(L,h,-h), 0.75 );
+			}
+			this.vertices = d.length/4;
+			this.buffer = gl.createBuffer();
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( d ), gl.STATIC_DRAW );
+		}
+		// Every wall spear whose spears are out, or going back in SpearOut s.
+		draw(render,world,spears,t) {
+			let gl = this.gl, any = false;
+			for( let i=0 ; i<spears.length && !any ; ++i ) any = spears[i].out;
+			if( !any ) return;
+			gl.useProgram( this.shaders.program );
+			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
+			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
+			let fog = render.fogNow();
+			gl.uniform3fv( this.uFogColor, fog.color );
+			gl.uniform2f( this.uFogRange, fog.near, fog.far );
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.enableVertexAttribArray( this.aSpear );
+			gl.vertexAttribPointer( this.aSpear, 4, gl.FLOAT, false, 16, 0 );
+			let L = world.light.level;
+			for( let i=0 ; i<spears.length ; ++i ) {
+				let s = spears[i];
+				if( !s.out ) continue;
+				let k = world.index( s.x, s.y, s.z+1 );	// the light over its button
+				gl.uniform3f( this.uLight, lightAt( L[0][k] ), lightAt( L[1][k] ), lightAt( L[2][k] ) );
+				gl.uniform3f( this.uFace, s.wx + 0.5 + s.fx*0.5, s.wy + 0.5 + s.fy*0.5, s.wz );
+				gl.uniform2f( this.uOut, s.fx, s.fy );
+				gl.uniform1f( this.uExt, Math.min( 1, ( t - s.outAt ) / SpearOut ) );
+				if( s.high != SpearHigh || s.spears != this.spears ) throw new Error( 'SpearDraw: the wall spear at '+s.x+','+s.y+','+s.z+' is '+s.high+' blocks high with '+s.spears+' spears; drawn are '+SpearHigh+' blocks of '+SpearHoles.length+' (js/flame.js, SpearHigh and SpearHoles: as WallSpear.high and spears, js/traps.js)' );
+				if( !( s.reach > 0 && s.reach <= SpearMost ) ) throw new Error( 'SpearDraw: the wall spear at '+s.x+','+s.y+','+s.z+' reaches '+s.reach+' blocks; its spears are made '+SpearMost+' long (js/flame.js, SpearMost: as long as WallSpear.reach, js/traps.js)' );
+				gl.uniform1f( this.uReach, s.reach );
+				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			}
+			gl.disableVertexAttribArray( this.aSpear );
+		}
+	}
+
+	class FlameDraw {
+		constructor(render,world,traps) {
+			if( !render || !world || !traps ) throw new Error( 'FlameDraw: needs the renderer, the world and the traps' );
+			this.world = world;
+			this.traps = traps;
+			let gl = this.gl = render.gl;
+			this.shaders = new ShaderSet().fetch( vertex, gl.VERTEX_SHADER ).fetch( fragment, gl.FRAGMENT_SHADER ).link();
+			let p = this.shaders.program;
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uBase', 'uHigh', 'uWide', 'uBall', 'uTime', 'uFogColor', 'uFogRange' ] ) this[u] = gl.getUniformLocation( p, u );
+			this.aCorner = gl.getAttribLocation( p, 'aCorner' );
+			// The crossed quads, two triangles each, about the axis at 0,0.
+			let d = new Float32Array( Quads*6*Floats ), k = 0;
+			for( let i=0 ; i<Quads ; ++i ) {
+				let a = i*Math.PI/Quads, ax = Math.cos(a)*HalfWidth, ay = Math.sin(a)*HalfWidth;
+				let put = (s,v) => { d[k++] = s*ax; d[k++] = s*ay; d[k++] = (s+1)/2; d[k++] = v; };
+				put( -1, 0 ); put( 1, 0 ); put( 1, 1 );
+				put( -1, 0 ); put( 1, 1 ); put( -1, 1 );
+			}
+			this.vertices = Quads*6;
+			this.buffer = gl.createBuffer();
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.bufferData( gl.ARRAY_BUFFER, d, gl.STATIC_DRAW );
+			this.spears = new SpearDraw( gl );
+			render.drawGlows = (r) => { if( r.world === this.world ) this.draw( r ); };
+		}
+
+		draw(render) {
+			let lit = this.traps.lit, balls = this.traps.balls, gl = this.gl, t = performance.now()/1000;
+			this.spears.draw( render, this.world, this.traps.spears, t );	// solid, so first, writing depth
+			if( !lit.length && !this.traps.flying ) return;	// nothing burning, nothing in flight
+			gl.useProgram( this.shaders.program );
+			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
+			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
+			let fog = render.fogNow();
+			gl.uniform3fv( this.uFogColor, fog.color );
+			gl.uniform2f( this.uFogRange, fog.near, fog.far );
+			gl.uniform1f( this.uTime, t % 1000 );	// kept small, so the shader's floats stay fine
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.enableVertexAttribArray( this.aCorner );
+			gl.vertexAttribPointer( this.aCorner, 4, gl.FLOAT, false, Floats*4, 0 );
+			gl.blendFunc( gl.ONE, gl.ONE );		// added: light, not paint
+			gl.depthMask( false );
+			gl.disable( gl.CULL_FACE );			// seen from either side
+			// Each burning plate's flame, rising from its nozzle.
+			gl.uniform1f( this.uBall, 0 );
+			gl.uniform1f( this.uWide, 1 );
+			for( let i=0 ; i<lit.length ; ++i ) {
+				let plate = lit[i];
+				let rise = Math.min( 1, ( t - plate.litAt ) / RiseTime );
+				let top = plate.down ? plate.z + 1 - 2/16 : plate.z + 1;	// the plate's top, down an eighth while weighed
+				gl.uniform3f( this.uBase, plate.x + 0.5, plate.y + 0.5, top );
+				gl.uniform1f( this.uHigh, plate.high * rise );
+				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			}
+			// Each fireball in flight: the same quads, a ball's height and width, round (uBall).
+			gl.uniform1f( this.uBall, 1 );
+			for( let i=0 ; i<balls.length ; ++i ) {
+				let b = balls[i];
+				if( !b.live ) continue;
+				let size = b.radius * BallDrawn;
+				gl.uniform3f( this.uBase, b.x, b.y, b.z - size );
+				gl.uniform1f( this.uHigh, size*2 );
+				gl.uniform1f( this.uWide, size*2 / ( HalfWidth*2 ) );
+				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			}
+			gl.enable( gl.CULL_FACE );
+			gl.depthMask( true );
+			gl.blendFunc( gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA );	// as the renderer's (js/render.js, draw)
+			gl.disableVertexAttribArray( this.aCorner );
+		}
+	}
+
+	return {
+		FlameDraw: FlameDraw,
+	};
+});

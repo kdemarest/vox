@@ -1,5 +1,6 @@
-// JavaScript's own Map, kept before js/map.js exports vox's Map over it (every page loads this
-// file first). js/layout.js keys its claims with it.
+// JavaScript's own Map, under a second name: Flogue's map class took the name Map in the page until
+// it became TileMap (js/map.js, Ken, 2 Dec 2026), and then went with Flogue's files (3 Dec 2026,
+// design.md). js/floorPaint.js uses this name (js/layout.js did, till u2, 3 Dec 2026).
 window.NativeMap = Map;
 
 window.Module = new class {
@@ -12,6 +13,8 @@ window.Module = new class {
 			fn = id;
 			id = this.count++;
 		}
+		// A second module with the same id used to replace the first quietly, dropping it.
+		if( this.list[id] ) throw new Error( 'Module.add: a module named '+id+' is already added; two files claim that id, or one file is loaded twice (index.html, tools/voxload.js)' );
 		this.list[id] = {
 			moduleId: id,
 			hasRun: false,

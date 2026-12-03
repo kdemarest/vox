@@ -3,8 +3,8 @@ Module.add('monsters',function() {
 	// Monsters, the first slice (design.md, Monsters; Ken, 1 Dec 2026):
 	//   - each moves in a Body of its own (js/body.js), the player's, driven by the same inputs:
 	//     forward, its yaw, sprint; so it walks, steps up, drops and collides as one does (d1);
-	//   - where it can go is the walk check's map (Nav, from Carving.walked): places to stand and
-	//     the moves between them it may make (this slice: a walk, a step up, a drop);
+	//   - where it can go is the walk check's map for its size (Nav, from Carving.walked): places
+	//     with room for it and the moves between them it may make (this slice: a walk, a step up, a drop);
 	//   - it moves smoothly: A* over the map, waypoints skipped where a straight walk is clear,
 	//     steered toward the next at a limited turn rate;
 	//   - a mind thinks a few times a second: its intents, highest first (a blow, eating, drawn to
@@ -53,34 +53,165 @@ Module.add('monsters',function() {
 	// calmBeyond, blocks from where it rose one must get for it to calm and go back there (Ken:
 	// "getting within 2 squares angers skeletons. retreating five calms them and they return to
 	// their spawn point"; with skeletons at 0.7 of one's speed, one can get that far from it).
-	// speed, times one's own (Ken: "skeleton is 0.7 human speed"); else one's own.
+	// speed, times one's own (Ken: "skeleton is 0.7 human speed"); else one's own. mind, whether
+	// it has one (Ken, 2 Dec 2026: "creatures with minds prioritize the flame and run from it";
+	// "mindless creatures like undead do not know to flee fire and just burn"): with one, it runs
+	// clear of a lit flame first and its routes keep out of one (fireNear, flee); without (the
+	// undead, oozes, slugs), it stands in it and burns. Every kind says which.
 	let WarnEvery = 4;
 	let KeepUsual = 2;
-	let Rat = { warn: 3, warnSound: 'Squeak', sight: 6, dark: 6, hear: 1.5, smell: 14, likes: 'food', keep: 4, shy: true, attack: 'leap', dies: 2, leaves: 'food', bite: { ill: 'rat bite', chance: 0.3 }, shape: 'beast' };
+	let Rat = { warn: 3, warnSound: 'Squeak', sight: 6, dark: 6, hear: 1.5, smell: 14, likes: 'food', keep: 4, shy: true, attack: 'leap', dies: 2, leaves: 'food', bite: { ill: 'rat bite', chance: 0.3 }, shape: 'beast', size: 'small', mind: true };
+	// Kobolds tall and thin, goblins short and squat (Ken, 2 Dec 2026; Shapes: thin, squat). Kobolds
+	// and the goblin archer sense as the default does; only their shape is theirs. climbs: it goes
+	// up ladders and vines (Ken, 3 Dec 2026, c10: "a goblin or kobold should. a rat should not";
+	// climbsOf, Nav's hangs, Monsters.climb); no other kind does, so none says so.
+	// hands: it works a plain door, opening it as it reaches it (Ken, 3 Dec 2026: "animals can not
+	// manipulate doors"; handsOf, Monsters.move): the folk, goblins and kobolds, and the dead that
+	// were people (skeletons, ghouls, ghosts, wraiths, the drowned). Beasts (rats, oozes, frogs,
+	// snakes, spiders, bears, bats, slugs) say nothing: to them a shut plain door is a wall (Nav.trapped,
+	// Monsters.straight). closes: it shuts a plain door behind it, as it passes through (Ken, 3 Dec
+	// 2026: "ghouls do close doors, as a habit from life"; Monsters.closeBehind): ghouls only; the
+	// rest with hands open one and leave it so.
+	let Kobold = { mind: true, hands: true, size: 'tall', shape: 'thin', sight: 14, dark: 3, hear: 1, smell: 0, climbs: true };
 	let Senses = {
-		default:			{ sight: 14, dark: 3, hear: 1, smell: 0 },
-		skeleton:			{ speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 14, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
-		'skeleton warrior':	{ speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 14, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
-		'skeleton archer':	{ speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 18, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
-		ghoul:				{ sight: 0, dark: 0, blind: true, life: 8, hear: 1, smell: 10, likes: 'dead flesh', keep: 0, angeredBy: 'bones', warnBones: 1.5, warnSound: 'Groan', patrols: true },
-		ghost:				{ sight: 12, dark: 12, hear: 0.5, smell: 0 },
-		wraith:				{ sight: 14, dark: 14, hear: 0.5, smell: 0 },
+		default:			{ mind: true, hands: true, size: 'tall', sight: 14, dark: 3, hear: 1, smell: 0 },
+		'kobold miner':		Kobold,
+		'kobold foreman':	Kobold,
+		'goblin archer':	{ mind: true, hands: true, size: 'tall', shape: 'squat', sight: 14, dark: 3, hear: 1, smell: 0, climbs: true },
+		skeleton:			{ mind: false, hands: true, size: 'tall', speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 14, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
+		'skeleton warrior':	{ mind: false, hands: true, size: 'tall', speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 14, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
+		'skeleton archer':	{ mind: false, hands: true, size: 'tall', speed: 0.7, warn: 3.5, warnSound: 'Rattle', sight: 18, dark: 8, hear: 1, smell: 0, angeredBy: 'bones', warnBones: 1.5, bones: true, angerNear: 2, calmBeyond: 5 },
+		ghoul:				{ mind: false, hands: true, closes: true, size: 'tall', sight: 0, dark: 0, blind: true, life: 8, hear: 1, smell: 10, likes: 'dead flesh', keep: 0, angeredBy: 'bones', warnBones: 1.5, warnSound: 'Groan', patrols: true },
+		ghost:				{ mind: false, hands: true, incorporeal: true, size: 'tall', sight: 12, dark: 12, hear: 0.5, smell: 0 },
+		wraith:				{ mind: false, hands: true, incorporeal: true, size: 'tall', sight: 14, dark: 14, hear: 0.5, smell: 0 },
 		'giant rat':		Rat,
 		'rat swarm':		Object.assign( {}, Rat, { sight: 5, dark: 5 } ),
-		'sewer ooze':		{ sight: 0, dark: 0, hear: 1, smell: 6, likes: 'food', blind: true },
-		cultist:			{ sight: 14, dark: 0, hear: 1, smell: 0 },
-		smuggler:			{ sight: 14, dark: 0, hear: 1, smell: 0 },
-		cutthroat:			{ sight: 14, dark: 0, hear: 1.2, smell: 0 },
-		'drowned one':		{ sight: 10, dark: 6, hear: 1, smell: 0 },
-		'giant frog':		{ sight: 10, dark: 6, hear: 1, smell: 6, likes: 'food' },
-		'water snake':		{ sight: 6, dark: 6, hear: 1, smell: 10, likes: 'food' },
-		'cave spider':		{ sight: 8, dark: 10, hear: 1.5, smell: 8, likes: 'food' },
-		goblin:				{ sight: 14, dark: 8, hear: 1, smell: 0, likes: 'food' },
-		'cave bear':		{ sight: 8, dark: 6, hear: 1, smell: 16, likes: 'food' },
-		'giant bat':		{ sight: 3, dark: 3, hear: 2.5, smell: 0 },
-		'giant slug':		{ sight: 2, dark: 2, hear: 0.5, smell: 8, likes: 'food' },
+		'sewer ooze':		{ mind: false, size: 'small', shape: 'blob', sight: 0, dark: 0, hear: 1, smell: 6, likes: 'food', blind: true },
+		cultist:			{ mind: true, hands: true, size: 'tall', sight: 14, dark: 0, hear: 1, smell: 0 },
+		smuggler:			{ mind: true, hands: true, size: 'tall', sight: 14, dark: 0, hear: 1, smell: 0 },
+		cutthroat:			{ mind: true, hands: true, size: 'tall', sight: 14, dark: 0, hear: 1.2, smell: 0 },
+		'drowned one':		{ mind: false, hands: true, size: 'tall', sight: 10, dark: 6, hear: 1, smell: 0 },
+		'giant frog':		{ mind: true, size: 'tall', sight: 10, dark: 6, hear: 1, smell: 6, likes: 'food' },
+		'water snake':		{ mind: true, size: 'small', shape: 'snake', sight: 6, dark: 6, hear: 1, smell: 10, likes: 'food' },
+		'cave spider':		{ mind: true, size: 'small', shape: 'spider', sight: 8, dark: 10, hear: 1.5, smell: 8, likes: 'food' },
+		goblin:				{ mind: true, size: 'tall', shape: 'squat', sight: 14, dark: 8, hear: 1, smell: 0, likes: 'food', climbs: true },
+		'cave bear':		{ mind: true, size: 'tall', sight: 8, dark: 6, hear: 1, smell: 16, likes: 'food' },
+		'giant bat':		{ mind: true, size: 'small', shape: 'bat', sight: 3, dark: 3, hear: 2.5, smell: 0 },
+		'giant slug':		{ mind: false, size: 'small', shape: 'slug', sight: 2, dark: 2, hear: 0.5, smell: 8, likes: 'food' },
+		// Folk (Ken, 3 Dec 2026: "Create three new classes of creature: Man, Elf, Dwarf with obvious
+		// characteristics"; Shapes: man, elf, dwarf): people, with minds (they flee fire) and hands
+		// (doors), climbing ladders, tall for pathing. Not hostile, as nothing is by default, nor drawn
+		// to anything (no likes). Elves see a little in the dark and hear keenly; dwarves see in it as
+		// goblins do; men not at all. vary: each one's height differs from its kind's by up to that
+		// fraction either way (Monsters.add, stature): men only ("1.5 on average").
+		man:				{ mind: true, hands: true, size: 'tall', shape: 'man', vary: 0.05, sight: 14, dark: 0, hear: 1, smell: 0, climbs: true },
+		elf:				{ mind: true, hands: true, size: 'tall', shape: 'elf', sight: 16, dark: 3, hear: 1.5, smell: 0, climbs: true },
+		dwarf:				{ mind: true, hands: true, size: 'tall', shape: 'dwarf', sight: 12, dark: 8, hear: 1, smell: 0, climbs: true },
 	};
 	let sensesOf = (kind) => Senses[kind] || Senses.default;
+	let mindOf = (kind) => {
+		let mind = sensesOf( kind ).mind;
+		if( mind !== true && mind !== false ) throw new Error( 'Monsters: the '+kind+' has no mind (true or false) in Senses (js/monsters.js)' );
+		return mind;
+	};
+	// Fleeing a flame (Ken, 2 Dec 2026: "creatures with minds prioritize the flame and run from
+	// it"): one with a mind within FireNear blocks of a lit nozzle's middle, either way along the
+	// ground (a square: its body in the column, or just touching it), its feet within a block and
+	// a half of the plate's top, drops what it's doing and runs FireClear blocks from it; FireDone
+	// blocks off, it's clear, and back to what it was doing. Its routes don't step into a lit
+	// flame's block (inTheWay), nor cut a corner through it (straight), so one going round a flame
+	// a block off doesn't take fright (FireNear under the 0.8 its body's edge is from the middle there).
+	let FireNear = 0.75, FireClear = 3, FireDone = 2.5;
+	// Its size (Ken, 2 Dec 2026, w11: "depends on the monster. rats are Small, so only one block is
+	// fine for them. skeletons and ghouls are two tall"): small, a block of room, its body crawling
+	// (js/body.js); tall, two. Each kind says which: where it can go is its size's Nav.
+	let sizeOf = (kind) => {
+		let size = sensesOf( kind ).size;
+		if( size != 'small' && size != 'tall' ) throw new Error( 'Monsters: the '+kind+' has no size (small or tall) in Senses (js/monsters.js)' );
+		return size;
+	};
+	// Its eye, blocks over its feet, by size (Ken, 2 Dec 2026, m2: small monsters see from their own
+	// height): small, 0.7, under its crawling body's 0.8; tall, 1.5. Its sight and line of sight
+	// to one and to food start there (Monsters.sense, foodFor).
+	let EyeHeight = { small: 0.7, tall: 1.5 };
+	let eyeOf = (kind) => EyeHeight[ sizeOf( kind ) ];
+	// Whether it climbs ladders and vines (Senses, climbs): genuinely optional, false unless it says so.
+	let climbsOf = (kind) => sensesOf( kind ).climbs === true;
+	// Whether it works plain doors, and shuts them behind it (Senses, hands, closes): genuinely
+	// optional, false unless it says so, since a beast has no hands to say anything about.
+	let handsOf = (kind) => sensesOf( kind ).hands === true;
+	let closesOf = (kind) => sensesOf( kind ).closes === true;
+	// incorporeal: it flies, through much (Ken, 3 Dec 2026: ghosts and wraiths "pass through closed
+	// doors. incorporeal will not mean unlimited. primarily wood objects are ignored. stone moves them
+	// 1/2 speed. water is forbidden to them, and coasting over water reduces movement 25%. they can fly
+	// freely through air, but prefer when peaceful to be at your eye height. when angry they prefer to
+	// be up one block"). No Nav route and no body physics (Monsters.drift): each frame it steers
+	// straight at its Want's goal in 3D, through air, anything passable and wood (js/dataBlocks.js,
+	// wood) or any door at its speed, through anything else solid (stone, iron) at GhostStone of it,
+	// never into a fluid (water, lava): held off one, it slides along it or rises. Over a fluid it goes
+	// at GhostOverWater. It floats with its eyes at one's standing eye height over the ground under it
+	// (what a walker stands on, or a fluid's top; kept while its feet are in a solid, so it holds its
+	// height through a wall), a block higher hostile; within GhostNear of its goal, over the goal's own
+	// floor; nudged within a block of that so its eyes show (eyeSpot, m14). Genuinely optional: false
+	// unless it says so.
+	let incorporealOf = (kind) => sensesOf( kind ).incorporeal === true;
+	let GhostStone = 0.5, GhostOverWater = 0.75;
+	let GhostTall = 1.7;		// blocks its box stands over its feet, as separate's
+	let GhostNear = 1.5;		// blocks from its goal, along the ground, within which it floats over the goal's floor
+	let GhostDeep = 40;			// blocks it looks down for the ground under it; none (a void, past the world), it keeps the floor it had
+	// What an incorporeal box (Radius across, GhostTall high) at x,y,z meets in world w: Wet, a fluid;
+	// Stony, a solid that's neither wood nor a door. A bit each, so no allocation.
+	let Wet = 1, Stony = 2;
+	let ghostly = (w,x,y,z) => {
+		let hw = Radius, out = 0;
+		for( let bx=floor(x-hw) ; bx<=floor(x+hw) ; ++bx ) for( let by=floor(y-hw) ; by<=floor(y+hw) ; ++by ) for( let bz=floor(z) ; bz<=floor(z+GhostTall-1e-6) ; ++bz ) {
+			let b = w.getBlock( bx, by, bz );
+			if( b.isFluid ) out |= Wet;
+			else if( !b.passable && !b.wood && !b.door ) out |= Stony;
+		}
+		return out;
+	};
+	// Its eyes kept where they show (Ken, 3 Dec 2026, m14: "It is important for the ghost eyes to be
+	// visible anyway, so it tries to keep them in non opaque substances"). A block its eye point may
+	// be in: never a fluid (it never enters one), else anything passable or see-through
+	// (transparent: glass, crates, furniture, a portcullis's bars, a door swung open). A shut door and
+	// opaque wood (planks, logs, timber) hide them as stone does (m17: "count doors and opaque wood
+	// as solid"), though it still passes through them as through air (ghostly).
+	let eyeShows = (b) => !b.isFluid && ( b.passable || b.transparent );
+	let eyeShowsAt = (w,x0,y0,x1,y1,bz) => eyeShows( w.getBlock( floor(x0), floor(y0), bz ) ) && eyeShows( w.getBlock( floor(x1), floor(y1), bz ) );
+	let GhostEyeIn = 0.15;	// blocks inside a clear block it puts its eye, nudged into one
+	let GhostLook = 1;		// blocks ahead, along the ground, it looks for where its eyes will be
+	// The height for feet z, its eye eye over them, so its eye shows (eyeShows) both where it is
+	// (x0,y0) and GhostLook ahead (x1,y1): z itself if its eye's block shows; else the nearer of the
+	// blocks just over and just under, GhostEyeIn into it, the one under only if its feet stay at or
+	// over base (the ground under it); none, z (inside a thick wall it holds its height). Two to six
+	// block lookups, no allocation.
+	let eyeSpot = (w,x0,y0,x1,y1,z,eye,base) => {
+		let e = z + eye, bz = floor( e );
+		if( eyeShowsAt( w, x0, y0, x1, y1, bz ) ) return z;
+		let up = bz + 1 + GhostEyeIn - e, down = e - ( bz - GhostEyeIn );
+		let upOk = eyeShowsAt( w, x0, y0, x1, y1, bz+1 );
+		let downOk = z - down >= base && eyeShowsAt( w, x0, y0, x1, y1, bz-1 );
+		if( upOk && !( downOk && down < up ) ) return z + up;
+		if( downOk ) return z - down;
+		return z;
+	};
+	// Whether world block x,y,z is a plain door standing shut (js/dataBlocks.js, PLAIN_DOOR: plain,
+	// not swung), asked of the world itself, so it's never out of date as doors swing: a wall to one
+	// without hands (Nav.trapped, Monsters.straight).
+	let shutDoorAt = (w,x,y,z) => { let b = w.getBlock( x, y, z ); return b.plain && !b.swung; };
+	let CloseGiveUp = 3;		// blocks past a door it went through one that closes it stops trying, someone staying in the doorway
+	// Ladders and vines by the carving's material (js/carve.js, LADDER_*, VINE_*): the compass step
+	// into the wall each is on, the climbIn of the block of its name (js/dataBlocks.js), which the
+	// body climbs by (js/body.js, rungAt); null for every other material. A climber's Nav climbs them.
+	let RungIn = CarveParts.MatName.map( name => {
+		if( !/^(LADDER|VINE)_/.test( name ) ) return null;
+		let b = BlockType[name];
+		if( !b || !b.climbIn ) throw new Error( 'Monsters: the carving\'s '+name+' has no block of that name with a climbIn (js/dataBlocks.js), for climbers to climb by' );
+		return b.climbIn;
+	} );
+	if( !RungIn.some( r => r ) ) throw new Error( 'Monsters: no LADDER_* or VINE_* in the carving\'s materials (js/carve.js, Mat): climbers have nothing to climb' );
+	let ClimbLook = 0.6;	// radians a climber looks up or down on a ladder, past the body's climbLook (js/body.js), so forward climbs that way
 	let keepOf = (sn) => sn.keep === undefined ? KeepUsual : sn.keep;
 	// Hostile now: by nature (none yet), angered (bones disturbed), or panicked (a rat).
 	let hostileNow = (m) => !!( sensesOf( m.kind ).hostile || m.angry || m.panic );
@@ -91,7 +222,7 @@ Module.add('monsters',function() {
 	let HearSprint = 10, HearWalk = 4;	// blocks it hears one sprinting, walking (not crouched), times its hear
 	let DrawnWander = [ 2, 4 ];	// seconds one keeping off (a rat) stays at a spot round one before another
 	let EatTime = 120;			// seconds it eats what it likes, busy, hardly heeding anything (Ken: "occupied for a while, and probably vulnerable"; "it takes most creatures two full minutes to eat their food type"); a kind's eatFor, if any
-	let HeadTop = { beast: 0.45, upright: 1.7 };	// blocks over its feet what it eats shows, spinning (Ken: "said food appears above their head")
+	let HeadTop = { upright: 1.7 };	// blocks over its feet what it eats shows, spinning (Ken: "said food appears above their head"); a low shape's, 0.15 over its top (Shapes)
 	// Rats' leaps (Ken, 1 Dec 2026): it panics within PanicCornered of one if it can't get away,
 	// or, hurt, within PanicHurt; panicked, it runs about near one (Dart seconds, hurt; DartNear
 	// blocks from one), readies, and leaps at one's chest; a tap in the leap's arc knocks it back;
@@ -114,66 +245,138 @@ Module.add('monsters',function() {
 	let TurnRate = 5;			// radians a second it turns
 	let Arrive = 0.35;			// blocks from a waypoint that count as there
 	let LookAhead = 6;			// waypoints ahead it may cut straight to
+	let DoorReach = 1.2;		// blocks from a shut plain door's middle, across, at which one swings it open (move)
+	// Passing others (Ken, 2 Dec 2026: "monsters need to be able to slip past player and each other in
+	// actual movement code, but their pathfind strongly resists and disincentivizes it"): a route's
+	// step within PassReach of the player costs PassPlayer more, of another monster PassMonster more;
+	// one that's shy (a rat) and not fighting may not step nearer the player within its reach at all,
+	// only away. Routes are planned again every Repath s, as everyone moves.
+	let PassReach = 1.5, PassPlayer = 12, PassMonster = 4, Repath = 0.5;
+	let ReachLimit = 400;		// places looked through for the farthest one gets to (spotRound)
+	let GiveWay = 0.8;			// of a push between a monster and the player, the monster's share (Ken, d1: "80/20")
 	let StrikeReach = 1.9;		// blocks from the player (middle to middle, along the ground) it strikes from
 	let Ready = 0.7, Sweep = 1.1, Recover = 0.6, Stagger = 1.2;	// seconds: readying the blow, sweeping it ("pretty slowly"), back to rest; staggered by a block
-	let ArmLength = 0.8, Shoulder = [ 0.34, 0, 1.15 ];	// its arm, from its shoulder (its own frame: x right, y forward, z up)
+	// Its arm by its shape (Shapes), from its shoulder (its own frame: x right, y forward, z up), so
+	// long; a shape with none strikes without one (a leap). The squat goblin's is shorter, its rest
+	// clear of the floor; the thin kobold's sits narrower and higher.
+	let Arms = {
+		upright: { shoulder: [ 0.34, 0, 1.15 ], length: 0.8 },
+		thin: { shoulder: [ 0.22, 0, 1.32 ], length: 0.85 },
+		squat: { shoulder: [ 0.36, 0, 0.64 ], length: 0.55 },
+		man: { shoulder: [ 0.28, 0, 1.14 ], length: 0.62 },
+		elf: { shoulder: [ 0.23, 0, 1.56 ], length: 0.85 },
+		dwarf: { shoulder: [ 0.38, 0, 0.82 ], length: 0.55 },
+	};
+	// m's shoulder, raised or lowered with its own height (stature: Monsters.add).
+	let shoulderOf = (m,arm) => m.stature == 1 ? arm.shoulder : [ arm.shoulder[0], arm.shoulder[1], arm.shoulder[2]*m.stature ];
 	let BlockNear = 0.35;		// blocks a tap's ray may pass from the arc and block it
+	let TapWide = 0.45;		// blocks to each side of a monster's middle a tap names it within (onRay): a little wider than its body, to be easy to hit
 	let Calm = 2.5;				// seconds after a blow lands it stands off
 	let WanderReach = 8, WanderPause = [ 2, 6 ];
 	let Looks = {	// its stand-in boxes' colours, by kind; others by a hash of the name
 		skeleton: [ 0.86, 0.84, 0.76 ], zombie: [ 0.45, 0.55, 0.38 ], ghoul: [ 0.5, 0.48, 0.42 ], rat: [ 0.45, 0.38, 0.32 ],
+		// Ken, 2 Dec 2026: "Kobolds tall thin and light tan. goblins obviously short and sallow green."
+		'kobold miner': [ 0.84, 0.72, 0.54 ], 'kobold foreman': [ 0.84, 0.72, 0.54 ],
+		goblin: [ 0.6, 0.66, 0.34 ], 'goblin archer': [ 0.6, 0.66, 0.34 ],
+		// Ken, 3 Dec 2026: "elves, near white ... men, somewhat tanned ... dwarves, dirty brown".
+		elf: [ 0.93, 0.92, 0.88 ], man: [ 0.76, 0.56, 0.4 ], dwarf: [ 0.47, 0.37, 0.25 ],
 	};
 
 	// ---------- where one can go: the walk check's map ----------
 
-	// Places one stands (reached and walked back from, on solid footing, not in water) and the moves
-	// between them a walker makes: to a place beside, level, a block up, or any way down. Kept by
-	// grid index (id: place number or -1) and as lists of moves out (CSR: first, to).
+	// Places one is in (reached and walked back from, on solid footing, not in water) and the moves
+	// between them a walker makes: to a place beside, level, a block up, or any way down. By size
+	// (Ken, 2 Dec 2026, w11: "rats are Small, so only one block is fine for them. skeletons and
+	// ghouls are two tall"; Sizes): a small one's places have a block of room (Carving.rests) and
+	// it takes every such move the walk does, crawling; a tall one's have two (standable), and its
+	// moves keep two all the way: a step up has two blocks over the higher place in both columns,
+	// a step or drop down two over the place it leaves from in the column it drops down (no
+	// passing under a lip a block high), as its body's box (js/body.js, tryStepUp, sweep) needs.
+	// Kept by grid index (id: place number or -1) and as lists of moves out (CSR: first, to).
+	// A climber's (climbs: Senses; Ken, 3 Dec 2026, c10: "a goblin or kobold should. a rat should
+	// not") has holds too (hang, 1 by place): in a ladder or vine, or just over its top, with room
+	// for its body, and the walk's move up one a block; over the top it steps off onto the floor
+	// there, as the walk does. Down, it drops, as everyone may (the walk's drops). A hold is no
+	// place to stand: placeAt, and so the spots it's sent to and its straight walks, skip them.
 	class Nav {
-		constructor(carving) {
+		constructor(carving,size,climbs) {
 			let g = carving.grid, walk = carving.walked;
 			if( !walk ) throw new Error( 'Nav: the carving has no walk (Carving.walked, set by its check)' );
+			if( size != 'small' && size != 'tall' ) throw new Error( 'Nav: no size "'+size+'" (small or tall: Sizes)' );
+			if( climbs !== true && climbs !== false ) throw new Error( 'Nav: climbs must be true or false, not '+climbs );
+			let tall = size == 'tall';
 			this.g = g;
+			this.size = size;
+			this.climbs = climbs;
 			this.id = new Int32Array( g.mat.length ).fill(-1);
-			this.at = [];	// place → grid index
-			for( let i of walk.reached.list ) {
+			let list = walk.reached.list, at = new Int32Array( list.length ), hang = new Uint8Array( list.length ), n = 0;	// place → grid index; 1 a hold
+			for( let i of list ) {
 				if( !walk.back[i] ) continue;
 				let m = g.mat[i];
-				if( m == Mat.WATER || m == Mat.TELEPORT ) continue;
+				if( m == Mat.WATER || m == Mat.TELEPORT || m == Mat.TELEPORT_TOWN ) continue;
 				let [x,y,z] = g.coords(i);
-				if( !carving.standable( x, y, z ) ) continue;
-				this.id[i] = this.at.length;
-				this.at.push(i);
+				if( !( tall ? carving.standable( x, y, z ) : carving.rests( x, y, z ) ) ) {
+					if( !climbs || !( RungIn[m] || RungIn[ g.get( x, y, z-1 ) ] ) || ( tall && carving.solid( x, y, z+1 ) ) ) continue;
+					hang[n] = 1;
+				}
+				this.id[i] = n;
+				at[n++] = i;
 			}
-			let n = this.at.length, e = walk.reached.edges;
-			let count = new Int32Array( n+1 ), ok = [];
-			for( let k=0 ; k<e.length ; k+=2 ) {
-				let a = this.id[ e[k] ], b = this.id[ e[k+1] ];
-				if( a < 0 || b < 0 || a == b ) continue;
-				let [ax,ay,az] = g.coords( e[k] ), [bx,by,bz] = g.coords( e[k+1] );
-				if( abs(ax-bx) + abs(ay-by) != 1 || bz - az > 1 ) continue;	// a leap, a climb: not this slice's
-				ok.push( a, b );
-				count[a+1] += 1;
+			this.at = at.subarray( 0, n );
+			this.hang = hang.subarray( 0, n );
+			// Twice over the walk's moves: counting each place's moves out, then filling them in.
+			let e = walk.reached.edges, count = new Int32Array( n+1 ), to = null, fill = null;
+			for( let pass=0 ; pass<2 ; ++pass ) {
+				for( let k=0 ; k<e.length ; k+=2 ) {
+					let a = this.id[ e[k] ], b = this.id[ e[k+1] ];
+					if( a < 0 || b < 0 || a == b ) continue;
+					let [ax,ay,az] = g.coords( e[k] ), [bx,by,bz] = g.coords( e[k+1] );
+					let up = climbs && ax == bx && ay == by && bz == az+1 && RungIn[ g.mat[ e[k] ] ];	// a climber up a ladder or vine
+					if( !up && ( abs(ax-bx) + abs(ay-by) != 1 || bz - az > 1 ) ) continue;	// a leap, a climb but that: not this slice's
+					// In half blocks (Carving.feetHalf; r14: a slab's place is half a block up), a tall
+					// one's two blocks are four halves.
+					let ha = tall ? carving.feetHalf( ax, ay, az ) : 0, hb = tall ? carving.feetHalf( bx, by, bz ) : 0;
+					if( tall && hb > ha && !carving.clearHalves( ax, ay, ha, hb+4 ) ) continue;	// no room to rise standing
+					if( tall && hb < ha && !carving.clearHalves( bx, by, ha, ha+4 ) ) continue;	// a lip over the way down
+					if( pass == 0 ) count[a+1] += 1;
+					else to[ fill[a]++ ] = b;
+				}
+				if( pass == 0 ) {
+					for( let i=0 ; i<n ; ++i ) count[i+1] += count[i];
+					to = new Int32Array( count[n] );
+					fill = count.slice( 0, n );
+				}
 			}
-			for( let i=0 ; i<n ; ++i ) count[i+1] += count[i];
 			this.first = count;
-			this.to = new Int32Array( ok.length/2 );
-			let fill = count.slice();
-			for( let k=0 ; k<ok.length ; k+=2 ) this.to[ fill[ ok[k] ]++ ] = ok[k+1];
+			this.to = to;
 		}
-		get size() { return this.at.length; }
+		get places() { return this.at.length; }
 		coords(p) { return this.g.coords( this.at[p] ); }
-		// The place at grid x,y,z, or -1.
+		// The place to stand at grid x,y,z, or -1 (a climber's hold is none: holdAt).
 		placeAt(x,y,z) {
+			let p = this.holdAt( x, y, z );
+			return p >= 0 && this.hang[p] ? -1 : p;
+		}
+		// The wall a climber's hold p is on: the compass step into it of the ladder or vine it's in,
+		// or just over the top of.
+		wallOf(p) {
+			let [x,y,z] = this.coords(p), g = this.g;
+			let n = RungIn[ g.get( x, y, z ) ] || RungIn[ g.get( x, y, z-1 ) ];
+			if( !this.hang[p] || !n ) throw new Error( 'Nav.wallOf: place ('+x+','+y+','+z+') is no hold on a ladder or vine' );
+			return n;
+		}
+		// The place at grid x,y,z, a climber's hold included, or -1.
+		holdAt(x,y,z) {
 			let g = this.g;
 			if( !g.has(x,y,z) ) return -1;
 			return this.id[ g.index(x,y,z) ];
 		}
-		// The place nearest grid point x,y,z (floats): its block, the one under it, then beside.
+		// The place nearest grid point x,y,z (floats): its block, the one under it, then beside. In
+		// its own column a climber's hold counts (a climber on a ladder is at its hold), beside none.
 		near(x,y,z) {
 			let bx = floor(x), by = floor(y), bz = floor(z+0.01);
 			for( let dz of [ 0, -1, 1 ] ) {
-				let p = this.placeAt( bx, by, bz+dz );
+				let p = this.holdAt( bx, by, bz+dz );
 				if( p >= 0 ) return p;
 			}
 			for( let dz of [ 0, -1, 1 ] ) for( let c of Compass ) {
@@ -182,11 +385,57 @@ Module.add('monsters',function() {
 			}
 			return -1;
 		}
+		// What a step from place p to q costs more for the bodies in the way (avoid: path's), or
+		// Infinity if it can't be taken: into a trap's block that's out of bounds (avoid.blocks).
+		passing(p,q,avoid) {
+			if( !avoid ) return 0;
+			if( avoid.blocks && this.trapped( q, avoid.blocks ) ) return Infinity;
+			if( !avoid.length ) return 0;
+			let [px,py] = this.coords(p), [qx,qy,qz] = this.coords(q), more = 0;
+			for( let [ax,ay,az,ac,hard,reach] of avoid ) {
+				if( abs( qz-az ) > 1.5 ) continue;
+				let dq = hypot( qx+0.5-ax, qy+0.5-ay );
+				if( dq >= reach ) continue;
+				if( hard && dq < hypot( px+0.5-ax, py+0.5-ay ) ) return Infinity;
+				more += ac;
+			}
+			return more;
+		}
+		// Whether place q is in a trap's block that b (Monsters.blocksFor) keeps one out of: a lit
+		// flame's (to a mind), its feet in the flame's first block or the one over or under it; or
+		// the wall spear's spears, out, where its feet or (tall) its head would be. Asked of the
+		// traps' BlockIndexes (js/blockIndex.js) at q alone: no list of traps walked. And, to one
+		// without hands (b.doors, the world), a plain door standing shut where its feet or (tall) its
+		// head would be: the walk, and so this Nav, has every plain door open (js/carve.js, OpenOf),
+		// so a beast's routes ask the world at each step whether it's shut now (shutDoorAt).
+		trapped(q,b) {
+			let [qx,qy,qz] = this.coords(q), x = qx-b.x0, y = qy-b.y0, z = qz-b.z0;
+			if( b.doors && ( shutDoorAt( b.doors, x, y, z ) || ( this.size == 'tall' && shutDoorAt( b.doors, x, y, z+1 ) ) ) ) return true;
+			if( b.flames && ( b.flames.has( x, y, z ) || b.flames.has( x, y, z-1 ) || b.flames.has( x, y, z+1 ) ) ) return true;
+			return b.bars.has( x, y, z ) || ( this.size == 'tall' && b.bars.has( x, y, z+1 ) );
+		}
+		// The places reachable from place a (avoid: path's), at most limit of them.
+		reachable(a,avoid,limit) {
+			if( a < 0 ) return [];
+			let seen = new Set( [a] ), out = [a];
+			for( let i=0 ; i<out.length && out.length<limit ; ++i ) {
+				let p = out[i];
+				for( let k=this.first[p] ; k<this.first[p+1] ; ++k ) {
+					let q = this.to[k];
+					if( seen.has(q) || this.passing( p, q, avoid ) === Infinity ) continue;
+					seen.add(q); out.push(q);
+				}
+			}
+			return out;
+		}
 		// The cheapest moves from place a to place b (A*), a's next first, b last; null if none.
-		path(a,b) {
+		// avoid: the bodies in the way, [x, y, z, cost, hard, reach] each (grid floats): a step within
+		// reach of one (PassReach for a body) costs cost more, or, hard, can't come nearer it
+		// (Passing, above); avoid.blocks, the traps' blocks it can't step into (trapped).
+		path(a,b,avoid) {
 			if( a < 0 || b < 0 ) return null;
 			if( a == b ) return [];
-			let n = this.size;
+			let n = this.places;
 			if( !this.cost || this.cost.length != n ) { this.cost = new Float32Array(n); this.from = new Int32Array(n); this.mark = new Int32Array(n); this.marks = 0; }
 			let cost = this.cost, from = this.from, mark = this.mark, stamp = ++this.marks;
 			let [bx,by,bz] = this.coords(b);
@@ -205,7 +454,8 @@ Module.add('monsters',function() {
 					return out.reverse();
 				}
 				for( let k=this.first[p] ; k<this.first[p+1] ; ++k ) {
-					let q = this.to[k], c = cost[p] + 1;
+					let q = this.to[k], c = cost[p] + 1 + this.passing( p, q, avoid );
+					if( c === Infinity ) continue;
 					if( mark[q] == stamp && c >= cost[q] ) continue;
 					mark[q] = stamp; cost[q] = c; from[q] = p;
 					open.push(q); f.push( c + h(q) );
@@ -225,7 +475,7 @@ Module.add('monsters',function() {
 				want.doing = want.doing || 'Guarding';
 				let [hx,hy,hz] = m.home;
 				if( hypot( m.pos.x-hx-0.5, m.pos.y-hy-0.5 ) > 1.5 ) { fill( want, 'goal', [hx+0.5,hy+0.5,hz] ); fill( want, 'pace', 'walk' ); return; }
-				if( !m.mem.until || t > m.mem.until ) { m.mem.until = t + 3 + 4*Math.random(); m.mem.face = m.homeYaw + (Math.random()-0.5)*1.6; }
+				if( !m.mem.until || t > m.mem.until ) { m.mem.until = t + 3 + 4*Random.Play.randomFloat; m.mem.face = m.homeYaw + (Random.Play.randomFloat-0.5)*1.6; }
 				fill( want, 'faceYaw', m.mem.face );
 			},
 		},
@@ -247,7 +497,7 @@ Module.add('monsters',function() {
 			tick(m,want,t) {
 				want.doing = want.doing || 'Patrolling';
 				let mem = m.mem;
-				if( m.arrived && m.goalWas === m.route[mem.at] && !mem.until ) mem.until = t + PatrolPause[0] + Math.random()*(PatrolPause[1]-PatrolPause[0]);
+				if( m.arrived && m.goalWas === m.route[mem.at] && !mem.until ) mem.until = t + PatrolPause[0] + Random.Play.randomFloat*(PatrolPause[1]-PatrolPause[0]);
 				if( mem.until && t >= mem.until ) { mem.at = 1 - mem.at; mem.until = 0; }
 				fill( want, 'goal', m.route[mem.at] ); fill( want, 'pace', 'walk' );
 			},
@@ -258,8 +508,10 @@ Module.add('monsters',function() {
 			tick(m,want,t) {
 				want.doing = want.doing || 'Wandering';
 				let mem = m.mem;
-				if( mem.spot && m.arrived ) { mem.spot = null; mem.until = t + WanderPause[0] + Math.random()*(WanderPause[1]-WanderPause[0]); }
-				if( !mem.spot && t >= mem.until ) mem.spot = m.monsters.spotNear( m.home, WanderReach );
+				if( mem.spot && m.arrived ) { mem.spot = null; mem.until = t + WanderPause[0] + Random.Play.randomFloat*(WanderPause[1]-WanderPause[0]); }
+				// A spot it can't get to now (beyond a shut plain door, to a beast): it pauses, then picks another.
+				if( mem.spot && m.noPath && m.goalWas === mem.spot ) { mem.spot = null; mem.until = t + WanderPause[0]; }
+				if( !mem.spot && t >= mem.until ) mem.spot = m.monsters.spotNear( m, m.home, WanderReach );
 				if( mem.spot ) { fill( want, 'goal', mem.spot ); fill( want, 'pace', 'walk' ); }
 			},
 		},
@@ -300,6 +552,18 @@ Module.add('monsters',function() {
 
 	// ---------- intents, highest first ----------
 
+	// Fleeing a flame (fireNear): before every intent, a blow, eating, anything: it runs to a spot
+	// FireClear from the nozzle, away from it, and another if it gets there and isn't clear yet.
+	let fleeFire = (m,want,t,ms) => {
+		let f = m.fire, c = f.at;
+		if( !f.spot || m.arrived || m.noPath || t >= f.until ) {
+			f.spot = ms.spotRound( m, c, FireClear, atan2( m.pos.x-c[0], m.pos.y-c[1] ), true );
+			f.until = t + 1.5;
+		}
+		want.doing = 'Fleeing the flame';
+		if( f.spot ) { fill( want, 'goal', f.spot ); fill( want, 'pace', 'run' ); }
+	};
+
 	let Intents = [
 		// A blow or a leap under way: it stands its ground, facing the one it strikes.
 		function fight(m,want,t,ms) {
@@ -310,6 +574,7 @@ Module.add('monsters',function() {
 		},
 		// Eating what it likes: it stays, the thing over its head (Ken, 1 Dec 2026: lured, "occupied
 		// for a while, and probably vulnerable"). What it likes lying about, smelled or seen: to it.
+		// Out of its senses, one with a mind goes on to where it last sensed it (rememberFood).
 		function feed(m,want,t,ms) {
 			if( m.eating ) {
 				fill( want, 'goal', [ m.pos.x, m.pos.y, m.pos.z ] );
@@ -317,10 +582,13 @@ Module.add('monsters',function() {
 				return;
 			}
 			let food = ms.foodFor( m );
-			if( !food ) return;
-			fill( want, 'goal', food.at.slice() ); fill( want, 'near', 0.7 ); fill( want, 'pace', 'walk' ); fill( want, 'face', [ food.at[0], food.at[1] ] );
-			want.doing = want.doing || 'Going for the '+food.name;
-			m.lure = food;
+			if( food ) ms.rememberFood( m, food );
+			let at = food ? food.at.slice() : ms.foodRemembered( m );
+			if( !at ) return;
+			let r = m.foodMem;
+			fill( want, 'goal', at ); fill( want, 'near', 0.7 ); fill( want, 'pace', 'walk' ); fill( want, 'face', [ at[0], at[1] ] );
+			want.doing = want.doing || 'Going for the '+( food || r.thing ).name;
+			m.lure = food || ( r.there ? r.thing : null );	// remembered and still there: it eats it on reaching it
 		},
 		// Panicked (a rat): it runs about near one a while (hurt), then comes in to leap (think
 		// starts the leap).
@@ -331,8 +599,8 @@ Module.add('monsters',function() {
 			fill( want, 'pace', 'run' );
 			if( t < m.panic.dartUntil ) {
 				if( !m.dart || m.arrived || t >= m.dart.until ) {
-					let r = DartNear[0] + Math.random()*(DartNear[1]-DartNear[0]);
-					m.dart = { spot: ms.spotRound( [ p.x, p.y, p.z ], r, Math.random()*2*PI ), until: t + 1.2 };
+					let r = DartNear[0] + Random.Play.randomFloat*(DartNear[1]-DartNear[0]);
+					m.dart = { spot: ms.spotRound( m, [ p.x, p.y, p.z ], r, Random.Play.randomFloat*2*PI, false ), until: t + 1.2 };
 				}
 				if( m.dart.spot ) { fill( want, 'goal', m.dart.spot ); return; }
 			}
@@ -363,7 +631,7 @@ Module.add('monsters',function() {
 			let c = ms.crateFor( m );
 			if( !c ) { m.haunt = null; return; }
 			want.doing = want.doing || 'Sniffing round a crate';
-			if( !m.haunt || m.haunt.crate !== c || t >= m.haunt.until ) m.haunt = { crate: c, spot: ms.spotRound( c.at, 1.2, Math.random()*2*PI ), until: t + 3 + 4*Math.random() };
+			if( !m.haunt || m.haunt.crate !== c || t >= m.haunt.until ) m.haunt = { crate: c, spot: ms.spotRound( m, c.at, 1.2, Random.Play.randomFloat*2*PI, false ), until: t + 3 + 4*Random.Play.randomFloat };
 			if( m.haunt.spot ) { fill( want, 'goal', m.haunt.spot ); fill( want, 'pace', 'walk' ); }
 			fill( want, 'face', [ c.at[0], c.at[1] ] );
 		},
@@ -380,9 +648,9 @@ Module.add('monsters',function() {
 			fill( want, 'face', [ p.x, p.y ] ); fill( want, 'pace', 'walk' );
 			if( !keep ) { fill( want, 'goal', [ p.x, p.y, p.z ] ); fill( want, 'near', 2*Radius + 0.15 ); return; }
 			let off = abs( hypot( p.x-m.pos.x, p.y-m.pos.y ) - keep );
-			if( !m.ring || t >= m.ring.until || ( off > 1.5 && m.arrived ) ) {
-				let way = atan2( m.pos.x-p.x, m.pos.y-p.y ) + (Math.random()*2-1)*0.8;
-				m.ring = { spot: ms.spotRound( [ p.x, p.y, p.z ], keep, way ), until: t + DrawnWander[0] + Math.random()*(DrawnWander[1]-DrawnWander[0]) };
+			if( !m.ring || t >= m.ring.until || ( off > 1.5 && m.arrived ) || m.noPath ) {
+				let way = atan2( m.pos.x-p.x, m.pos.y-p.y ) + (Random.Play.randomFloat*2-1)*0.8;
+				m.ring = { spot: ms.spotRound( m, [ p.x, p.y, p.z ], keep, way, true ), until: t + DrawnWander[0] + Random.Play.randomFloat*(DrawnWander[1]-DrawnWander[0]) };
 			}
 			if( m.ring.spot ) fill( want, 'goal', m.ring.spot );
 		},
@@ -392,7 +660,7 @@ Module.add('monsters',function() {
 			if( !sn.shy ) return;
 			let p = ms.player.pos, d = hypot( p.x-m.pos.x, p.y-m.pos.y );
 			if( d >= keep || abs( p.z-m.pos.z ) > 2 || !( m.seeing || d < HearWalk*sn.hear ) ) { m.flee = null; return; }
-			if( !m.flee || m.arrived || t >= m.flee.until ) m.flee = { spot: ms.spotRound( [ p.x, p.y, p.z ], keep, atan2( m.pos.x-p.x, m.pos.y-p.y ) ), until: t + 1.5 };
+			if( !m.flee || m.arrived || t >= m.flee.until || m.noPath ) m.flee = { spot: ms.spotRound( m, [ p.x, p.y, p.z ], keep, atan2( m.pos.x-p.x, m.pos.y-p.y ), true ), until: t + 1.5 };
 			want.doing = want.doing || 'Keeping away';
 			if( m.flee.spot ) { fill( want, 'goal', m.flee.spot ); fill( want, 'pace', 'run' ); }
 		},
@@ -400,6 +668,11 @@ Module.add('monsters',function() {
 			Activities[ m.activity ].tick( m, want, t );
 		},
 	];
+	// The intents of one whose area the player isn't in (Monsters.here; js/areas.js, stepPrevious):
+	// those that don't sense or go for the player. Ken, 3 Dec 2026: "the players last area keeps
+	// ticking": it eats, sniffs round crates, looks where it last saw one, and goes about its activity.
+	let AwayIntents = Intents.filter( f => [ 'feed', 'investigate', 'crate', 'activity' ].includes( f.name ) );
+	if( AwayIntents.length != 4 ) throw new Error( 'Monsters: AwayIntents names feed, investigate, crate and activity, but Intents has only '+AwayIntents.map( f => f.name ).join(', ') );
 
 	// The least distance between a ray (o, unit way u, forward only) and the segment a..b, sampled.
 	let rayToSegment = (o,u,a,b) => {
@@ -417,13 +690,21 @@ Module.add('monsters',function() {
 	class Monsters {
 		constructor(render,world,carving,playerBody,play) {
 			Object.assign( this, { render: render, world: world, carving: carving, player: playerBody, play: play } );
-			this.nav = new Nav( carving );
+			this.navs = { small: null, tall: null, 'small climbing': null, 'tall climbing': null };	// by size and whether it climbs, each built when the first monster of that kind comes (navFor)
 			this.list = [];
 			this.nearBones = Infinity;	// blocks from the player to the nearest bone pile (bonesFrom), each frame
+			// Whether the player is in this area (frame: the player's body's areaUid is its own; js/areas.js).
+			// Not, it goes on without them (Ken, 3 Dec 2026: "the players last area keeps ticking"):
+			// nothing senses, chases or strikes them, and those within ActiveRange of where they left
+			// (leftAt, set by leave) move.
+			this.here = true;
+			this.leftAt = { x: 0, y: 0, z: 0 };
 			let g = carving.grid;
 			// The bone piles the carving made (grid blocks), each to rise, maybe, once (rise).
 			this.piles = [];
 			g.forEach( (x,y,z,mat) => { if( mat == Mat.BONEPILE ) this.piles.push( { at: [ x, y, z ], rolled: false } ); } );
+			// The niches' dead (js/carve.js, fillNiches), the same (Ken, 2 Dec 2026): a niche's bones and skull, grid blocks.
+			this.niches = carving.niches.filter( ({ niche }) => !niche.broken && !niche.sleeper ).map( ({ blocks }) => ( { blocks: blocks, rolled: false } ) );
 			for( let id in carving.layout.rooms ) {
 				let room = carving.layout.rooms[id], columns = carving.columns[id];
 				let purpose = room.beat.purpose || '';
@@ -443,8 +724,20 @@ Module.add('monsters',function() {
 				if( play.crateHasFlesh( wx, wy, wz ) ) this.crates.push( { at: [ wx+0.5, wy+0.5, wz ], block: [ wx, wy, wz ], holds: 'dead flesh' } );
 			} );
 			play.monsters = this;	// a bone pile searched tells them (Play.search; disturbed)
-			this.draw = new MonsterDraw( render.gl );
-			render.drawMonsters = (r) => { if( r.world === this.world ) this.draw.draw( r, this.list, this.world ); };
+			this.traps = null;		// new Traps( ..., monsters, ... ) sets it (js/traps.js): its lit flames, which minds flee (fireNear)
+			// Made at the first draw: a Test Box run in Node (tools/box.js) never draws, and has no GL.
+			this.draw = null;
+			render.drawMonsters = (r) => { if( r.world === this.world ) ( this.draw || ( this.draw = new MonsterDraw( r.gl ) ) ).draw( r, this.list, this.world ); };
+		}
+		// The light monster m is drawn in, [r,g,b] (monsterLight; shared, read it at once): the Test Box sun.
+		lightOf(m) { return monsterLight( m, this.world, sunOf( this.render, this.world ), Lit ); }
+		// How high a monster of kind draws, blocks over its feet (its shape's top; the Test Box small-row).
+		drawnTop(kind) { return ShapeTop[ shapeOf( kind ) ]; }
+		// The map of where a monster of kind can go: its size's Nav, a climber's its own (Senses,
+		// climbs), built once, when first asked for.
+		navFor(kind) {
+			let size = sizeOf( kind ), climbs = climbsOf( kind ), key = climbs ? size+' climbing' : size;
+			return this.navs[key] || ( this.navs[key] = new Nav( this.carving, size, climbs ) );
 		}
 		// A monster of kind standing at grid block at (its feet's), doing activity. Its home and all
 		// it wants are in the world's blocks (the grid's less its corner: Carving.worldPos).
@@ -452,15 +745,26 @@ Module.add('monsters',function() {
 			let [wx,wy,wz] = this.carving.worldPos( at );
 			let body = new Body( this );
 			body.setWorld( this.world );
-			body.pos = new Vector( wx+0.5, wy+0.5, wz );
+			body.pos = new Vector( wx+0.5, wy+0.5, this.carving.feetHalf( at[0], at[1], at[2] )/2 - at[2] + wz );	// on a slab, half a block up (r14)
 			body.collide = true;
+			// A small one's body crawls, a block high, at its walking speed (crawlAs: of the walk).
+			if( sizeOf( kind ) == 'small' ) { body.crawl = true; body.perks.crawlAs = 1; }
+			// One that doesn't climb (Senses, climbs) never takes hold of a wall: a body that holds
+			// only by a tap or from a jump (js/body.js, climbByTap), and a monster's body makes
+			// neither (its leaps are flights), so a fall past a ladder or climbing rock stays a fall.
+			if( !climbsOf( kind ) ) body.climbByTap = true;
 			let m = {
-				kind: kind, body: body, get pos() { return this.body.pos; }, home: [ wx, wy, wz ], homeYaw: Math.random()*2*PI, monsters: this,
+				kind: kind, nav: this.navFor( kind ), body: body, get pos() { return this.body.pos; }, home: [ wx, wy, wz ], homeYaw: Random.Play.randomFloat*2*PI, monsters: this,
+				areaUid: this.areaUid,	// its area's (js/areas.js, Areas.stamp): those made as the monsters are, stamped once their area is known
 				activity: activity, mem: null, want: freshWant(), path: null, pathGoal: -1, step: 0,
-				nextThink: Math.random()*ThinkEvery, seeing: false, seenAt: null, seenTime: -1e9, heardAt: null, heardTime: -1e9,
-				calmUntil: 0, eating: null, lure: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, knocks: 0, dead: false, arrived: false, goalWas: null, lastPos: null, stuckSince: 0,
+				nextThink: Random.Play.randomFloat*ThinkEvery, seeing: false, seenAt: null, seenTime: -1e9, heardAt: null, heardTime: -1e9,
+				calmUntil: 0, fire: null, eating: null, lure: null, foodMem: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, knocks: 0, dead: false, arrived: false, goalWas: null, lastPos: null, stuckSince: 0, pathAt: -1e9, noPath: false,
 			};
 			body.yaw = m.homeYaw;
+			// Its own height, times its kind's: its kind's vary either way, at random (Senses, vary;
+			// genuinely optional: most kinds are all one height, 1).
+			let vary = sensesOf( kind ).vary || 0;
+			m.stature = vary ? 1 + (Random.Play.randomFloat*2-1)*vary : 1;
 			if( activity == 'patrol' && !route ) throw new Error( 'Monsters.add: a '+kind+' to patrol with no route' );
 			m.route = route || null;
 			Activities[activity].start( m );
@@ -481,7 +785,8 @@ Module.add('monsters',function() {
 			for( let id in c.layout.halls ) {
 				let path = c.layout.halls[id].path.filter( u => !u.stair );
 				path.forEach( (u,i) => {
-					let d = hypot( u.x*U+1-pile[0], u.y*U+1-pile[1], u.z*U-pile[2] );
+					let [x,y] = c.pullAt( u.bx+1, u.by+1 );	// its middle block (js/bluLayout.js, BluDungeon), where chasm Method B moved it (js/rift.js)
+					let d = hypot( x-pile[0], y-pile[1], u.feet-pile[2] );	// its floor in blocks (js/carve.js sets feet: a blu hall's climb in blocks)
 					if( !near || d < near.d ) near = { d: d, id: id, path: path, i: i };
 				} );
 			}
@@ -492,21 +797,48 @@ Module.add('monsters',function() {
 		}
 		// Skeletons rise from bone piles (Ken, 1 Dec 2026: "when player gets within 4 of a bone
 		// pile, it has a 10% chance to vanish and become a skeleton"): each pile, the first time one
-		// comes within RiseNear of it, rises that chance, once.
+		// comes within RiseNear of it, rises that chance, once. A niche's dead too (Ken, 2 Dec 2026),
+		// its bones and skull gone, the skeleton standing on the closest square beside them (riseBeside).
 		rise() {
-			let p = this.player.pos, c = this.carving;
+			let p = this.player.pos, c = this.carving, w = this.world;
+			let near = (at) => { let [wx,wy,wz] = c.worldPos( at ); return hypot( wx+0.5-p.x, wy+0.5-p.y, wz-p.z ) < RiseNear; };
 			for( let q of this.piles ) {
-				if( q.rolled ) continue;
-				let [wx,wy,wz] = c.worldPos( q.at );
-				if( hypot( wx+0.5-p.x, wy+0.5-p.y, wz-p.z ) >= RiseNear ) continue;
+				if( q.rolled || !near( q.at ) ) continue;
 				q.rolled = true;
-				if( Math.random() >= RiseChance ) continue;
-				if( this.world.getBlock( wx, wy, wz ) !== BlockType.BONE_PILE ) throw new Error( 'Monsters.rise: the carving\'s bone pile at world ('+wx+','+wy+','+wz+') isn\'t one in the world' );
-				this.world.setBlock( wx, wy, wz, BlockType.AIR );
+				if( Random.Play.randomFloat >= RiseChance ) continue;
+				let [wx,wy,wz] = c.worldPos( q.at );
+				if( w.getBlock( wx, wy, wz ) !== BlockType.BONE_PILE ) continue;	// searched away (js/play.js, search): none to rise
+				w.setBlock( wx, wy, wz, BlockType.AIR );
 				let m = this.add( 'skeleton', q.at, 'stand' );
 				m.pile = [ wx, wy, wz ];
 				this.play.notice( 'The bones rise: a skeleton!' );
 			}
+			for( let q of this.niches ) {
+				if( q.rolled || !q.blocks.some( near ) ) continue;
+				q.rolled = true;
+				if( Random.Play.randomFloat >= RiseChance ) continue;
+				let bones = q.blocks.map( at => c.worldPos( at ) ).filter( ([x,y,z]) => w.getBlock( x, y, z ).bones );
+				if( !bones.length ) continue;	// searched away: none to rise
+				let at = this.riseBeside( q.blocks );
+				if( !at ) continue;	// no floor before the niche (a niche over a drop): its dead lie still
+				for( let [x,y,z] of bones ) w.setBlock( x, y, z, BlockType.AIR );
+				let m = this.add( 'skeleton', at, 'stand' );
+				m.pile = c.worldPos( at );
+				this.play.notice( 'The bones rise: a skeleton!' );
+			}
+		}
+		// Where a niche's dead stand when they rise: the closest place to stand on a square beside one
+		// of its blocks, north, south, east or west, on the floor below it (Ken, 2 Dec 2026: "they find
+		// their closest cardinal square"); a grid block, or null if there's none.
+		riseBeside(blocks) {
+			let nav = this.navFor( 'skeleton' ), best = null;
+			for( let [x,y,z] of blocks ) for( let [dx,dy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) for( let dz=0 ; dz>=-3 ; --dz ) {
+				if( nav.placeAt( x+dx, y+dy, z+dz ) < 0 ) continue;
+				let d = -dz;	// how far it steps down
+				if( !best || d < best.d ) best = { d: d, at: [ x+dx, y+dy, z+dz ] };
+				break;
+			}
+			return best && best.at;
 		}
 		// A leap into a skeleton lays it back down, a bone pile again, where it stands (or where it
 		// rose, if there's no floor for one there), never to rise again, and sure to hold gold
@@ -527,11 +859,11 @@ Module.add('monsters',function() {
 				this.play.notice( 'The skeleton falls back to bones' );
 			}
 		}
-		// A place to stand within reach of the world block home, at random: [x,y,z], world floats.
-		spotNear(home,reach) {
-			let nav = this.nav, g = this.carving.grid, [hx,hy,hz] = home;
+		// A place for m within reach of the world block home, at random: [x,y,z], world floats.
+		spotNear(m,home,reach) {
+			let nav = m.nav, g = this.carving.grid, [hx,hy,hz] = home;
 			for( let tries=0 ; tries<30 ; ++tries ) {
-				let x = hx + floor( (Math.random()*2-1)*reach ), y = hy + floor( (Math.random()*2-1)*reach );
+				let x = hx + floor( (Random.Play.randomFloat*2-1)*reach ), y = hy + floor( (Random.Play.randomFloat*2-1)*reach );
 				for( let dz=-2 ; dz<=2 ; ++dz ) {
 					if( nav.placeAt( x+g.x0, y+g.y0, hz+dz+g.z0 ) >= 0 ) return [ x+0.5, y+0.5, hz+dz ];
 				}
@@ -539,29 +871,45 @@ Module.add('monsters',function() {
 			return null;
 		}
 
+		// The player left this area from at (world floats; js/areas.js, enter): every blow and panic at
+		// them ends (a leap knocked back by them goes on: it lands, hurt), and none warns them.
+		leave(at) {
+			this.leftAt.x = at.x; this.leftAt.y = at.y; this.leftAt.z = at.z;
+			for( let m of this.list ) {
+				if( m.strike && m.strike.phase != 'knocked' ) m.strike = null;
+				m.panic = null; m.dart = null; m.ring = null; m.flee = null; m.seeing = false; m.warned = false;
+			}
+		}
+
 		frame() {
+			if( this.areaUid === undefined ) throw new Error( 'Monsters.frame: no areaUid: the areas stamp it (js/areas.js, Areas.stamp), and every page that plays makes them' );
 			let t = performance.now()/1000;
 			let dt = this.lastFrame ? min( 0.1, t - this.lastFrame ) : 0;
 			this.lastFrame = t;
-			let p = this.player.pos;
+			let here = this.here = this.player.areaUid === this.areaUid;
+			let p = here ? this.player.pos : this.leftAt;	// what ActiveRange is from
 			for( let m of this.list ) {
 				if( hypot( m.pos.x-p.x, m.pos.y-p.y, m.pos.z-p.z ) > ActiveRange ) { m.body.forward = 0; m.body.lastUpdate = null; continue; }
 				if( t >= m.nextThink ) { m.nextThink = t + ThinkEvery; this.think( m, t ); }
 				if( m.strike && m.strike.leap ) this.leapStep( m, t );
 				else if( m.strike ) this.blow( m, t );
 				if( m.dead || flying(m) ) continue;	// its arc moves it
-				this.move( m, dt, t );
-				m.body.update();
+				if( incorporealOf( m.kind ) ) this.drift( m, dt );	// a ghost flies itself, through much
+				else { this.move( m, dt, t ); m.body.update(); }
+				if( closesOf( m.kind ) ) this.closeBehind( m );	// a ghoul shuts a plain door behind it
 				// What it eats, over its head, spinning (Ken: "said food appears above their head").
 				if( m.eating ) {
 					if( !this.play.things.includes( m.eating.thing ) ) m.eating = null;	// one took it back
-					else m.eating.thing.at = [ m.pos.x, m.pos.y, m.pos.z + HeadTop[ sensesOf( m.kind ).shape == 'beast' ? 'beast' : 'upright' ] ];
+					else m.eating.thing.at = [ m.pos.x, m.pos.y, m.pos.z + HeadTop[ shapeOf( m.kind ) ]*m.stature ];
 				}
 			}
-			this.rise();
-			this.lay();
-			this.nearBones = this.bonesFrom( p );
-			this.warnings( t );
+			// The bones rise as one comes near, a leap lays them down, and warnings are to one: all the player's.
+			if( here ) {
+				this.rise();
+				this.lay();
+				this.nearBones = this.bonesFrom( p );
+				this.warnings( t );
+			}
 			if( this.list.some( m => m.dead ) ) this.list = this.list.filter( m => !m.dead );
 			this.separate();
 		}
@@ -569,10 +917,11 @@ Module.add('monsters',function() {
 		// ---------- the mind ----------
 
 		think(m,t) {
-			this.sense( m, t );
-			this.moods( m, t );
+			if( this.here ) { this.sense( m, t ); this.moods( m, t ); }
 			let want = freshWant();
-			if( t >= m.calmUntil ) for( let intent of Intents ) intent( m, want, t, this );
+			this.fireNear( m, t );
+			if( m.fire ) fleeFire( m, want, t, this );	// first of all, calm or not
+			if( t >= m.calmUntil ) for( let intent of this.here ? Intents : AwayIntents ) intent( m, want, t, this );
 			else Activities[ m.activity ].tick( m, want, t );
 			m.want = want;
 			// Done eating: the thing is gone.
@@ -584,12 +933,13 @@ Module.add('monsters',function() {
 			if( !m.eating && m.lure && m.want.doing == 'Going for the '+m.lure.name && hypot( m.lure.at[0]-m.pos.x, m.lure.at[1]-m.pos.y ) < 0.9 && this.play.things.includes( m.lure ) ) {
 				let sn = sensesOf( m.kind );
 				m.eating = { thing: m.lure, until: t + ( sn.eatFor || EatTime ) };
-				m.lure = null;
+				m.lure = null; m.foodMem = null;	// reached it
 			}
 			// A blow begins: a rat panicked, done running about, near enough, leaps; a hostile one
-			// within reach of one it sees strikes.
+			// within reach of one it sees strikes. Never at one in another area.
+			if( !this.here ) return;
 			let p = this.player.pos, sn = sensesOf( m.kind ), d = hypot( m.pos.x-p.x, m.pos.y-p.y );
-			if( m.strike || m.eating || t < m.calmUntil || abs( m.pos.z-p.z ) >= 1.5 ) return;
+			if( m.strike || m.fire || m.eating || t < m.calmUntil || abs( m.pos.z-p.z ) >= 1.5 ) return;
 			if( sn.attack == 'leap' ) {
 				if( m.panic && t >= m.panic.dartUntil && d < LeapFrom && this.clear( m.pos.x, m.pos.y, m.pos.z+0.3, p.x, p.y, p.z+1 ) ) m.strike = { phase: 'ready', t0: t, leap: true };
 			}
@@ -616,12 +966,12 @@ Module.add('monsters',function() {
 		}
 		// Panicked: hurt, it runs about first (Ken: "it tends to run around a lot before jumping at you").
 		panicked(m,t) {
-			m.panic = { dartUntil: t + ( m.hurt ? Dart[0] + Math.random()*(Dart[1]-Dart[0]) : 0 ) };
+			m.panic = { dartUntil: t + ( m.hurt ? Dart[0] + Random.Play.randomFloat*(Dart[1]-Dart[0]) : 0 ) };
 			m.dart = null;
 		}
 		// Whether m can't get farther from the player: no place beside its own farther off.
 		cornered(m) {
-			let nav = this.nav, g = this.carving.grid, p = this.player.pos;
+			let nav = m.nav, g = this.carving.grid, p = this.player.pos;
 			let here = nav.near( m.pos.x+g.x0, m.pos.y+g.y0, m.pos.z+g.z0 );
 			if( here < 0 ) return true;
 			let d = hypot( p.x-m.pos.x, p.y-m.pos.y );
@@ -647,7 +997,7 @@ Module.add('monsters',function() {
 		// What it sees and hears of the player.
 		sense(m,t) {
 			let p = this.player, w = this.world;
-			let ex = m.pos.x, ey = m.pos.y, ez = m.pos.z + 1.5;
+			let ex = m.pos.x, ey = m.pos.y, ez = m.pos.z + eyeOf( m.kind );
 			let px = p.pos.x, py = p.pos.y, pz = p.pos.z + p.getEyeHeight();
 			let d = hypot( px-ex, py-ey, pz-ez );
 			m.seeing = false;
@@ -680,7 +1030,7 @@ Module.add('monsters',function() {
 			for( let k=1 ; k<n ; ++k ) {
 				let f = k/n;
 				let b = w.getBlock( floor(ax+(bx-ax)*f), floor(ay+(by-ay)*f), floor(az+(bz-az)*f) );
-				if( !b.passable && !b.isFluid && !b.transparent ) return false;
+				if( !b.passable && !b.isFluid && ( !b.transparent || b.stairOf ) ) return false;	// a stair is drawn as boxes, so transparent, but solid to sight as the step it is (js/dataBlocks.js, Stairs)
 			}
 			return true;
 		}
@@ -694,12 +1044,43 @@ Module.add('monsters',function() {
 			for( let f of this.play.things ) {
 				if( f.name != sn.likes || f.flight || !f.at ) continue;
 				if( this.list.some( o => o.eating && o.eating.thing === f ) ) continue;	// another's
-				if( keep && hypot( f.at[0]-p.x, f.at[1]-p.y ) < keep ) continue;
+				if( keep && this.here && hypot( f.at[0]-p.x, f.at[1]-p.y ) < keep ) continue;
 				let d = hypot( f.at[0]-m.pos.x, f.at[1]-m.pos.y, f.at[2]-m.pos.z );
-				let seen = d < sn.sight && this.clear( m.pos.x, m.pos.y, m.pos.z+1.5, f.at[0], f.at[1], f.at[2]+0.3 );
+				let seen = d < sn.sight && this.clear( m.pos.x, m.pos.y, m.pos.z+eyeOf( m.kind ), f.at[0], f.at[1], f.at[2]+0.3 );
 				if( ( d < sn.smell || seen ) && d < bestD ) { best = f; bestD = d; }
 			}
 			return best;
+		}
+		// Food remembered (Ken, 3 Dec 2026, m12: monsters remember food they've seen until they reach
+		// it, "except mindless, who do not have memory"): one with a mind keeps one place, where it
+		// last sensed the thing it went for (m.foodMem: { thing, at, there, sensed }; null, none).
+		// Sensed again, or another sensed, it takes that one's place; a mindless one keeps none.
+		rememberFood(m,f) {
+			if( !mindOf( m.kind ) ) return;
+			let r = m.foodMem;
+			if( !r ) r = m.foodMem = { thing: f, at: f.at.slice(), there: true, sensed: true };
+			else { r.thing = f; r.at[0] = f.at[0]; r.at[1] = f.at[1]; r.at[2] = f.at[2]; r.there = true; r.sensed = true; }
+		}
+		// Where m remembers food it no longer senses (rememberFood), to go to; null if none. It forgets
+		// it on reaching the place, or seeing it, with the thing gone from there (eaten, taken, moved);
+		// or when it can't get there (noPath). It won't go while the place is within its keep of the
+		// player (a rat), but keeps it in mind. Fire and a blow come first (fleeFire, fight), and it
+		// goes back to it after.
+		foodRemembered(m) {
+			let r = m.foodMem;
+			if( !r ) return null;
+			r.sensed = false;
+			let f = r.thing, sn = sensesOf( m.kind );
+			r.there = !f.flight && !!f.at && this.play.things.includes( f ) && hypot( f.at[0]-r.at[0], f.at[1]-r.at[1], f.at[2]-r.at[2] ) < 0.5 && !this.list.some( o => o.eating && o.eating.thing === f );
+			if( !r.there ) {
+				let reached = hypot( r.at[0]-m.pos.x, r.at[1]-m.pos.y ) < 0.9 && abs( r.at[2]-m.pos.z ) < 1.5;
+				let seen = hypot( r.at[0]-m.pos.x, r.at[1]-m.pos.y, r.at[2]-m.pos.z ) < sn.sight && this.clear( m.pos.x, m.pos.y, m.pos.z+eyeOf( m.kind ), r.at[0], r.at[1], r.at[2]+0.3 );
+				if( reached || seen ) { m.foodMem = null; return null; }
+			}
+			if( m.noPath && m.goalWas === r.at ) { m.foodMem = null; return null; }
+			let p = this.player.pos, keep = keepOf( sn );
+			if( keep && this.here && hypot( r.at[0]-p.x, r.at[1]-p.y ) < keep ) return null;
+			return r.at;
 		}
 		// Warnings (Ken, 1 Dec 2026): each, not hostile, warning one now (drawn yellow): one within
 		// its warn, or, sensing one, one within its warnBones of a bone pile. Starting to, and every
@@ -714,12 +1095,14 @@ Module.add('monsters',function() {
 				if( !was || t >= m.warnedSound + WarnEvery ) { this.play.sound( sn.warnSound ); m.warnedSound = t; }
 			}
 		}
-		// Blocks along the ground from world point p to the nearest bone pile within 2 (block
-		// middles; Infinity if none), for the yellow warning (warnBones).
+		// Blocks along the ground from world point p to the nearest bones within 2 (a bone pile, a
+		// niche's bones or skull: js/dataBlocks.js, bones; Ken, 2 Dec 2026: "BONES and BONES_SKULL
+		// need to count as well"), from a block under one's feet to one over one's head (a niche in
+		// the wall), by block middles; Infinity if none. For the yellow warning (warnBones).
 		bonesFrom(p) {
 			let w = this.world, best = Infinity, bx = floor(p.x), by = floor(p.y), bz = floor(p.z+0.01);
-			for( let x=bx-2 ; x<=bx+2 ; ++x ) for( let y=by-2 ; y<=by+2 ; ++y ) for( let z=bz-1 ; z<=bz+1 ; ++z ) {
-				if( w.getBlock( x, y, z ) === BlockType.BONE_PILE ) best = min( best, hypot( x+0.5-p.x, y+0.5-p.y ) );
+			for( let x=bx-2 ; x<=bx+2 ; ++x ) for( let y=by-2 ; y<=by+2 ; ++y ) for( let z=bz-1 ; z<=bz+2 ; ++z ) {
+				if( w.getBlock( x, y, z ).bones ) best = min( best, hypot( x+0.5-p.x, y+0.5-p.y ) );
 			}
 			return best;
 		}
@@ -743,30 +1126,44 @@ Module.add('monsters',function() {
 			if( name == 'food' && play.food > 0 ) return true;
 			return play.carried().some( t => t.name == name );
 		}
-		// A place to stand radius blocks from world point c (floats), the way way (radians, as yaw)
-		// or the nearest way either side of it that has one: [x,y,z], world floats; null if none.
-		spotRound(c,radius,way) {
-			let nav = this.nav, g = this.carving.grid;
+		// A place for m (on its Nav) radius blocks from world point c (floats), the way way (radians,
+		// as yaw) or the nearest way either side of it that has one: [x,y,z], world floats; null if
+		// none. Reached, only a spot m can get to past what's in its way (inTheWay); none round c,
+		// the place it can get to farthest from c (backed into a dead end, the dead end's end).
+		spotRound(m,c,radius,way,reached) {
+			let nav = m.nav, g = this.carving.grid;
+			let avoid = reached ? this.inTheWay( m ) : null, here = reached ? nav.near( m.pos.x+g.x0, m.pos.y+g.y0, m.pos.z+g.z0 ) : -1;
 			for( let k=0 ; k<12 ; ++k ) {
 				let a = way + ( k%2 ? 1 : -1 ) * Math.ceil(k/2) * PI/6;
 				let x = floor( c[0] + sin(a)*(radius+0.5) ), y = floor( c[1] + cos(a)*(radius+0.5) ), z = floor( c[2]+0.01 );	// a block's middle no nearer than radius, mostly
 				for( let dz of [ 0, -1, 1, -2, 2 ] ) {
-					if( nav.placeAt( x+g.x0, y+g.y0, z+dz+g.z0 ) >= 0 ) return [ x+0.5, y+0.5, z+dz ];
+					let at = nav.placeAt( x+g.x0, y+g.y0, z+dz+g.z0 );
+					if( at < 0 ) continue;
+					if( reached && !nav.path( here, at, avoid ) ) break;
+					return [ x+0.5, y+0.5, z+dz ];
 				}
 			}
-			return null;
+			if( !reached ) return null;
+			let best = null, far = -1;
+			for( let q of nav.reachable( here, avoid, ReachLimit ) ) {
+				if( nav.hang[q] ) continue;	// a climber's hold on a ladder: no spot to stand
+				let [x,y,z] = nav.coords(q), d = hypot( x+0.5-g.x0-c[0], y+0.5-g.y0-c[1] );
+				if( d > far ) { far = d; best = [ x+0.5-g.x0, y+0.5-g.y0, z-g.z0 ]; }
+			}
+			return best;
 		}
 		// Solid (Ken, 1 Dec 2026, d2): no two bodies overlap. One overlapping the player pushes the
 		// player out; two monsters push each other apart, half each; never into a wall.
 		separate() {
-			let bodies = this.list.filter( m => !flying(m) ).map( m => m.body ).concat( [ this.player ] );
+			let bodies = this.list.filter( m => !flying(m) ).map( m => m.body );
+			if( this.here ) bodies.push( this.player );	// the player last, as one of them only in their own area
 			for( let i=0 ; i<bodies.length ; ++i ) for( let j=i+1 ; j<bodies.length ; ++j ) {
 				let a = bodies[i], b = bodies[j];
 				let dx = b.pos.x-a.pos.x, dy = b.pos.y-a.pos.y, d = hypot( dx, dy );
 				if( d >= 2*Radius || abs( b.pos.z-a.pos.z ) > 1.7 ) continue;
 				if( d < 1e-4 ) { dx = 1; dy = 0; d = 1; }
 				let push = 2*Radius - d, ux = dx/d, uy = dy/d;
-				let shares = b === this.player ? [ 0, 1 ] : [ 0.5, 0.5 ];
+				let shares = b === this.player ? [ GiveWay, 1-GiveWay ] : [ 0.5, 0.5 ];	// the player is always last
 				for( let [body,share,sign] of [ [ a, shares[0], -1 ], [ b, shares[1], 1 ] ] ) {
 					if( !share ) continue;
 					let nx = body.pos.x + sign*ux*push*share, ny = body.pos.y + sign*uy*push*share;
@@ -821,7 +1218,7 @@ Module.add('monsters',function() {
 				put( b.boxFree( end[0], end[1], end[2]+0.01, 1.7 ) ? end : k.from );
 				if( hit ) {
 					this.play.notice( 'Bitten by the '+m.kind+'!' );
-					if( sn.bite && Math.random() < sn.bite.chance ) this.play.sicken( sn.bite.ill );
+					if( sn.bite && Random.Play.randomFloat < sn.bite.chance ) this.play.sicken( sn.bite.ill );
 					m.calmUntil = t + Calm;
 				}
 				m.strike = { phase: 'recover', t0: t, leap: true };
@@ -846,6 +1243,30 @@ Module.add('monsters',function() {
 			m.strike = null;
 			if( m.panic ) { if( m.hurt || this.cornered( m ) ) this.panicked( m, t ); else m.panic = null; }
 		}
+		// The nearest monster the ray from o along d (a unit vector) meets before before m: { m, t },
+		// or null. Each is a box round its feet, TapWide to each side and as tall as it stands
+		// (its body's head, times its own height), so a tap names it (js/play.js, tapName; Ken, 3 Dec
+		// 2026: "when I tap it let's put its name up").
+		onRay(o,d,before) {
+			let best = null;
+			for( let m of this.list ) {
+				if( m.dead ) continue;
+				let p = m.pos, top = m.body.getHeadHeight()*m.stature;
+				let lo0 = p.x-TapWide, lo1 = p.y-TapWide, lo2 = p.z, hi0 = p.x+TapWide, hi1 = p.y+TapWide, hi2 = p.z+top;
+				let t0 = 0, t1 = before;
+				for( let i=0 ; i<3 && t0 <= t1 ; ++i ) {
+					let oi = i == 0 ? o[0] : i == 1 ? o[1] : o[2], di = d[i];
+					let lo = i == 0 ? lo0 : i == 1 ? lo1 : lo2, hi = i == 0 ? hi0 : i == 1 ? hi1 : hi2;
+					if( di == 0 ) { if( oi < lo || oi > hi ) t0 = Infinity; continue; }
+					let a = (lo-oi)/di, b = (hi-oi)/di;
+					if( a > b ) { let s = a; a = b; b = s; }
+					if( a > t0 ) t0 = a;
+					if( b < t1 ) t1 = b;
+				}
+				if( t0 <= t1 && ( !best || t0 < best.t ) ) best = { m: m, t: t0 };
+			}
+			return best;
+		}
 		// A tap (screen x,y): if its ray passes through the arc of a blow being swept, or of a leap,
 		// within reach, the blow is blocked: it stops, and its striker staggers (a leaper is knocked
 		// back). Whether it was.
@@ -865,11 +1286,13 @@ Module.add('monsters',function() {
 					continue;
 				}
 				if( !m.strike || m.strike.phase != 'sweep' ) continue;
-				let s = toWorld( m, Shoulder );
+				let arm = Arms[ shapeOf( m.kind ) ];
+				if( !arm ) throw new Error( 'Monsters: the '+m.kind+' sweeps a blow but its shape "'+shapeOf( m.kind )+'" has no arm in Arms (js/monsters.js)' );
+				let sh = shoulderOf( m, arm ), len = arm.length, s = toWorld( m, sh );
 				if( hypot( s[0]-o[0], s[1]-o[1], s[2]-o[2] ) > 5 ) continue;
 				for( let i=0 ; i<=8 ; ++i ) {
 					let a = armAt( i/8 );
-					let e = toWorld( m, [ Shoulder[0]+a[0]*ArmLength, Shoulder[1]+a[1]*ArmLength, Shoulder[2]+a[2]*ArmLength ] );
+					let e = toWorld( m, [ sh[0]+a[0]*len, sh[1]+a[1]*len, sh[2]+a[2]*len ] );
 					if( rayToSegment( o, u, s, e ) > BlockNear ) continue;
 					let f = min( 1, (t - m.strike.t0) / Sweep );
 					m.strike = { phase: 'stagger', t0: t, from: armAt(f) };
@@ -883,8 +1306,9 @@ Module.add('monsters',function() {
 		// ---------- the body: its Want, as inputs ----------
 
 		move(m,dt,t) {
-			let b = m.body, want = m.want, nav = this.nav, c = this.carving, g = c.grid;
+			let b = m.body, want = m.want, nav = m.nav, c = this.carving, g = c.grid;
 			b.forward = 0; b.sprint = false; b.pace = sensesOf( m.kind ).speed || 1;
+			b.pitch = 0;	// level, but to take hold of a ladder or climb one (climb)
 			m.arrived = false;
 			let faceYaw = want.faceYaw;
 			if( want.face ) faceYaw = atan2( want.face[0]-m.pos.x, want.face[1]-m.pos.y );
@@ -893,40 +1317,210 @@ Module.add('monsters',function() {
 				let gx = (x) => x + g.x0, gy = (y) => y + g.y0, gz = (z) => z + g.z0;
 				let goal = nav.near( gx(want.goal[0]), gy(want.goal[1]), gz(want.goal[2]) );
 				let here = nav.near( gx(m.pos.x), gy(m.pos.y), gz(m.pos.z) );
-				// Stuck (no headway in a second and a half): plan again.
-				if( !m.lastPos || hypot( m.pos.x-m.lastPos.x, m.pos.y-m.lastPos.y ) > 0.3 ) { m.lastPos = { x: m.pos.x, y: m.pos.y }; m.stuckSince = t; }
+				// Stuck (no headway in a second and a half, up or down a ladder included): plan again.
+				if( !m.lastPos || hypot( m.pos.x-m.lastPos.x, m.pos.y-m.lastPos.y, m.pos.z-m.lastPos.z ) > 0.3 ) { m.lastPos = { x: m.pos.x, y: m.pos.y, z: m.pos.z }; m.stuckSince = t; }
 				let stuck = t - m.stuckSince > 1.5;
-				if( goal != m.pathGoal || !m.path || stuck ) {
-					m.path = nav.path( here, goal ); m.pathGoal = goal; m.step = 0; m.stuckSince = t;
+				if( goal != m.pathGoal || !m.path || stuck || t - m.pathAt > Repath ) {
+					m.path = nav.path( here, goal, this.inTheWay( m ) ); m.pathGoal = goal; m.step = 0; m.pathAt = t;
+					m.noPath = !m.path;	// its goal out of reach now: what chose it chooses again (drawn, shy)
+					if( stuck ) m.stuckSince = t;
 				}
 				m.goalWas = want.goal;
-				// Near enough (a striker stands off at its reach, not in one's face).
-				if( want.near !== null && hypot( want.goal[0]-m.pos.x, want.goal[1]-m.pos.y ) < want.near && abs( want.goal[2]-m.pos.z ) < 1.5 ) { m.arrived = true; return this.turn( m, faceYaw, dt ); }
-				if( !m.path ) return this.turn( m, faceYaw, dt );
-				// Past waypoints it is at or beyond.
+				// Near enough (a striker stands off at its reach, not in one's face); never on a ladder.
+				if( !b.climb && want.near !== null && hypot( want.goal[0]-m.pos.x, want.goal[1]-m.pos.y ) < want.near && abs( want.goal[2]-m.pos.z ) < 1.5 ) { m.arrived = true; return this.turn( m, faceYaw, dt ); }
+				if( !m.path ) return b.climb ? this.climb( m, false ) : this.turn( m, faceYaw, dt );
+				// Past waypoints it is at or beyond, and a climber's holds at or under its feet once
+				// off the ladder (stepped off its top).
 				let path = m.path;
 				while( m.step < path.length ) {
 					let [x,y,z] = nav.coords( path[m.step] );
 					if( hypot( gx(m.pos.x)-x-0.5, gy(m.pos.y)-y-0.5 ) < Arrive && abs( gz(m.pos.z)-z ) < 1.1 ) m.step += 1;
+					else if( nav.hang[ path[m.step] ] && !b.climb && gz(m.pos.z) > z - 0.01 ) m.step += 1;
 					else break;
+				}
+				// On a ladder: up it toward the waypoint it's making for if that's over its feet (or it
+				// has none left: off at the top), else down.
+				if( b.climb ) {
+					if( !path.length ) return this.climb( m, true );
+					return this.climb( m, nav.coords( path[ min( m.step, path.length-1 ) ] )[2] > gz(m.pos.z) - 0.01 );
 				}
 				if( m.step >= path.length ) { m.arrived = true; return this.turn( m, faceYaw, dt ); }
 				// The farthest waypoint ahead it can walk straight to.
-				let aim = m.step;
+				let aim = m.step, blocks = this.blocksFor( m );
 				for( let k=m.step+1 ; k<min( path.length, m.step+LookAhead ) ; ++k ) {
-					if( this.straight( gx(m.pos.x), gy(m.pos.y), gz(m.pos.z), nav.coords( path[k] ) ) ) aim = k; else break;
+					if( this.straight( nav, gx(m.pos.x), gy(m.pos.y), gz(m.pos.z), nav.coords( path[k] ), blocks ) ) aim = k; else break;
+				}
+				// A shut plain door on its way within DoorReach it swings open, as the player does by a
+				// tap (js/play.js, Play.swingOpen): the walk, and so its Nav, has the door open (Ken, 3 Dec 2026, h11).
+				// Only one with hands (Ken, 3 Dec 2026: "animals can not manipulate doors"): a beast's
+				// routes never come to a shut one (Nav.trapped, straight).
+				if( handsOf( m.kind ) ) for( let k=m.step ; k<=aim ; ++k ) {
+					let [x,y,z] = nav.coords( path[k] ), wx = x-g.x0, wy = y-g.y0, wz = z-g.z0;
+					if( hypot( wx+0.5-m.pos.x, wy+0.5-m.pos.y ) > DoorReach ) break;
+					for( let dz=0 ; dz<2 ; ++dz ) {
+						let b = this.world.getBlock( wx, wy, wz+dz );
+						if( b.plain && !b.swung ) this.play.swingOpen( wx, wy, wz+dz );
+					}
 				}
 				m.step = aim;	// those before it are behind it now: never turned back to
-				let [x,y] = nav.coords( path[aim] );
+				let [x,y,z] = nav.coords( path[aim] );
 				let dx = x+0.5-gx(m.pos.x), dy = y+0.5-gy(m.pos.y);
 				let yaw = atan2( dx, dy );
+				// Up a ladder or vine (a climber's hold over its feet): in its column, it faces the wall
+				// and walks into it looking up, and takes hold (js/body.js, update), as the player does.
+				let reach = nav.hang[ path[aim] ] && z > gz(m.pos.z) + 0.01 && floor( gx(m.pos.x) ) == x && floor( gy(m.pos.y) ) == y;
+				if( reach ) {
+					let n = nav.wallOf( path[aim] );
+					yaw = atan2( n.x, n.y );
+					b.pitch = ClimbLook;
+				}
 				let off = this.turn( m, yaw, dt );
 				b.forward = abs(off) < 0.8 ? 1 : 0.2;
-				b.sprint = want.pace == 'run';
+				b.sprint = want.pace == 'run' && !reach;
 				if( want.pace == 'creep' ) b.pace *= 0.5;
 				return;
 			}
+			if( b.climb ) return this.climb( m, false );	// nowhere to go: down off the ladder
 			if( faceYaw !== null ) this.turn( m, faceYaw, dt );
+		}
+		// On a ladder or vine (its body holding the wall: js/body.js, updateClimb), m climbs it, up or
+		// down, as the player does by look: square to the wall (any turn would carry it along the
+		// wall, off the ladder's side, letting go), looking up or down past the body's climbLook,
+		// pushing forward. Over the top it steps off onto the floor there; at the foot, onto the floor.
+		climb(m,up) {
+			let b = m.body, n = b.climb;
+			b.yaw = atan2( n.x, n.y );
+			b.pitch = up ? ClimbLook : -ClimbLook;
+			b.forward = 1;
+		}
+		// One that closes doors (Senses, closes: Ken, 3 Dec 2026: "ghouls do close doors, as a habit
+		// from life") shuts an open plain door behind it once it has passed through: in the doorway
+		// (its feet's block one of a swung door's, Play.swungDoors), it notes the side it came from
+		// (m.doorway); its body clear of the doorway on the other side, it swings it shut (Play.shut).
+		// Someone in the doorway (the player, another monster), it tries again each frame as it goes,
+		// until CloseGiveUp blocks off; back out the way it came, it leaves the door be. The doorway is
+		// looked up only as its feet change block, and kept meanwhile by its key.
+		closeBehind(m) {
+			let p = m.pos, play = this.play, d = m.doorway;
+			if( !d ) {
+				let x = floor( p.x ), y = floor( p.y ), z = floor( p.z+0.01 );
+				if( x === m.doorCellX && y === m.doorCellY && z === m.doorCellZ ) return;
+				m.doorCellX = x; m.doorCellY = y; m.doorCellZ = z;
+				let key = x+','+y+','+z, rec = play.swungDoors[key];
+				if( rec ) m.doorway = { key: key, rec: rec, x: x, y: y, z: z, fromX: p.x-x-0.5, fromY: p.y-y-0.5 };
+				return;
+			}
+			if( play.swungDoors[ d.key ] !== d.rec ) { m.doorway = null; return; }	// shut meanwhile, by someone else
+			let hw = Radius;
+			for( let c of d.rec.cells ) if( p.x+hw > c[0] && p.x-hw < c[0]+1 && p.y+hw > c[1] && p.y-hw < c[1]+1 ) return;	// still in the doorway
+			let ox = p.x-d.x-0.5, oy = p.y-d.y-0.5;
+			let through = abs(ox) > abs(oy) ? ox*d.fromX < 0 : oy*d.fromY < 0;
+			if( !through || hypot( ox, oy ) > CloseGiveUp ) { m.doorway = null; return; }
+			if( !play.shut( d.x, d.y, d.z ) ) m.doorway = null;	// shut; else someone's in the doorway: again next frame
+		}
+		// The bodies in m's way, for its route (Nav.path's avoid): the player, hard to a shy one not
+		// fighting, and the other monsters on the ground; and, as avoid.blocks, the traps' blocks it
+		// never steps into (blocksFor: the lit flames to one with a mind, the spears out to all).
+		inTheWay(m) {
+			let g = this.carving.grid, p = this.player.pos, out = [];
+			let shy = sensesOf( m.kind ).shy && !m.panic && !m.strike;
+			if( this.here ) out.push( [ p.x+g.x0, p.y+g.y0, p.z+g.z0, PassPlayer, shy, PassReach ] );
+			for( let o of this.list ) if( o !== m && !o.dead && !flying(o) ) out.push( [ o.pos.x+g.x0, o.pos.y+g.y0, o.pos.z+g.z0, PassMonster, false, PassReach ] );
+			out.blocks = this.blocksFor( m );
+			return out;
+		}
+		// The traps (js/traps.js), or a loud error.
+		trapsNow() {
+			if( !this.traps ) throw new Error( 'Monsters: no traps: new Traps( world, playerBody, monsters, play ) registers itself as monsters.traps (js/traps.js); index.html and tools/box.js make one after the monsters' );
+			return this.traps;
+		}
+		// The traps' blocks m's routes keep out of (Nav.trapped, straight): the lit flames, to one
+		// with a mind (Traps.flames); the spears out, to all (Traps.bars); with the grid's corner, to
+		// take a place's grid block to the world's. And, to one without hands, the plain doors standing
+		// shut (doors: the world, asked by shutDoorAt). Four made once: by mind and by hands.
+		blocksFor(m) {
+			if( !this.trapBlocks ) {
+				let traps = this.trapsNow(), g = this.carving.grid;
+				this.trapBlocks = [];
+				for( let k=0 ; k<4 ; ++k ) this.trapBlocks.push( { flames: k & 1 ? traps.flames : null, doors: k & 2 ? null : this.world, bars: traps.bars, x0: g.x0, y0: g.y0, z0: g.z0 } );
+			}
+			return this.trapBlocks[ ( mindOf( m.kind ) ? 1 : 0 ) + ( handsOf( m.kind ) ? 2 : 0 ) ];
+		}
+		// Whether m, with a mind, is in a lit flame or a step from one (FireNear): then m.fire, what
+		// it flees, until it's FireDone off, or the flame is out and m out of its column.
+		fireNear(m,t) {
+			if( !mindOf( m.kind ) ) return;
+			let p = m.pos, f = m.fire;
+			if( f ) {
+				let d = hypot( p.x-f.at[0], p.y-f.at[1] );
+				let inColumn = floor( p.x ) == f.trap.x && floor( p.y ) == f.trap.y;
+				if( d >= FireDone || ( !f.trap.flaming && !inColumn ) ) m.fire = null;
+				else return;
+			}
+			// The lit flames in the blocks round it (FireNear is under a block either way), filed by the
+			// block over their plates (Traps.flames): within 2 blocks up or down covers the 1.5 asked.
+			let near = this.nearFlames || ( this.nearFlames = [] );
+			let n = this.trapsNow().flames.near( floor( p.x ), floor( p.y ), floor( p.z+0.01 ), 1, 2, near );
+			for( let i=0 ; i<n ; ++i ) {
+				let trap = near[i], cx = trap.x+0.5, cy = trap.y+0.5;
+				if( max( abs( p.x-cx ), abs( p.y-cy ) ) >= FireNear || abs( p.z-( trap.z+1 ) ) > 1.5 ) continue;
+				m.fire = { trap: trap, at: [ cx, cy, trap.z+1 ], spot: null, until: 0 };
+				m.flee = null; m.dart = null; m.ring = null; m.haunt = null;	// what it was doing chooses again once it's clear
+				return;
+			}
+		}
+		// An incorporeal one (incorporeal, above) moves itself each frame, its body's physics never run:
+		// straight at its Want's goal in 3D, at its height. m.ghost keeps its floor (the ground under
+		// it), whether that's a fluid's top (over), and what its box met last frame (meets: ghostly).
+		drift(m,dt) {
+			let b = m.body, want = m.want, w = this.world, p = b.pos;
+			let gh = m.ghost || ( m.ghost = { floor: p.z, over: false, meets: 0 } );
+			b.forward = 0;
+			m.arrived = false;
+			// The ground under it: down from its feet's block, if that's open, to the first block one
+			// stands on, or a fluid.
+			let fx = floor( p.x ), fy = floor( p.y ), fz = floor( p.z+0.01 ), here = w.getBlock( fx, fy, fz );
+			if( here.passable && !here.isFluid ) for( let z=fz-1 ; z>=fz-GhostDeep ; --z ) {
+				let g = w.getBlock( fx, fy, z );
+				if( g.passable && !g.isFluid ) continue;
+				gh.floor = z + ( g.half ? 0.5 : 1 );
+				gh.over = !!g.isFluid;
+				break;
+			}
+			let faceYaw = want.face ? atan2( want.face[0]-p.x, want.face[1]-p.y ) : want.faceYaw;
+			let tx = p.x, ty = p.y, base = gh.floor;
+			if( want.goal ) {
+				let gx = want.goal[0], gy = want.goal[1], d = hypot( gx-p.x, gy-p.y );
+				m.goalWas = want.goal;
+				if( d < ( want.near !== null ? want.near : Arrive ) ) m.arrived = true;
+				else { tx = gx; ty = gy; }
+				if( d < GhostNear ) base = want.goal[2];
+			}
+			let eye = eyeOf( m.kind ), tz = base + this.player.getEyeHeight( true ) - eye + ( hostileNow(m) ? 1 : 0 );
+			// Within a block of that, where its eyes show, here and just ahead (eyeSpot).
+			let ld = hypot( tx-p.x, ty-p.y ), look = min( ld, GhostLook ) / ( ld > 1e-6 ? ld : 1 );
+			tz = eyeSpot( w, p.x, p.y, p.x + ( tx-p.x )*look, p.y + ( ty-p.y )*look, tz, eye, base );
+			let speed = ( want.pace == 'run' ? b.sprintSpeed() : b.walkSpeed() ) * ( sensesOf( m.kind ).speed || 1 ) * ( want.pace == 'creep' ? 0.5 : 1 );
+			speed *= gh.meets & Stony ? GhostStone : gh.over ? GhostOverWater : 1;
+			// Along the ground and up or down each at its speed, so it comes to its height at once, wherever it goes.
+			let dx = tx-p.x, dy = ty-p.y, dz = tz-p.z, d = hypot( dx, dy ), step = min( d, speed*dt );
+			if( d > 1e-6 || abs(dz) > 1e-6 ) {
+				let x = d > 1e-6 ? p.x + dx/d*step : p.x, y = d > 1e-6 ? p.y + dy/d*step : p.y, z = p.z + max( -speed*dt, min( speed*dt, dz ) );
+				// In a fluid (one rose round it): straight up out of it.
+				if( gh.meets & Wet ) { x = p.x; y = p.y; z = p.z + speed*dt; }
+				else {
+					// Never into a fluid: each way on its own, so it slides along one; held off one, it rises.
+					let held = false;
+					if( ghostly( w, x, p.y, p.z ) & Wet ) { x = p.x; held = true; }
+					if( ghostly( w, x, y, p.z ) & Wet ) { y = p.y; held = true; }
+					if( held ) z = max( z, p.z + speed*dt );
+					if( ghostly( w, x, y, z ) & Wet ) z = p.z;
+				}
+				p.x = x; p.y = y; p.z = z;
+			}
+			gh.meets = ghostly( w, p.x, p.y, p.z );
+			// It faces the way it goes along the ground, else what it would face.
+			this.turn( m, !m.arrived && d > 0.05 ? atan2( dx, dy ) : faceYaw, dt );
 		}
 		// Turns the body toward yaw at TurnRate; how far off it still is.
 		turn(m,yaw,dt) {
@@ -937,16 +1531,24 @@ Module.add('monsters',function() {
 			b.yaw += abs(off) <= step ? off : Math.sign(off)*step;
 			return off;
 		}
-		// Whether a straight walk from grid point (x,y,z) to place block to stays on places at one level,
-		// a body's width clear either side.
-		straight(x,y,z,to) {
-			let [tx,ty,tz] = to, nav = this.nav, bz = floor(z+0.01);
+		// Whether a straight walk from grid point (x,y,z) to place block to stays on nav's places at
+		// one level, a body's width clear either side, and out of the traps' blocks blocks keeps it
+		// out of (blocksFor: lit flames to a mind, the spears out to all, shut plain doors to one without hands).
+		straight(nav,x,y,z,to,blocks) {
+			let [tx,ty,tz] = to, bz = floor(z+0.01);
 			if( tz != bz ) return false;
+			let g = this.carving.grid;
 			let ax = tx+0.5, ay = ty+0.5, d = hypot( ax-x, ay-y ), n = Math.ceil( d/0.3 );
 			for( let k=1 ; k<=n ; ++k ) {
 				let f = k/n, sx = x+(ax-x)*f, sy = y+(ay-y)*f;
 				for( let [ox,oy] of [ [0,0], [0.3,0.3], [-0.3,0.3], [0.3,-0.3], [-0.3,-0.3] ] ) {
-					if( nav.placeAt( floor(sx+ox), floor(sy+oy), bz ) < 0 ) return false;
+					let bx = floor(sx+ox), by = floor(sy+oy);
+					if( nav.placeAt( bx, by, bz ) < 0 ) return false;
+					// The traps' blocks: its body never through one (a lit flame's first block, filed in
+					// flames; a speared block, in bars).
+					let wx = bx-g.x0, wy = by-g.y0, wz = bz-g.z0;
+					if( ( blocks.flames && blocks.flames.has( wx, wy, wz ) ) || blocks.bars.has( wx, wy, wz ) ) return false;
+					if( blocks.doors && shutDoorAt( blocks.doors, wx, wy, wz ) ) return false;	// a shut plain door, to one without hands
 				}
 			}
 			return true;
@@ -993,6 +1595,68 @@ Module.add('monsters',function() {
 		return [ 0.35 + (h%7)/14, 0.3 + ((h>>3)%7)/14, 0.3 + ((h>>6)%7)/14 ];
 	};
 
+	// Its stand-in shapes (shape in Senses; upright if none): boxes [ x, y, z, w, d, h, colour ] in
+	// its own frame (x right, y forward, z up from its feet), colour 0 its own, 1 a red eye, 2 its
+	// own darker (Dark: folk's eyes, hair and beards), lit as its own is. Small
+	// ones draw low, under their crawling body's 0.8 (Ken, 2 Dec 2026, m3: small monsters draw low;
+	// shapeOf refuses a small kind drawn taller): beast (rats), low and long, its head in front;
+	// blob (sewer ooze, blind), a flat round body; slug, a flat round body, two eyes on stalks;
+	// spider, a body over four legs spread flat across; bat, a body and wings held low; snake,
+	// long and thin on the floor. Upright: a body, a head, two eyes, and an arm (MonsterDraw).
+	// Thin (kobolds; Ken, 2 Dec 2026: "Kobolds tall thin"): a narrow body and head, 1.81 tall, a
+	// snout. Squat (goblins; "goblins obviously short"): a broad body and big head, 1.08 tall, ears
+	// out to the sides; still tall-sized for pathing (Senses, size), as it stands over 0.8 and
+	// can't crawl through a gap a block high. Both strike with an arm (Arms).
+	// Folk (Ken, 3 Dec 2026: "elves ... have ears, and 1.95 tall. men ... average 1.5 and dwarves
+	// ... 1.2"): two legs, a body, a head, and eyes, hair and beard in colour 2, a darker shade of
+	// its own (Dark), not a monster's red. Man, 1.5, plain, dark hair on top. Elf, 1.95, long legs,
+	// a narrow body and head, ears jutting out either side up high. Dwarf, 1.2, short thick legs, a
+	// body as broad as a goblin's, and a beard from under its eyes down over its chest.
+	let Shapes = {
+		man: [ [ -0.17, -0.1, 0, 0.14, 0.2, 0.68, 0 ], [ 0.03, -0.1, 0, 0.14, 0.2, 0.68, 0 ], [ -0.22, -0.13, 0.68, 0.44, 0.26, 0.54, 0 ], [ -0.13, -0.13, 1.22, 0.26, 0.26, 0.26, 0 ], [ -0.14, -0.15, 1.42, 0.28, 0.29, 0.08, 2 ], [ -0.09, 0.13, 1.32, 0.05, 0.02, 0.04, 2 ], [ 0.04, 0.13, 1.32, 0.05, 0.02, 0.04, 2 ] ],
+		elf: [ [ -0.13, -0.08, 0, 0.11, 0.16, 0.95, 0 ], [ 0.02, -0.08, 0, 0.11, 0.16, 0.95, 0 ], [ -0.17, -0.11, 0.95, 0.34, 0.22, 0.7, 0 ], [ -0.11, -0.12, 1.65, 0.22, 0.24, 0.3, 0 ], [ -0.21, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ 0.11, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ -0.08, 0.12, 1.8, 0.05, 0.02, 0.035, 2 ], [ 0.03, 0.12, 1.8, 0.05, 0.02, 0.035, 2 ] ],
+		dwarf: [ [ -0.26, -0.14, 0, 0.22, 0.28, 0.38, 0 ], [ 0.04, -0.14, 0, 0.22, 0.28, 0.38, 0 ], [ -0.32, -0.2, 0.38, 0.64, 0.4, 0.5, 0 ], [ -0.17, -0.17, 0.88, 0.34, 0.32, 0.32, 0 ], [ -0.16, 0.14, 0.6, 0.32, 0.09, 0.42, 2 ], [ -0.11, 0.15, 1.06, 0.06, 0.02, 0.04, 2 ], [ 0.05, 0.15, 1.06, 0.06, 0.02, 0.04, 2 ] ],
+		upright: [ [ -0.28, -0.18, 0, 0.56, 0.36, 1.25, 0 ], [ -0.2, -0.2, 1.25, 0.4, 0.4, 0.4, 0 ], [ -0.14, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ], [ 0.06, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ] ],
+		thin: [ [ -0.17, -0.13, 0, 0.34, 0.26, 1.45, 0 ], [ -0.14, -0.15, 1.45, 0.28, 0.32, 0.36, 0 ], [ -0.07, 0.17, 1.48, 0.14, 0.14, 0.12, 0 ], [ -0.11, 0.17, 1.66, 0.06, 0.03, 0.06, 1 ], [ 0.05, 0.17, 1.66, 0.06, 0.03, 0.06, 1 ] ],
+		squat: [ [ -0.3, -0.2, 0, 0.6, 0.4, 0.72, 0 ], [ -0.22, -0.2, 0.72, 0.44, 0.4, 0.36, 0 ], [ -0.36, -0.04, 0.88, 0.14, 0.06, 0.1, 0 ], [ 0.22, -0.04, 0.88, 0.14, 0.06, 0.1, 0 ], [ -0.15, 0.2, 0.88, 0.09, 0.03, 0.08, 1 ], [ 0.06, 0.2, 0.88, 0.09, 0.03, 0.08, 1 ] ],
+		beast: [ [ -0.15, -0.32, 0, 0.3, 0.62, 0.3, 0 ], [ -0.11, 0.28, 0.05, 0.22, 0.24, 0.2, 0 ], [ -0.08, 0.52, 0.17, 0.05, 0.02, 0.05, 1 ], [ 0.03, 0.52, 0.17, 0.05, 0.02, 0.05, 1 ] ],
+		blob: [ [ -0.32, -0.22, 0, 0.64, 0.44, 0.14, 0 ], [ -0.22, -0.32, 0, 0.44, 0.64, 0.14, 0 ], [ -0.18, -0.18, 0.14, 0.36, 0.36, 0.1, 0 ] ],
+		slug: [ [ -0.2, -0.4, 0, 0.4, 0.75, 0.14, 0 ], [ -0.14, -0.3, 0.14, 0.28, 0.55, 0.08, 0 ], [ -0.1, 0.3, 0.14, 0.04, 0.04, 0.2, 0 ], [ 0.06, 0.3, 0.14, 0.04, 0.04, 0.2, 0 ], [ -0.11, 0.29, 0.34, 0.06, 0.06, 0.06, 1 ], [ 0.05, 0.29, 0.34, 0.06, 0.06, 0.06, 1 ] ],
+		spider: [ [ -0.2, -0.35, 0.1, 0.4, 0.42, 0.26, 0 ], [ -0.13, 0.07, 0.1, 0.26, 0.22, 0.17, 0 ], [ -0.08, 0.29, 0.19, 0.05, 0.02, 0.05, 1 ], [ 0.03, 0.29, 0.19, 0.05, 0.02, 0.05, 1 ], [ -0.5, -0.3, 0.04, 1.0, 0.05, 0.05, 0 ], [ -0.55, -0.1, 0.04, 1.1, 0.05, 0.05, 0 ], [ -0.55, 0.06, 0.04, 1.1, 0.05, 0.05, 0 ], [ -0.5, 0.22, 0.04, 1.0, 0.05, 0.05, 0 ] ],
+		bat: [ [ -0.1, -0.18, 0.3, 0.2, 0.32, 0.2, 0 ], [ -0.09, 0.14, 0.34, 0.18, 0.15, 0.15, 0 ], [ -0.07, 0.29, 0.43, 0.04, 0.02, 0.04, 1 ], [ 0.03, 0.29, 0.43, 0.04, 0.02, 0.04, 1 ], [ -0.62, -0.16, 0.42, 0.52, 0.26, 0.03, 0 ], [ 0.1, -0.16, 0.42, 0.52, 0.26, 0.03, 0 ] ],
+		snake: [ [ -0.07, -0.55, 0, 0.14, 0.85, 0.1, 0 ], [ -0.09, 0.3, 0, 0.18, 0.2, 0.12, 0 ], [ -0.07, 0.5, 0.06, 0.04, 0.02, 0.04, 1 ], [ 0.03, 0.5, 0.06, 0.04, 0.02, 0.04, 1 ] ],
+	};
+	let Dark = 0.45;			// colour 2's share of its own colour
+	let ShapeTop = {};			// each shape's top, blocks over its feet
+	for( let name in Shapes ) {
+		ShapeTop[name] = max( ...Shapes[name].map( b => b[2]+b[5] ) );
+		if( HeadTop[name] === undefined ) HeadTop[name] = ShapeTop[name] + 0.15;
+	}
+	let MaxBoxes = 9;			// boxes a monster draws at most: its shape's, and an arm
+	for( let name in Shapes ) if( Shapes[name].length + ( Arms[name] ? 1 : 0 ) > MaxBoxes ) throw new Error( 'Monsters: the shape '+name+' has more boxes than MaxBoxes (js/monsters.js)' );
+	let SmallTop = 0.8;			// a small one's crawling body's height (js/body.js): its shape draws under it
+	let shapeOf = (kind) => {
+		let shape = sensesOf( kind ).shape || 'upright';	// upright unless it says otherwise: tall kinds stand
+		if( !Shapes[shape] ) throw new Error( 'Monsters: the '+kind+'\'s shape "'+shape+'" isn\'t one of Shapes (js/monsters.js)' );
+		if( sizeOf( kind ) == 'small' && ShapeTop[shape] > SmallTop ) throw new Error( 'Monsters: the '+kind+' is small but its shape "'+shape+'" draws '+ShapeTop[shape]+' tall, over its crawling body\'s '+SmallTop+': give it a low shape in Senses (js/monsters.js)' );
+		return shape;
+	};
+
+	// The light monster m is drawn in, into out ([r,g,b]): the flood's where its middle is (its
+	// brightest channel, never quite dark), and a town's magic sun's, sun (or null), as on a face
+	// turned to it (Ken, 3 Dec 2026, s3; js/sun.js, towardAt), warm white; hostile or warned, 1, unlit,
+	// so its red or yellow shows anywhere (Ken, 2 Dec 2026: "i can not see ghouls turn a color because
+	// they are so dark colored"). Its boxes' shades (Faces) make one side brighter than another.
+	let monsterLight = (m,world,sun,out) => {
+		if( hostileNow(m) || m.warned ) { out[0] = out[1] = out[2] = 1; return out; }	// warned: Monsters.warnings
+		let p = m.pos, L = world.light.level, i = world.index( floor(p.x), floor(p.y), floor(p.z+1) );
+		let light = lightAt( max( L[0][i], L[1][i], L[2][i] ) ) * 0.85 + 0.15;
+		let u = sun ? sun.towardAt( p.x, p.y, p.z + 0.5*ShapeTop[ shapeOf( m.kind ) ] ) : 0;
+		out[0] = light + u*SunColor[0]; out[1] = light + u*SunColor[1]; out[2] = light + u*SunColor[2];
+		return out;
+	};
+	let Lit = new Float64Array(3);	// monsterLight's out, for MonsterDraw and Monsters.lightOf
+
 	class MonsterDraw {
 		constructor(gl) {
 			this.gl = gl;
@@ -1006,56 +1670,43 @@ Module.add('monsters',function() {
 		}
 		draw(render,list,world) {
 			if( !list.length ) return;
-			let gl = this.gl, k = 0, L = world.light.level;
-			let need = list.length * 6 * 36 * 6;
+			let gl = this.gl, k = 0, sun = sunOf( render, world );
+			let need = list.length * MaxBoxes * 36 * 6;
 			if( this.data.length < need ) this.data = new Float32Array( need*2 );
 			let d = this.data;
 			for( let m of list ) {
 				let p = m.pos, yaw = m.body.yaw, s = sin(yaw), c = cos(yaw);
-				let i = world.index( floor(p.x), floor(p.y), floor(p.z+1) );
-				let light = lightAt( max( L[0][i], L[1][i], L[2][i] ) ) * 0.85 + 0.15;
-				// Hostile now (angered, panicked) it draws red; one within its warn, yellow (Ken, 1 Dec 2026).
+				monsterLight( m, world, sun, Lit );
+				let lr = Lit[0], lg = Lit[1], lb = Lit[2];
+				// Hostile now (angered, panicked) it draws red; one within its warn, yellow (Ken, 1 Dec 2026),
+				// unlit by the world (monsterLight).
 				let base = hostileNow(m) ? [ 0.85, 0.12, 0.08 ] : m.warned ? [ 0.95, 0.8, 0.15 ] : colorOf( m.kind ), eye = [ 0.9, 0.1, 0.05 ];	// warned: Monsters.warnings
-				let boxes;
-				if( sensesOf( m.kind ).shape == 'beast' ) {
-					// Low and long, its head in front; crouched, readying a leap.
-					let h = m.strike && m.strike.phase == 'ready' ? 0.65 : 1;
-					boxes = [
-						[ -0.15, -0.32, 0,      0.3,  0.62, 0.3*h,  base ],
-						[ -0.11,  0.28, 0.05*h, 0.22, 0.24, 0.2*h,  base ],
-						[ -0.08,  0.52, 0.17*h, 0.05, 0.02, 0.05,   eye ],
-						[  0.03,  0.52, 0.17*h, 0.05, 0.02, 0.05,   eye ],
-					];
-				}
-				else {
-					// A body, a head, and two red eyes on its front (its face is +y in its own frame).
-					boxes = [
-						[ -0.28, -0.18, 0,    0.56, 0.36, 1.25, base ],
-						[ -0.2,  -0.2,  1.25, 0.4,  0.4,  0.4,  base ],
-						[ -0.14,  0.2,  1.45, 0.08, 0.03, 0.08, eye ],
-						[  0.06,  0.2,  1.45, 0.08, 0.03, 0.08, eye ],
-					];
-				}
-				// Its arm: a box from its shoulder along the arm's way now (not a beast's).
-				let a = sensesOf( m.kind ).shape == 'beast' ? Rest : armNow( m, performance.now()/1000 );	// a leap's strike has no arm
+				// Its shape; crouched lower, readying a leap.
+				let shape = shapeOf( m.kind ), boxes = Shapes[shape], crouch = m.strike && m.strike.leap && m.strike.phase == 'ready' ? 0.65 : 1;
+				// Its arm: a box from its shoulder along the arm's way now (shapes with one in Arms only;
+				// the others have none by design: a leap's strike has no arm).
+				let arm = Arms[shape], sh = arm && shoulderOf( m, arm ), ArmLength = arm && arm.length;
+				let a = !arm ? Rest : armNow( m, performance.now()/1000 );
 				let side = unit3( Math.abs(a[2]) > 0.9 ? [ 1, 0, 0 ] : [ -a[1], a[0], 0 ] ), up = [ a[1]*side[2]-a[2]*side[1], a[2]*side[0]-a[0]*side[2], a[0]*side[1]-a[1]*side[0] ];
-				let h = 0.07, corner = (along,i,j) => toWorld( m, [ Shoulder[0] + a[0]*along + (side[0]*i + up[0]*j)*h, Shoulder[1] + a[1]*along + (side[1]*i + up[1]*j)*h, Shoulder[2] + a[2]*along + (side[2]*i + up[2]*j)*h ] );
-				if( sensesOf( m.kind ).shape != 'beast' ) for( let [qa,qb,qc,qd] of [ [ [0,-1,-1],[0,1,-1],[0,1,1],[0,-1,1] ], [ [1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1] ], [ [0,-1,-1],[1,-1,-1],[1,-1,1],[0,-1,1] ], [ [0,1,-1],[1,1,-1],[1,1,1],[0,1,1] ], [ [0,-1,-1],[1,-1,-1],[1,1,-1],[0,1,-1] ], [ [0,-1,1],[1,-1,1],[1,1,1],[0,1,1] ] ] ) {
+				let h = 0.07, corner = (along,i,j) => toWorld( m, [ sh[0] + a[0]*along + (side[0]*i + up[0]*j)*h, sh[1] + a[1]*along + (side[1]*i + up[1]*j)*h, sh[2] + a[2]*along + (side[2]*i + up[2]*j)*h ] );
+				if( arm ) for( let [qa,qb,qc,qd] of [ [ [0,-1,-1],[0,1,-1],[0,1,1],[0,-1,1] ], [ [1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1] ], [ [0,-1,-1],[1,-1,-1],[1,-1,1],[0,-1,1] ], [ [0,1,-1],[1,1,-1],[1,1,1],[0,1,1] ], [ [0,-1,-1],[1,-1,-1],[1,1,-1],[0,1,-1] ], [ [0,-1,1],[1,-1,1],[1,1,1],[0,1,1] ] ] ) {
 					for( let v of [ qa, qb, qc, qa, qc, qd ] ) {
 						let w = corner( v[0]*ArmLength, v[1], v[2] );
 						d[k++] = w[0]; d[k++] = w[1]; d[k++] = w[2];
-						let f = 0.7*light, col = m.strike && m.strike.phase == 'sweep' ? [ 1, 0.85, 0.6 ] : base;
-						d[k++] = col[0]*f; d[k++] = col[1]*f; d[k++] = col[2]*f;
+						let col = m.strike && m.strike.phase == 'sweep' ? [ 1, 0.85, 0.6 ] : base;
+						d[k++] = col[0]*0.7*lr; d[k++] = col[1]*0.7*lg; d[k++] = col[2]*0.7*lb;
 					}
 				}
-				for( let [bx,by,bz,sx,sy,sz,col] of boxes ) {
+				for( let [bx,by,bz,sx,sy,sz,ci] of boxes ) {
+					let col = ci == 1 ? eye : base, dim = ci == 2 ? Dark : 1;
+					bz *= crouch*m.stature; sz *= m.stature; if( ci != 1 ) sz *= crouch;	// its own height (stature); crouched, all lower; its eyes keep their size
 					for( let [a,b2,c2,e,shade] of Faces ) {
 						for( let v of [ a, b2, c2, a, c2, e ] ) {
 							let lx = bx + v[0]*sx, ly = by + v[1]*sy, lz = bz + v[2]*sz;
 							// Its frame turned by its yaw: forward (+y) is (sin yaw, cos yaw).
 							d[k++] = p.x + lx*c + ly*s; d[k++] = p.y - lx*s + ly*c; d[k++] = p.z + lz;
-							let f = col === base ? shade*light : 1;
-							d[k++] = col[0]*f; d[k++] = col[1]*f; d[k++] = col[2]*f;
+							let f = col === base ? shade*dim : 0;	// its eyes, red, unlit
+							d[k++] = f ? col[0]*f*lr : col[0]; d[k++] = f ? col[1]*f*lg : col[1]; d[k++] = f ? col[2]*f*lb : col[2];
 						}
 					}
 				}
@@ -1083,5 +1734,6 @@ Module.add('monsters',function() {
 	return {
 		Monsters: Monsters,
 		Nav: Nav,
+		Senses: Senses,		// the kinds (js/box.js names one)
 	};
 });

@@ -22,7 +22,7 @@ Module.add('room',function() {
 	//
 	// Wall sites (a site with a wall) take a cell's wall, not its floor: pilasters, and burial
 	// niches, a shelf for the dead one block deep in the wall, a block above the floor (design.md,
-	// Sites). A niche eats a block of the rock band round the room (js/layout.js, Claims: a unit,
+	// Sites). A niche eats a block of the rock band round the room (the layout's band: a unit,
 	// three blocks), leaving two between it and the next space, and the seal needs one; but beside a
 	// door the hall crosses that band, so no niche stands in the cell next to a door on its wall. A
 	// walk-in alcove (a statue, a chest) is another kind of site, a unit deep: not yet.
@@ -31,7 +31,7 @@ Module.add('room',function() {
 	// found from its cells (wallSites): what dresses a wall's face takes them (an ossuary's skulls).
 	// A corner site holds two walls, its wall and its corner.
 
-	let U = 3;	// blocks per unit, as in js/layout.js
+	let U = 3;	// blocks per unit, as in the layout (js/bluLayout.js)
 
 	// Directions by index: 0 north (+y), 1 east (+x), 2 south, 3 west. Left is d+3, right d+1.
 	let Compass = [
@@ -85,11 +85,23 @@ Module.add('room',function() {
 			profile: (off,half,rise) => off >= half ? 0 : Math.round( rise * Math.sqrt( 1 - (off/half)*(off/half) ) ),
 		},
 	};
+	// A low room (Ken, 2 Dec 2026: "most ceilings are just too high. let 4 empty blocks of room exist
+	// sometimes"): this many open blocks over its floor, under a flat ceiling, its own ceiling's rise
+	// being far too much for it.
+	let LowWall = 4;
+	// A low vault (Ken, 2 Dec 2026, h1: "vault sometimes"): of the low rooms whose ceiling drew a
+	// vault or a dome, this % keep it, shallow: walls a block lower (LowWall-rise) springing to a
+	// crown at LowWall, a rise of one block whatever the span. The wall stays three, a hall's own
+	// height, so a door and its lintel fit under the spring as in any room. By the room's seed's
+	// next digits, independent of whether it is low.
+	let LowVault = { pct: 40, rise: 1 };
 
 	// ---- What the theme asks of rooms, by role or difficulty: wall height in blocks, least floor
 	// [w, d] in units, and weights for shapes, recipes and ceilings; defining features (what the
 	// room is about: it grows until they fit) and optional ones, by priority; chance: the % chance an
 	// optional feature is wanted at all (100 if not named).
+	// low, by role: the % of the theme's rooms of that role that are low (LowWall, above), by the
+	// room's seed. A role not named has none: the entry is low already, a great hall (H) never.
 	// How strong a light is (design.md, 5. Dressing): a candle on the floor, a sconce or a torch on
 	// the wall, a brazier standing on the floor. js/carve.js makes each its block.
 	let Light = { faint: 1, dim: 2, lit: 3, blaze: 4 };
@@ -99,7 +111,8 @@ Module.add('room',function() {
 	// out from that: the way out a step stronger, the focus a blaze; the way in gets none.
 	let LightMoods = { gloomy: Light.faint, dim: Light.dim, bright: Light.lit };
 
-	// Each theme's rooms (Ken, 30 Nov 2026: crypt, sewer, cistern, cave with chambers), and what a
+	// Each theme's rooms (Ken, 30 Nov 2026: crypt, sewer, cistern, cave with chambers; 2 Dec 2026:
+	// "make Mines (a new theme) have timber regularly. mines count as worked."), and what a
 	// room's purpose (js/story.js, StoryPlans purposes) changes in its program:
 	//   shapes, ceilings: in place of its role's;
 	//   defining: added to its role's (the room grows until they fit);
@@ -115,7 +128,7 @@ Module.add('room',function() {
 			// hallEvery: a light every so many units of hall, by its role; spurs are dimmer.
 			// out: in a dilapidated dungeon, % of lights gone out: plain ones, and those with a purpose
 			// (the way on, the focus).
-			lighting: { mood: 'gloomy', hallEvery: { main: 3, spur: 4, loopBack: 4 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'gloomy', hallEvery: { main: 3, spur: 4 }, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				// The start room: small, and only as big as its doors need (Ken, 29 Nov 2026).
 				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: [] },
@@ -142,13 +155,17 @@ Module.add('room',function() {
 				shrine:		{ defining: ['dais'], shapes: { octagon: 3, cross: 2, rectangle: 1 }, ceilings: { dome: 3, barrel: 1 } },
 				treasury:	{ want: ['dais'] },
 				tomb:		{},
+				// The way home's room in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."; js/story.js,
+				// HomePurposes): a modest, tidy entrance hall, a step brighter, plain walls.
+				foyer:		{ drop: ['niches'], light: 1, shapes: { rectangle: 1 } },
 			},
 			slack: [0,2],	// growth steps added at random once a room fits all it must hold, unless its role says
+			low: { spurEnd: 40, E: 35, M: 25, R: 20 },
 		},
 		// Brick tunnels, a channel of foul water down every hall; pools in the chambers.
 		sewer: {
 			name: 'sewer',
-			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5, loopBack: 5 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 4, min: [2,2], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
@@ -165,13 +182,15 @@ Module.add('room',function() {
 				'smugglers\' den':	{ drop: ['pool'], light: 1 },
 				storeroom:			{ drop: ['pool'] },
 				lair:				{ want: ['pool'] },
+				foyer:				{ drop: ['pool'], light: 1 },	// the way home's (crypt's foyer says)
 			},
 			slack: [0,2],
+			low: { spurEnd: 50, E: 40, M: 30, R: 25 },	// sewers run low
 		},
 		// A flooded cistern: pillared halls over still water, lit green.
 		cistern: {
 			name: 'cistern',
-			lighting: { mood: 'dim', hallEvery: { main: 3, spur: 4, loopBack: 4 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'dim', hallEvery: { main: 3, spur: 4 }, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 5, min: [2,2], shapes: { rectangle: 2, octagon: 1 }, recipes: null, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 50 } },
@@ -188,13 +207,15 @@ Module.add('room',function() {
 				shrine:			{ defining: ['dais'], shapes: { octagon: 2, rectangle: 1 }, ceilings: { dome: 1 } },
 				storeroom:		{ drop: ['pool'] },
 				'drowned hall':	{ want: ['columns','pool'] },
+				foyer:			{ drop: ['pool'], light: 1, shapes: { rectangle: 1 } },	// the way home's (crypt's foyer says)
 			},
 			slack: [0,2],
+			low: { spurEnd: 30, E: 25, M: 15, R: 15 },	// a cistern's halls are tall
 		},
 		// Caves: chambers of rough rock, never square, with stalagmites, pools and chasms.
 		cave: {
 			name: 'cave',
-			lighting: { mood: 'gloomy', hallEvery: { main: 4, spur: 5, loopBack: 5 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'gloomy', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [3,3], slack: [0,0], shapes: { cavern: 1 }, recipes: null, ceilings: { dome: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 5, min: [3,3], shapes: { cavern: 1 }, recipes: null, ceilings: { dome: 1 }, defining: [], optional: ['columns','pool'], chance: { columns: 50, pool: 30 } },
@@ -212,16 +233,50 @@ Module.add('room',function() {
 				'ore vein':			{},
 				chasm:				{ want: ['chasm'], drop: ['pool'] },
 				den:				{},
+				foyer:				{ drop: ['pool'], light: 1 },	// the way home's (crypt's foyer says)
 			},
 			slack: [0,2],
+			low: { spurEnd: 50, E: 35, M: 25, R: 20 },	// a crawl of a cave
+		},
+		// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
+		// worked."): square-cut chambers of rough rock under flat roofs, shored with timber: posts
+		// against the walls (pilasters, drawn as timber: js/carve.js, CarvePalettes.mines) in most
+		// rooms, timber pillars (columns) in the big ones. Lanterns, a little brighter than a cave.
+		mines: {
+			name: 'mines',
+			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
+			rooms: {
+				entry:		{ wall: 4, min: [2,2], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: [] },
+				spurEnd:	{ wall: 4, min: [2,2], shapes: { rectangle: 3, L: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: ['pilasters','pool'], chance: { pilasters: 80, pool: 15 } },
+				E:			{ wall: 6, min: [3,3], shapes: { rectangle: 4, L: 2, T: 1, cross: 1 }, recipes: { straight: 3, overlook: 1 }, ceilings: { flat: 1 }, defining: [], optional: ['pilasters','columns','chasm'], chance: { pilasters: 80, columns: 30, chasm: 10 } },
+				M:			{ wall: 6, min: [3,4], shapes: { rectangle: 3, L: 2, T: 1, cross: 1 }, recipes: { straight: 2, overlook: 1 }, ceilings: { flat: 1 }, defining: [], optional: ['balcony','pilasters','columns','chasm'], chance: { pilasters: 80, columns: 40, chasm: 20 } },
+				R:			{ wall: 6, min: [3,3], shapes: { rectangle: 1 }, recipes: { straight: 1 }, ceilings: { flat: 1 }, defining: [], optional: ['dais','pilasters'], chance: { pilasters: 80 } },
+				H:			{ wall: 8, min: [5,6], shapes: { rectangle: 3, T: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { flat: 1 }, defining: ['dais'], optional: ['columns','balcony','chasm','pilasters'], chance: { columns: 60, chasm: 30, pilasters: 80 } },
+			},
+			purposes: {
+				adit:				{},
+				gallery:			{},
+				'tool store':		{ drop: ['chasm','balcony'], light: 1 },
+				'ore face':			{ drop: ['balcony'] },
+				'winch room':		{ want: ['chasm'], drop: ['columns'] },	// the winch over its shaft
+				'miners\' bunks':	{ drop: ['chasm','columns'], light: 1, shapes: { rectangle: 2, L: 1 } },
+				'deep working':		{},
+				foyer:				{ drop: ['pool'], light: 1 },	// the way home's (crypt's foyer says)
+			},
+			slack: [0,2],
+			low: { spurEnd: 50, E: 40, M: 30, R: 25 },	// mines are cut no higher than they must be
 		},
 	};
 
 	// ---- Shared by shapes ----
 
 	// Door spots of a set of open cells: each (cell, dir) whose neighbour that way is not open, on a
-	// straight run of wall at one floor level. A run 3 or longer keeps its end cells for the corners.
-	// No spot on a stair.
+	// straight run of wall at one floor level. A run 3 or longer keeps its end cells for the corners
+	// (where its wall meets another of 2 cells or more: a rectangle's); an end cell beside a cut corner
+	// (an octagon's, its other wall a single cell) keeps its spot. No spot on a stair. No spot in a
+	// notch: where the cell beyond it has a cell of the room beside it (an octagon's stepped corner, an
+	// L's inside corner), its hall's 3 blocks would run along that cell, in its wall, open to the room
+	// past its doorway (u3, js/bluLayout.js: a hall keeps a block of rock off its room but at its doorway).
 	let edgeSpots = (at) => {
 		let raw = {};
 		for( let k in at ) {
@@ -246,7 +301,16 @@ Module.add('room',function() {
 				}
 			};
 			let a = run(1), b = run(-1);
-			if( a+b+1 >= 3 && (a==0 || b==0) ) continue;
+			let bx = s.x+Compass[s.dir].x, by = s.y+Compass[s.dir].y;
+			if( at[ck(bx+along.x, by+along.y)] || at[ck(bx-along.x, by-along.y)] ) continue;	// a notch
+			if( a+b+1 >= 3 && (a==0 || b==0) ) {
+				// The end's way on (along, or back): a corner unless the room stops there and the wall
+				// that way is a single cell.
+				let e = a==0 ? 1 : -1, ed = e > 0 ? (s.dir+1)%4 : (s.dir+3)%4;
+				let other = raw[wk(s.x,s.y,ed)];
+				let cut = !at[ck(s.x+e*along.x, s.y+e*along.y)] && other && !raw[wk( s.x-Compass[s.dir].x, s.y-Compass[s.dir].y, ed )] && !raw[wk( s.x+Compass[s.dir].x, s.y+Compass[s.dir].y, ed )];
+				if( !cut ) continue;
+			}
 			spots.push(s);
 		}
 		return spots;
@@ -766,17 +830,19 @@ Module.add('room',function() {
 	// beside a door on the same wall. aroundPath: it takes what's left of its site once the path and
 	// the doors' cells are kept out, least: the fewest cells it needs then. A site's stair (a
 	// mezzanine's, gone 1 Dec 2026; none has one now) is a cell it takes at the floor as well, to climb by.
+	// atFloor: it cuts into the room's own floor or hangs from it (js/carve.js, carveFeatures), so in a
+	// room with districts it takes only cells at the floor's height (Interiors.furnish).
 
 	let RoomFeatures = {
 		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true },
 		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: false },
 		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true },
 		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: true,  prefer: 'focus' },
-		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U },
+		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U, atFloor: true },
 		// The room's middle sunk: a chasm (two blocks deep, a fall one can't climb out of; the path
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
-		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 2 },
-		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 2 },
+		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 2, atFloor: true },
+		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 2, atFloor: true },
 		// Bones stacked against an ossuary's walls, as in the catacombs of Paris (Ken, 30 Nov 2026:
 		// "use sites to make patterns of skulls"): a band of skulls along every wall, a pattern of
 		// skulls (a cross, a heart, a ring) in each free wall's middle, and skulls up each corner
@@ -785,6 +851,21 @@ Module.add('room',function() {
 		bonework:	{ site: 'wallMiddle', mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
 		boneCorners:	{ site: 'corner',  mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
 	};
+	// Whether a plan's districts (js/roomDistricts.js) leave each of its defining features room to
+	// stand, as Interiors.furnish takes cells: at least its min options whose sites' cells are all
+	// flat (an aroundPath feature's: least of them), at the floor for one atFloor. The name of the
+	// first that has too few, or null. The blu's RoomOffer redraws districts until none (js/bluLayout.js).
+	let districtsHold = (plan,ds) => {
+		for( let f of plan.program.defining ) {
+			let feature = RoomFeatures[f];
+			if( !feature.min ) continue;
+			let ok = ([x,y]) => { let h = ds.flatCell(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
+			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.cells.filter( ok ).length >= feature.least : s.cells.every( ok ) ) );
+			if( options.length < feature.min ) return f;
+		}
+		return null;
+	};
+
 	// The walls a wall site holds: a corner holds two.
 	let wallsOf = (s) => s.wall === undefined ? [] : s.corner === undefined ? [s.wall] : [s.wall, s.corner];
 
@@ -904,6 +985,31 @@ Module.add('room',function() {
 				// saying means worked, so false is the default.
 				natural: !!shape.natural || !!theme.purposes[beat.purpose].natural,
 			};
+			// Worked: made by people (Ken, 2 Dec 2026: "only worked rooms, which get a flag saying it
+			// is made by people. hallways need this too"); a hall's is hall.worked (js/dress.js,
+			// hallWorked). The same fact as natural, read the other way, so the two never disagree.
+			program.worked = !program.natural;
+			// Low (LowWall; Ken, 2 Dec 2026): the theme's low % of its role, by the room's own seed so
+			// the dungeon's draws are as they were. Never an overlook (its terrace needs a level of
+			// headroom), a room a defining feature needs taller walls for, or a purpose that names its
+			// own ceilings (a shrine's dome is what it's about). Flat, or sometimes a shallow vault
+			// (LowVault). Optional features that need taller walls (a balcony) aren't wanted in it.
+			let lowPct = theme.low && theme.low[role] || 0;	// a role not named has no low rooms (RoomThemes)
+			let needs = (f) => RoomFeatures[f].wall || 0;	// a feature that names no wall needs none
+			if( lowPct && recipe != 'overlook' && !theme.purposes[beat.purpose].ceilings
+				&& defining.every( f => needs(f) <= LowWall ) && program.seed % 100 < lowPct ) {
+				program.low = true;
+				let vaultWall = LowWall - LowVault.rise;
+				if( ceiling != 'flat' && defining.every( f => needs(f) <= vaultWall ) && Math.floor(program.seed/100) % 100 < LowVault.pct ) {
+					program.lowVault = true;
+					program.wall = vaultWall;
+				}
+				else {
+					program.wall = LowWall;
+					program.ceiling = ceiling = 'flat';
+				}
+				program.optional = program.optional.filter( f => needs(f) <= program.wall );
+			}
 			program.features = program.defining.concat(program.optional);
 			let size = shape.start( spec.min );
 			let grew = [];
@@ -936,13 +1042,13 @@ Module.add('room',function() {
 			if( program.mirror ) mirrorPlan(plan);
 			plan.at = {};
 			for( let c of plan.cells ) plan.at[ck(c.x,c.y)] = c;
-			let rise = Ceilings[ceiling].rise( shape.span(size)*U );
+			let rise = program.lowVault ? LowVault.rise : Ceilings[ceiling].rise( shape.span(size)*U );
 			plan.h = Math.ceil( (program.wall + rise) / U );
 			plan.rise = rise;
 			plan.size = size;
 			plan.program = program;
 			plan.grew = grew;
-			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
+			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
 				+ ( grew.length ? ' (grew for '+[...new Set(grew)].join(', ')+')' : '' );
 			return plan;
 		}
@@ -964,7 +1070,7 @@ Module.add('room',function() {
 	class Interiors {
 		constructor(layout) {
 			if( !layout || !layout.checked ) {
-				throw new Error( 'Interiors: needs a built, checked Layout (js/layout.js)' );
+				throw new Error( 'Interiors: needs a built, checked layout (js/bluLayout.js, layDungeon)' );
 			}
 			this.layout = layout;
 			this.log = [];
@@ -983,7 +1089,7 @@ Module.add('room',function() {
 			let layout = this.layout;
 			let doors = room.doors.map( d => {
 				let hall = layout.halls[d.hall];
-				return { x: d.lx, y: d.ly, dir: (d.dir - room.rot + 4) % 4, hall: d.hall, inward: hall.to == room.id && hall.beat.role != 'loopBack' };
+				return { x: d.lx, y: d.ly, dir: (d.dir - room.rot + 4) % 4, hall: d.hall, inward: hall.to == room.id };
 			} );
 			doors.sort( (p,q) => (q.inward?1:0) - (p.inward?1:0) );
 			return doors;
@@ -1128,8 +1234,15 @@ Module.add('room',function() {
 			};
 			// Whether wall art (bonework) dresses any wall of the cell at a level.
 			let artAt = (x,y,l) => [0,1,2,3].some( d => { let f = inside.walls[wk(x,y,d)+'@'+l]; return f && RoomFeatures[f].art; } );
+			// Districts (js/roomDistricts.js; a blu room's, migration step 3): a feature takes only a
+			// flat cell, its 9 blocks one height with no stair's step or pit's ring on it, and stands at
+			// that height (js/carve.js reads its column's feet); one atFloor only a flat cell at the
+			// room's floor. So nothing stands over a pit's rings or on a stair between districts.
+			let ds = plan.districts;
+			let flatFor = (feature,x,y) => { if( !ds ) return true; let h = ds.flatCell(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
 			let free = (s,feature) => (!s.stair || (stairFree(s) && !artAt(s.stair[0],s.stair[1],0))) && keepsLandings(s,feature) && s.cells.every( ([x,y,l]) => {
 				let c = plan.at[ck(x,y)];
+				if( !flatFor(feature,x,y) ) return false;
 				let role = inside.roles[lk(x,y,l)];
 				if( !c || (role && !s.tags.includes('over:'+role)) ) return false;
 				// A feature that lifts the floor needs the level above clear too (a balcony there).
@@ -1206,7 +1319,7 @@ Module.add('room',function() {
 					// a dais (one steps up onto it from the floor in front), free.
 					let nearDoor = (x,y) => inside.doors.some( d => Math.abs(d.x-x) + Math.abs(d.y-y) <= 1 );
 					let nearDais = (x,y) => [0,1,2,3].some( d => inside.roles[lk(x+Compass[d].x, y+Compass[d].y, 0)] == 'dais' );
-					options = options.map( o => o.map( s => Object.assign( {}, s, { cells: s.cells.filter( ([x,y,l]) => !inside.path[ck(x,y)] && !nearDoor(x,y) && !nearDais(x,y) && !inside.roles[lk(x,y,l)] && !inside.roles[lk(x,y,l+1)] && inside.at[ck(x,y)] === plan.at[ck(x,y)] ) } ) ) )
+					options = options.map( o => o.map( s => Object.assign( {}, s, { cells: s.cells.filter( ([x,y,l]) => !inside.path[ck(x,y)] && !nearDoor(x,y) && !nearDais(x,y) && !inside.roles[lk(x,y,l)] && !inside.roles[lk(x,y,l+1)] && inside.at[ck(x,y)] === plan.at[ck(x,y)] && flatFor(feature,x,y) ) } ) ) )
 						.filter( o => o.every( s => s.cells.length >= feature.least ) );
 				}
 				options = options.filter( o => o.every( s => free(s,feature) ) );
@@ -1274,16 +1387,18 @@ Module.add('room',function() {
 			let at = {};
 			let add = (bx,by,strength,why) => {
 				let k = ck(bx,by);
+				// Never on or beside a stair between districts (js/roomDistricts.js): it would block the way up.
+				if( plan.districts && plan.districts.nearStair(bx,by) ) { inside.unlit.push( why+': its block is on or beside a district\'s stair' ); return; }
 				if( at[k] ) { if( at[k].strength < strength ) Object.assign( at[k], { strength: strength, why: why } ); return; }
 				at[k] = { bx: bx, by: by, strength: strength, why: why };
 				inside.lights.push( at[k] );
 			};
 			let layout = this.layout;
 			let entry = inside.doors.find( d => d.inward );
-			// The way out: on to the next room of the main path, or, from the climax, the loop back.
+			// The way out: on to the next room of the main path, or, from the climax, the spur to the way home.
 			let isExit = (d) => {
 				let hall = layout.halls[d.hall];
-				return hall.from == room.id && (hall.beat.role == 'main' || hall.beat.role == 'loopBack');
+				return hall.from == room.id && (hall.beat.role == 'main' || hall.beat === layout.story.home.hall);
 			};
 			let doorOn = {};
 			for( let d of inside.doors ) doorOn[wk(d.x,d.y,d.dir)] = true;
@@ -1468,6 +1583,7 @@ Module.add('room',function() {
 		RoomShapes: RoomShapes,
 		RoomFeatures: RoomFeatures,
 		planRoom: planRoom,
+		districtsHold: districtsHold,
 		Interiors: Interiors,
 	}
 });

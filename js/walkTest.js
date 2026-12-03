@@ -13,12 +13,15 @@ Module.add('walkTest',function() {
 			this.body  = body;
 			this.world = body.world;
 		}
+		// A plain door, shut, is no wall: one can always open it, and the walk does, as it reaches it (run).
 		solid(x,y,z) {
 			let b = this.world.getBlock(x,y,z);
-			return !b.passable && !b.isFluid;
+			return !b.passable && !b.isFluid && !b.plain;
 		}
+		// Open over solid, a block: the body crouches or crawls in low room (as js/carve.js, rests;
+		// Ken, 2 Dec 2026: "w9 yes").
 		standable(x,y,z) {
-			return !this.solid(x,y,z) && !this.solid(x,y,z+1) && this.solid(x,y,z-1);
+			return !this.solid(x,y,z) && this.solid(x,y,z-1);
 		}
 		climbable(x,y,z) {
 			return !!this.world.getBlock(x,y,z).climbable;
@@ -31,6 +34,16 @@ Module.add('walkTest',function() {
 		// climbs, or drops down the column.
 		neighbours(x,y,z) {
 			let out = [];
+			// A ladder or vine (BlockData climbIn), as the carving's: up its column a block, along it,
+			// and over its top onto a place to stand on any side.
+			let way = this.world.getBlock(x,y,z).climbIn;
+			if( way ) {
+				if( !this.solid(x,y,z+1) ) out.push([x,y,z+1]);
+				for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) if( this.world.getBlock(x+dx,y+dy,z).climbIn === way ) out.push([x+dx,y+dy,z]);
+			}
+			else if( this.world.getBlock(x,y,z-1).climbIn && !this.solid(x,y,z) ) {
+				for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) if( this.standable(x+dx,y+dy,z) ) out.push([x+dx,y+dy,z]);
+			}
 			for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) {
 				if( !this.climbable(x+dx,y+dy,z) ) continue;
 				if( !this.solid(x,y,z+1) && this.climbable(x+dx,y+dy,z+1) ) out.push([x,y,z+1]);
@@ -45,14 +58,14 @@ Module.add('walkTest',function() {
 			}
 			for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) {
 				let nx = x+dx, ny = y+dy;
-				// up one: needs headroom over where we stand
-				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+2) ) {
+				// up one: needs a block of headroom over where we are, to crawl onto it
+				if( this.standable(nx,ny,z+1) && !this.solid(x,y,z+1) ) {
 					out.push([nx,ny,z+1]);
 					continue;
 				}
 				// level, or a drop of any height down a clear column
 				for( let nz=z ; nz>=z-12 ; --nz ) {
-					if( this.solid(nx,ny,nz) || this.solid(nx,ny,nz+1) ) break;
+					if( this.solid(nx,ny,nz) ) break;
 					if( this.standable(nx,ny,nz) ) {
 						out.push([nx,ny,nz]);
 						break;
@@ -96,7 +109,7 @@ Module.add('walkTest',function() {
 			if( !this.standable(...start) ) {
 				throw new Error( 'WalkTest: the body is not standing in a standable cell at '+start.join(',') );
 			}
-			// Plain objects: vox's own global Map (js/map.js) hides JavaScript's.
+			// Plain objects, from when Flogue's global Map (js/map.js, since removed) hid JavaScript's.
 			let parent = { [this.key(...start)]: null };
 			let dist = { [this.key(...start)]: 0 };
 			let count = 1;
@@ -178,7 +191,8 @@ Module.add('walkTest',function() {
 		async run(opts={}) {
 			let body = this.body;
 			// opts.through: waypoints to walk through in order (the layers' dungeon gives its own:
-			// down the main path, then home by the loop back); else to the farthest place one can reach.
+			// down the main path, then into the climax's spur room and home by its teleporter); else to
+			// the farthest place one can reach.
 			let { reachable, path } = opts.through ? this.routeThrough(opts.through) : this.route();
 			let report = { reachable: reachable, steps: path.length, start: path[0], end: path[path.length-1], reached: 0, stuck: null, ms: 0 };
 			let t0 = performance.now();
@@ -188,6 +202,13 @@ Module.add('walkTest',function() {
 			for( let i=1 ; i<path.length ; ++i ) {
 				let [tx,ty,tz] = path[i];
 				let goalX = tx+0.5, goalY = ty+0.5;
+				// A shut plain door in the next place: opened, as a player's tap does (js/play.js, Play.swingOpen).
+				for( let dz=0 ; dz<2 ; ++dz ) {
+					let b = this.world.getBlock( tx, ty, tz+dz );
+					if( !b.plain || b.swung ) continue;
+					if( !window.play ) throw new Error( 'WalkTest: a plain door at '+tx+','+ty+','+(tz+dz)+' to open, and no window.play (index.html makes it) to open it' );
+					window.play.swingOpen( tx, ty, tz+dz );
+				}
 				let tStep = performance.now();
 				while( true ) {
 					let dx = goalX - body.pos.x, dy = goalY - body.pos.y;
@@ -236,6 +257,8 @@ Module.add('walkTest',function() {
 			let k = i;
 			while( k+1 < path.length && path[k][0] == path[i-1][0] && path[k][1] == path[i-1][1] ) k += 1;
 			let [x,y,z] = path[i-1];
+			let rung = this.world.getBlock(x,y,z).climbIn;	// in a ladder or vine: its wall
+			if( rung ) return rung;
 			let off = { x: path[k][0] - x, y: path[k][1] - y };
 			if( Math.abs(off.x) + Math.abs(off.y) == 1 && path[k][2] > path[k-1][2] && this.climbable(x+off.x,y+off.y,path[k][2]-1) ) return off;
 			for( let [cx,cy] of [[1,0],[-1,0],[0,1],[0,-1]] ) {

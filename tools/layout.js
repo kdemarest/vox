@@ -1,33 +1,43 @@
 #!/usr/bin/env node
 // Prints vox dungeons layer by layer, with no browser and no 3D (design.md): the story
-// (js/story.js), the layout of rooms and halls on the grid of 3-block units (js/layout.js), each
+// (js/story.js), the layout of rooms and halls laid out by the blu (js/bluLayout.js), each
 // room's interior (js/room.js), its dressing (js/dress.js), and the blocks (js/carve.js), walked
 // by the player's rules.
 // map.html draws them from above; index.html is the game.
 //
 //   node tools/layout.js [seed ...] [--plan crypt]   each seed's story, layout and rooms (default: 1 2 3);
-//                                                    plans: crypt, sewer, cistern, cave (StoryPlans, js/story.js)
+//                                                    plans: crypt, sewer, cistern, cave, mines (StoryPlans, js/story.js)
 //   node tools/layout.js [seed ...] --rooms           and each room drawn in text, in its own frame:
 //                                                    # wall, . floor, : raised, / stair, + path,
 //                                                    O column, D dais, = balcony above, I pilaster, d door,
 //                                                    v chasm, ~ pool
 //   node tools/layout.js [seed ...] --blocks          and the blocks, sealed, lit and walked
 //   node tools/layout.js [seed ...] --dilapidated     the dungeon fallen into ruin (StoryPlans, js/story.js)
+//   node tools/layout.js [seed ...] --traps <level>   the theme's level of traps: none, low, medium, high (js/traps.js, Traps.chance)
+//   node tools/layout.js [seed ...] --chasm --river   --blocks with a chasm and a river, whatever the seed rolls
+//                                                    (--no-chasm, --no-river: without; else as the seed rolls)
+//   Every dungeon is laid out by the blu (js/bluLayout.js: the straight spine, real rooms with their
+//   districts, halls as pieces (js/bluHall.js) with their add-ons, the chasm and the river cut into its
+//   blocks), the only layout since 3 Dec 2026 (u2: the old grid layout, --layout old, was deleted).
 //   node tools/layout.js --test [count]              builds count seeds (default 10, a spot test; 100 before
-//                                                    calling a step done) in each of five crypt shapes and
-//                                                    each other theme, then breaks
-//                                                    them on purpose to show the checks catch each break
+//                                                    calling a step done) of each of five crypt shapes and each
+//                                                    other theme, every one with a chasm and a river, and says how
+//                                                    many pass the walk check, the failures by cause, and each
+//                                                    one's hall add-ons, traps placed, rooms' districts (counts,
+//                                                    heights, pits, stairs, doors by height), chasms and rivers;
+//                                                    then breaks them on purpose to show the checks catch each break
 //                                                    (on every core, holding Termux's wake lock meanwhile)
 //
 // Exits 1 if anything fails.
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'story.js', 'room.js', 'layout.js', 'dress.js', 'carve.js', 'rift.js', 'river.js']);
+const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'bluHall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
-let test = false, drawRooms = false, blocks = false, ruined = false;
+let test = false, drawRooms = false, blocks = false, ruined = false, trapLevel = null;
+const said = {};	// --chasm, --river (or --no-): said, not rolled (js/carve.js); the test always builds both
 const nums = [];
 for (let i = 0; i < args.length; i++) {
 	if (args[i] === '--plan') planName = args[++i];
@@ -35,14 +45,18 @@ for (let i = 0; i < args.length; i++) {
 	else if (args[i] === '--rooms') drawRooms = true;
 	else if (args[i] === '--blocks') blocks = true;
 	else if (args[i] === '--dilapidated') ruined = true;
+	else if (args[i] === '--traps') trapLevel = args[++i];
+	else if (args[i] === '--layout') throw new Error('layout.js: --layout: the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu');
+	else if (/^--(no-)?(chasm|river)$/.test(args[i])) { const m = args[i].match(/^--(no-)?(chasm|river)$/); said[m[2]] = !m[1]; }
 	else if (/^-?\d+$/.test(args[i])) nums.push(parseInt(args[i], 10));
 	else throw new Error(`layout.js: unknown argument "${args[i]}"`);
 }
-const storyPlan = ruined ? Object.assign({}, vox.StoryPlans[planName], { dilapidated: true }) : vox.StoryPlans[planName];
+const storyPlan = Object.assign({}, vox.StoryPlans[planName], ruined ? { dilapidated: true } : {}, trapLevel !== null ? { traps: trapLevel } : {});
 const layoutPlan = vox.LayoutPlans[planName];
-if (!storyPlan || !layoutPlan) throw new Error(`layout.js: plan "${planName}" must be in both StoryPlans (js/story.js) and LayoutPlans (js/layout.js)`);
+if (!storyPlan || !layoutPlan) throw new Error(`layout.js: plan "${planName}" must be in both StoryPlans (js/story.js) and LayoutPlans (js/bluLayout.js)`);
 
-const lay = (seed, sp = storyPlan, lp = layoutPlan) => new vox.Layout(new vox.Story(seed, sp).build(), lp).build();
+// The blu lays out the story with real rooms (js/bluLayout.js, asLayout), in the old grid layout's shape.
+const lay = (seed, sp = storyPlan, lp = layoutPlan) => vox.layDungeon(new vox.Story(seed, sp).build(), lp.name);
 const dungeon = (seed, sp = storyPlan, lp = layoutPlan) => { const i = new vox.Interiors(lay(seed, sp, lp)).build(); new vox.Dressing(i).build(); return i; };
 // The test builds every dungeon with both meta features (js/carve.js rolls each for a fifth of
 // dungeons in the game), so they are always tested; the break tests build without them, unless a
@@ -58,7 +72,7 @@ if (!test) {
 		console.log(layout.text());
 		console.log(rooms.text());
 		console.log(rooms.dressed.text());
-		if (blocks) console.log(new vox.Carving(rooms).build().text());
+		if (blocks) console.log(new vox.Carving(rooms).build(said).text());
 		if (drawRooms) {
 			for (const id in layout.rooms) {
 				console.log(`\n  ${id} (${layout.rooms[id].plan.text})`);
@@ -101,8 +115,7 @@ const runSeed = (name, seed) => {
 		const carving = carve(seed, shape, lp);
 		const rooms = carving.interiors;
 		const layout = rooms.layout;
-		const r = { name, seed, backtracks: layout.backtracks, noLoopBack: !!layout.noLoopBack, loopBack: 0, ms: layout.ms + rooms.ms + carving.ms, blockMs: carving.ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
-		if (!layout.noLoopBack) r.loopBack = layout.halls[layout.story.loopBack.id].path.length;
+		const r = { name, seed, backtracks: layout.backtracks, homeHall: layout.halls[layout.story.home.hall.id].path.length, ms: layout.ms + rooms.ms + carving.ms, blockMs: carving.ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
 		const tally = (o, k) => { o[k] = (o[k] || 0) + 1; };
 		for (const id in layout.rooms) {
 			const room = layout.rooms[id];
@@ -110,6 +123,35 @@ const runSeed = (name, seed) => {
 			tally(r.purposes, room.plan.program.purpose);
 			for (const t of room.inside.taken) tally(r.held, t.feature);
 			for (const d of room.inside.dropped) tally(r.dropped, d.feature);
+		}
+		// The chasm and the river (js/rift.js, js/river.js): the rooms each crosses, and the river's end.
+		r.meta = { chasmRooms: carving.rift ? carving.rift.rooms.length : 0, vined: carving.rift ? carving.rift.vined.length : 0, riverRooms: carving.river && carving.river.stats ? carving.river.stats.rooms.length : 0, rv: carving.river && carving.river.stats && carving.river.stats.rv ? 1 : 0 };
+		// The hall pieces (js/bluHall.js): their add-ons by kind, and the traps placed, by kind.
+		{
+			r.addons = {}; r.traps = {};
+			for (const id in carving.hallPieces) for (const a of carving.hallPieces[id].addons) tally(r.addons, a.kind);
+			for (const t of carving.trapSites) tally(r.traps, t.kind + (/^S?H\d+'s /.test(t.why) ? ' (hall piece)' : ''));	// a hall piece's sites say their hall first (js/traps.js, pieceSites)
+			// Its rooms' districts (js/roomDistricts.js; migration step 3): rooms with them and without
+			// (a plan with levels of its own), districts by height, sunken ones by kind, stairs by kind,
+			// doors by height, and the redraws a defining feature asked for.
+			// Flat rooms get districts by chance (their theme's times their floor area's): those that rolled
+			// none are counted apart from those with levels of their own, with each flat room's area and chance.
+			r.dist = { rooms: 0, plain: 0, chanceless: 0, districts: 0, heights: {}, sunk: {}, stairs: {}, doors: {}, redraws: 0, chances: [] };
+			for (const id in layout.rooms) {
+				const room = layout.rooms[id], ds = room.plan.districts;
+				const offer = layout.bluLayout.rooms.find((o) => o.id == id);
+				if (offer.flat) r.dist.chances.push([offer.area, offer.districtChance, offer.districted]);
+				if (!ds) { if (offer.flat) r.dist.chanceless++; else r.dist.plain++; continue; }
+				r.dist.rooms++;
+				for (const s of ds.districts) {
+					r.dist.districts++;
+					tally(r.dist.heights, s.height);
+					if (s.height < 0 || s.rimmed) tally(r.dist.sunk, s.pit ? 'pit ' + s.pit : s.rimmed ? 'rimmed, too small to sink' : 'plain');
+				}
+				for (const st of ds.stairs) tally(r.dist.stairs, st.kind);
+				for (const d of room.doors) tally(r.dist.doors, d.height);
+				r.dist.redraws += offer.districtDraws - 1;
+			}
 		}
 		return r;
 	} catch (e) {
@@ -146,7 +188,10 @@ else {
 		const held = {}, dropped = {}, kinds = {}, purposes = {};
 		const add = (to, from) => { for (const k in from) to[k] = (to[k] || 0) + from[k]; };
 		for (const name of Object.keys(shapes)) {
-			let backtracks = 0, loopBack = 0, noLoopBack = [], worst = 0, worstSeed = 0, ms = [], blockMs = 0, work = 0;
+			let backtracks = 0, homeHall = 0, worst = 0, worstSeed = 0, ms = [], blockMs = 0, work = 0;
+			const addons = {}, traps = {};	// the hall pieces'
+			const dist = { rooms: 0, plain: 0, chanceless: 0, districts: 0, heights: {}, sunk: {}, stairs: {}, doors: {}, redraws: 0, chances: [] };	// the rooms' districts
+			const meta = { chasmRooms: 0, vined: 0, riverRooms: 0, rv: 0 };	// the chasm's and the river's
 			for (let seed = 1; seed <= count; seed++) {
 				const r = results[name + ' ' + seed];
 				if (r.error) {
@@ -155,18 +200,35 @@ else {
 					continue;
 				}
 				backtracks += r.backtracks;
-				if (r.noLoopBack) noLoopBack.push(seed);
-				else loopBack += r.loopBack;
+				homeHall += r.homeHall;
 				blockMs += r.blockMs;
 				if (r.ms > worst) { worst = r.ms; worstSeed = seed; }
 				ms.push(r.ms);
 				work += r.ms;
 				add(kinds, r.kinds); add(purposes, r.purposes); add(held, r.held); add(dropped, r.dropped);
+				add(addons, r.addons); add(traps, r.traps); add(meta, r.meta);
+				for (const k of ['rooms', 'plain', 'chanceless', 'districts', 'redraws']) dist[k] += r.dist[k];
+				dist.chances.push(...r.dist.chances);
+				for (const k of ['heights', 'sunk', 'stairs', 'doors']) add(dist[k], r.dist[k]);
 			}
 			ms.sort((a, b) => a - b);
-			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; loop back ${(loopBack / (ms.length - noLoopBack.length)).toFixed(1)}u long on average; blocks ${Math.round(blockMs / ms.length)} ms each`);
-			// Built without a loop back, for Ken to look at (Ken, 30 Nov 2026): not a failure.
-			if (noLoopBack.length) console.log(`  NO LOOP BACK in ${noLoopBack.length}: seeds ${noLoopBack.join(', ')} (map.html?seed=N&plan=...)`);
+			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; the way home's spur ${(homeHall / ms.length).toFixed(1)}u long on average; blocks ${Math.round(blockMs / ms.length)} ms each`);
+			console.log(`  chasm: ${meta.chasmRooms} rooms crossed (${(meta.chasmRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), ${meta.vined} columns of vines; river: ${meta.riverRooms} rooms crossed (${(meta.riverRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), RV at its end in ${meta.rv} of ${ms.length}`);
+			console.log(`  hall pieces' add-ons: ${['alcoves', 'stub', 'loggia', 'balcony'].map((k) => `${k} ${addons[k] || 0}`).join(', ')}; traps placed: ${Object.entries(traps).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
+			{
+				const byKey = (o) => Object.entries(o).sort((a, b) => Number(a[0]) - Number(b[0]) || a[0].localeCompare(b[0])).map(([k, n]) => `${Number(k) > 0 ? '+' + k : k} ${n}`).join(', ');
+				const all = dist.rooms + dist.chanceless + dist.plain;
+				console.log(`  districts: ${dist.districts} in ${dist.rooms} of ${all} rooms, ${Math.round(100 * dist.rooms / Math.max(1, all))}% (${(dist.districts / Math.max(1, dist.rooms)).toFixed(1)} a room; ${dist.chanceless} flat rooms rolled none; ${dist.plain} rooms with levels of their own have none); heights ${byKey(dist.heights)}`);
+				// The flat rooms' chance by floor area (blocks): rooms, mean chance and the share districted, a band at a time.
+				const bands = [[0, 36], [37, 72], [73, 108], [109, 144], [145, 199], [200, 1e9]].map(([lo, hi]) => {
+					const in_ = dist.chances.filter(([a]) => a >= lo && a <= hi);
+					if (!in_.length) return null;
+					const mean = in_.reduce((t, [, c]) => t + c, 0) / in_.length, got = in_.filter(([, , d]) => d).length;
+					return `${hi > 1e8 ? lo + '+' : lo + '-' + hi} ${in_.length} rooms chance ${mean.toFixed(2)} got ${got}`;
+				}).filter((b) => b);
+				console.log(`    flat rooms by floor area: ${bands.join('; ')}`);
+				console.log(`    sunken: ${byKey(dist.sunk)}; stairs: ${byKey(dist.stairs)}; doors by height: ${byKey(dist.doors)}; redrawn for a defining feature ${dist.redraws}`);
+			}
 		}
 		console.log(`${jobs.length} dungeons in ${((Date.now() - tAll) / 1000).toFixed(1)} s on ${cores} cores`);
 		console.log('rooms by shape and recipe: ' + Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', '));
@@ -177,6 +239,11 @@ else {
 			if (twice[0] !== twice[1]) { failed++; console.log(`NOT DETERMINISTIC: ${theme} seed 42 built two ways`); }
 		}
 		console.log('the same seed builds the same way, in every theme');
+		// How many pass, and the failures by cause (the first line of each error, numbers taken out).
+		const causes = {};
+		for (const r of Object.values(results)) if (r.error) { const c = r.error.split('\n').slice(0, 2).join(' / ').replace(/-?\d+/g, 'N'); (causes[c] = causes[c] || []).push(`${r.name} ${r.seed}`); }
+		console.log(`${jobs.length - failed} of ${jobs.length} pass`);
+		for (const [c, list] of Object.entries(causes)) console.log(`  ${list.length}× ${c} (${list.join(', ')})`);
 		runBreaks(failed);
 	})().catch((e) => { console.error(e.stack); process.exit(1); });
 }
@@ -185,13 +252,24 @@ else {
 function runBreaks(failed) {
 // Breaks: each must make a check throw, naming the problem.
 const room = (l, id) => l.rooms[id];
+// The layout's breaks, on the blu's layout (BluDungeon.check, js/bluLayout.js): the old grid layout's
+// six (deleted in u2, 3 Dec 2026), each made on the blu's shape of the same thing.
+const longHall = (l) => { const h = Object.values(l.halls).find((h) => h.path.length >= 3); if (!h) throw new Error('no hall of 3 units or more to break'); return h; };
 const layoutBreaks = {
-	'a loop back gone without saying so': (l) => { l.undo({ owners: [l.story.loopBack.id] }); },
-	'two rooms overlapping': (l) => { const r = room(l, l.story.mainRooms[1].id), e = room(l, l.story.entry.id); r.cells = e.cells.slice(); r.z0 = e.z0; },
-	'a hall with a gap': (l) => { l.halls[l.story.main[1].id].path.splice(1, 1); },
-	'a room at the wrong level': (l) => { room(l, l.story.mainRooms[2].id).z0 += 1; },
+	'the way home\'s spur gone': (l) => { delete l.halls[l.story.home.hall.id]; delete l.rooms[l.story.home.end.id]; },
+	'two rooms overlapping': (l) => { const r = room(l, l.story.mainRooms[1].id), e = room(l, l.story.entry.id); r.cells = e.cells.slice(); r.z0 = e.z0; r.feet = e.feet; },
+	'a hall with a gap': (l) => { longHall(l).path.splice(1, 1); },
+	'a room at the wrong level': (l) => { const r = room(l, l.story.mainRooms[2].id); r.feet += 3; r.z0 += 1; },
 	'a hall missing its door': (l) => { room(l, l.story.mainRooms[1].id).doors = []; },
-	'a room moved beside a hall': (l) => { const r = room(l, l.story.climax.id), p = l.halls[l.story.main[1].id].path[2]; const c = r.cells[0]; r.cells = r.cells.map((q) => ({ x: q.x - c.x + p.x + 1, y: q.y - c.y + p.y, floor: q.floor })); r.z0 = p.z; },
+	// The climax moved to just beside a hall's middle unit, across it, at its level (one cell of it: the
+	// blu's short halls leave no room for a whole room there that wouldn't land on another first). In
+	// blocks since u3: the cell's middle a unit's width (3) and a block of rock across from the unit's.
+	'a room moved beside a hall': (l) => {
+		const r = room(l, l.story.climax.id), h = longHall(l), k = h.path.length >> 1, p = h.path[k], q = h.path[k - 1];
+		const ax = (q.by - p.by) / 3, ay = (p.bx - q.bx) / 3;	// across the hall, a unit
+		r.cells = [{ mx: p.bx + 1 + 4 * ax, my: p.by + 1 + 4 * ay, floor: r.cells[0].floor, local: r.cells[0].local }];
+		r.z0 = p.z; r.feet = p.z * 3;
+	},
 };
 const interiorBreaks = {
 	'a column on the path': (i) => { const r = room(i.layout, i.layout.story.mainRooms[1].id); const k = Object.keys(r.inside.path)[1]; r.inside.blocked[k] = true; },
@@ -204,19 +282,22 @@ const dressingBreaks = {
 	'a niche in a door': (i) => { for (const id in i.layout.rooms) { const r = i.layout.rooms[id], n = r.dress.niches[0]; if (n) { const d = r.inside.doors[0]; n.cells = [[d.x, d.y, 0]]; n.d = d.dir; return; } } throw new Error('no niche to break'); },
 	'a hall widened on a stair': (i) => { for (const id in i.layout.halls) { const h = i.layout.halls[id], n = h.path.findIndex((p) => p.stair); if (n > 0) { h.dress.forms[n].wide = [0]; return; } } throw new Error('no stair to break'); },
 };
-// Block breaks: a hole in the seal, and a spur's hall walled up (a main hall has the loop back round it).
+// Block breaks: a hole in the seal, a spur's hall walled up (a main hall would be too, but the
+// spur's room is reached only by it), and the way home's teleporter and the way to town walled up.
 const blockBreaks = {
+	'the way home\'s teleporter walled up': (c) => { for (const [x, y, z] of c.home.blocks) c.grid.set(x, y, z, vox.Mat.WALL); },
+	'the way to town walled up': (c) => { for (const [x, y, z] of c.townDoor.blocks) c.grid.set(x, y, z, vox.Mat.WALL); },
 	'a hole in the seal': (c) => { const g = c.grid; g.forEach((x, y, z, m, i) => { if (m === vox.Mat.WALL && !c.holed && g.get(x, y, z + 1) === vox.Mat.WALL && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g.get(x + dx, y + dy, z) === vox.Mat.OPEN)) { g.mat[i] = vox.Mat.VOID; c.holed = true; } }); },
 	'a chasm one can\'t climb out of': (c) => { const g = c.grid; let n = 0; g.forEach((x, y, z, m, i) => { if (m === vox.Mat.CLIMB || m === vox.Mat.CLIMB_GLOW) { g.mat[i] = vox.Mat.WALL; n++; } }); if (!n) throw new Error('no climbable rock to break'); },
 	'a hall pit with no rubble to climb out by': (c) => {
 		let n = 0;
 		for (const id in c.layout.halls) {
 			const h = c.layout.halls[id];
-			h.dress.forms.forEach((f, k) => { if (!f.pit) return; const p = h.path[k]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (c.grid.get(p.x * 3 + i, p.y * 3 + j, p.z * 3 - 2) === vox.Mat.RUBBLE) { c.grid.set(p.x * 3 + i, p.y * 3 + j, p.z * 3 - 2, vox.Mat.OPEN); n++; } });
+			h.dress.forms.forEach((f, k) => { if (!f.pit) return; const p = h.path[k]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let z = p.feet - 4; z < p.feet; z++) if (c.grid.get(p.bx + i, p.by + j, z) === vox.Mat.RUBBLE) { c.grid.set(p.bx + i, p.by + j, z, vox.Mat.OPEN); n++; } });
 		}
 		if (!n) throw new Error('no hall pit to break');
 	},
-	'a spur walled up': (c) => { const p = c.layout.halls[c.story.beats.find((b) => b.kind === 'hall' && b.role === 'spur').id].path; const u = p[p.length >> 1]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let z = 0; z < 6; z++) if (c.grid.get(u.x * 3 + i, u.y * 3 + j, u.z * 3 + z) === vox.Mat.OPEN) c.grid.set(u.x * 3 + i, u.y * 3 + j, u.z * 3 + z, vox.Mat.WALL); },
+	'a spur walled up': (c) => { const p = c.layout.halls[c.story.beats.find((b) => b.kind === 'hall' && b.role === 'spur').id].path; const u = p[p.length >> 1]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let z = -1; z < 7; z++) if (c.grid.get(u.bx + i, u.by + j, u.feet + z) === vox.Mat.OPEN) c.grid.set(u.bx + i, u.by + j, u.feet + z, vox.Mat.WALL); },
 };
 let caught = 0, breaks = 0;
 const tryBreak = (name, built, breakIt, check) => {
@@ -231,17 +312,25 @@ const tryBreak = (name, built, breakIt, check) => {
 	}
 };
 for (const [name, breakIt] of Object.entries(layoutBreaks)) tryBreak(name, lay(7), breakIt, (l) => l.check());
-// Seed 7, but for a break that needs pilasters: the first seed whose rooms have some (seed 7's
-// lost them with the ledges, 1 Dec 2026).
-const hasPilasters = (i) => Object.values(i.layout.rooms).some((r) => r.inside.taken.some((t) => t.feature === 'pilasters'));
-const pilasterSeed = [7, 1, 2, 3, 4, 5, 6, 8, 9, 10].find((s) => hasPilasters(dungeon(s)));
-for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dungeon(name === 'half a mirrored pair' ? pilasterSeed : 7), breakIt, (i) => i.check());
-for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dungeon(7), breakIt, (i) => i.dressed.check());
-// The chasm and pit breaks take the first crypt seed that has one (a change to any layer moves
+// Seed 7, but a break that needs something seed 7 may lack (pilasters, a niche, a stair) takes the
+// first seed that has it: seed 7 lost its pilasters with the ledges (1 Dec 2026) and its niches
+// when seeding was scrambled (3 Dec 2026), and any layer's change can move them. None in 50 seeds
+// is itself a failure.
+const firstSeed = (what, has) => { for (const s of [7, ...Array.from({ length: 50 }, (_, k) => k + 1).filter((s) => s !== 7)]) if (has(dungeon(s))) return s; throw new Error(`no crypt seed in 1..50 has ${what} to break`); };
+const needs = {
+	'half a mirrored pair': ['pilasters', (i) => Object.values(i.layout.rooms).some((r) => r.inside.taken.some((t) => t.feature === 'pilasters'))],
+	'a niche in a door': ['a niche', (i) => Object.values(i.layout.rooms).some((r) => r.dress.niches[0] && r.inside.doors[0])],
+	'a hall widened on a stair': ['a stair', (i) => Object.values(i.layout.halls).some((h) => h.path.findIndex((p) => p.stair) > 0)],
+};
+const seedFor = (name) => needs[name] ? firstSeed(...needs[name]) : 7;
+for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dungeon(seedFor(name)), breakIt, (i) => i.check());
+for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dungeon(seedFor(name)), breakIt, (i) => i.dressed.check());
+// The chasm and pit breaks take the first seed that has one (a change to any layer moves
 // them); the rest break seed 7. None in 50 seeds is itself a failure.
-const firstWith = (what, has, meta) => { for (let s = 1; s <= 50; s++) { const c = carve(s, storyPlan, layoutPlan, meta); if (has(c)) return c; } throw new Error(`no crypt seed in 1..50 has ${what} to break`); };
+// A hall pit takes a mines seed: the blu's crypt halls are too short for one (none in 50 seeds).
+const firstWith = (what, has, meta, theme = planName) => { for (let s = 1; s <= 50; s++) { const c = carve(s, theme === planName ? storyPlan : vox.StoryPlans[theme], vox.LayoutPlans[theme], meta); if (has(c)) return c; } throw new Error(`no ${theme} seed in 1..50 has ${what} to break`); };
 const withChasm = () => firstWith('a chasm', (c) => c.chasms.length > 0, { chasm: true, river: false });
-const withPit = () => firstWith('a hall pit', (c) => Object.values(c.layout.halls).some((h) => h.dress.forms.some((f) => f.pit)), neither);
+const withPit = () => firstWith('a hall pit', (c) => Object.values(c.layout.halls).some((h) => h.dress.forms.some((f) => f.pit)), neither, 'mines');
 for (const [name, breakIt] of Object.entries(blockBreaks)) tryBreak(name, /chasm/.test(name) ? withChasm() : /pit/.test(name) ? withPit() : carve(7, storyPlan, layoutPlan, neither), breakIt, (c) => c.check());
 if (failed || caught !== breaks) process.exit(1);
 }

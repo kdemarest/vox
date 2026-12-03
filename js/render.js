@@ -27,8 +27,11 @@ Module.add('renderer',function(){
 		varying float vWater;		// 1 on water one sees into
 		varying vec3 vViewPos;		// the vertex, and its face's way out, in the eye's frame
 		varying vec3 vViewNormal;
+		varying vec3 vWorld;		// the vertex, and its face's way out, in the world: for the town's sun (js/sun.js)
+		varying vec3 vNormal;
 		void main() {
-			vec4 viewPos = uViewMatrix * ( uModelMatrix * vec4( aPos, 1.0 ) );
+			vec4 worldPos = uModelMatrix * vec4( aPos, 1.0 );
+			vec4 viewPos = uViewMatrix * worldPos;
 			gl_Position = uProjMatrix * viewPos;
 			vColor = aColor;
 			vTexCoord = aTexCoord;
@@ -39,6 +42,8 @@ Module.add('renderer',function(){
 			if ( f >= 8 ) { f -= 8; vGlowMask = 1.0; }
 			vViewPos = viewPos.xyz;
 			vViewNormal = ( uViewMatrix * ( uModelMatrix * vec4( uFaceN[f], 0.0 ) ) ).xyz;
+			vWorld = worldPos.xyz;
+			vNormal = uFaceN[f];
 			vLight = vec3( dot( aLight, uFaceT[f] ), dot( aLight, uFaceB[f] ), dot( aLight, uFaceN[f] ) );
 			vDist = length( viewPos.xyz );
 		}
@@ -61,6 +66,8 @@ Module.add('renderer',function(){
 		varying float vWater;
 		varying vec3 vViewPos;
 		varying vec3 vViewNormal;
+		varying vec3 vWorld;
+		varying vec3 vNormal;
 		void main() {
 			// The texture, tinted by the vertex's light (js/world.js, vertexColor), fading into fog.
 			vec4 color = texture2D( uSampler, vec2( vTexCoord.s, vTexCoord.t ) );
@@ -102,6 +109,8 @@ Module.add('renderer',function(){
 			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
 			// Seeing in the dark: light at least this, fading out to uDarkSight blocks from the eye.
 			vec3 light = uDarkSight > 0.0 ? max( vColor.rgb, vec3( 0.55 * clamp( 1.0 - vDist / uDarkSight, 0.0, 1.0 ) ) ) : vColor.rgb;
+			// A town's magic sun adds its light to the flood's (js/sun.js; none in a dungeon).
+			light += sunLight( vWorld, vNormal );
 			vec3 lit = mix( color.rgb * brighten( light, uBright ) * relief, color.rgb, glow );
 			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
 		}
@@ -116,7 +125,7 @@ Module.add('renderer',function(){
 			return mix( light, b.y + ( 1.0 - b.y ) * pow( above, vec3( b.x ) ), step( b.y, light ) );	// under the floor (shade, corners): as it was
 		}
 	`;
-	blockFragmentSource = blockFragmentSource.replace( 'void main() {', BrightenSource + '\n\t\tvoid main() {' );
+	blockFragmentSource = blockFragmentSource.replace( 'void main() {', BrightenSource + SunLightSource + '\n\t\tvoid main() {' );	// SunLightSource: js/sun.js
 
 	// Each face's tangent frame, in the order of World's faceOf: up, down, front, back, left,
 	// right. T is the way its texture's u grows (the image's right), B the image's up (v shrinks:
@@ -245,6 +254,8 @@ Module.add('renderer',function(){
 			this.uDarkSight	= gl.getUniformLocation( program, "uDarkSight" );
 			this.uWater		= gl.getUniformLocation( program, "uWater" );
 			this.uBright	= gl.getUniformLocation( program, "uBright" );
+			this.uSun		= gl.getUniformLocation( program, "uSun" );
+			this.sun = null;		// a town's magic sun (js/sun.js, MagicSun: x, y, z, strength, world), lighting its world; none in a dungeon
 			// How bright light looks (BrightenSource): 1 as the flood lights it; more lifts all but
 			// the unlit floor. The pack's settings set it (js/settings.js).
 			this.brightness = 2.2;	// Ken, 30 Nov 2026: "pretty much everything needs to be much brighter"
@@ -255,8 +266,10 @@ Module.add('renderer',function(){
 			for( let k of ['T','B','N'] ) {
 				gl.uniform3fv( gl.getUniformLocation( program, "uFace"+k ), FaceFrames[k] );
 			}
-			// How much the textures' relief shows (1: all of it; 0 turns it off, to compare).
-			this.relief = 1.0;
+			// How much the textures' relief shows (1: all the normal maps give; 0 turns it off, to compare).
+			// Half (Ken, 2 Dec 2026: "all normal maps seem about twice as strong as they should be"),
+			// till the settings say (js/settings.js, Relief: 0 to 2).
+			this.relief = 0.5;
 			this.darkSight = 0;		// blocks one sees in the dark (js/play.js sets it: a golden owl); 0 none
 
 			// Create projection and view matrices
@@ -277,6 +290,10 @@ Module.add('renderer',function(){
 			this.drawMonsters = null;	// draws the monsters, likewise (js/monsters.js); none until set
 			this.drawSpecks = null;		// draws the river's specks, likewise (js/specks.js); none until set
 			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
+			this.drawGlows = null;		// draws the flames, likewise, after the see-through blocks (js/flame.js); none until set
+			this.drawSun = null;		// draws a town's magic sun, likewise, before the flames (js/sun.js); none until set
+			this.drawPaint = null;		// draws the bone-meal dust on the floors, likewise, first (js/floorPaint.js); none until set
+			this.drawShapes = null;		// draws block shapes apart from the grid, moved (a portcullis lifted: js/play.js), with this program, after the solid blocks (drawShape); none until set
 
 			// Create canvas used to draw name tags
 			var textCanvas = this.textCanvas = document.createElement( "canvas" );
@@ -390,6 +407,9 @@ Module.add('renderer',function(){
 			let w = this.water;
 			gl.uniform4f( this.uWater, w.clear, w.slant, w.hold, 1 / (w.full - w.hold) );
 			gl.uniform2f( this.uBright, 1 / this.brightness, LightFloor );
+			let sun = this.sun;
+			if( sun && sun.world === this.world ) gl.uniform4f( this.uSun, sun.x, sun.y, sun.z, sun.strength );
+			else gl.uniform4f( this.uSun, 0, 0, 0, 0 );		// none: a dungeon, or the overview's world
 
 			gl.uniformMatrix4fv( this.uViewMat, false, this.viewMatrix );
 			gl.uniformMatrix4fv( this.uProjMat, false, this.projMatrix );
@@ -410,15 +430,17 @@ Module.add('renderer',function(){
 					if ( chunks[i].bSolid != null && chunks[i].bSolid.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bSolid );
 				}
+				if( this.drawShapes ) this.drawShapes( this );	// blocks' shapes on the move, as solid blocks
 
 				// The things lying about (js/play.js), after the solid blocks and before the
 				// see-through ones, so water in front of them covers them. They use their own
 				// program; this one's state comes back after.
-				if( this.drawThings || this.drawSpecks || this.drawMonsters ) {
+				if( this.drawPaint || this.drawThings || this.drawSpecks || this.drawMonsters ) {
 					gl.disableVertexAttribArray( this.aPos );
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
 					gl.disableVertexAttribArray( this.aLight );
+					if( this.drawPaint ) this.drawPaint( this );
 					if( this.drawThings ) this.drawThings( this );
 					if( this.drawSpecks ) this.drawSpecks( this );
 					if( this.drawMonsters ) this.drawMonsters( this );
@@ -451,6 +473,18 @@ Module.add('renderer',function(){
 			gl.disableVertexAttribArray( this.aColor );
 			gl.disableVertexAttribArray( this.aTexCoord );
 			gl.disableVertexAttribArray( this.aLight );
+
+			// A town's magic sun (js/sun.js), over everything see-through; its own program.
+			if( this.drawSun ) {
+				this.drawSun( this );
+				gl.useProgram( this.blockShaders.program );
+			}
+			// What glows through everything see-through, last: a fire gout's flame (js/flame.js),
+			// added to what's behind it, hiding nothing. Its own program; this one's comes back after.
+			if( this.drawGlows ) {
+				this.drawGlows( this );
+				gl.useProgram( this.blockShaders.program );
+			}
 		}
 
 
@@ -529,13 +563,15 @@ Module.add('renderer',function(){
 		//
 		// The block at x,y,z changed, and the light changed within box (World.setBlock). A chunk is
 		// redrawn if it holds a changed cell or one beside it: a face's light comes from the cells
-		// next to it.
+		// next to it. world: the world it changed in, whose own chunks those are: not always the one
+		// drawn now (the area the player left goes on: js/areas.js, stepPrevious; the overview's).
 
-		onBlockChanged( x, y, z, box )
+		onBlockChanged( x, y, z, box, world )
 		{
+			if( !world || !world.renderChunks ) throw new Error( 'Renderer.onBlockChanged: no world with its chunks (World.setBlock passes itself; setWorld gives it renderChunks)' );
 			let x0 = Math.min(x,box.x0)-1, y0 = Math.min(y,box.y0)-1, z0 = Math.min(z,box.z0)-1;
 			let x1 = Math.max(x,box.x1)+1, y1 = Math.max(y,box.y1)+1, z1 = Math.max(z,box.z1)+1;
-			for ( let chunk of this.chunks ) {
+			for ( let chunk of world.renderChunks ) {
 				if( chunk.start[0] <= x1 && chunk.end[0] > x0 && chunk.start[1] <= y1 && chunk.end[1] > y0 && chunk.start[2] <= z1 && chunk.end[2] > z0 ) {
 					chunk.dirty = true;
 				}
@@ -588,6 +624,51 @@ Module.add('renderer',function(){
 				
 				if ( count == 0 ) break;
 			}
+		}
+
+		// shapeBuffers( world, cells )
+		//
+		// A shape of blocks apart from the grid, to draw moved (drawShape; a lifted portcullis,
+		// js/play.js): the faces of each of cells, [ x, y, z, block ], the block as given, not the
+		// grid's there now, lit by the world's light there now. freeShape frees it.
+
+		shapeBuffers( world, cells )
+		{
+			let gl = this.gl, vSolid = [], vTrans = [];
+			let lo = [ Infinity, Infinity, Infinity ], hi = [ -Infinity, -Infinity, -Infinity ];
+			for( let c of cells ) for( let i=0 ; i<3 ; ++i ) { lo[i] = Math.min( lo[i], c[i] ); hi[i] = Math.max( hi[i], c[i] ); }
+			world.chunkLights = world.lightsNear( lo[0], lo[1], lo[2], hi[0], hi[1], hi[2] );
+			for( let [x,y,z,block] of cells ) world.pushVertices( vSolid, vTrans, x, y, z, block );
+			let buffer = (v) => {
+				let b = gl.createBuffer();
+				b.vertices = v.length / VertexFloats;
+				gl.bindBuffer( gl.ARRAY_BUFFER, b );
+				gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( v ), gl.STATIC_DRAW );
+				return b;
+			};
+			return { solid: buffer( vSolid ), trans: buffer( vTrans ) };
+		}
+
+		// drawShape( shape, dx, dy, dz )
+		//
+		// Draws a shape of shapeBuffers moved by dx,dy,dz, with this program (drawShapes, within draw).
+
+		drawShape( shape, dx, dy, dz )
+		{
+			let gl = this.gl;
+			mat4.identity( this.modelMatrix );
+			mat4.translate( this.modelMatrix, [ dx, dy, dz ] );
+			gl.uniformMatrix4fv( this.uModelMat, false, this.modelMatrix );
+			if( shape.solid.vertices > 0 ) this.drawBuffer( shape.solid );
+			if( shape.trans.vertices > 0 ) { gl.disable( gl.CULL_FACE ); this.drawBuffer( shape.trans ); gl.enable( gl.CULL_FACE ); }
+			mat4.identity( this.modelMatrix );
+			gl.uniformMatrix4fv( this.uModelMat, false, this.modelMatrix );
+		}
+
+		freeShape( shape )
+		{
+			this.gl.deleteBuffer( shape.solid );
+			this.gl.deleteBuffer( shape.trans );
 		}
 
 		// setPerspective( fov, min, max )

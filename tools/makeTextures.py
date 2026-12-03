@@ -238,6 +238,101 @@ def bevel(a, light=1.25, dark=0.7):
     return a
 
 
+def skull(a, r, cy, cx, R, tone, jaw=True, wrap=False):
+    """Draws a skull seen from the front onto `a`: (cy, cx) the middle of its eye sockets, a pixel's
+    centre (x.5, so it has a middle column of pixels, for its nose and middle tooth), and R pixels
+    its cranium's half width (Ken, 2 Dec 2026: "more skull like? not a smiley face?"). A round
+    face with dots for eyes and a bar for a mouth read as a smiley; a skull reads by its holes and
+    its shape: a domed cranium, two big sockets set high and close, a nasal cavity narrow at its
+    top and wide at its foot, cheekbones with hollows under them, a straight row of teeth on an
+    upper jaw narrower than the cranium, and a narrow jaw under that (or none: an ossuary's skulls
+    often have lost theirs). Bone is shaded softly, lit from above and rounding off at its rim;
+    the holes are deep in the height, so the normal map shows them as hollows. `wrap` measures
+    across the tile's edges, for a skull a tiling texture's edge cuts. Returns its mask."""
+    if (2 * cy) % 2 != 1 or (2 * cx) % 2 != 1:
+        raise ValueError(f'skull: its middle ({cy}, {cx}) must be a pixel\'s centre (x.5)')
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5                       # pixel centres
+    dy, dx = yy - cy, xx - cx                               # whole pixels from its middle
+    if wrap:
+        dy, dx = (dy + N / 2) % N - N / 2, (dx + N / 2) % N - N / 2
+    u, v = dx / R, dy / R                                   # v: 0 at the sockets, -1.1 the crown
+    au = np.abs(u)
+    # Down the face under the sockets, by whole pixels (it's small): the nose (three rows, four
+    # on a big skull), a row of upper jaw, two of teeth; then, with a jaw, a dark row where the
+    # teeth meet, a row of lower teeth, and two of jaw.
+    big = R >= 7
+    nose0 = int(np.floor(0.33 * R)) + 1
+    nose = [0, 1, 1, 2] if big else [0, 1, 1]               # its half width, row by row
+    teeth = nose0 + len(nose) + 1
+    face_end = teeth + 2                                    # rows from the middle, as dy
+    bite, lower, chin = face_end, face_end + 1, face_end + 2
+    jaw_end = chin + 2
+    # its outline: the cranium, squarish so its crown is flat, not a nub; under it the face, out
+    # to the cheekbones, then in to the teeth; then the jaw, narrower still, its corners cut
+    ce = au ** 2.3 + np.abs((v + 0.25) / 0.82) ** 2.3       # < 1 in the cranium (v -1.07 .. 0.57)
+    half = np.clip(0.92 - 1.3 * np.clip(v - 0.4, 0, None), 0.55, None)
+    m = (ce < 1) | ((v >= -0.25) & (dy < face_end) & (au < half))
+    if jaw:
+        m |= (dy >= face_end) & (dy < jaw_end) & (au < np.where(dy < jaw_end - 1, 0.5, 0.36))
+    # bone: rounding off over its last two pixels to its rim, lit from above, the cranium domed
+    def erode(b):
+        return b & np.roll(b, 1, 0) & np.roll(b, -1, 0) & np.roll(b, 1, 1) & np.roll(b, -1, 1)
+    e1 = erode(m)
+    e2 = erode(e1)
+    shade = np.where(e2, 1.0, np.where(e1, 0.9, 0.76)) * (1.08 - 0.09 * (v + 1.1))
+    dome = np.sqrt(np.clip(1 - ce, 0, 1))
+    a[m, :3] = np.array(tone) * shade[m, None] + r.uniform(-4, 4, (m.sum(), 1))
+    a[m, H] = (0.5 + 0.08 * e1 + 0.08 * e2 + 0.12 * dome)[m]
+    if jaw:                                                 # the jaw sits back, in the teeth's shadow
+        j = m & (dy >= chin)
+        a[j, :3] *= 0.84
+        a[j, H] -= 0.06
+    # cheekbones, proud and lit; the hollows under them, in shadow
+    for s in (-1, 1):
+        c = m & (np.hypot((u - s * 0.64) / 0.24, (v - 0.44) / 0.17) < 1)
+        a[c, :3] *= 1.1
+        a[c, H] += 0.08
+        c = m & (np.hypot((u - s * 0.6) / 0.2, (v - 0.74) / 0.15) < 1)
+        a[c, :3] *= 0.78
+        a[c, H] -= 0.1
+    # the sockets: big, rounded squares, set high and close (a pixel of bone between), black at
+    # the back; the brow over each catches the light, the inside of its lower rim a little too
+    for s in (-1, 1):
+        e = (np.abs(u - s * 0.43) / 0.35) ** 2.4 + (np.abs(v) / 0.33) ** 2.4
+        brow = m & (e >= 1) & (e < 1.9) & (v < -0.24)
+        a[brow, :3] *= 1.08
+        a[brow, H] += 0.05
+        o = m & (e < 1)
+        low = np.clip((v[o] - 0.08) / 0.25, 0, 1)
+        a[o, :3] = (14 + 30 * e[o] + 22 * low * e[o])[:, None] * np.array((1.0, 0.86, 0.74))
+        a[o, H] = 0.06 + 0.3 * e[o]
+    # the nasal cavity: an inverted heart, a pixel at its top, widening down, and at its foot two
+    # lobes parted by a nub of bone in the middle
+    for row, w in enumerate(nose):
+        o = m & (dy == nose0 + row) & (np.abs(dx) <= w)
+        if row == len(nose) - 1:
+            o &= dx != 0
+        a[o, :3] = (22, 18, 15) if row else (40, 33, 28)
+        a[o, H] = 0.1
+    # the teeth: straight rows, a tooth a pixel wide on the middle and every other pixel, the
+    # pixels between them dark (no curve, no smile); with a jaw, a dark row where upper and lower
+    # meet
+    tw = int(round(0.48 * R))                               # the teeth reach this far each side
+    rows = [(teeth, face_end, tw)] + ([(lower, chin, tw - 1)] if jaw else [])
+    for t0, t1, w in rows:
+        o = m & (dy >= t0) & (dy < t1) & (np.abs(dx) <= w)
+        a[o, :3] = np.array(tone) * 1.05 + r.uniform(-5, 5, (o.sum(), 1))
+        a[o, H] = 0.68
+        gap = o & (dx % 2 == 1)
+        a[gap, :3] = np.array(tone) * 0.4
+        a[gap, H] = 0.38
+    if jaw:
+        o = m & (dy == bite) & (np.abs(dx) <= tw)
+        a[o, :3] = (40, 34, 30)
+        a[o, H] = 0.2
+    return m
+
+
 def cells(r, base, edge, n=9, roughness=1.0):
     """Cobblestone: nearest-point cells with dark edges, each stone domed and lumpy."""
     pts = r.uniform(0, N, (n, 2))
@@ -284,6 +379,57 @@ def make():
     r = rng('obsidian');         T['obsidian'] = speckle(r, (24, 18, 36), 8, dark=0.0)
     r = rng('concrete');         T['light_gray_concrete'] = speckle(r, (140, 140, 134), 3)
     r = rng('andesite');         T['polished_andesite'] = bevel(speckle(r, (132, 134, 134), 5))
+    # a fire gout's plate (js/traps.js; Ken, 2 Dec 2026: "give the flame trap its own texture so
+    # that the player has a chance of knowing it's there. it is stylized with a normal map circle in
+    # the middle implying there's a kind of flame nozzle"): a smooth stone slab a shade warmer than
+    # andesite, its edges bevelled, and in its middle a nozzle: a raised ring, its inside sloping
+    # down into a dark recessed vent, faint soot round it. Noticeable to one who looks, not glaring.
+    r = rng('gout_plate')
+    a = bevel(speckle(r, (128, 124, 118), 4), 1.15, 0.75)
+    a[..., H] += 0.03 * smooth_noise(r, 8 * S)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    d = np.hypot(yy - N / 2, xx - N / 2) / S                # from the middle, in 16ths of the tile
+    ring = np.clip(1 - np.abs(d - 4.2) / 1.1, 0, 1)         # the rim, radius 4.2, a dome in section
+    a[..., H] += 0.22 * np.sqrt(ring)
+    a[..., :3] *= (1 + 0.10 * ring)[..., None]              # its crown catches a little light
+    cup = d < 3.4                                           # inside the rim: falls to the vent
+    a[cup, H] -= 0.30 * np.clip(1 - (d[cup] - 1.6) / 1.8, 0, 1)
+    vent = d < 1.8
+    a[vent, :3] = np.array((22, 18, 16)) + r.uniform(-3, 3, (vent.sum(), 1))
+    a[vent, H] = 0.05
+    soot = np.clip(1 - (d - 3.0) / 4.0, 0, 1) * (d >= 1.8)  # scorched round the rim, fading out
+    a[..., :3] *= (1 - 0.22 * soot ** 1.5)[..., None]
+    T['gout_plate'] = a
+    # a wall spear's button (js/traps.js; Ken, 2 Dec 2026: "on the floor is a hexagonal button
+    # filling 70% of its block"): andesite, and in it a raised hexagon 70% of the tile across its
+    # corners, bevelled, a shade darker and smoother, in a dark groove.
+    r = rng('spear_button')
+    a = bevel(speckle(r, (132, 134, 134), 5))
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    px, py = np.abs(xx - N / 2) / (N / 2), np.abs(yy - N / 2) / (N / 2)
+    R_ = 0.70                                               # across its corners, of the tile
+    hexd = np.maximum(px * np.sqrt(3) / 2 + py / 2, py) / (R_ * np.sqrt(3) / 2)   # 1 at its edge (pointy left and right)
+    inside = hexd < 1
+    groove = (hexd >= 1) & (hexd < 1 + 1.5 / 16 / R_)
+    a[inside, :3] = a[inside, :3] * 0.9 + np.array((10, 9, 6))
+    a[inside, H] += 0.25 * np.clip((1 - hexd[inside]) * 6, 0, 1)   # its bevelled rim, then flat
+    a[groove, :3] *= 0.45
+    a[groove, H] -= 0.15
+    T['spear_button'] = a
+    # a wall spear's wall (Ken, 2 Dec 2026: "the wall gets an additional normal map with holes for
+    # each spear"): andesite, bevelled, with seven round holes, dark and deep, where the spears come
+    # out (js/flame.js, SpearHoles: the same places, across and up the face).
+    r = rng('spear_wall')
+    a = bevel(speckle(r, (128, 130, 130), 6))
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    for u, v in [(0.33, 0.25), (0.67, 0.25), (0.2, 0.5), (0.5, 0.5), (0.8, 0.5), (0.33, 0.75), (0.67, 0.75)]:
+        d = np.hypot(xx - u * N, yy - (1 - v) * N) / S      # image rows run down; v runs up
+        rim = np.clip(1 - np.abs(d - 1.6) / 0.8, 0, 1)
+        a[..., H] += 0.08 * rim
+        hole = d < 1.3
+        a[hole, :3] = np.array((14, 12, 12))
+        a[hole, H] = 0.0
+    T['spear_wall'] = a
     r = rng('iron');             T['iron_ore'] = ore(r, (216, 175, 147))
     r = rng('gold');             T['gold_ore'] = ore(r, (250, 210, 50))
     r = rng('diamond');          T['diamond_block'] = bevel(speckle(r, (95, 220, 215), 10), 1.3, 0.6)
@@ -307,6 +453,74 @@ def make():
     a[ring > 6.6, :3] = (100, 76, 48)
     a[..., :3] += noise(r, 5)
     T['oak_log_top'] = a
+
+    # a mine's door timbers (js/dataBlocks.js, MINE_TIMBER and MINE_LINTEL; Ken, 2 Dec 2026: "in
+    # mines, gray white tan timbers go inset to left and right of door ... visually they can be
+    # seen through", then m6: "make one timber that looks a mix of slimy, white and old, and
+    # patches of bark", and 3 Dec 2026: "the timber should be a single solid piece of wood, a tree
+    # trunk, roundish, filling 70% of its block left to right"): one old trunk, grey-brown and
+    # grained, with splits, bleached white patches, patches of bark left on (dark, fissured,
+    # standing proud), and greenish slime over all in damp patches. Its sides are the wood whole,
+    # opaque; the trunk's boxes (js/dataBlocks.js, MineTrunk) crop them.
+    r = rng('mine_timber')
+    yy, xx = np.mgrid[0:N, 0:N]
+
+    def ramp(n, lo, hi):                                          # a patch's soft edge, 0..1
+        return np.clip((n - lo) / (hi - lo), 0, 1)[..., None]
+    wood = np.zeros((N, N, 3)) + (132, 112, 86)                   # old timber, grey-brown
+    wood += r.uniform(-10, 10, (1, N, 1))                         # grain along its length
+    wood += noise(r, 6)
+    hgt = 0.5 + 0.05 * smooth_noise(r, 2 * S)
+    for _ in range(6):                                            # splits along the grain
+        sx, sy, length = int(r.integers(0, N)), int(r.integers(0, N)), int(r.integers(3 * S, 8 * S))
+        rows = np.arange(sy, sy + length) % N
+        wood[rows, sx] *= 0.55
+        hgt[rows, sx] -= 0.15
+    white = ramp(smooth_noise(r, 6 * S), 0.1, 0.4)                # bleached, sun-dried before it came down
+    wood = wood * (1 - white) + (np.array((216, 210, 194)) + noise(r, 6)) * white
+    bark_n = smooth_noise(r, 5 * S)
+    bark = bark_n > 0.3                                           # bark peels off: a hard edge
+    fissure = ((xx // S + (2 * smooth_noise(r, 3 * S)).astype(int)) % 3 == 0)
+    wood[bark] = np.array((72, 52, 36)) + r.uniform(-8, 8, (int(bark.sum()), 1))
+    wood[bark & fissure] = (40, 29, 21)
+    hgt[bark] += 0.18                                             # it stands proud of the wood
+    hgt[bark & fissure] -= 0.14
+    slime = 0.85 * ramp(smooth_noise(r, 4 * S), 0.15, 0.5)        # damp green slime, over anything
+    wood = wood * (1 - slime) + (np.array((72, 104, 50)) + noise(r, 12)) * slime
+    hgt += 0.06 * slime[..., 0]
+
+    a = img((0, 0, 0))
+    a[..., :3] = wood
+    a[..., H] = hgt
+    T['mine_timber'] = a                                          # its grain up the texture
+    # the lintel (Ken, m7: "yes timber lintel"): the same trunk lying down, its grain across
+    T['mine_timber_beam'] = np.rot90(a).copy()
+    # its end, seen from above or below (or the lintel's from the side): grey end grain with
+    # rings and a pith, a couple of checks split out from the middle, out to 0.25 of the block
+    # from its middle; from there out a rim of bark (where the face has bark) or weathered wood,
+    # standing proud, so the trunk's outer boxes, whose tops hold only rim, show only rim; slime
+    # over all where the face has it
+    d = np.hypot(yy - (N - 1) / 2, xx - (N - 1) / 2) / N         # from its middle, in blocks
+    ang = np.arctan2(yy - (N - 1) / 2, xx - (N - 1) / 2)
+    grain = np.zeros((N, N, 3)) + (150, 140, 124) + noise(r, 5)
+    ghgt = np.zeros((N, N)) + 0.6
+    rings = (d * 16 / 1.5).astype(int) % 2 == 1
+    grain[rings] *= 0.8
+    ghgt[rings] -= 0.06
+    for th in r.uniform(-np.pi, np.pi, 2):                        # checks: splits out from the pith
+        check = (np.abs(np.angle(np.exp(1j * (ang - th)))) < 0.09) & (d > 0.04) & (d < 0.22)
+        grain[check] = (70, 62, 52)
+        ghgt[check] -= 0.2
+    grain[d < 0.03] = (96, 80, 60)                                # the pith
+    rim = d >= 0.25
+    grain[rim] = wood[rim] * 0.85
+    grain[rim & (bark_n > -0.1)] = np.array((60, 44, 30)) + noise(r, 6)[rim & (bark_n > -0.1)]
+    ghgt[rim] = 0.72
+    grain = grain * (1 - slime) + np.array((72, 104, 50)) * slime
+    a_top = img((0, 0, 0))
+    a_top[..., :3] = grain
+    a_top[..., H] = ghgt
+    T['mine_timber_top'] = a_top
 
     # lectern top: planks in a dark frame
     r = rng('lectern')
@@ -463,19 +677,7 @@ def make():
 
     T['bones_top'] = heap('bones')
     a = heap('bones')
-    yy, xx = np.mgrid[0:N, 0:N]
-    d = np.hypot((yy - 8 * S) / 1.15, xx - 8 * S) / S
-    skull = d < 3.6
-    a[skull, :3] = bone
-    a[skull, H] = 0.6 + 0.35 * (1 - d[skull] / 3.6)         # a dome
-    for x in (6, 7, 9, 10):                                 # the eyes
-        a[7 * S:9 * S, x * S:(x + 1) * S, :3] = (30, 26, 22)
-        a[7 * S:9 * S, x * S:(x + 1) * S, H] = 0.15
-    a[10 * S:11 * S, 8 * S:9 * S, :3] = (40, 34, 30)        # the nose
-    a[10 * S:11 * S, 8 * S:9 * S, H] = 0.2
-    a[12 * S:13 * S, 6 * S:11 * S, :3] = (180, 170, 150)    # teeth
-    for x in range(6, 11, 2):
-        a[12 * S:13 * S, x * S + S - 1, :3] = (60, 52, 46)
+    skull(a, rng('bones_skull'), 14.5, 16.5, 4 * S, bone)  # with its jaw, mid tile
     T['bones_skull'] = a
 
     r = rng('bones_side')
@@ -524,19 +726,10 @@ def make():
     a = img((70, 64, 56), height=0.2)
     a[..., :3] += noise(r, 6)
     rough(a, r, 0.8)
-    yy, xx = np.mgrid[0:N, 0:N]
-    for cy in (4, 12):
-        for cx in ((4, 12) if cy == 4 else (0, 8, 16)):
-            d = np.hypot((yy - cy * S) / 1.1, xx - cx * S) / S
-            m = d < 3.6
-            a[m, :3] = np.array((206, 198, 174)) - r.uniform(0, 20)
-            a[m, H] = 0.55 + 0.35 * (1 - d[m] / 3.6)
-            for ey, ex in ((cy - 1, cx - 1), (cy - 1, cx + 1)):
-                if 0 <= ey < 16 and 0 <= ex < 16:
-                    a[ey * S:(ey + 1) * S, ex * S:(ex + 1) * S, :3] = (28, 24, 20)
-                    a[ey * S:(ey + 1) * S, ex * S:(ex + 1) * S, H] = 0.1
-            if cy + 2 < 16:
-                a[(cy + 2) * S:(cy + 3) * S, max(cx - 1, 0) * S:min(cx + 2, 16) * S, :3] = (60, 52, 46)
+    for cy, cxs in ((7.5, (8.5, 24.5)), (23.5, (0.5, 16.5))):  # staggered rows, wrapping at the edges
+        for cx in cxs:
+            tone = np.array((206, 198, 174)) - r.uniform(0, 20)
+            skull(a, r, cy, cx, 3.2 * S, tone, jaw=False, wrap=True)
     T['skull_wall'] = a
 
     # an ossuary's wall as in the catacombs of Paris (js/carve.js, bonework): long bones stacked
@@ -569,18 +762,13 @@ def make():
     T['bone_wall'] = bone_ends('bone_wall')
     a = bone_ends('skull_band')
     r = rng('skull_band_skulls')
+    yy = np.mgrid[0:N, 0:N][0]
     band = (yy >= 4 * S) & (yy < 12 * S)
     a[band, :3] = (40, 35, 30)
     a[band, H] = 0.1
-    for cx in (4, 12):
-        d = np.hypot((yy - 8 * S) / 1.1, xx - cx * S) / S
-        m = d < 3.6
-        a[m, :3] = np.array((210, 202, 178)) - r.uniform(0, 20)
-        a[m, H] = 0.55 + 0.35 * (1 - d[m] / 3.6)
-        for ex in (cx - 1, cx + 1):                         # the eyes
-            a[7 * S:8 * S, ex * S:(ex + 1) * S, :3] = (28, 24, 20)
-            a[7 * S:8 * S, ex * S:(ex + 1) * S, H] = 0.1
-        a[10 * S:11 * S, (cx - 1) * S:(cx + 2) * S, :3] = (60, 52, 46)    # the teeth's shadow
+    for cx in (4, 12):                                      # the same skulls as the wall's
+        tone = np.array((210, 202, 178)) - r.uniform(0, 20)
+        skull(a, r, 15.5, cx * S + 0.5, 3.2 * S, tone, jaw=False, wrap=True)
     T['skull_band'] = a
 
     # a sewer's brick, dark with grime; slimy where green runs down it
@@ -620,29 +808,39 @@ def make():
     T['mossy_rock'] = moss(cells(r, (104, 102, 94), (74, 72, 66), n=7, roughness=1.8), r)
     # rock one can climb (a chasm's sides; Ken, 1 Dec 2026: "smoother but with clear, deep
     # handholds. maybe three such per block"): smooth brown rock, faintly mottled, with three
-    # deep pockets staggered up the tile, each well inside it (never cut by an edge). A pocket is
-    # black at its back, its upper inside in shadow, its lower lip lit (light falls from above),
-    # and its rim worn a little proud.
+    # handholds staggered up the tile. Each is a group of knobs (Ken, 2 Dec 2026: "remake the
+    # handhold normal map as a group of knobs instead of an indentation"): three rounded bumps
+    # standing proud of the rock for fingers and toes to grip, every one well inside the tile
+    # (never cut by an edge). A knob is lit on top and darker beneath (light falls from above),
+    # and casts a soft shadow on the rock just under it.
     r = rng('climbing_stone')
     a = img((112, 98, 82), height=0.55)
     a[..., :3] += 9 * smooth_noise(r, 10 * S)[..., None] + noise(r, 3)
     a[..., H] += 0.04 * smooth_noise(r, 8 * S)
     yy, xx = np.mgrid[0:N, 0:N] + 0.5
-    for cy, cx in ((0.22, 0.30), (0.52, 0.70), (0.80, 0.34)):
-        cy, cx = cy * N + r.uniform(-1, 1) * S, cx * N + r.uniform(-1, 1) * S
-        ry, rx = 1.9 * S, 3.4 * S                          # a slot, wider than tall, for fingers
-        e = ((yy - cy) / ry) ** 2 + ((xx - cx) / rx) ** 2  # < 1 inside the pocket
-        rim = (e >= 1) & (e < 1.7)
-        a[rim, :3] *= 1.12
-        a[rim, H] += 0.12
-        inside = e < 1
-        depth = np.clip(1 - e, 0, 1)
-        a[inside, :3] = np.array((22, 18, 15)) + 12 * (1 - depth[inside])[:, None]
-        lip = inside & (yy > cy + 0.3 * ry) & (e > 0.45)    # the lip one's fingers curl over, lit
-        a[lip, :3] = np.array((170, 150, 122)) * (0.7 + 0.3 * (e[lip] - 0.45) / 0.55)[:, None]
-        back = e < 0.3
-        a[back, :3] = (8, 7, 6)                             # the back of the pocket: black
-        a[inside, H] = 0.55 - 0.5 * depth[inside] ** 0.5
+    knobs = []
+    for cy, cx in ((0.26, 0.34), (0.50, 0.66), (0.74, 0.36)):
+        cy, cx = cy * N + r.uniform(-0.5, 0.5) * S, cx * N + r.uniform(-0.5, 0.5) * S
+        # two side by side for the fingers, a smaller one under them; (dy, dx, radius) in S
+        for dy, dx, rad in ((-0.5, -1.6, 1.3), (-0.7, 1.5, 1.2), (1.2, 0.1, 1.0)):
+            ky = cy + (dy + r.uniform(-0.2, 0.2)) * S
+            kx = cx + (dx + r.uniform(-0.2, 0.2)) * S
+            rad *= S
+            if min(ky - rad, kx - rad, N - ky - rad, N - kx - rad) < 2:
+                raise ValueError(f'climbing_stone: a knob at ({ky:.1f}, {kx:.1f}), radius {rad:.1f}, '
+                                 'comes within 2 px of the tile\'s edge; move its group inward')
+            knobs.append((ky, kx, rad))
+    for ky, kx, rad in knobs:                               # shadows first, so knobs sit on them
+        d = np.hypot((yy - ky - 0.8 * rad) / 1.1, xx - kx) / (1.15 * rad)
+        a[..., :3] *= (1 - 0.32 * np.clip(1 - d, 0, 1) ** 0.7)[..., None]
+    for ky, kx, rad in knobs:
+        dy, dx = (yy - ky) / rad, (xx - kx) / rad
+        d = np.hypot(dy, dx)
+        m = d < 1
+        z = np.sqrt(1 - d[m] ** 2)                          # the dome: 1 at its crown, 0 at its foot
+        lit = 0.95 + 0.38 * -dy[m] + 0.12 * z               # its top faces the light, its bottom away
+        a[m, :3] = np.array((128, 112, 94)) * lit[:, None] + r.uniform(-3, 3, (m.sum(), 1))
+        a[m, H] = np.maximum(a[m, H], 0.55 + 0.42 * z)
     T['climbing_stone'] = a
     # calcite (a rimstone river's dams; Ken, 1 Dec 2026, of O9 Well): cream flowstone in soft
     # rippled bands across the tile, wet-glossy ridges, faint darker drip streaks down it
@@ -660,7 +858,7 @@ def make():
     # forking, all well inside the tile; whitish green, and its alpha below 255 says it glows
     # (js/dataBlocks.js, glowMask; js/render.js): 128 fully, the fringe beside it half
     r = rng('climbing_moss')
-    a = a.copy()
+    a = T['climbing_stone'].copy()
     grow = np.zeros((N, N), bool)
     c = N / 2 - 0.5
     reach = N / 2 - 3                                       # never within 3 px of an edge
@@ -691,6 +889,39 @@ def make():
     a[fringe, :3] = a[fringe, :3] * 0.6 + np.array((150, 210, 160)) * 0.4
     a[fringe, 3] = np.minimum(a[fringe, 3], 192)
     T['climbing_moss'] = a
+
+    # a vine (js/dataBlocks.js, VINE_*; Ken, 2 Dec 2026: "ladders, and vines, that can be climbed"):
+    # leafy strands hanging the tile's height, wavering, each a dark stem with leaves along it, and
+    # clear between them (alpha 0: the renderer drops it, so the wall shows through). Each strand
+    # meets itself across the tile's top and bottom edges, so a column of vines reads as one.
+    r = rng('vine')
+    a = img((40, 90, 34), alpha=0, height=0.5)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    leaf = np.zeros((N, N), bool)
+    stem = np.zeros((N, N), bool)
+    for x0 in (3.5 * S, 8 * S, 12.5 * S):
+        x0 += r.uniform(-0.6, 0.6) * S
+        phase, amp = r.uniform(0, 2 * np.pi), r.uniform(0.6, 1.2) * S
+        xs = x0 + amp * np.sin(2 * np.pi * np.arange(N) / N + phase)       # wraps top to bottom
+        for y in range(N):
+            stem[y, int(xs[y]) % N] = True
+        for _ in range(7):                                                  # leaves, alternating sides
+            ly = r.uniform(0, N)
+            side = r.choice((-1, 1))
+            cx, cy = xs[int(ly)] + side * 1.6 * S, ly
+            rx, ry = r.uniform(1.0, 1.5) * S, r.uniform(0.6, 0.9) * S
+            dy = (yy - cy + N / 2) % N - N / 2                              # wrapped, so a leaf crosses the edge whole
+            leaf |= ((xx - cx) / rx) ** 2 + (dy / ry) ** 2 < 1
+    k = leaf.sum()
+    a[leaf, 0] = 52 + r.uniform(-12, 12, k)
+    a[leaf, 1] = 120 + r.uniform(-25, 25, k)
+    a[leaf, 2] = 40 + r.uniform(-10, 10, k)
+    a[leaf, 3] = 255
+    a[leaf, H] = 0.6
+    a[stem, :3] = (58, 72, 30)
+    a[stem, 3] = 255
+    a[stem, H] = 0.75
+    T['vine'] = a
 
     # a locked door (js/carve.js, lockDoors): upright dark planks with two iron bands, studded;
     # its middle block bears a brass plate with a huge keyhole, to be seen across a room (Ken,
@@ -733,6 +964,28 @@ def make():
         a[br, :3] = (70, 70, 76)
         a[br, H] = 1.0
     T['barred_door_bar'] = a
+
+    # a plain door (js/dataBlocks.js, PLAIN_DOOR; Ken, 3 Dec 2026, h11): no lock, a tap opens it. To
+    # read as unlocked beside the locked door's dark iron-banded planks, warm light oak, upright, held
+    # by two wooden battens, no iron but its handle; its lower block bears that, an iron ring under
+    # a thumb latch's plate, at hand height (the block's top third), and no keyhole anywhere
+    r = rng('plain_door')
+    a = planks(r, (164, 118, 70), (104, 72, 40), rows=4).transpose(1, 0, 2).copy()
+    for y in (2 * S, 12 * S):
+        a[y:y + 2 * S, :, :3] = (140, 98, 56)                   # a batten across the planks
+        a[y:y + 2 * S, :, H] = 0.85
+        a[y + 2 * S - 1:y + 2 * S, :, :3] = (96, 64, 34)        # its lower edge, in shadow
+    T['plain_door'] = a
+    a = a.copy()
+    yy, xx = np.mgrid[0:N, 0:N]
+    cx = 12 * S - 0.5                                           # toward one side, as a door's handle is
+    plate = (abs(xx - cx) < 1.5 * S) & (yy >= 1 * S) & (yy < 5 * S)
+    a[plate, :3] = (70, 70, 76)
+    a[plate, H] = 0.9
+    ring = abs(np.hypot(yy - 6 * S + 0.5, xx - cx) - 2 * S) < 0.6 * S
+    a[ring & (yy >= 4 * S), :3] = (52, 52, 58)
+    a[ring & (yy >= 4 * S), H] = 1.0
+    T['plain_door_latch'] = a
 
     # a runner: deep red with a gold border down both edges (it runs along x or y, so all four)
     r = rng('runner')
@@ -841,6 +1094,24 @@ def make():
     a[..., H] = 0.6
     a[..., :3] *= np.linspace(1.15, 0.8, N)[None, :, None]  # lit from one side, so it reads as round
     T['urn'] = a
+
+    # the obelisk (js/decor.js, js/dataBlocks.js; Ken, 2 Dec 2026, after his picture): mottled
+    # grey-blue stone, faint bands across it as in a pedestal's stone, and veins wandering down it,
+    # pale ones and dark, a little sunk. One texture, cropped to each of its parts.
+    r = rng('obelisk')
+    a = img((122, 133, 142), height=0.55)
+    mottle = 0.6 * smooth_noise(r, 8 * S) + 0.4 * smooth_noise(r, 4 * S)
+    a[..., :3] *= (1 + 0.2 * mottle)[..., None]
+    a[..., :3] += noise(r, 5)
+    a[..., :3] *= (1 + 0.04 * np.sin(np.arange(N) * 2 * np.pi / (5 * S)))[:, None, None]
+    for k in range(4):
+        x = int(r.integers(0, N))
+        pale = k % 2 == 0
+        for y in range(N):
+            a[y, x % N, :3] = a[y, x % N, :3] * 0.72 + (np.array((196, 204, 210)) if pale else np.array((78, 86, 96))) * 0.28
+            a[y, x % N, H] -= 0.04
+            x += int(r.integers(-1, 2))
+    T['obelisk'] = rough(a, r, 0.35)
 
     # an altar: stone with a cloth over its top and down its front
     r = rng('altar_top')
@@ -952,6 +1223,13 @@ def make():
     a[..., :3] += (50 * np.clip(swirl, 0, 1))[..., None] * np.array((1.0, 0.8, 1.2))
     a[..., 3] = 150 + 60 * np.clip(swirl, 0, 1)
     T['teleporter'] = a
+    # the blue teleporter, a town's gate to a dungeon (js/town.js, gates): the same shimmer in blue
+    r = rng('teleporter_blue')
+    a = img((50, 110, 225), height=0.5)
+    swirl = np.sin(2 * np.pi * (2 * xx / N + 3 * yy / N + 0.4 * smooth_noise(r, 8 * S)))
+    a[..., :3] += (50 * np.clip(swirl, 0, 1))[..., None] * np.array((0.7, 1.0, 1.2))
+    a[..., 3] = 150 + 60 * np.clip(swirl, 0, 1)
+    T['teleporter_blue'] = a
     T['cistern_water'] = water('cistern_water', (22, 78, 92), 240)
 
     return T

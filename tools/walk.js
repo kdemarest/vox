@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // Walks vox's dungeon end to end in Ocular, for one or more seeds (Ken, 29 Nov 2026: the path must
 // be walkable). The layers' dungeon (index.html's default) is walked through its waypoints: each
-// main room in turn to the climax, then home to the start by the loop back; its balconies' tops
+// main room in turn to the climax, then home to the start by the teleporter in the climax's spur room; its balconies' tops
 // count as unreached, since nothing climbs to them yet. ?maker=wright's is walked to its far end. For each seed it loads the page, surveys the dungeon (js/walkTest.js: its open
 // space, the cells one can stand in, how many walking reaches, where walking stops, and any leak in
 // the rock seal), then walks the route to its farthest point with the body's own physics.
 //
 //   bash tools/serve.sh            (vox's server; PORT=8094 to pick another port)
 //   runOcular
-//   node tools/walk.js [seed ...]  [--plan crypt] [--port 8093] [--no-walk] [--chasm]   (plans: crypt, sewer, cistern, cave)
+//   node tools/walk.js [seed ...]  [--plan crypt] [--port 8093] [--no-walk] [--chasm]   (plans: crypt, sewer, cistern, cave, mines)
 //
-// --chasm walks instead down into the seed's first chasm, to its floor, and home: in by the rim
-// (falling off it) and out by climbing its side (js/body.js).
+// The dungeon is laid out by the blu, the only layout since 3 Dec 2026 (u2: --layout old went with the old grid layout).
+// --chasm walks instead down into the seed's first chasm (Carving.chasms), to its floor, and home: in
+// by the rim (falling off it) and out by climbing its side (js/body.js).
 //   bash tools/serve.sh stop; runOcular stop
 //
 // Exits 1 if a seed leaks, or its walk gets stuck.
@@ -30,6 +31,7 @@ for (let i = 0; i < args.length; i++) {
 	else if (args[i] === '--plan') plan = args[++i];
 	else if (args[i] === '--no-walk') walk = false;
 	else if (args[i] === '--chasm') chasm = true;
+	else if (args[i] === '--layout') throw new Error('walk.js: --layout: the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is the blu\'s');
 	else if (/^\d+$/.test(args[i])) seeds.push(parseInt(args[i], 10));
 	else throw new Error(`walk.js: unknown argument "${args[i]}"`);
 }
@@ -54,7 +56,7 @@ for (const seed of seeds) {
 	if (s.leak) { line += `; LEAK: open space escapes the dungeon at ${s.leak}`; failed = true; }
 	if (errors) { line += `; page errors: ${errors}`; failed = true; }
 	if (walk) {
-		// The layers' dungeon walks its own waypoints: down the main path, home by the loop back.
+		// The layers' dungeon walks its own waypoints: down the main path, home by the way home's teleporter.
 		if (chasm && !js('window.carving ? carving.chasms.length : 0')) throw new Error(`walk.js: seed ${seed} (${plan}) has no chasm; tools/layout.js's report counts them`);
 		const through = chasm ? 'let c = carving.chasms[0]; let through = [ carving.worldPos([c[0],c[1],c[2]]), carving.worldPos(carving.spawn) ];'
 			: 'let through = window.carving ? carving.waypoints.slice(1).map(w=>carving.worldPos(w.at)) : null;';

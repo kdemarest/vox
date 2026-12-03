@@ -14,8 +14,10 @@
 # each: when a run ends, if the code differs from what it tested, one more run takes the code as it
 # is then. So the result is at most a run behind, and never more than one run waits.
 #
-# A run: node tools/climb.js, then node tools/layout.js --test 100 (about 2 minutes on the phone),
-# both under nice 19, on a copy of js/ and tools/ in ~/.cache/vox-bgtest/snap. last.txt says what it
+# A run: node tools/climb.js, then node tools/layout.js --test 100 (the blu, the only layout since
+# 3 Dec 2026, u2: 100 seeds of each of five crypt shapes and each other theme, every one with a chasm
+# and a river, then its breaks, which show the checks catch each break), all under nice 19, on a copy
+# of js/ and tools/ in ~/.cache/vox-bgtest/snap. last.txt says what it
 # found, last.log has everything they printed.
 set -e
 DIR="$(cd "$(dirname "$0")/.." && pwd)"

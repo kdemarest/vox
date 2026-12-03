@@ -22,6 +22,13 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "vox: already serving at http://127.0.0.1:$PORT/"
   exit 0
 fi
+# Our own server whose pidfile is gone (a tmp cleanup, or one started under another TMPDIR): adopt it.
+OURS="$(pgrep -f "tools/serve.py $PORT\$" | head -1 || true)"
+if [ -n "$OURS" ]; then
+  echo "$OURS" > "$PIDFILE"
+  echo "vox: already serving at http://127.0.0.1:$PORT/ (adopted, pid $OURS)"
+  exit 0
+fi
 if curl -s -o /dev/null "http://127.0.0.1:$PORT/"; then
   echo "vox: port $PORT is taken by something else; run with PORT=<another>" >&2
   exit 1

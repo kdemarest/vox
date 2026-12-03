@@ -65,7 +65,8 @@ Module.add('river',function() {
 	let Springs = { wall: 35, ceiling: 20, floor: 20, shaft: 25 };
 	let ShaftFall = [ 4, 10 ];		// blocks its spring's shaft falls
 	let EndOut = 8;					// blocks beyond the layout's outermost units its end lies: room for RV (3 units across) past them
-	let VaultUnits = 1;				// units either side of its end's unit RV spans (3 by 3)
+	let VaultWide = 9;				// blocks across RV, square (u2: once 3 by 3 units)
+	let VaultShift = 3;				// blocks RV may sit off its end each way, when centred on it isn't clear
 	let VaultHigh = 6;				// blocks of RV's air, its floor up
 	let Recent = 8;					// its last steps, whose water a step may touch (else it would loop back on itself)
 	let MaxPlunge = 14;				// blocks down through rock it looks for air to plunge into
@@ -85,23 +86,36 @@ Module.add('river',function() {
 	let Rock = 1, Air = 2, Prop = 3, Note = 4, Door = 5, Wet = 6;
 	let KindOf = new Uint8Array( MatName.length );
 	for( let m of [ 'VOID', 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH', 'BRIDGE', 'RUNNER', 'CLIMB', 'CLIMB_GLOW', 'BONEWALL', 'SKULLBAND', 'SKULLS' ] ) KindOf[ Mat[m] ] = Rock;
-	for( let m of [ 'OPEN', 'CANDLE', 'SCONCE', 'TORCH', 'FLAME', 'SPENT' ] ) KindOf[ Mat[m] ] = Air;
-	for( let m of [ 'COLD', 'BRAZIER', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'RACK', 'BED', 'TABLE', 'SACK', 'URN', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
-	for( let m of [ 'CHEST', 'PLINTH', 'BARREL', 'CRATE' ] ) KindOf[ Mat[m] ] = Note;
-	for( let m of [ 'DOOR', 'KEYHOLE', 'BARRED', 'BAR' ] ) KindOf[ Mat[m] ] = Door;
+	for( let m of [ 'OPEN', 'CANDLE', 'SCONCE', 'TORCH', 'FLOOR_TORCH', 'FLAME', 'SPENT' ] ) KindOf[ Mat[m] ] = Air;
+	for( let m of [ 'COLD', 'BRAZIER', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'RACK', 'BED', 'TABLE', 'BENCH', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
+	for( let m of [ 'CHEST', 'PLINTH', 'BARREL', 'CRATE', 'SACK', 'URN' ] ) KindOf[ Mat[m] ] = Note;	// Rift.notable's (js/rift.js)
+	for( let m of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH', 'PORTCULLIS_X', 'PORTCULLIS_TEETH_X', 'PORTCULLIS_Y', 'PORTCULLIS_TEETH_Y' ] ) KindOf[ Mat[m] ] = Door;
 	KindOf[ Mat.WATER ] = Wet;
 	KindOf[ Mat.CALCITE ] = Rock;
+	KindOf[ Mat.SLAB ] = Rock;	// a slab (r14), as the step it halves
 	KindOf[ Mat.SHEET ] = Air;
 	KindOf[ Mat.TELEPORT ] = Air;
+	KindOf[ Mat.TELEPORT_TOWN ] = Air;	// the entry's way to town (js/carve.js, cutTownDoor), cut after the river: never met, but named
+	KindOf[ Mat.STAND_IN ] = Prop;	// a town's stand-in for an object not yet made (js/town.js): never in a dungeon, but named
+	for( let m of [ 'OBELISK_BASE', 'OBELISK_MIDDLE', 'OBELISK_TOP' ] ) KindOf[ Mat[m] ] = Prop;	// decor (js/decor.js), placed after the river: never met, but named
+	MatName.forEach( (name,m) => { if( name.startsWith( 'MOULDING_' ) ) KindOf[m] = Air; } );	// the moulding (decor, after the river too): passable, as air
+	MatName.forEach( (name,m) => { if( name.startsWith( 'LADDER_' ) || name.startsWith( 'VINE_' ) ) KindOf[m] = Air; } );	// ladders and vines (the chasm's vines come after the river, js/rift.js, Pull.vines): passable, as air
 	MatName.forEach( (name,m) => { if( !KindOf[m] ) throw new Error( 'River: no kind for the material '+name+' (js/river.js, KindOf)' ); } );
-	let Lights = [ Mat.CANDLE, Mat.SCONCE, Mat.TORCH, Mat.BRAZIER, Mat.FLAME, Mat.SPENT, Mat.COLD ];
+	let Lights = [ Mat.CANDLE, Mat.SCONCE, Mat.TORCH, Mat.FLOOR_TORCH, Mat.BRAZIER, Mat.FLAME, Mat.SPENT, Mat.COLD ];
 
 	let manhattan = (a,b) => abs(a.x-b.x) + abs(a.y-b.y);
+	// Whether material m stopped one, as Carving.solid has it (js/carve.js, SolidOf): what isn't open,
+	// but a container, which a tap takes. For the blocks as the river found them (River.line).
+	let Loose = [ Mat.CHEST, Mat.BARREL, Mat.CRATE, Mat.SACK ];
+	let solidMat = (m) => !isOpen(m) && !Loose.includes(m);
 
 	class River {
 		constructor(carving) {
 			this.c = carving;
 			this.g = carving.grid;
+			// A doorway's lips and lintel (js/carve.js, hallDoorways) it leaves standing, as a door
+			// (Ken, 2 Dec 2026, d1: the chasm and the river respect doorways).
+			this.frame = (i) => carving.frames[i] && KindOf[ this.g.mat[i] ] == Rock;
 		}
 
 		// Before the chasm: what the river is, its first room, and whether it leads (Ken, 1 Dec 2026:
@@ -113,13 +127,18 @@ Module.add('river',function() {
 			this.hasChasm = chasm;
 			let c = this.c;
 			this.rand = c.story.rng( 'river' );
-			this.stats = { steps: 0, water: 0, falls: 0, plunges: 0, pockets: 0, shores: 0, propsTaken: 0, lightsLost: 0, sunk: 0, rooms: [], halls: [], asides: [], flooded: 0, pillars: 0, dams: 0, damRuns: 0, longDrops: 0, trough: 0 };
+			this.stats = { steps: 0, water: 0, falls: 0, plunges: 0, pockets: 0, shores: 0, propsTaken: 0, lightsLost: 0, sunk: 0, rooms: [], halls: [], asides: [], flooded: 0, pillars: 0, dams: 0, damRuns: 0, longDrops: 0, trough: 0, lined: 0, faces: 0, unlined: 0, restored: 0, damsRefused: 0 };
 			this.survey();
 			this.form = this.rand.intRange( 0, 100 ) < Rimstone ? 'rimstone' : 'stream';
 			this.kindOfAir = this.form == 'rimstone' ? ( this.rand.intRange( 0, 2 ) ? 'shores' : 'high' ) : this.pick( Airs );
 			this.airH = this.kindOfAir == 'none' ? 0 : this.form == 'rimstone' ? this.rand.intRange( Headroom[0], Headroom[1]+1 ) : this.rand.intRange( 2, 4 );
 			this.rockW = this.pick( RockWidth ); this.rockD = this.pick( RockDepth );
-			let ranked = this.rooms.slice().sort( (a,b) => ( b.floor + (b.watery ? 2*U : 0) ) - ( a.floor + (a.watery ? 2*U : 0) ) );
+			// Never from the entry (the origin, where one spawns): its wall holds the way to town (Carving.cutTownDoor),
+			// and springing there, its river crossed the whole of a small entry from wall to wall (sewer 17's
+			// outfall, 2×2: no flat stretch of wall was left for it). It may still cross the entry on its way.
+			let entry = c.story.entry ? c.story.entry.id : null;
+			if( !entry ) throw new Error( 'River: the story has no entry, the origin room (js/story.js), to keep its spring from' );
+			let ranked = this.rooms.filter( r => r.room.id != entry ).sort( (a,b) => ( b.floor + (b.watery ? 2*U : 0) ) - ( a.floor + (a.watery ? 2*U : 0) ) );
 			this.first = ranked[ this.rand.intRange( 0, min( 3, ranked.length ) ) ] || null;
 			this.springKind = this.pick( Springs );
 			this.leads = this.first && ( this.rand.intRange( 0, 100 ) < Leads || !chasm ) ? this.bestWay() : null;
@@ -161,6 +180,7 @@ Module.add('river',function() {
 		// After the chasm (prepare first): its spring, its course and its end.
 		cut() {
 			if( !this.first ) { this.none = 'no room to spring by'; return this; }
+			this.before = this.g.mat.slice();	// the blocks as the river found them, for its lining (line)
 			if( !this.spring() ) {
 				if( this.opened.length ) this.seal();	// what its spring cut before it failed
 				return this;
@@ -192,12 +212,12 @@ Module.add('river',function() {
 				mx /= cols.length; my /= cols.length;
 				let mid = cols.reduce( (a,b) => ( (b.x-mx)**2 + (b.y-my)**2 < (a.x-mx)**2 + (a.y-my)**2 ? b : a ) );
 				let watery = cols.some( col => g.get( col.x, col.y, col.feet-1 ) == Mat.WATER );
-				this.rooms.push( { room: room, cols: cols, mid: mid, floor: room.z0*U, watery: watery } );
+				this.rooms.push( { room: room, cols: cols, mid: mid, floor: c.roomFeet( room ), watery: watery } );
 			}
 			this.halls = [];
 			for( let id in layout.halls ) this.halls.push( { hall: layout.halls[id], path: layout.halls[id].path } );
 			let b = layout.bounds;
-			this.box = { x0: b.x0*U, y0: b.y0*U, x1: (b.x0+b.w)*U, y1: (b.y0+b.d)*U };
+			this.box = { x0: b.x0, y0: b.y0, x1: b.x0+b.w, y1: b.y0+b.d };	// in blocks (u3)
 			this.lowest = min( ...this.rooms.map( r => r.floor ) );
 			this.average = this.rooms.reduce( (a,r) => a + r.floor, 0 ) / this.rooms.length;
 			this.chasmCut = Rift.opened;	// BlockGrid.cut of the chasm's air
@@ -216,9 +236,22 @@ Module.add('river',function() {
 			for( let a of at ) if( z >= a.feet && z <= a.top ) return a.room;
 			return null;
 		}
+		// The hall whose unit (its 3 by 3, js/bluLayout.js, BluDungeon) holds block x,y,z, within a level of its floor's.
 		hallHolding(x,y,z) {
-			let ux = floor(x/U), uy = floor(y/U), uz = floor(z/U);
-			for( let h of this.halls ) if( h.path.some( p => p.x == ux && p.y == uy && abs(p.z-uz) <= 1 ) ) return h;
+			let uz = floor(z/U);
+			for( let h of this.halls ) if( h.path.some( p => x >= p.bx && x < p.bx+U && y >= p.by && y < p.by+U && abs(p.z-uz) <= 1 ) ) return h;
+			return null;
+		}
+		// The hall piece (js/bluHall.js) that built block x,y,z, its id, or null: its units and its
+		// add-ons too (a stub's door and room, an alcove, a loggia), which hallHolding's units don't
+		// cover (sewer 3: a stub's door left 2 over the river's water, its face not lined).
+		pieceHolding(x,y,z) {
+			let pieces = this.c.hallPieces;
+			if( !pieces ) throw new Error( 'River.pieceHolding: the carving has no hallPieces (js/carve.js, buildHallPiece runs before the river)' );
+			for( let id in pieces ) {
+				let p = pieces[id].piece, a = p.at, lx = x-a.x, ly = y-a.y, lz = z-a.z;
+				if( lx >= 0 && ly >= 0 && lz >= 0 && lx < p.w && ly < p.d && lz < p.h && p.mat[ (lx*p.d + ly)*p.h + lz ] != Mat.VOID ) return id;
+			}
 			return null;
 		}
 		// Whether x,y is far enough inside the grid for a step (its width and seal stay inside).
@@ -312,12 +345,17 @@ Module.add('river',function() {
 			let edge = edges[ this.rand.intRange( 0, max( 1, floor( edges.length/3 ) ) ) ];
 			let kind = this.springKind, d = this.rockD;
 			if( kind == 'wall' || kind == 'floor' ) {
+				// From the floor of its edge's column, where one stands there: a dais or raised floor's
+				// top, not the room's floor under it (long 67: it sprang under a dais, hidden, and ran on
+				// sealed from every room).
+				let foot = edge.col.feet;
 				let stub = kind == 'wall' ? 2 : 1;
 				let x = edge.col.x + edge.o.x*(stub+1), y = edge.col.y + edge.o.y*(stub+1);
-				let high = edge.col.top - F;
-				let sTop = kind == 'wall' && high > 3 ? F - 1 + this.rand.intRange( 2, min( 7, high-1 ) ) : F - 1;
+				let high = edge.col.top - foot;
+				let sTop = kind == 'wall' && high > 3 ? foot - 1 + this.rand.intRange( 2, min( 7, high-1 ) ) : foot - 1;
 				if( !this.startAt( x, y, sTop, d, { x: -edge.o.x, y: -edge.o.y } ) ) return false;
-				this.walkTo( { x: edge.col.x, y: edge.col.y }, { low: F-1 } );
+				this.walkTo( { x: edge.col.x, y: edge.col.y }, { low: foot-1 } );
+				this.springMouth = [ edge.col.x, edge.col.y, foot ];	// where it comes into the room, to see it (js/sights.js)
 			}
 			else if( kind == 'ceiling' ) {
 				// Over the room's ceiling where it's highest over its middle (a vault rises over its walls).
@@ -326,6 +364,7 @@ Module.add('river',function() {
 				if( !this.startAt( mid.x, mid.y, z + 1, 1, Compass[0], 1 ) ) return false;	// 1×1, as a fall from a ceiling is
 				// Fallen already where one of its columns met air (a vault, the chasm): it's in the room.
 				if( this.s >= z && !this.plunge() ) { this.none = 'its spring found no air under '+first.room.id+'\'s ceiling'; return false; }
+				this.springMouth = [ mid.x, mid.y, mid.feet ];	// where it falls into the room, to see it (js/sights.js)
 			}
 			else {
 				let out = this.rand.intRange( 3, 8 );
@@ -335,6 +374,7 @@ Module.add('river',function() {
 				this.drop( max( F - 1, top - this.rand.intRange( ShaftFall[0], ShaftFall[1]+1 ) ) );
 				this.shaft = top - this.s;
 				this.walkTo( { x: edge.col.x, y: edge.col.y }, { low: F-1 } );
+				this.springMouth = [ edge.col.x, edge.col.y, edge.col.feet ];	// where it comes into the room, to see it (js/sights.js)
 			}
 			return true;
 		}
@@ -423,6 +463,7 @@ Module.add('river',function() {
 			let ahead = (p) => (p.x-S.x)*ux + (p.y-S.y)*uy > tt - Step;
 			for( let r of this.rooms ) {
 				if( this.visited[ r.room.id ] || r.floor - 1 > this.s ) continue;
+				if( r.room.id == this.c.story.entry.id ) continue;	// never turning aside into the origin (prepare)
 				let near = null;
 				for( let col of r.cols ) if( ahead(col) && ( !near || manhattan( here, col ) < manhattan( here, near ) ) ) near = col;
 				if( near && manhattan( here, near ) <= AsideReach ) places.push( { id: r.room.id, room: r, at: near, d: manhattan( here, near ) } );
@@ -430,13 +471,13 @@ Module.add('river',function() {
 			for( let h of this.halls ) {
 				if( this.visited[ h.hall.id ] ) continue;
 				h.path.forEach( (p,i) => {
-					if( p.stair || p.z*U - 1 > this.s ) return;
-					let at = { x: p.x*U+1, y: p.y*U+1 };
+					if( p.stair || p.feet - 1 > this.s ) return;
+					let at = { x: p.bx+1, y: p.by+1 };
 					if( !ahead(at) || manhattan( here, at ) > AsideReach ) return;
 					let had = places.find( q => q.id == h.hall.id );
 					if( !had || manhattan( here, at ) < had.d ) {
 						if( had ) places.splice( places.indexOf(had), 1 );
-						places.push( { id: h.hall.id, hall: h, i: i, at: at, floor: p.z*U, d: manhattan( here, at ) } );
+						places.push( { id: h.hall.id, hall: h, i: i, at: at, floor: p.feet, d: manhattan( here, at ) } );
 					}
 				} );
 			}
@@ -476,21 +517,27 @@ Module.add('river',function() {
 			let path = place.hall.path, i = place.i;
 			let p = path[i], q = path[ i+1 ] || path[ i-1 ];
 			if( crossing ) {
-				let hx = q.x-p.x, hy = q.y-p.y;	// along the hall; across is (-hy, hx), the side away from where it came
-				let side = ( this.x - (p.x*U+1) ) * -hy + ( this.y - (p.y*U+1) ) * hx > 0 ? -1 : 1;
-				this.walkTo( { x: p.x*U+1 - hy*side*4, y: p.y*U+1 + hx*side*4 }, { low: F-1 } );
+				let hx, hy;	// along the hall; across is (-hy, hx), the side away from where it came
+				if( q ) { hx = q.x-p.x; hy = q.y-p.y; }
+				else {	// a hall of one unit (two rooms wall to wall, js/bluLayout.js): along it runs through its doors
+					let from = this.c.layout.rooms[ this.c.layout.ends[place.id].from ], d = from.doors.find( d => d.hall == place.id );
+					if( !d ) throw new Error( 'River: hall '+place.id+' has no door in '+from.id );
+					hx = Compass[d.dir].x; hy = Compass[d.dir].y;
+				}
+				let side = ( this.x - (p.bx+1) ) * -hy + ( this.y - (p.by+1) ) * hx > 0 ? -1 : 1;
+				this.walkTo( { x: p.bx+1 - hy*side*4, y: p.by+1 + hx*side*4 }, { low: F-1 } );
 				return;
 			}
 			// Along it: the way that goes more along its way on, its floor not rising.
-			let level = (j,k) => min( path[j].z, path[j-k].z );
-			let ways = [ 1, -1 ].filter( k => path[i+k] && level(i+k,k) <= p.z );
+			let level = (j,k) => min( path[j].feet, path[j-k].feet );	// a floor in blocks (a blu hall's stairs climb in blocks)
+			let ways = [ 1, -1 ].filter( k => path[i+k] && level(i+k,k) <= p.feet );
 			if( !ways.length ) return;
 			let k = ways.length == 1 ? ways[0] : ( (path[i+1].x-p.x)*ux + (path[i+1].y-p.y)*uy >= 0 ? 1 : -1 );
 			let n = this.rand.intRange( FollowUnits[0], FollowUnits[1]+1 ), side = this.rand.intRange( 0, 2 ) ? 1 : -1, went = 0;
-			for( let j=i+k ; went < n && path[j] && level(j,k)*U - 1 <= this.s ; j += k, went += 1 ) {
+			for( let j=i+k ; went < n && path[j] && level(j,k) - 1 <= this.s ; j += k, went += 1 ) {
 				let a = path[j], b = path[j-k];
-				let at = { x: a.x*U+1 - (a.y-b.y)*side, y: a.y*U+1 + (a.x-b.x)*side };	// beside the walkway, to one side
-				if( this.walkTo( at, { low: level(j,k)*U - 1, side: -side } ) != 'there' ) break;
+				let at = { x: a.bx+1 - (a.y-b.y)*side, y: a.by+1 + (a.x-b.x)*side };	// beside the walkway, to one side
+				if( this.walkTo( at, { low: level(j,k) - 1, side: -side } ) != 'there' ) break;
 			}
 			if( went ) this.stats.halls.push( place.id );
 		}
@@ -551,14 +598,18 @@ Module.add('river',function() {
 			// Where its bed would rest on air (over a room's or hall's ceiling, which it falls
 			// through), only one column falls (Ken, 1 Dec 2026: "waterfalls from ceilings are 1x1"):
 			// this one if its middle falls, else those that don't.
+			// Its surface found as deep as it was, so the one that falls finds the air it falls into: one
+			// block deep, it would rest on the rock over that ceiling and creep over the room a block
+			// high, too low to swim (ruined 91, deep 94, long 100).
 			let through = ([cx,cy]) => { for( let z=want ; z>want-sh.d ; --z ) if( !this.holds(cx,cy,z) ) return false; return !this.holds(cx,cy,want-sh.d); };
+			let deep = sh.d;
 			if( cols.some( through ) ) {
 				if( through( [x,y] ) ) { cols = [ [x,y] ]; sh = { w: 1, d: 1, place: sh.place, id: sh.id }; }
 				else cols = cols.filter( c => !through(c) );
 			}
 			let s = want;
 			for( let [cx,cy] of cols ) {
-				let at = this.surface( cx, cy, s, sh.d );
+				let at = this.surface( cx, cy, s, deep );
 				if( at === null ) return false;
 				s = min( s, at );
 			}
@@ -572,36 +623,61 @@ Module.add('river',function() {
 			}
 			// Out of a room's or hall's groove into rock: its mouth, a block of air over its first
 			// steps, so one swimming the groove fits into the tunnel (two blocks of room).
+			// A dam stands only where its pool's surface would lie (before anything moves: else its
+			// column was passed over, left rock, a gap in its course).
+			if( how.dam && this.form == 'rimstone' && sh.place == 'rock' && s != this.s ) return false;
 			if( sh.place == 'rock' && this.place && this.place != 'rock' ) this.mouth = 2;
+			// Out of rock into a room's or hall's groove: its mouth that way, a block of air over its
+			// last step in rock, so one swimming fits out of the tunnel into the groove and back (deep
+			// 13: its tunnel ran under a hall's stair into the groove past it, with the stair's lowest
+			// step over its water, the way between them a block high).
+			if( sh.place != 'rock' && this.place == 'rock' && this.lastCols ) {
+				for( let [cx,cy] of this.lastCols ) {
+					let i = g.index( cx, cy, this.s+1 );
+					if( KindOf[ g.mat[i] ] == Rock && !this.stepOf[i] ) this.fill( cx, cy, this.s+1, 0, true );
+				}
+			}
+			// In a room or hall, the top of its water there: its mouth into rock opens up to over it.
+			if( sh.place != 'rock' ) this.grooveTop = this.s === null ? s : max( s, this.s );
 			this.place = sh.place;
 			this.dir = o; this.w = sh.w; this.d = sh.d;
 			if( sh.id ) this.visited[sh.id] = true;	// gone through: not one to go to again
 			if( sh.place == 'room' && !this.stats.rooms.includes( sh.id ) ) this.stats.rooms.push( sh.id );
 			if( sh.place == 'hall' && sh.w == 3 ) this.stats.flooded = 1;
 			this.x = x; this.y = y;
+			this.lastCols = cols;
+			this.dammed = false;	// a step past a dam: its outlet (damRun)
 			// A rimstone river, in rock: still water; a dam where its run of dams says (how.dam).
 			if( this.form == 'rimstone' && sh.place == 'rock' ) {
 				if( how.dam ) {
-					if( s != this.s ) return false;
 					this.dam( cols, s, sh.d );
 					return true;
 				}
 				this.commit( cols, s, sh.d, this.s, 0, true );
+				this.openMouth( cols, max( s, this.s ) );
 				this.s = s;
-				this.openMouth( cols, s );
 				return true;
 			}
 			this.commit( cols, s, sh.d, this.s, sh.place == 'rock' ? Strength[sh.w] : Strength.groove, sh.place == 'rock' );
+			this.openMouth( cols, max( s, this.s ) );
 			this.s = s;
-			this.openMouth( cols, s );
 			return true;
 		}
-		openMouth(cols,s) {
+		// Its mouth's air: over top, the highest of its water in these columns (its surface or, where
+		// the step falls, the top of its fall), up to over the top of its water in the room or hall it
+		// left (grooveTop), so one swimming its groove there fits in. Else the way in was a block
+		// high: crypt 5's groove fell a block as it went into rock, and its mouth lay over the fall's
+		// foot, under water; cave 12's fell a block in the room, at its wall, and its mouth lay a
+		// block under the room's floor.
+		openMouth(cols,top) {
 			if( !this.mouth ) return;
 			this.mouth -= 1;
+			let up = max( top, this.grooveTop === undefined ? top : this.grooveTop ) + 1;
 			for( let [x,y] of cols ) {
-				let i = this.g.index( x, y, s+1 );
-				if( KindOf[ this.g.mat[i] ] == Rock && !this.stepOf[i] ) this.fill( x, y, s+1, 0, true );
+				for( let z=top+1 ; z<=up ; ++z ) {
+					let i = this.g.index( x, y, z );
+					if( KindOf[ this.g.mat[i] ] == Rock && !this.stepOf[i] ) this.fill( x, y, z, 0, true );
+				}
 			}
 		}
 		// Whether it is in rock where it is, not in a room or hall: over its water rock, or its own air.
@@ -614,11 +690,18 @@ Module.add('river',function() {
 		// lower. False if it couldn't make even one pool and dam (it went on as it could).
 		damRun(o,want) {
 			let pools = this.rand.intRange( DamRunPools[0], DamRunPools[1]+1 ), made = 0;
+			// However the run ends, a dam it just built spills into the next pool's first step, straight
+			// on (sewer 7: its run's last dam, the river turning aside after it, spilled into rock, and
+			// the next pool lay beside the dam's foot, under its top).
+			let done = () => {
+				if( this.dammed ) this.tryStep( this.x+o.x, this.y+o.y, o, this.s, {} );
+				return made > 0;
+			};
 			for( let p=0 ; p<pools ; ++p ) {
 				let n = this.rand.intRange( PoolLength[0], PoolLength[1]+1 );
 				for( let k=0 ; k<n ; ++k ) {
-					if( this.stats.steps >= this.budget*1.5 ) return made > 0;
-					if( !this.tryStep( this.x+o.x, this.y+o.y, o, this.s, {} ) ) return made > 0;
+					if( this.stats.steps >= this.budget*1.5 ) return done();
+					if( !this.tryStep( this.x+o.x, this.y+o.y, o, this.s, {} ) ) return done();
 				}
 				// The dam only in rock, its surface where the pool's is.
 				let x = this.x+o.x, y = this.y+o.y;
@@ -630,10 +713,11 @@ Module.add('river',function() {
 					if( this.g.mat[i] != Mat.VOID && !this.stepOf[i] ) return made > 0;
 				}
 				this.wantS = want;
-				if( !this.tryStep( x, y, o, this.s, { dam: true } ) ) return made > 0;
+				if( !this.tryStep( x, y, o, this.s, { dam: true } ) ) return done();
 				made += 1;
 			}
 			this.stats.damRuns += 1;
+			done();
 			return true;
 		}
 		// A rimstone river's dam (Ken, 1 Dec 2026): calcite, one climbs it, across its way, up to its
@@ -652,10 +736,23 @@ Module.add('river',function() {
 				if( this.rand.intRange( 0, 100 ) < LongShare && s - far >= this.average - 1 - LongBelow && s - far >= this.wantS ) { drop = far; long = true; }
 				else drop = min( s - this.wantS, this.rand.intRange( DamDrop[0], DamDrop[1]+1 ) );
 			}
+			// One climbs onto it from its pool and off it into the next, as the walk check and the body
+			// do (Carving.swim, stepsFrom: two blocks of room): over its pool where it meets it, two
+			// blocks of air; past it, rock no one used from under the next pool's surface to over its
+			// sheet, so the next pool's air opens up beside the sheet. Else no dam, only more pool (long
+			// 44, deep 18, short 64: the air over a pool stopped at a room's or hall's wall, or the next
+			// pool's did, and its sheet led nowhere).
+			if( drop ) {
+				let c = this.c, o = this.dir, px = this.x-o.x, py = this.y-o.y, qx = this.x+o.x, qy = this.y+o.y;
+				let ok = !c.solid( px, py, s+1 ) && !c.solid( px, py, s+2 ) && this.inside( qx, qy );
+				for( let z=s-drop-1 ; ok && z<=s+3 ; ++z ) ok = g.get( qx, qy, z ) == Mat.VOID;
+				if( !ok ) { drop = 0; long = false; st.damsRefused += 1; }
+			}
 			if( !drop ) {
 				this.commit( cols, s, d, this.s, 0, true );
 				return;
 			}
+			this.dammed = true;
 			if( long ) st.longDrops += 1;
 			this.step += 1;
 			st.steps += 1;
@@ -663,7 +760,7 @@ Module.add('river',function() {
 			for( let [x,y] of cols ) {
 				for( let z=s-d+1 ; z<=s ; ++z ) {
 					let i = g.index(x,y,z), k = KindOf[ g.mat[i] ];
-					if( k == Door ) continue;
+					if( k == Door || this.frame(i) ) continue;
 					if( k == Prop || ( k == Air && g.mat[i] != Mat.OPEN ) ) this.take( x, y, z );
 					if( !this.stepOf[i] ) this.opened.push( x, y, z );
 					this.stepOf[i] = this.step + 1;
@@ -742,7 +839,7 @@ Module.add('river',function() {
 					let pillarTo = null;
 					for( let z=from ; z>s ; --z ) {
 						let m = g.get(x,y,z), kz = KindOf[m];
-						if( kz == Note || kz == Door ) break;
+						if( kz == Note || kz == Door || this.frame( g.index(x,y,z) ) ) break;
 						if( m == Mat.COLUMN || m == Mat.CAPITAL ) {
 							if( pillarTo === null ) {
 								let b = z;
@@ -764,10 +861,10 @@ Module.add('river',function() {
 			else this.stats.propsTaken += 1;
 			g.set( x, y, z, Mat.OPEN );
 		}
-		// Block x,y,z its water, flowing so, or air (air); whatever was there goes, but a door.
+		// Block x,y,z its water, flowing so, or air (air); whatever was there goes, but a door or a doorway's frame.
 		fill(x,y,z,flow,air) {
 			let g = this.g, i = g.index(x,y,z), m = g.mat[i], k = KindOf[m];
-			if( k == Door ) return;
+			if( k == Door || this.frame(i) ) return;
 			if( k == Air && m != Mat.OPEN || k == Prop ) this.take( x, y, z );
 			if( m == Mat.OPEN && g.cut[i] == this.chasmCut && !this.stepOf[i] && !air && this.chasmMode != 'drop' && !( flow & 128 ) ) this.troughs.push( x, y, z );
 			if( !this.stepOf[i] ) { this.opened.push( x, y, z ); if( !air ) this.stats.water += 1; }
@@ -792,10 +889,12 @@ Module.add('river',function() {
 				this.nextPocket = this.step + this.rand.intRange( PocketEvery[0], PocketEvery[1]+1 );
 				this.stats.pockets += 1;
 			}
-			// Up from its surface to its headroom (or the ceiling coming down past a dam), till it
-			// meets anything not rock no one used; true if it opened any.
-			let top = max( s+h, this.ceilingFrom || 0 );
-			if( this.ceilingFrom ) this.ceilingFrom -= 1;
+			// Up from its surface to its headroom (or the ceiling coming down past a dam: ceilingFrom,
+			// none till its first dam), till it meets anything not rock no one used; true if it opened
+			// any. (It was "ceilingFrom || 0": with no dam, every column's air rose to z 0, sewer 39's
+			// shore 7 blocks up into a room's groove, a pit one fell into and never left.)
+			let top = this.ceilingFrom === undefined ? s+h : max( s+h, this.ceilingFrom );
+			if( this.ceilingFrom !== undefined ) this.ceilingFrom -= 1;
 			let open = (x,y) => {
 				let any = false;
 				for( let z=s+1 ; z<=top ; ++z ) {
@@ -809,9 +908,13 @@ Module.add('river',function() {
 			};
 			let ok = cols.map( ([x,y]) => open(x,y) );
 			if( this.kindOfAir != 'shores' || !ok.some( o => o ) ) return;
-			// The shore: a block on, past its water at the side it grows to, rock to stand on at its surface.
+			// The shore: a block on, past its water at the side it grows to, rock to stand on at its
+			// surface; only where its water there has two blocks of room over it, so one steps off the
+			// shore into it and climbs out onto it (sewer 39: the water's air stopped at a room's wall,
+			// its shore opened beside it, and one on the shore was walled off from the water).
 			let [x,y] = cols[ cols.length-1 ], px = -this.dir.y*this.side, py = this.dir.x*this.side;
-			if( g.get( x+px, y+py, s ) == Mat.VOID && open( x+px, y+py ) ) this.shoreRun = ( this.shoreRun || 0 ) + 1;
+			let room = !this.c.solid( x, y, s+1 ) && !this.c.solid( x, y, s+2 );
+			if( room && g.get( x+px, y+py, s ) == Mat.VOID && open( x+px, y+py ) ) this.shoreRun = ( this.shoreRun || 0 ) + 1;
 			else if( this.shoreRun ) { this.stats.shores += 1; this.shoreRun = 0; }
 		}
 
@@ -855,51 +958,41 @@ Module.add('river',function() {
 		// ---------- its end, RV, and its teleporter home ----------
 
 		// RV (Ken, 1 Dec 2026, c1: "RV should clearly be built after the river is made, when the
-		// river is far enough from the rest of the dungeon"; its way back a teleporter, not HR): 3 by
-		// 3 units round its end's unit, 2 high, its floor at the first level over its water (its
-		// pool sunk in it). Null, and why in noVault, if any of it isn't rock no one used or comes
-		// within a block of another space.
-		// Centred on its end's unit, or a unit off it (its end still in it), whichever first is clear.
+		// river is far enough from the rest of the dungeon"; its way back a teleporter, not HR): a box
+		// VaultWide blocks square round its end, VaultHigh high, its floor a block over its end's
+		// surface (its pool sunk in it), measured in blocks (u2, 3 Dec 2026; it was 3 by 3 units). Null,
+		// and why in noVault, if any of it isn't rock no one used or comes within a block of another space.
+		// Centred on its end, or VaultShift blocks off it each way (its end still in it), whichever first is clear.
 		planVault() {
-			let ex = floor( this.end.x/U ), ey = floor( this.end.y/U );
-			// Its floor a block over its end's surface, so its pool is a groove in it one climbs out of.
+			let half = floor( VaultWide/2 );
 			let floorZ = this.end.s+1, topZ = floorZ + VaultHigh - 1;
-			let uz0 = floor( floorZ/U ), uz1 = floor( topZ/U );
 			for( let [ox,oy] of [ [0,0], [1,0], [-1,0], [0,1], [0,-1], [1,1], [1,-1], [-1,1], [-1,-1] ] ) {
-				let cx = ex+ox, cy = ey+oy, units = [], mine = {};
-				for( let dx=-VaultUnits ; dx<=VaultUnits ; ++dx ) for( let dy=-VaultUnits ; dy<=VaultUnits ; ++dy ) for( let uz=uz0 ; uz<=uz1 ; ++uz ) units.push( [ cx+dx, cy+dy, uz ] );
-				for( let u of units ) mine[ u.join(',') ] = true;
-				let why = null;
-				for( let u of units ) if( ( why = this.unitClear( u, mine ) ) ) { why = 'unit ('+u.join(',')+'): '+why; break; }
-				if( !why ) return { cx: cx, cy: cy, floorZ: floorZ, topZ: topZ, units: units, mine: mine };
-				if( !this.noVault ) this.noVault = 'RV round its end, '+why;
+				let cx = this.end.x + ox*VaultShift, cy = this.end.y + oy*VaultShift;
+				let rv = { x0: cx-half, y0: cy-half, x1: cx-half+VaultWide-1, y1: cy-half+VaultWide-1, floorZ: floorZ, topZ: topZ, mid: [ cx, cy ] };
+				let why = this.vaultClear( rv );
+				if( !why ) return rv;
+				if( !this.noVault ) this.noVault = 'RV round its end: '+why;
 			}
 			return null;
 		}
-		// Why unit u can't be opened (null if it can): a block in it that isn't rock no one used or
-		// its river's, or open space within a block of it that isn't its own (mine: unit keys) or
-		// its river's.
-		unitClear(u,mine) {
-			let g = this.g, [ux,uy,uz] = u;
-			let x0 = ux*U, y0 = uy*U, z0 = uz*U;
-			if( x0-1 <= g.x0 || y0-1 <= g.y0 || z0-1 <= g.z0 || x0+U >= g.x0+g.sx-1 || y0+U >= g.y0+g.sy-1 || z0+U >= g.z0+g.sz-1 ) return 'the grid\'s edge';
-			for( let x=x0-1 ; x<=x0+U ; ++x ) for( let y=y0-1 ; y<=y0+U ; ++y ) for( let z=z0-1 ; z<=z0+U ; ++z ) {
+		// Why RV's box rv can't be opened (null if it can): a block in it that isn't rock no one used
+		// or its river's, or open space within a block of it that isn't its river's.
+		vaultClear(rv) {
+			let g = this.g;
+			if( rv.x0-1 <= g.x0 || rv.y0-1 <= g.y0 || rv.floorZ-1 <= g.z0 || rv.x1+1 >= g.x0+g.sx-1 || rv.y1+1 >= g.y0+g.sy-1 || rv.topZ+1 >= g.z0+g.sz-1 ) return 'the grid\'s edge';
+			for( let x=rv.x0-1 ; x<=rv.x1+1 ; ++x ) for( let y=rv.y0-1 ; y<=rv.y1+1 ; ++y ) for( let z=rv.floorZ-1 ; z<=rv.topZ+1 ; ++z ) {
 				let i = g.index(x,y,z), m = g.mat[i];
-				let inside = x >= x0 && x < x0+U && y >= y0 && y < y0+U && z >= z0 && z < z0+U;
-				if( m == Mat.VOID ) continue;
-				let open = isOpen(m) || KindOf[m] != Rock;	// air, or anything standing in it
-				let unit = [ floor(x/U), floor(y/U), floor(z/U) ].join(',');
-				if( mine[unit] ) continue;	// its own units' blocks are its business
-				if( this.stepOf[i] ) continue;	// its river, at RV
+				if( m == Mat.VOID || this.stepOf[i] ) continue;	// rock no one used, or its river, at RV
+				let inside = x >= rv.x0 && x <= rv.x1 && y >= rv.y0 && y <= rv.y1 && z >= rv.floorZ && z <= rv.topZ;
 				if( inside ) return MatName[m]+' at ('+bk(x,y,z)+')';
-				if( open || this.stepOf[i] ) return 'open space beside it at ('+bk(x,y,z)+')';
+				if( isOpen(m) || KindOf[m] != Rock ) return 'open space beside it at ('+bk(x,y,z)+')';	// air, or anything standing in it
 			}
 			return null;
 		}
 		// RV opened: its footprint from its floor to its top.
 		cutVault(rv) {
 			let g = this.g;
-			for( let x=(rv.cx-VaultUnits)*U ; x<(rv.cx+VaultUnits+1)*U ; ++x ) for( let y=(rv.cy-VaultUnits)*U ; y<(rv.cy+VaultUnits+1)*U ; ++y ) for( let z=rv.floorZ ; z<=rv.topZ ; ++z ) {
+			for( let x=rv.x0 ; x<=rv.x1 ; ++x ) for( let y=rv.y0 ; y<=rv.y1 ; ++y ) for( let z=rv.floorZ ; z<=rv.topZ ; ++z ) {
 				let i = g.index(x,y,z);
 				if( isOpen( g.mat[i] ) && this.stepOf[i] ) continue;	// its river's, kept
 				g.mat[i] = Mat.OPEN; g.flow[i] = 0;
@@ -912,7 +1005,7 @@ Module.add('river',function() {
 			let g = this.g, c = this.c, st = this.stats;
 			// RV's chest, on its floor in the corner farthest from its water; two lights on its walls.
 			let floorZ = rv.floorZ, best = null;
-			for( let x=(rv.cx-VaultUnits)*U ; x<(rv.cx+VaultUnits+1)*U ; ++x ) for( let y=(rv.cy-VaultUnits)*U ; y<(rv.cy+VaultUnits+1)*U ; ++y ) {
+			for( let x=rv.x0 ; x<=rv.x1 ; ++x ) for( let y=rv.y0 ; y<=rv.y1 ; ++y ) {
 				if( g.get(x,y,floorZ) != Mat.OPEN || KindOf[ g.get(x,y,floorZ-1) ] != Rock ) continue;
 				let d = abs( x - this.end.x ) + abs( y - this.end.y );
 				if( !best || d > best.d ) best = { x: x, y: y, d: d };
@@ -922,16 +1015,16 @@ Module.add('river',function() {
 			// Its teleporter, one way to the spawn (Ken, 1 Dec 2026): a column two blocks high on
 			// its floor, across from its chest, in the middle of the far side.
 			let tele = null;
-			for( let x=(rv.cx-VaultUnits)*U ; x<(rv.cx+VaultUnits+1)*U ; ++x ) for( let y=(rv.cy-VaultUnits)*U ; y<(rv.cy+VaultUnits+1)*U ; ++y ) {
+			for( let x=rv.x0 ; x<=rv.x1 ; ++x ) for( let y=rv.y0 ; y<=rv.y1 ; ++y ) {
 				if( g.get(x,y,floorZ) != Mat.OPEN || g.get(x,y,floorZ+1) != Mat.OPEN || KindOf[ g.get(x,y,floorZ-1) ] != Rock ) continue;
-				let d = abs( x - best.x ) + abs( y - best.y ) + abs( x - rv.cx*U-1 ) * -0.5 + abs( y - rv.cy*U-1 ) * -0.5;
+				let d = abs( x - best.x ) + abs( y - best.y ) + abs( x - rv.mid[0] ) * -0.5 + abs( y - rv.mid[1] ) * -0.5;
 				if( !tele || d > tele.d ) tele = { x: x, y: y, d: d };
 			}
 			if( !tele ) throw new Error( 'River: RV has no floor for its teleporter' );
 			for( let z=floorZ ; z<=floorZ+1 ; ++z ) g.set( tele.x, tele.y, z, Mat.TELEPORT );
 			this.teleport = [ tele.x, tele.y, floorZ ];
 			let lit = 0;
-			for( let [x,y] of [ [ rv.cx*U+1, (rv.cy-VaultUnits)*U ], [ rv.cx*U+1, (rv.cy+VaultUnits+1)*U-1 ], [ (rv.cx-VaultUnits)*U, rv.cy*U+1 ], [ (rv.cx+VaultUnits+1)*U-1, rv.cy*U+1 ] ] ) {
+			for( let [x,y] of [ [ rv.mid[0], rv.y0 ], [ rv.mid[0], rv.y1 ], [ rv.x0, rv.mid[1] ], [ rv.x1, rv.mid[1] ] ] ) {	// the middle of each wall
 				if( lit == 2 || g.get( x, y, floorZ+2 ) != Mat.OPEN ) continue;
 				g.set( x, y, floorZ+2, Mat.TORCH );
 				lit += 1;
@@ -941,7 +1034,7 @@ Module.add('river',function() {
 			for( let o of Compass ) if( !stand && c.standable( best.x+o.x, best.y+o.y, floorZ ) ) stand = [ best.x+o.x, best.y+o.y, floorZ ];
 			if( !stand ) throw new Error( 'River: nowhere to stand beside RV\'s chest' );
 			this.waypoints = [ { at: stand, what: 'RV' } ];
-			st.rv = { at: [ rv.cx, rv.cy, floor( rv.floorZ/U ) ] };
+			st.rv = { at: [ rv.mid[0], rv.mid[1], rv.floorZ ] };
 		}
 		// Where its water crossed the chasm's air: climbing stone under it and beside it, the
 		// trough, so the water stays and one can climb past it; open above.
@@ -971,6 +1064,78 @@ Module.add('river',function() {
 					g.style[n] = style;
 				}
 			}
+			this.line();
+		}
+		// Where its cut left a drop of 2 or more under a place to stand in a room or hall, a face one
+		// can't step up, the face lined with calcite, which one climbs (Ken, 2 Dec 2026, f3a): one
+		// block deep, on the solid face beside its open space, from the lower place (where one
+		// stands, or the air over its water) up to the higher one. Else one drops in from above (a
+		// stair's foot its groove cut away) and never gets back up. Only where the river made the
+		// drop: there was a place to stand a block below that top before it came (before), so a
+		// balcony's edge or a pit's stays as it was. It opens and fills nothing.
+		line() {
+			let g = this.g, c = this.c, o = this.opened, before = this.before;
+			// First, under a step or a floor it left hanging (Ken, 2 Dec 2026: "r1 a"): a block of
+			// its air that was part of a room or hall before it came (not rock no one used: its
+			// tunnels' air stays), under a solid block with a place to stand on it in a room or hall,
+			// over its own water or air, a pocket in a face (below), put back as
+			// calcite, so the face over its water is whole, to line (ruined 11: its mouth took the
+			// block under a stair's lowest step). Its water stays: under a raised floor it flows on hidden.
+			for( let k=0 ; k<o.length ; k+=3 ) {
+				let x = o[k], y = o[k+1], z = o[k+2], i = g.index(x,y,z), under = g.index(x,y,z-1);
+				if( g.mat[i] != Mat.OPEN || before[i] == Mat.VOID || !solidMat( before[i] ) || !this.stepOf[under] || !isOpen( g.mat[under] ) ) continue;
+				if( !c.solid( x, y, z+1 ) || !c.standable( x, y, z+2 ) ) continue;
+				// Only a pocket in a face: open beside it from here up past the step, where one climbs
+				// it, and solid behind it, across from that; not a way on (cave 8: its tunnel under a
+				// raised floor, the way to RV).
+				if( !Compass.some( d => !c.solid( x+d.x, y+d.y, z ) && !c.solid( x+d.x, y+d.y, z+1 ) && !c.solid( x+d.x, y+d.y, z+2 ) && c.solid( x-d.x, y-d.y, z ) ) ) continue;
+				if( !this.roomHolding( x, y, z+2 ) && !this.hallHolding( x, y, z+2 ) && !this.pieceHolding( x, y, z+2 ) ) continue;
+				g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
+				this.stats.restored += 1;
+			}
+			let cols = {};	// each column it opened → [ x, y, lowest z, highest z ] (an object, from when Flogue's js/map.js, since removed, took the name Map in the page)
+			for( let k=0 ; k<o.length ; k+=3 ) {
+				let key = (o[k]-g.x0)*g.sy + (o[k+1]-g.y0), col = cols[key];
+				if( !col ) cols[key] = [ o[k], o[k+1], o[k+2], o[k+2] ];
+				else { col[2] = min( col[2], o[k+2] ); col[3] = max( col[3], o[k+2] ); }
+			}
+			for( let [ x, y, z0, z1 ] of Object.values( cols ) ) {
+				for( let d of Compass ) {
+					let nx = x+d.x, ny = y+d.y;
+					// zt: a place to stand beside it, its block two under it opened by the river.
+					for( let zt=z0+2 ; zt<=z1+2 ; ++zt ) {
+						if( !c.standable( nx, ny, zt ) || c.solid( x, y, zt ) || c.solid( x, y, zt-1 ) ) continue;
+						let i2 = g.index( x, y, zt-2 );
+						if( !this.stepOf[i2] || !solidMat( before[i2] ) ) continue;
+						if( !this.roomHolding( nx, ny, zt ) && !this.hallHolding( nx, ny, zt ) && !this.pieceHolding( nx, ny, zt ) ) continue;
+						// The lower place: down its column, where one stands, or water one floats in (a
+						// fall carries one on down, to its foot).
+						let low = null, wet = false;
+						for( let z=zt-1 ; z>g.z0 ; --z ) {
+							if( c.solid( x, y, z ) ) break;
+							let i = g.index( x, y, z );
+							if( g.mat[i] == Mat.WATER && ( !( g.flow[i] & 128 ) || c.solid( x, y, z-1 ) ) ) { low = z; wet = true; break; }
+							if( g.mat[i] != Mat.WATER && c.standable( x, y, z ) ) { low = z; break; }
+						}
+						if( low === null || zt - low < 2 ) continue;	// one steps up a block, or climbs out of water a block up
+						let from = wet ? low+1 : low, ok = true;
+						for( let z=from ; z<zt && ok ; ++z ) {
+							let i = g.index( nx, ny, z );
+							ok = c.solid( nx, ny, z ) && ( g.mat[i] == Mat.CALCITE || ( KindOf[ g.mat[i] ] == Rock && !this.frame(i) ) );
+						}
+						if( !ok ) { this.stats.unlined += 1; continue; }
+						let any = false;
+						for( let z=from ; z<zt ; ++z ) {
+							let i = g.index( nx, ny, z );
+							if( c.climbable( nx, ny, z ) ) continue;
+							g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
+							this.stats.lined += 1;
+							any = true;
+						}
+						if( any ) this.stats.faces += 1;
+					}
+				}
+			}
 		}
 
 		// One line for the tools and the console: how it springs, where it goes, how it ends.
@@ -978,13 +1143,13 @@ Module.add('river',function() {
 			if( this.none ) return 'NONE ('+this.none+')';
 			let s = this.stats;
 			let spring = this.springKind == 'shaft' ? 'a '+this.shaft+'-block shaft' : this.springKind;
-			let end = s.rv ? 'RV at unit ('+s.rv.at.join(',')+') with its teleporter' : 'no RV, a teleporter at its end ('+this.noVault+')';
-			return end+'; '+this.form+( this.form == 'rimstone' ? ' ('+s.dams+' dams in '+s.damRuns+' runs, '+s.longDrops+' long drops)' : '' )+', '+spring+' of '+this.first.room.id+', '+( !this.hasChasm ? 'no chasm' : ( this.leads ? 'leading the chasm' : 'led by the chasm' )+', '+this.turn+'° off it' )+', waving '+round(this.wave.amp)+' every '+round(this.wave.wave)+( this.hasChasm ? ', chasm: '+this.chasmMode : '' )+( s.trough ? ' ('+s.trough+' blocks of trough)' : '' )+', air '+this.kindOfAir+', '+s.asides.length+' asides, '+s.rooms.length+' rooms'+( s.flooded ? ', a hall flooded' : '' )+', '+s.falls+' falls'+( s.pillars ? ' ('+s.pillars+' into pillars)' : '' )+', '+s.steps+' steps, '+this.ended;
+			let end = s.rv ? 'RV at ('+s.rv.at.join(',')+') with its teleporter' : 'no RV, a teleporter at its end ('+this.noVault+')';
+			return end+'; '+this.form+( this.form == 'rimstone' ? ' ('+s.dams+' dams in '+s.damRuns+' runs, '+s.longDrops+' long drops'+( s.damsRefused ? ', '+s.damsRefused+' refused for want of room to climb on and off' : '' )+')' : '' )+', '+spring+' of '+this.first.room.id+', '+( !this.hasChasm ? 'no chasm' : ( this.leads ? 'leading the chasm' : 'led by the chasm' )+', '+this.turn+'° off it' )+', waving '+round(this.wave.amp)+' every '+round(this.wave.wave)+( this.hasChasm ? ', chasm: '+this.chasmMode : '' )+( s.trough ? ' ('+s.trough+' blocks of trough)' : '' )+', air '+this.kindOfAir+', '+s.asides.length+' asides, '+s.rooms.length+' rooms'+( s.flooded ? ', a hall flooded' : '' )+', '+s.falls+' falls'+( s.pillars ? ' ('+s.pillars+' into pillars)' : '' )+', '+s.steps+' steps, '+this.ended;
 		}
 		text() {
 			if( this.none ) return 'river: NONE ('+this.none+')';
 			let s = this.stats;
-			return 'river: springs from '+this.summary()+'; turned aside into '+( s.asides.join(', ') || 'nothing' )+'; through rooms '+( s.rooms.join(', ') || 'none' )+'; '+s.water+' blocks of water, '+s.plunges+' plunges, '+s.pockets+' pockets, '+s.shores+' shores, '+s.sunk+' Notables sunk, '+s.propsTaken+' props and '+s.lightsLost+' lights taken';
+			return 'river: springs from '+this.summary()+'; turned aside into '+( s.asides.join(', ') || 'nothing' )+'; through rooms '+( s.rooms.join(', ') || 'none' )+'; '+s.water+' blocks of water, '+s.plunges+' plunges, '+s.pockets+' pockets, '+s.shores+' shores, '+s.sunk+' Notables sunk, '+s.propsTaken+' props and '+s.lightsLost+' lights taken; '+s.faces+' faces lined with '+s.lined+' blocks of calcite'+( s.unlined ? ' ('+s.unlined+' not: open under them, or a door or its frame in them)' : '' )+( s.restored ? ', '+s.restored+' blocks put back under steps or floors it left hanging' : '' );
 		}
 	}
 	River.flowOf = flowOf;

@@ -2,8 +2,9 @@ Module.add('story',function() {
 
 	// The story: the first layer of the dungeon generator (design.md, 1. Story). It decides what the
 	// dungeon is, with no geometry: the beats (rooms and halls) along the main path, the spurs off it,
-	// the keys and their locks, and the loop back to the entrance. The layout (design.md, 2) gives
-	// them space; nothing here knows about blocks.
+	// the keys and their locks, and the way home: a spur off the climax to a room whose teleporter
+	// takes one back to the entrance. The layout (design.md, 2) gives them space; nothing here knows
+	// about blocks.
 	//
 	//   let story = new Story( seed, StoryPlans.crypt ).build();	// checks itself; throws if broken
 	//   console.log( story.text() );
@@ -33,13 +34,14 @@ Module.add('story',function() {
 	};
 
 	// What a dungeon is made of. Each plan is a kind of dungeon, a theme (design.md, Themes): its
-	// rooms, halls, dressing and blocks have tables of the same name in LayoutPlans (js/layout.js),
+	// rooms, halls, dressing and blocks have tables of the same name in LayoutPlans (js/bluLayout.js),
 	// RoomThemes (js/room.js), DressThemes (js/dress.js) and CarvePalettes (js/carve.js). Numbers are
 	// in levels: one level is one unit of height, 3 blocks.
 	//
 	// purposes: what each room is for (Ken, 30 Nov 2026: the dungeons lacked variety), by its role:
-	// entry, climax, key (a spur's end holding a key), treasure (a spur's end holding treasure), or
-	// its difficulty. Each is { purpose: weight }; the story picks one per room, not repeating one on
+	// entry, climax, key (a spur's end holding a key), treasure (a spur's end holding treasure), home
+	// (the climax's spur's end, holding the teleporter home: always a foyer, set for every theme
+	// below, HomePurposes), or its difficulty. Each is { purpose: weight }; the story picks one per room, not repeating one on
 	// the main path while another is left. A purpose's shapes, features and lights are in
 	// RoomThemes.<theme>.purposes, its dressing in DressThemes, its blocks in CarvePalettes.
 	let StoryPlans = {
@@ -51,10 +53,13 @@ Module.add('story',function() {
 			descend:		70,			// % chance a hall goes down a level, before the deepest room
 			climb:			60,			// % chance a hall climbs a level, after it
 			hallRiseMax:	1,			// levels one hall may climb or fall
-			shortcutRiseMax:4,			// levels the loop back may climb (a long stair)
 			// Fallen into ruin (Ken, 29 Nov 2026): lights out, more cracked stone, rubble along the
 			// walls, burial niches broken open. index.html and map.html take ?dilapidated=1.
 			dilapidated:	false,
+			// How many traps (Ken, 2 Dec 2026, t14: "themes can specify traps none, low (10%), medium
+			// (30%) or high (70%)"): null, each trap kind's own rates (js/traps.js, Traps.chance).
+			// index.html takes ?traps=, and tools/layout.js --traps.
+			traps:			null,
 			locks: [					// archy.md, KeyLocks
 				{ lock: 'iron gate',			key: 'lever' },
 				{ lock: 'locked door',			key: 'iron key' },
@@ -74,7 +79,7 @@ Module.add('story',function() {
 			},
 		},
 	};
-	// The other themes (Ken, 30 Nov 2026: crypt, sewer, cistern, cave with chambers): as the crypt
+	// The other themes (Ken, 30 Nov 2026: crypt, sewer, cistern, cave with chambers; 2 Dec 2026: mines): as the crypt
 	// but for what they say.
 	StoryPlans.sewer = Object.assign( {}, StoryPlans.crypt, {
 		name:			'sewer',
@@ -140,10 +145,37 @@ Module.add('story',function() {
 			treasure:	{ 'ore vein': 1 },
 		},
 	} );
+	// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
+	// worked."): galleries cut by people, going deep, shored up with timber.
+	StoryPlans.mines = Object.assign( {}, StoryPlans.crypt, {
+		name:			'mines',
+		pacing:			'EMEMH',
+		descend:		80,
+		climb:			55,
+		locks: [
+			{ lock: 'rockfall',			key: 'pickaxe' },
+			{ lock: 'boarded drift',	key: 'crowbar' },
+			{ lock: 'locked door',		key: 'iron key' },
+		],
+		purposes: {
+			entry:		{ adit: 1 },
+			E:			{ gallery: 3, 'tool store': 1, 'ore face': 2 },
+			M:			{ gallery: 2, 'ore face': 2, 'winch room': 2, 'miners\' bunks': 1 },
+			R:			{ 'ore face': 1, 'tool store': 1 },
+			H:			{ 'winch room': 1, gallery: 1 },
+			climax:		{ 'deep working': 1 },
+			key:		{ 'tool store': 1, 'miners\' bunks': 1 },
+			treasure:	{ 'ore face': 1 },
+		},
+	} );
+	// The way home's room is a foyer in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."): a
+	// modest, tidy entrance hall (RoomThemes and DressThemes, foyer), not a per-theme pick.
+	let HomePurposes = { foyer: 1 };
+	for( let name in StoryPlans ) StoryPlans[name].purposes.home = HomePurposes;
 
 	// Which purposes table a room draws from (StoryPlans, purposes).
 	let purposeRole = (beat) => beat.role == 'entry' ? 'entry' : beat.role == 'climax' ? 'climax'
-		: beat.role == 'spurEnd' ? ( beat.holds.some( h => h.startsWith('key:') ) ? 'key' : 'treasure' )
+		: beat.role == 'spurEnd' ? ( beat.holds.includes('way home') ? 'home' : beat.holds.some( h => h.startsWith('key:') ) ? 'key' : 'treasure' )
 		: beat.difficulty;
 
 	class Story {
@@ -157,7 +189,7 @@ Module.add('story',function() {
 			this.seed  = seed;
 			this.plan  = plan;
 			this.beats = [];		// rooms and halls
-			this.doors = [];		// { a, b, oneWay, lock, barred }: a beat to a beat; a one-way door passes only a → b, a barred one only b → a
+			this.doors = [];		// { a, b, oneWay, lock }: a beat to a beat; a one-way door passes only a → b
 			this.byId  = {};
 			this.rand  = rng( seed, plan.name, 'story' );	// the story's own choices
 		}
@@ -195,14 +227,15 @@ Module.add('story',function() {
 			this.makeMainPath();
 			this.makeKeyLocks();
 			this.makeTreasureSpurs();
-			this.makeLoopBack();
+			this.makeHomeSpur();
 			this.assignPurposes();
 			this.check();
 			return this;
 		}
 
 		// The entry, then one room per pacing letter, the last the climax. Their levels descend
-		// to the deepest room, then climb, ending no deeper than the loop back can climb.
+		// to the deepest room, then may climb. The climax may end as deep as the halls take it: no
+		// limit since the loop back went (Ken, 3 Dec 2026, l2: "sure", drop it).
 		makeMainPath() {
 			let plan = this.plan;
 			let pacing = plan.pacing;
@@ -212,15 +245,12 @@ Module.add('story',function() {
 			let halls = pacing.length;
 			// The deepest room: in the later half, before the climax.
 			let deepest = Math.min( halls-1, Math.ceil(halls/2) + this.rand.intRange(0, Math.max(1,Math.floor(halls/2))) );
-			// Never deeper than the climbing halls after the deepest room, plus the loop back, can
-			// bring back up to the entrance.
-			let deepestAllowed = -( plan.shortcutRiseMax + plan.hallRiseMax * (halls-deepest) );
 			let rise = [];
 			let down = 0;
 			for( let h=0 ; h<halls ; ++h ) {
 				let r = this.rng('rise',h);
 				if( h < deepest ) {
-					rise[h] = r.chance100(plan.descend) && down-1 >= deepestAllowed ? -1 : 0;
+					rise[h] = r.chance100(plan.descend) ? -1 : 0;
 					down += rise[h];
 				}
 				else {
@@ -229,14 +259,6 @@ Module.add('story',function() {
 			}
 			if( deepest > 0 && down == 0 ) {
 				rise[0] = -1;	// a crypt goes down: at least one hall descends
-			}
-			// Climb as needed so the climax ends within the loop back's reach of the entrance.
-			let level = rise.reduce( (sum,r) => sum+r, 0 );
-			for( let h=halls-1 ; h>=deepest && -level > plan.shortcutRiseMax ; --h ) {
-				if( rise[h] < plan.hallRiseMax ) {
-					level += plan.hallRiseMax - rise[h];
-					rise[h] = plan.hallRiseMax;
-				}
 			}
 			this.main = [];
 			let room = this.addBeat( { id: 'R0', kind: 'room', role: 'entry', difficulty: null, level: 0, holds: ['entrance'] } );
@@ -309,15 +331,13 @@ Module.add('story',function() {
 			}
 		}
 
-		// After the climax, a one-way hall back to the entry: its door opens only from the climax's
-		// side, so it is a reward for finishing, never a way around (design.md, The loop back). It is
-		// barred (Ken, 1 Dec 2026: "so from the entry room there is only
-		// one passage forward"; js/carve.js, barDoors).
-		makeLoopBack() {
-			let hall = this.addBeat( { id: 'HB', kind: 'hall', role: 'loopBack', rise: this.entry.level - this.climax.level, door: 'barred door, lifted from the far side' } );
-			this.addDoor( this.climax, hall );
-			this.addDoor( hall, this.entry, { oneWay: true } );
-			this.loopBack = hall;
+		// After the climax, the way home (Ken, 2 Dec 2026, o8: "skip that loop back. it is nothing but
+		// trouble. make a spur room off the climax with a purple teleporter in a faux doorway"): a
+		// spur off the climax to a small room holding the teleporter, which takes one back to the
+		// entrance (design.md, The way home; js/carve.js, homeDoor). It is a reward for finishing:
+		// it starts at the climax, so it is never a way around. Its room is a foyer (HomePurposes).
+		makeHomeSpur() {
+			this.home = this.makeSpur( this.climax, this.spurCount++, ['way home'] );
 		}
 
 		// What each room is for: drawn from the plan's purposes for its role, by the room's own
@@ -361,8 +381,7 @@ Module.add('story',function() {
 				let [from,to] = ends.map( id => this.byId[id] );
 				let rise = to.level - from.level;
 				if( rise != hall.rise ) problems.push( 'hall '+hall.id+' says it rises '+hall.rise+' but joins level '+from.level+' to '+to.level );
-				let max = hall.role == 'loopBack' ? plan.shortcutRiseMax : plan.hallRiseMax;
-				if( Math.abs(rise) > max ) problems.push( 'hall '+hall.id+' rises '+rise+' levels; at most '+max );
+				if( Math.abs(rise) > plan.hallRiseMax ) problems.push( 'hall '+hall.id+' rises '+rise+' levels; at most '+plan.hallRiseMax );
 			}
 			// Every room has a purpose its role allows.
 			for( let beat of this.beats.filter( b => b.kind == 'room' ) ) {
@@ -390,7 +409,7 @@ Module.add('story',function() {
 			}
 			// Play it: from the entrance, go wherever doors allow, picking up keys, until nothing new
 			// opens. Every beat must be reached, the climax among them.
-			let walk = (start,useLoopBack) => {
+			let walk = (start) => {
 				let held = {};
 				let reached = { [start]: true };
 				let order = [start];
@@ -404,8 +423,7 @@ Module.add('story',function() {
 					}
 					for( let door of this.doors ) {
 						if( door.lock && !held[door.lock.id] ) continue;
-						if( !useLoopBack && (door.a == this.loopBack.id || door.b == this.loopBack.id) ) continue;
-						let pairs = door.oneWay ? [[door.a,door.b]] : door.barred ? [[door.b,door.a]] : [[door.a,door.b],[door.b,door.a]];
+						let pairs = door.oneWay ? [[door.a,door.b]] : [[door.a,door.b],[door.b,door.a]];
 						for( let [from,to] of pairs ) {
 							if( reached[from] && !reached[to] ) {
 								reached[to] = true;
@@ -417,18 +435,18 @@ Module.add('story',function() {
 				}
 				return { reached: reached, order: order };
 			};
-			let play = walk( this.entry.id, true );
+			let play = walk( this.entry.id );
 			for( let beat of this.beats ) {
 				if( !play.reached[beat.id] ) problems.push( beat.id+' ('+beat.kind+') can\'t be reached from the entrance' );
 			}
-			// The climax is reached without the loop back, and the loop back then leads home.
-			let noShortcut = walk( this.entry.id, false );
-			if( !noShortcut.reached[this.climax.id] ) problems.push( 'the climax '+this.climax.id+' can\'t be reached from the entrance without the loop back' );
-			let home = walk( this.climax.id, true );
-			if( !home.reached[this.entry.id] ) problems.push( 'the loop back doesn\'t lead from the climax '+this.climax.id+' to the entrance' );
-			// The loop back can't be entered from the entry's side.
-			let fromEntry = this.doors.find( d => d.b == this.entry.id && d.a == this.loopBack.id );
-			if( !fromEntry || !fromEntry.oneWay ) problems.push( 'the loop back\'s door into the entry must open only from the far side' );
+			// The way home: one room holds it, at the end of a spur that leaves the climax.
+			let homes = this.beats.filter( b => b.holds.includes('way home') );
+			if( homes.length != 1 ) problems.push( homes.length+' rooms hold the way home ('+homes.map( b => b.id ).join(', ')+'), not 1' );
+			for( let end of homes ) {
+				let hall = this.doors.filter( d => d.b == end.id ).map( d => this.byId[d.a] )[0];
+				let from = hall && this.doors.find( d => d.b == hall.id );
+				if( end.role != 'spurEnd' || !hall || hall.role != 'spur' || !from || from.a != this.climax.id ) problems.push( 'the way home in '+end.id+' isn\'t at the end of a spur off the climax '+this.climax.id );
+			}
 			// Each key is reached before its lock is passed: the walk above only crosses a lock once
 			// its key is held, so reaching everything shows it. Record the order for the text.
 			this.playOrder = play.order;
@@ -450,7 +468,7 @@ Module.add('story',function() {
 				let holds = room.holds.length ? '  holds '+room.holds.map( h => h.startsWith('key:') ? this.keyLocks.find( k => k.id==h.slice(4) ).key+' (opens '+h.slice(4)+')' : h ).join(', ') : '';
 				return indent+room.id.padEnd(3)+' '+(what+diff).padEnd(10)+' '+room.purpose.padEnd(16)+' level '+lv(room.level).padEnd(3)+holds;
 			};
-			lines.push( this.plan.name+' dungeon, seed '+this.seed+': '+this.mainRooms.length+' rooms on the main path, '+this.spurCount+' spur'+(this.spurCount==1?'':'s')+', '+this.keyLocks.length+' lock'+(this.keyLocks.length==1?'':'s')+', a loop back' );
+			lines.push( this.plan.name+' dungeon, seed '+this.seed+': '+this.mainRooms.length+' rooms on the main path, '+this.spurCount+' spur'+(this.spurCount==1?'':'s')+', '+this.keyLocks.length+' lock'+(this.keyLocks.length==1?'':'s')+', home by '+this.home.end.id+'\'s teleporter' );
 			for( let beat of this.main ) {
 				if( beat.kind == 'room' ) {
 					lines.push( roomLine(beat,'  ') );
@@ -467,9 +485,7 @@ Module.add('story',function() {
 					lines.push( '  '+beat.id.padEnd(3)+' hall, '+riseWords(beat.rise)+lock );
 				}
 			}
-			let hb = this.loopBack;
-			lines.push( '  '+hb.id.padEnd(3)+' loop back, '+riseWords(hb.rise)+', to '+this.entry.id+' through a '+hb.door );
-			lines.push( '  checked: '+this.checked.beats+' beats, all reached; every key before its lock; the climax without the loop back; the loop back home' );
+			lines.push( '  checked: '+this.checked.beats+' beats, all reached; every key before its lock; the way home at the end of a spur off the climax' );
 			return lines.join('\n');
 		}
 	}
@@ -478,5 +494,6 @@ Module.add('story',function() {
 		Story: Story,
 		StoryPlans: StoryPlans,
 		purposeRole: purposeRole,
+		mixSeed: mixSeed,	// the blueprint's chances too (js/massive.js)
 	}
 });

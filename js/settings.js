@@ -1,20 +1,38 @@
 Module.add('settings',function() {
 
-	// The pack's settings (its gear, js/play.js; Ken, 30 Nov 2026): brightness, fog and water fog, each kept
-	// in the browser's storage (SettingsKey) and shown on the menu's settings page.
+	// The pack's settings (its gear, js/play.js; Ken, 30 Nov 2026): brightness, fog, water fog and
+	// relief, and how one climbs, each kept in the browser's storage (SettingsKey) and shown on the
+	// menu's settings page.
 
 	let SettingsKey = 'vox.settings';
 	let Sliders = {
 		brightness: { label: 'Brightness', min: 1, max: 4, step: 0.1, places: 1 },	// Renderer.brightness: 1 as the flood lights it
 		fog:        { label: 'Fog (blocks)', min: 5, max: 80, step: 1, places: 0 },	// Renderer.fog.far: where the fog hides everything
 		waterFog:   { label: 'Water fog (blocks)', min: 2, max: 40, step: 1, places: 0 },	// Renderer.waterFog.far: the same, under water
+		relief:     { label: 'Relief', min: 0, max: 2, step: 0.05, places: 2 },	// Renderer.relief: how much the normal maps show (Ken, 2 Dec 2026: "make a Settings slider, and I can mess with it")
+	};
+	// Settings of a few values, each a dropdown: the values' names, as stored, and what each shows.
+	let Choices = {
+		// Body.climbByPush: which way forward climbs (Ken, 2 Dec 2026: "don't lose the old climb code.
+		// I'm very uncertain about the new way. I will test."); by push first, for him to test.
+		climb: { label: 'Climb', options: { push: 'by push', look: 'by look' } },
+		// Body.climbByTap: how a climb starts (Ken, 2 Dec 2026: "let's make climbing so that the player
+		// has to tap a climbable wall block ... leave the old way in as an option just in case"): by
+		// a tap on the wall (or a jump or leap arriving at it), or the old way, walking or pushing
+		// into it as well.
+		climbStart: { label: 'Climb starts', options: { tap: 'by a tap', walk: 'Walking Into' } },
 	};
 
 	class Settings {
-		// render: the Renderer, which they act on; menu: the GameMenu, whose page 'settings' they fill.
-		constructor(render,menu) {
+		// render: the Renderer, and body: the player's Body, which they act on; menu: the GameMenu,
+		// whose page 'settings' they fill.
+		constructor(render,menu,body) {
+			if( !body ) throw new Error( 'Settings: needs the player\'s body, which Climb sets (index.html)' );
 			this.render = render;
-			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far };	// the defaults: the renderer's own
+			this.body = body;
+			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far, relief: render.relief };	// the defaults: the renderer's own
+			this.values.climb = 'push';	// not the body's own (by look, which a monster's keeps): Ken tests by push first
+			this.values.climbStart = 'tap';	// not the body's own either (the old way, which a monster's keeps)
 			this.load();
 			this.apply();
 			menu.addPage( 'settings' );
@@ -28,6 +46,9 @@ Module.add('settings',function() {
 			if( text === null ) return;
 			let saved = JSON.parse(text);
 			for( let k in this.values ) if( saved[k] !== undefined ) this.values[k] = saved[k];
+			for( let k in Choices ) {
+				if( !(this.values[k] in Choices[k].options) ) throw new Error( 'Settings: '+k+' is \''+this.values[k]+'\' in the browser\'s storage ('+SettingsKey+'), none of '+Object.keys(Choices[k].options).join(', ') );
+			}
 		}
 		save() {
 			try { window.localStorage.setItem( SettingsKey, JSON.stringify(this.values) ); }
@@ -37,6 +58,9 @@ Module.add('settings',function() {
 			this.render.brightness = this.values.brightness;
 			this.render.fog.far = this.values.fog;
 			this.render.waterFog.far = this.values.waterFog;
+			this.render.relief = this.values.relief;
+			this.body.climbByPush = this.values.climb == 'push';
+			this.body.climbByTap = this.values.climbStart == 'tap';
 		}
 		element() {
 			let root = document.createElement('div');
@@ -52,6 +76,20 @@ Module.add('settings',function() {
 				input.addEventListener( 'input', () => {
 					this.values[k] = +input.value;
 					value.textContent = this.values[k].toFixed(s.places);
+					this.apply();
+					this.save();
+				} );
+				root.appendChild(row);
+			}
+			for( let k in Choices ) {
+				let c = Choices[k];
+				let row = document.createElement('label');
+				row.innerHTML = '<span></span><b></b><select></select>';
+				let [name,,select] = row.children;
+				name.textContent = c.label;
+				for( let v in c.options ) select.appendChild( new Option( c.options[v], v, false, v == this.values[k] ) );
+				select.addEventListener( 'change', () => {
+					this.values[k] = select.value;
 					this.apply();
 					this.save();
 				} );

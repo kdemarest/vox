@@ -5,18 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vox map</title>
 <!--
-The dungeon from above (design.md): its story (js/story.js) laid out on the grid of 3-block units
-(js/layout.js), and each room's interior (js/room.js). One square is one unit; colour is depth,
+The dungeon from above (design.md): its story (js/story.js) laid out by the blu (js/bluLayout.js;
+its rooms and halls on the grid of 3-block units), and each room's interior (js/room.js). One square is one unit; colour is depth,
 lighter is higher.
-map.html?seed=7&plan=cave opens a seed of a theme (crypt, sewer, cistern, cave); the arrows step
+map.html?seed=7&plan=cave opens a seed of a theme (crypt, sewer, cistern, cave, mines); the arrows step
 through seeds. With no seed, a theme at random (Ken, 30 Nov 2026); a seed with no plan is a crypt.
+The old grid layout (&layout=old) was deleted on 3 Dec 2026 (u2).
 -->
 <style>
 	:root {
 		--bg: #15161a; --panel: #1e2026; --text: #d9dce3; --dim: #8a90a0; --line: #2c2f38;
 		--hall: #6f7a8c; --loop: #a07ad8; --lock: #e5534b; --key: #e8c547; --door: #f2f2f2; --error: #e5534b;
 		--column: #e8e2d0; --dais: #d9a441; --pilaster: #c9c2ad; --balcony: #5fb3a8; --path: #f2f2f2; --light: #ffb52e; --spine: #9fc2ff;
-		--niche: #b9a98a; --sleeper: #9be37a; --monster: #ff5a4e; --loot: #ffd84a; --trap: #ff8ad8; --out: #6b6257;
+		--niche: #b9a98a; --sleeper: #9be37a; --monster: #ff5a4e; --loot: #ffd84a; --out: #6b6257;
 		--chasm: #050507; --pool: #3d7fd1; --prop: #b07d4a;
 	}
 	html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
@@ -38,7 +39,8 @@ through seeds. With no seed, a theme at random (Ken, 30 Nov 2026); a seed with n
 <script src="js/utilities.js"></script>
 <script src="js/story.js"></script>
 <script src="js/room.js"></script>
-<script src="js/layout.js"></script>
+<script src="js/roomDistricts.js"></script>
+<script src="js/bluLayout.js"></script>
 <script src="js/dress.js"></script>
 </head>
 <body>
@@ -75,7 +77,6 @@ through seeds. With no seed, a theme at random (Ken, 30 Nov 2026); a seed with n
 		<span style="--c: var(--sleeper)">niche with a sleeper who wakes</span>
 		<span style="--c: var(--loot)">chest or key's plinth</span>
 		<span style="--c: var(--monster)">monster (big: the boss)</span>
-		<span style="--c: var(--trap)">✕ trap</span>
 		<span style="--c: transparent; border: 1px solid var(--hall)">hall widened (bar: colonnade)</span>
 		<span style="--c: var(--chasm); border: 1px solid #b07d4a">hall pit, bridged</span>
 		<span style="--c: transparent; border: 1px dashed var(--spine)">spine</span>
@@ -99,6 +100,8 @@ Module.entryPoint( () => {
 
 	// ?dilapidated=1: the dungeon fallen into ruin (StoryPlans, js/story.js).
 	let ruined = params.get('dilapidated') == '1';
+	// The blu lays out every dungeon since 3 Dec 2026 (u2: the old grid layout, ?layout=old, was deleted).
+	if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); take ?layout= out of the address' );
 	let show = (seed) => {
 		let storyPlan = ruined ? Object.assign( {}, StoryPlans[plan], { dilapidated: true } ) : StoryPlans[plan];
 		seedBox.value = seed;
@@ -107,7 +110,7 @@ Module.entryPoint( () => {
 		let story, layout, rooms;
 		try {
 			story = new Story( seed, storyPlan ).build();
-			layout = new Layout( story, LayoutPlans[plan] ).build();
+			layout = layDungeon( story, plan );
 			rooms = new Interiors( layout ).build();
 			new Dressing( rooms ).build();
 		}
@@ -119,19 +122,31 @@ Module.entryPoint( () => {
 			console.error(e);
 			return;
 		}
-		document.getElementById('summary').textContent = layout.checked.rooms+' rooms, '+layout.checked.halls+' halls, '+(layout.ms+rooms.ms)+' ms'+(layout.noLoopBack ? '; NO LOOP BACK ('+layout.noLoopBack+')' : '');
+		document.getElementById('summary').textContent = layout.checked.rooms+' rooms, '+layout.checked.halls+' halls, '+(layout.ms+rooms.ms)+' ms';
 		let drawn = Object.keys(layout.rooms).map( id => '  '+id+' ('+layout.rooms[id].plan.text+')\n'+rooms.ascii(layout.rooms[id]).map( r => '    '+r ).join('\n') ).join('\n\n');
 		document.getElementById('text').textContent = story.text()+'\n\n'+layout.text()+'\n\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n\nEach room in its own frame, its way in at the bottom:\n'+drawn;
 		draw( story, layout );
 	};
 
 	// One room: its cells (a raised floor lighter, a stair with its arrow), its outline, its path,
-	// spine and features. Its interior is in its own frame; toWorld turns it, as the layout did.
+	// spine and features. Its interior is in its own frame of cells (3 blocks a side); its blockAt
+	// puts a block of that frame in the world (js/bluLayout.js, BluDungeon; in blocks since u3).
+	// sx, sy: a world block's top left corner on the canvas; px a cell's side.
 	let drawRoom = (g, r, sx, sy, px, shade) => {
 		let inside = r.inside;
 		let plan = r.plan;
-		let local = (lx,ly) => { let [x,y] = r.toWorld(lx,ly); return [ sx(x), sy(y) ]; };
-		let dirOf = (d) => Compass[(d + r.rot) % 4];	// a local direction in the world
+		// A cell's top left corner on the canvas: of its 3 by 3 blocks, the west and north edges.
+		let local = (lx,ly) => {
+			let [x0,y0] = r.blockAt( lx*3, ly*3 ), [x1,y1] = r.blockAt( lx*3+2, ly*3+2 );
+			return [ sx( Math.min(x0,x1) ), sy( Math.max(y0,y1) ) ];
+		};
+		// A local direction in the world, as blockAt turns the frame.
+		let dirOf = (d) => {
+			let [x0,y0] = r.blockAt( 0, 0 ), [x1,y1] = r.blockAt( Compass[d].x, Compass[d].y );
+			let w = Compass.find( c => c.x == x1-x0 && c.y == y1-y0 );
+			if( !w ) throw new Error( 'map: room '+r.id+'\'s blockAt turns its way '+d+' to no compass way' );
+			return w;
+		};
 		let arrow = (cx, cy, c, size, style) => {
 			g.fillStyle = style;
 			g.beginPath();
@@ -229,14 +244,7 @@ Module.entryPoint( () => {
 		// Lights where the room put them (js/room.js, Interiors.light): a block is a third of a
 		// cell; the stronger, the bigger the dot.
 		// A block column of the room on the canvas: its middle.
-		let blockAt = (bx,by) => {
-			let cx = Math.floor(bx/3), cy = Math.floor(by/3);
-			let [X,Y] = local(cx,cy);
-			// Its offset from the cell's middle, turned as the layout turns the room (js/layout.js).
-			let ix = bx - cx*3 - 1, iy = by - cy*3 - 1;
-			let [ox,oy] = [ [ix,iy], [iy,-ix], [-ix,-iy], [-iy,ix] ][r.rot];
-			return [ X + px/2 + ox*px/3, Y + px/2 - oy*px/3 ];
-		};
+		let blockAt = (bx,by) => { let [x,y] = r.blockAt( bx, by ); return [ sx(x) + px/6, sy(y) + px/6 ]; };
 		let dot = (bx,by,radius,style) => {
 			let [x,y] = blockAt(bx,by);
 			g.fillStyle = style;
@@ -273,55 +281,58 @@ Module.entryPoint( () => {
 	};
 
 	let draw = (story, layout) => {
-		let b = layout.bounds;
-		let pad = 1;
+		let b = layout.bounds;	// in blocks (u3)
+		let pad = 3;	// blocks
 		let wide = document.getElementById('wrap').clientWidth - 16;
-		let px = Math.max( 6, Math.min( 30, Math.floor( wide / (b.w + 2*pad) ) ) );
-		let W = (b.w + 2*pad) * px, H = (b.d + 2*pad) * px;
+		let px = Math.max( 6, Math.min( 30, Math.floor( 3 * wide / (b.w + 2*pad) ) ) );	// a cell's side: 3 blocks
+		let q = px/3;	// a block's
+		let W = Math.ceil( (b.w + 2*pad) * q ), H = Math.ceil( (b.d + 2*pad) * q );
 		let dpr = window.devicePixelRatio || 1;	// 1 where the browser doesn't say: a plain screen
 		canvas.width = W*dpr; canvas.height = H*dpr;
 		canvas.style.width = W+'px'; canvas.style.height = H+'px';
 		let g = canvas.getContext('2d');
 		g.setTransform( dpr, 0, 0, dpr, 0, 0 );
 		g.clearRect( 0, 0, W, H );
-		// Unit (x,y) to the canvas: north up.
-		let sx = (x) => (x - b.x0 + pad) * px;
-		let sy = (y) => (b.y0 + b.d - 1 - y + pad) * px;
-		let levels = b.h;
+		// Block (x,y) to the canvas, its top left corner: north up.
+		let sx = (x) => (x - b.x0 + pad) * q;
+		let sy = (y) => (b.y0 + b.d - 1 - y + pad) * q;
+		// Shades by level (3 blocks each): rooms' z0, halls' units' z.
+		let zLo = Math.floor( b.z0/3 ), levels = Math.ceil( (b.z0 + b.h)/3 ) - zLo;
 		let shade = (z, hue, sat) => {
-			let t = levels > 1 ? (z - b.z0) / (levels - 1) : 1;
+			let t = levels > 1 ? (z - zLo) / (levels - 1) : 1;
 			return 'hsl('+hue+','+sat+'%,'+Math.round(24 + 34*t)+'%)';
 		};
 
-		// Grid
+		// Grid: every 3 blocks of the world (no lattice rooms and halls keep to since u3: a scale).
 		g.strokeStyle = color('--line');
 		g.lineWidth = 1;
 		g.beginPath();
-		for( let x=0 ; x<=b.w+2*pad ; ++x ) { g.moveTo(x*px+0.5, 0); g.lineTo(x*px+0.5, H); }
-		for( let y=0 ; y<=b.d+2*pad ; ++y ) { g.moveTo(0, y*px+0.5); g.lineTo(W, y*px+0.5); }
+		for( let x=Math.ceil( (b.x0-pad)/3 )*3 ; x<=b.x0+b.w+pad ; x+=3 ) { g.moveTo(Math.round(sx(x))+0.5, 0); g.lineTo(Math.round(sx(x))+0.5, H); }
+		for( let y=Math.ceil( (b.y0-pad)/3 )*3 ; y<=b.y0+b.d+pad ; y+=3 ) { g.moveTo(0, Math.round(sy(y-1))+0.5); g.lineTo(W, Math.round(sy(y-1))+0.5); }
 		g.stroke();
 
 		// Everything, lowest level first, so higher things lie on top.
 		let items = [];
 		for( let id in layout.rooms ) items.push( { z: layout.rooms[id].z0, room: layout.rooms[id] } );
 		for( let id in layout.halls ) {
-			let hall = layout.halls[id];
-			hall.path.forEach( (p,i) => items.push( { z: p.z, cell: p, hall: hall, prev: hall.path[i-1], n: i } ) );
+			let hall = layout.halls[id], rects = layout.hallRects( hall );	// its units' blocks, its stretch and width with them
+			hall.path.forEach( (p,i) => items.push( { z: p.z, cell: p, rect: rects[i], hall: hall, prev: hall.path[i-1], n: i } ) );
 		}
 		items.sort( (p,q) => p.z - q.z || (p.room ? -1 : 1) );
 		for( let it of items ) {
 			if( it.room ) drawRoom( g, it.room, sx, sy, px, shade );
 			else {
 				let p = it.cell;
-				let loop = it.hall.beat.role == 'loopBack';
-				g.fillStyle = loop ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
-				g.fillRect( sx(p.x)+1, sy(p.y)+1, px-2, px-2 );
+				let home = it.hall.beat === story.home.hall;	// the spur to the way home's teleporter, in its violet
+				let R = it.rect, X0 = sx(p.bx), Y0 = sy(p.by+2);	// the unit's 3 by 3's top left
+				g.fillStyle = home ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
+				g.fillRect( sx(R[0])+1, sy(R[3]-1)+1, (R[2]-R[0])*q-2, (R[3]-R[1])*q-2 );
 				if( p.stair ) {
 					// Points uphill: along the step if it climbed, back against it if it dropped.
-					let q = it.prev;
-					let up = p.z > q.z ? 1 : -1;
-					let dx = (p.x - q.x) * up, dy = (p.y - q.y) * up;
-					let cx = sx(p.x) + px/2, cy = sy(p.y) + px/2, s = px*0.3;
+					let pq = it.prev;
+					let up = p.z > pq.z ? 1 : -1;
+					let dx = (p.bx - pq.bx)/3 * up, dy = (p.by - pq.by)/3 * up;
+					let cx = X0 + px/2, cy = Y0 + px/2, s = px*0.3;
 					g.fillStyle = 'rgba(255,255,255,0.8)';
 					g.beginPath();
 					g.moveTo( cx + dx*s, cy - dy*s );
@@ -329,14 +340,14 @@ Module.entryPoint( () => {
 					g.lineTo( cx - dx*s - dy*s*0.8, cy + dy*s - dx*s*0.8 );
 					g.fill();
 				}
-				// The hall's dressing (js/dress.js): its form, lights, niches and a trap, on this unit.
-				let cx = sx(p.x) + px/2, cy = sy(p.y) + px/2;
+				// The hall's dressing (js/dress.js): its form, lights and niches, on this unit.
+				let cx = X0 + px/2, cy = Y0 + px/2;
 				let form = it.hall.dress.forms[it.n];
 				for( let s of form.wide ) {
 					// A widening: a strip into the rock on that side; a colonnade's column in it.
 					let c = Compass[s];
 					let ex = cx + c.x*px*0.62, ey = cy - c.y*px*0.62;
-					g.fillStyle = loop ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
+					g.fillStyle = home ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
 					if( c.x ) g.fillRect( ex - px*0.13, ey - px/2 + 1, px*0.26, px-2 );
 					else g.fillRect( ex - px/2 + 1, ey - px*0.13, px-2, px*0.26 );
 					if( form.colonnade ) {
@@ -348,8 +359,8 @@ Module.entryPoint( () => {
 				}
 				if( form.pit ) {
 					g.fillStyle = color('--chasm');
-					g.fillRect( sx(p.x)+px*0.15, sy(p.y)+px*0.15, px*0.7, px*0.7 );
-					let q = it.prev, dx = p.x - q.x, dy = p.y - q.y;
+					g.fillRect( X0+px*0.15, Y0+px*0.15, px*0.7, px*0.7 );
+					let pq = it.prev, dx = (p.bx - pq.bx)/3, dy = (p.by - pq.by)/3;
 					g.strokeStyle = color('--prop');
 					g.lineWidth = Math.max( 2, px*0.14 );
 					g.beginPath();
@@ -361,7 +372,7 @@ Module.entryPoint( () => {
 					// Water across the whole unit.
 					g.fillStyle = color('--pool');
 					g.globalAlpha = 0.6;
-					g.fillRect( sx(p.x)+px*0.1, sy(p.y)+px*0.1, px*0.8, px*0.8 );
+					g.fillRect( X0+px*0.1, Y0+px*0.1, px*0.8, px*0.8 );
 					g.globalAlpha = 1;
 				}
 				else if( form.water == 'channel' ) {
@@ -388,16 +399,6 @@ Module.entryPoint( () => {
 					else g.fillRect( ex - along/2, ey - thick/2, along, thick );
 					g.globalAlpha = 1;
 				}
-				for( let t of it.hall.dress.traps ) {
-					if( t.n != it.n ) continue;
-					g.strokeStyle = color('--trap');
-					g.lineWidth = Math.max( 2, px*0.1 );
-					let s = px*0.25;
-					g.beginPath();
-					g.moveTo( cx-s, cy-s ); g.lineTo( cx+s, cy+s );
-					g.moveTo( cx+s, cy-s ); g.lineTo( cx-s, cy+s );
-					g.stroke();
-				}
 			}
 		}
 
@@ -408,7 +409,7 @@ Module.entryPoint( () => {
 			for( let d of layout.rooms[id].doors ) {
 				let c = Compass[d.dir];
 				let lock = lockAt[d.hall+'>'+id];
-				let x = sx(d.x) + px/2 + c.x*px/2, y = sy(d.y) + px/2 - c.y*px/2;
+				let x = sx(d.mx) + q/2, y = sy(d.my) + q/2;	// the doorway's middle block, in the room's wall
 				let long = px*0.7, thick = Math.max( 2, px*0.18 );
 				g.fillStyle = lock ? color('--lock') : color('--door');
 				if( c.x ) g.fillRect( x - thick/2, y - long/2, thick, long );
@@ -429,8 +430,8 @@ Module.entryPoint( () => {
 		for( let id in layout.rooms ) {
 			let r = layout.rooms[id];
 			let beat = r.beat;
-			let cx = r.cells.reduce( (a,c) => a + sx(c.x), 0 ) / r.cells.length + px/2;
-		let cy = r.cells.reduce( (a,c) => a + sy(c.y), 0 ) / r.cells.length + px/2;
+			let cx = r.cells.reduce( (a,c) => a + sx(c.mx), 0 ) / r.cells.length + q/2;	// its cells' middle blocks
+			let cy = r.cells.reduce( (a,c) => a + sy(c.my), 0 ) / r.cells.length + q/2;
 			let name = beat.role=='entry' ? 'entry' : beat.role=='climax' ? 'climax' : beat.role=='spurEnd' ? 'spur end' : beat.difficulty;
 			g.font = '600 '+fs+'px system-ui';
 			g.fillStyle = '#fff';

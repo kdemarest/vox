@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// The Town, stage 1 (js/town.js; design.md, Towns and Areas): builds each seed's town as
+// index.html?frame=town&seed=N&plan=crypt does, prints it from above in ASCII (north up; the key is
+// under the map) with each district's kind and size, and checks that the lanes reach everything and
+// that the carving's walk check passes. A town with a magic sun (js/sun.js) is checked on its
+// council's schedule (council.sunHours: 8 hours of night unless it decides otherwise, s2) at
+// midnight, dawn (half an hour into the hoist, 06:30), noon and dusk (half way down, 21:30): the
+// sun's height, and the light it adds to the plaza's floor under it and to the arrival's: none at
+// midnight, the most at noon, by its model (SunModels): a very small town's the little sun (30%),
+// every other's the town sun (80%), its light the thresholds' scale (sunScale: 0.375 and 1).
+// Stage 2 (js/townVenues.js, community's venues): each town's venues, households and buildings are
+// printed, and checked (venueCheck): 20 residents, every adult at work, the venues every town has,
+// every building's doorway open 3 wide and 3 high under a lintel with headroom inside, every stand-in.
+//
+//   node tools/town.js [seed ...] [--plan crypt]   seeds 1..3 by default
+//   node tools/town.js --brief [seed ...]          one line a seed, no map
+//
+// Exits 1 if any broke or failed a check.
+const voxload = require('./voxload.js');
+const vox = voxload(['utilities.js', 'clock.js', 'sun.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js']);
+
+const args = process.argv.slice(2);
+let plan = 'crypt', brief = false;
+const seeds = [];
+for (let i = 0; i < args.length; i++) {
+	if (args[i] === '--plan') plan = args[++i];
+	else if (args[i] === '--brief') brief = true;
+	else if (/^-?\d+$/.test(args[i])) seeds.push(parseInt(args[i], 10));
+	else throw new Error(`town.js: unknown argument "${args[i]}"`);
+}
+if (!seeds.length) seeds.push(1, 2, 3);
+
+// The key, the venues' letters from their kinds (js/townVenues.js).
+const venueKey = Object.keys(vox.TownKinds).filter(k => vox.TownKinds[k].venue || vox.TownKinds[k].place).map(k => `${vox.TownKinds[k].letter} ${vox.TownKinds[k].name}`).join(', ');
+const key = 'key: # cavern wall, . lanes and yards (a very small town\'s bare rock), = path, " its verge (grass), P plaza, M market (stalls 1: 1×2, 2: 2×3, 3: 3×5), G gardens, L empty lot, S shack 6×6, H house 12×12, X mansion 18×18 (the palace, an estate), I inn 14×14 (the tavern; the traders lodge there), ' + venueKey + ' (buildings lower case), + a doorway, % a stand-in, * brazier, @ arrival, T a gate (a blue teleporter to a dungeon)';
+// Stage 2's checks (js/townVenues.js; js/town.js, venuesRoll, doorsPlan, shells): 20 residents, every
+// adult at work, the venues every town has, each building's doorway open 3 wide and 3 high under a
+// lintel with headroom inside, and each stand-in a STAND_IN block. problems: what's wrong.
+function venueCheck(town) {
+    const problems = [], g = town.carving.grid, M = vox.Mat;
+    const people = town.households.reduce((a, h) => a + h.people.length, 0);
+    if (people !== 20) problems.push(`${people} residents, not 20`);
+    for (const h of town.households) for (const p of h.people) {
+        if (!p.job) problems.push(`someone in ${h.home.id} has no job`);
+        else if (p.job !== 'child' && p.job !== 'domestic' && !p.venue) problems.push(`the ${p.job} in ${h.home.id} works nowhere`);
+    }
+    const have = new Set(town.venues.map(v => v.type.id));
+    for (const id of ['palace', 'tavern', 'barracks', 'trainingGrounds', 'well']) if (!have.has(id)) problems.push(`no ${id}`);
+    if (!town.park) problems.push('no park');
+    for (const d of town.districts) {
+        if (!d.k.shell) continue;
+        for (const [x, y] of d.door.cells) {
+            for (let z = 1; z <= 3; z++) if (g.get(x, y, z) !== M.OPEN) problems.push(`${d.id}'s doorway at (${x},${y},${z}) isn't open`);
+            const lintel = g.get(x, y, 4);
+            if (lintel !== M.WALL && lintel !== M.CEILING && lintel !== M.VOID) problems.push(`${d.id}'s doorway at (${x},${y}) has no lintel`);
+        }
+        const [sx, sy, sz] = d.standAt;
+        for (let z = sz; z < sz + 4; z++) if (g.get(sx, sy, z) !== M.OPEN) problems.push(`inside ${d.id} at (${sx},${sy}) the headroom ends at ${z}`);
+    }
+    for (const s of town.standIns) if (g.get(...s.at) !== M.STAND_IN) problems.push(`${s.id}'s stand-in for the ${s.what} isn't a STAND_IN block`);
+    return problems;
+}
+// The times a town's sun is checked at, by its schedule h.
+const sunTimes = (h) => [['midnight', 0], ['dawn', h.rise + (h.up - h.rise) / 2], ['noon', 12], ['dusk', h.lower + (h.down - h.lower) / 2]];
+// The sun's height and its light under it and at the arrival at each time (sunState, sunLightAt);
+// problems: what's wrong.
+function sunCheck(town) {
+	const s = town.sun, h = s.hours, at = {}, problems = [];
+	if (h !== town.council.sunHours) problems.push('the sun\'s schedule isn\'t its council\'s (council.sunHours)');
+	const night = 24 - h.down + h.rise;
+	const model = town.small ? 'little sun' : 'town sun';
+	if (s.model !== model) problems.push(`the ${s.model}, not the ${model} a ${town.small ? 'very small town' : 'town of lanes'} gets`);
+	const k = vox.sunScale(s.model);
+	if (night !== 8) problems.push(`${night} hours of night, not the council's default 8 (s2)`);
+	for (const [name, hours] of sunTimes(h)) {
+		const st = vox.sunState(hours, h, {});
+		const sun = { x: s.x, y: s.y, z: s.low + (s.high - s.low) * st.height, strength: st.strength * k };
+		at[name] = { height: st.height, z: sun.z, under: vox.sunLightAt(sun, s.x, s.y, 0, 0, 0, 1), arrival: vox.sunLightAt(sun, town.spawnAt[0] + 0.5, town.spawnAt[1] + 0.5, 0, 0, 0, 1) };
+	}
+	if (at.midnight.height !== 0 || at.midnight.under !== 0 || at.midnight.arrival !== 0) problems.push('at midnight the sun is up or gives light');
+	if (at.noon.height !== 1 || !(at.noon.under > 0.7 * k)) problems.push(`at noon the plaza under the ${s.model} gets ${at.noon.under.toFixed(2)}, not over ${(0.7 * k).toFixed(2)}`);
+	if (!(at.noon.arrival > 0.1 * k)) problems.push(`at noon the arrival gets ${at.noon.arrival.toFixed(2)}, not over ${(0.1 * k).toFixed(2)}`);
+	if (!(at.noon.under > at.dawn.under && at.dawn.under > 0) || Math.abs(at.dawn.under - at.dusk.under) > 1e-9) problems.push('the light doesn\'t rise from dawn to noon, or dusk isn\'t as dawn');
+	return { at, problems, night };
+}
+
+let failed = 0;
+for (const seed of seeds) {
+	let town;
+	try { town = new vox.Town(seed, plan).build({ lookAnyway: true }); }
+	catch (e) { failed += 1; console.log(`town ${plan} ${seed}: BROKE: ${e.stack}`); continue; }
+	const c = town.carving;
+	const sun = town.sun ? sunCheck(town) : null;
+	const venues = venueCheck(town);
+	if (c.problems || (sun && sun.problems.length) || venues.length) failed += 1;
+	const venuesBrief = venues.length ? 'venues FAILED: ' + venues.join('; ') : `${town.districts.filter(d => d.k.shell).length} buildings, ${town.standIns.length} stand-ins, ${town.venues.length} venues`;
+	const sunBrief = !sun ? 'no sun' : sun.problems.length ? 'sun FAILED: ' + sun.problems.join('; ') : `${town.sun.model} up to ${town.sun.high}, ${sun.night} hours of night, noon light ${sun.at.noon.under.toFixed(2)} under it, ${sun.at.noon.arrival.toFixed(2)} at the arrival`;
+	if (brief) {
+		const n = (k) => town.districts.filter(d => d.kind === k).length;
+		console.log(`town ${plan} ${seed}: ${c.problems ? 'FAILED: ' + c.problems.split('\n').slice(1, 3).map(s => s.trim()).join('; ') : 'passed'} (${town.W}×${town.D}, ${n('plaza')} plaza, market ${town.market.w}×${town.market.h} with ${town.market.stalls.length} stalls, ${n('mansion')}X ${n('house')}H ${n('shack')}S for ${town.people} people, an inn for ${town.lodged} traders, ${n('gardens')} gardens, ${n('lot')} lots; ${town.districts.length} districts, ${town.small ? 'very small: paths' : 'lanes'}; ${venuesBrief}; ${sunBrief}; ${town.attempt + 1} tries, ${town.ms} ms)`);
+	}
+	else {
+		const lines = !sun ? [] : ['  the sun\'s light on the floor (js/sun.js): ' + sunTimes(town.sun.hours).map(([name, hours]) => `${name} ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.round(hours % 1 * 60)).padStart(2, '0')} height ${sun.at[name].height.toFixed(2)} (z ${sun.at[name].z.toFixed(1)}), ${sun.at[name].under.toFixed(2)} under it, ${sun.at[name].arrival.toFixed(2)} at the arrival`).join('; '), '  sun check: ' + (sun.problems.length ? 'FAILED: ' + sun.problems.join('; ') : 'passed')];
+		lines.push('  venue check (stage 2): ' + (venues.length ? 'FAILED: ' + venues.join('; ') : 'passed: 20 residents, every adult at work; a palace, tavern, barracks with training grounds, well and park; every doorway open 3 wide and 3 high under a lintel, headroom of 4 inside; every stand-in a STAND_IN block'));
+		console.log(town.map() + '\n' + key + '\n' + town.text() + '\n' + lines.map(l => l + '\n').join(''));
+	}
+}
+console.log(`${seeds.length - failed} of ${seeds.length} passed`);
+process.exit(failed ? 1 : 0);

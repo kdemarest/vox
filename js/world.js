@@ -49,6 +49,8 @@ class World extends Rect3d {
 		this.quadGlow = 0;		// 8 while pushVertices lays a block whose texture says what glows (glowMask)
 		this.quadWater = 0;		// 16 while it lays water one sees into (js/render.js, its alpha by the view)
 		this.flow = null;		// each cell's current (js/river.js), as its cells; a carved world's (Carving.toWorld), none in others
+		this.bars = null;		// blocks of air no body walks into (a BlockIndex: a wall spear's spears, out); a world with traps has them (js/traps.js), others none
+		this.paint = null;		// the bone-meal dust drawn on its floors (js/floorPaint.js), told of each change (setBlock); none until Play makes it
 		this.bulk = false;
 		this.spawnPoint = new Vector( this.sx / 2 + 0.5, this.sy / 2 + 0.5, Math.floor(sz/2) );
 		return this;
@@ -101,7 +103,10 @@ class World extends Rect3d {
 		}
 		let box = this.light.update(x,y,z);
 		if( this.renderer ) {
-			this.renderer.onBlockChanged(x,y,z,box);
+			this.renderer.onBlockChanged(x,y,z,box,this);
+		}
+		if( this.paint ) {
+			this.paint.blockChanged(x,y,z,box);
 		}
 	}
 	// A face shows when the block beyond it is see-through and not the same kind (water beside
@@ -280,11 +285,12 @@ class World extends Rect3d {
 
 	// pushVertices
 	//
-	// Pushes the vertices for drawing the block at x,y,z: each face its neighbour shows.
-	pushVertices( vSolid, vTrans, x, y, z )
+	// Pushes the vertices for drawing the block at x,y,z: each face its neighbour shows. block, if
+	// given, is drawn there instead of the grid's: a shape drawn apart from the grid, as it stood
+	// there (a lifted portcullis: Renderer.shapeBuffers); genuinely optional, the grid's by default.
+	pushVertices( vSolid, vTrans, x, y, z, block = this.getBlock(x,y,z) )
 	{
 		let world = this;
-		let block = this.getBlock(x,y,z);
 		// How its faces are lit: glowing blocks at full brightness; small shapes (torches, slabs)
 		// evenly by their own cell's light; whole blocks smoothly, with corner shadows.
 		let mode = block.isSelfLit ? LIT_FULL : block.isIndented ? LIT_FLAT : LIT_SMOOTH;
@@ -292,27 +298,50 @@ class World extends Rect3d {
 		this.quadGlow = block.glowMask ? 8 : 0;
 		this.quadWater = block.isFluid && block.hasTranslucentTextures ? 16 : 0;
 
+		// A block of several boxes (its parts, js/dataBlocks.js: the obelisk's): each its own shape.
+		if( block.parts ) {
+			for( let k=0 ; k<block.parts.length ; ++k ) {
+				let part = block.parts[k];
+				this.pushShape( vSolid, vTrans, x, y, z, block, mode, part.indent, part.top || null );
+			}
+			return;
+		}
+		this.pushShape( vSolid, vTrans, x, y, z, block, mode, block.indent, null );
+	}
+
+	// One box of the block at x,y,z: its faces each cropped from the face's texture by indent (in
+	// the block, down, up, left, right, front, back). top, or null, is [left, right, front, back]
+	// across its top: the box narrows to it, a taper (to a point, a pyramid; the obelisk's), its
+	// sides leaning in, cropped and lit as if upright.
+	pushShape( vSolid, vTrans, x, y, z, block, mode, indent, top )
+	{
+		let world = this;
 		let hasTranslucentTextures = block.hasTranslucentTextures;
 		let id = block.id;
 
 		var bH = block.isFluid && !this.getBlock(x,y,z+1).isFluid ? 0.8 : 1.0;
-		let zLo = z+block.indent[0];	// Down
-		let zHi = z+block.indent[1]*bH;	// Up
-		let xLo = x+block.indent[2];	// Left
-		let xHi = x+block.indent[3];	// Right
-		let yLo = y+block.indent[4];	// Front
-		let yHi = y+block.indent[5];	// Back
+		let zLo = z+indent[0];	// Down
+		let zHi = z+indent[1]*bH;	// Up
+		let xLo = x+indent[2];	// Left
+		let xHi = x+indent[3];	// Right
+		let yLo = y+indent[4];	// Front
+		let yHi = y+indent[5];	// Back
+		// Its top's corners: the same as its bottom's but for a taper.
+		let txLo = top ? x+top[0] : xLo, txHi = top ? x+top[1] : xHi;
+		let tyLo = top ? y+top[2] : yLo, tyHi = top ? y+top[3] : yHi;
 
 		// Up
-		if ( block.isIndented || this.faceOpen( x,y,z+1, id ) )
+		if ( ( block.isIndented || this.faceOpen( x,y,z+1, id ) ) && txHi > txLo && tyHi > tyLo )
 		{
 			let c = block.getTx( world, x, y, z, BlockDir.UP );
 
-
-			let c0 = c[0]+(c[2]-c[0])*block.indent[4];	// c[0]/c[2] is x, so low is front(4)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[5];	// c[0]/c[2] is x, so high is back(5)
-			let c1 = c[1]+(c[3]-c[1])*block.indent[2];	// c[1]/c[3] is y so low is left(2)
-			let c3 = c[1]+(c[3]-c[1])*block.indent[3];	// c[1]/c[3] is y so high is right(3)
+			// A top's u runs along x and its v along y, as a full block's (render.js, FaceFrames),
+			// so u is cropped by its left/right and v by its front/back. Until 3 Dec 2026 they were
+			// crossed (u by front/back, v by left/right), stretching any top that wasn't square.
+			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is u, along x: low is left(2)
+			let c2 = c[0]+(c[2]-c[0])*indent[3];	// and high is right(3)
+			let c1 = c[1]+(c[3]-c[1])*indent[4];	// c[1]/c[3] is v, along y: low is front(4)
+			let c3 = c[1]+(c[3]-c[1])*indent[5];	// and high is back(5)
 
 			if( onMac ) {
 				c2 *= 0.999;
@@ -321,10 +350,10 @@ class World extends Rect3d {
 
 			this.litQuad(
 				hasTranslucentTextures ? vTrans : vSolid, x, y, z, 0,0,1, mode,
-				[ xLo, yLo, zHi,		c0, c1 ],
-				[ xHi, yLo, zHi,		c2, c1 ],
-				[ xHi, yHi, zHi, 		c2, c3 ],
-				[ xLo, yHi, zHi,		c0, c3 ]
+				[ txLo, tyLo, zHi,		c0, c1 ],
+				[ txHi, tyLo, zHi,		c2, c1 ],
+				[ txHi, tyHi, zHi, 		c2, c3 ],
+				[ txLo, tyHi, zHi,		c0, c3 ]
 			);
 		}
 		
@@ -332,12 +361,12 @@ class World extends Rect3d {
 		if ( block.isIndented || this.faceOpen( x,y,z-1, id ) )
 		{
 			let c = block.getTx( world, x, y, z, BlockDir.DOWN );
-			
 
-			let c0 = c[0]+(c[2]-c[0])*block.indent[4];	// c[0]/c[2] is x, so low is front(4)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[5];	// c[0]/c[2] is x, so high is back(5)
-			let c1 = c[1]+(c[3]-c[1])*block.indent[2];	// c[1]/c[3] is y so low is left(2)
-			let c3 = c[1]+(c[3]-c[1])*block.indent[3];	// c[1]/c[3] is y so high is right(3)
+			// As the top: u along x, cropped by left/right; v along y, by front/back.
+			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is u, along x: low is left(2)
+			let c2 = c[0]+(c[2]-c[0])*indent[3];	// and high is right(3)
+			let c1 = c[1]+(c[3]-c[1])*indent[4];	// c[1]/c[3] is v, along y: low is front(4)
+			let c3 = c[1]+(c[3]-c[1])*indent[5];	// and high is back(5)
 
 			if( onMac ) {
 				c2 *= 0.999;
@@ -361,10 +390,10 @@ class World extends Rect3d {
 			
 			
 
-			let c0 = c[0]+(c[2]-c[0])*block.indent[2];	// c[0]/c[2] is x, so low is left(2)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[3];	// and high is right(3)
-			let c1 = c[1]+(c[3]-c[1])*(1-block.indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
-			let c3 = c[1]+(c[3]-c[1])*(1-block.indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
+			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is x, so low is left(2)
+			let c2 = c[0]+(c[2]-c[0])*indent[3];	// and high is right(3)
+			let c1 = c[1]+(c[3]-c[1])*(1-indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
+			let c3 = c[1]+(c[3]-c[1])*(1-indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
 
 			if( onMac && c2!=1.0 ) {
 				//debugger;
@@ -379,8 +408,8 @@ class World extends Rect3d {
 				hasTranslucentTextures ? vTrans : vSolid, x, y, z, 0,-1,0, mode,
 				[ xLo, yLo, zLo,	c0, c3 ],
 				[ xHi, yLo, zLo,	c2, c3 ],
-				[ xHi, yLo, zHi,	c2, c1 ],
-				[ xLo, yLo, zHi,	c0, c1 ]
+				[ txHi, tyLo, zHi,	c2, c1 ],
+				[ txLo, tyLo, zHi,	c0, c1 ]
 			);
 		}
 		
@@ -390,10 +419,10 @@ class World extends Rect3d {
 			let c = block.getTx( world, x, y, z, BlockDir.BACK );
 			
 
-			let c0 = c[0]+(c[2]-c[0])*block.indent[2];	// c[0]/c[2] is x, so low is left(2)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[3];	// and high is right(3)
-			let c1 = c[1]+(c[3]-c[1])*(1-block.indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
-			let c3 = c[1]+(c[3]-c[1])*(1-block.indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
+			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is x, so low is left(2)
+			let c2 = c[0]+(c[2]-c[0])*indent[3];	// and high is right(3)
+			let c1 = c[1]+(c[3]-c[1])*(1-indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
+			let c3 = c[1]+(c[3]-c[1])*(1-indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
 			
 			if( onMac ) {
 				c2 *= 0.999;
@@ -402,8 +431,8 @@ class World extends Rect3d {
 
 			this.litQuad(
 				hasTranslucentTextures ? vTrans : vSolid, x, y, z, 0,1,0, mode,
-				[ xLo, yHi, zHi,	c2, c1 ],
-				[ xHi, yHi, zHi,	c0, c1 ],
+				[ txLo, tyHi, zHi,	c2, c1 ],
+				[ txHi, tyHi, zHi,	c0, c1 ],
 				[ xHi, yHi, zLo,	c0, c3 ],
 				[ xLo, yHi, zLo,	c2, c3 ]
 			);
@@ -415,10 +444,10 @@ class World extends Rect3d {
 			let c = block.getTx( world, x, y, z, BlockDir.LEFT );
 			
 
-			let c0 = c[0]+(c[2]-c[0])*block.indent[4];	// c[0]/c[2] is x, so low is front(4)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[5];	// c[0]/c[2] is x, so high is back(5)
-			let c1 = c[1]+(c[3]-c[1])*(1-block.indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
-			let c3 = c[1]+(c[3]-c[1])*(1-block.indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
+			let c0 = c[0]+(c[2]-c[0])*indent[4];	// c[0]/c[2] is x, so low is front(4)
+			let c2 = c[0]+(c[2]-c[0])*indent[5];	// c[0]/c[2] is x, so high is back(5)
+			let c1 = c[1]+(c[3]-c[1])*(1-indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
+			let c3 = c[1]+(c[3]-c[1])*(1-indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
 
 			if( onMac ) {
 				c2 *= 0.999;
@@ -427,8 +456,8 @@ class World extends Rect3d {
 			
 			this.litQuad(
 				hasTranslucentTextures ? vTrans : vSolid, x, y, z, -1,0,0, mode,
-				[ xLo, yLo, zHi,	c2, c1 ],
-				[ xLo, yHi, zHi,	c0, c1 ],
+				[ txLo, tyLo, zHi,	c2, c1 ],
+				[ txLo, tyHi, zHi,	c0, c1 ],
 				[ xLo, yHi, zLo,	c0, c3 ],
 				[ xLo, yLo, zLo,	c2, c3 ]
 			);
@@ -440,10 +469,10 @@ class World extends Rect3d {
 			let c = block.getTx( world, x, y, z, BlockDir.RIGHT );
 			
 
-			let c0 = c[0]+(c[2]-c[0])*block.indent[4];	// c[0]/c[2] is x, so low is front(4)
-			let c2 = c[0]+(c[2]-c[0])*block.indent[5];	// c[0]/c[2] is x, so high is back(5)
-			let c1 = c[1]+(c[3]-c[1])*(1-block.indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
-			let c3 = c[1]+(c[3]-c[1])*(1-block.indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
+			let c0 = c[0]+(c[2]-c[0])*indent[4];	// c[0]/c[2] is x, so low is front(4)
+			let c2 = c[0]+(c[2]-c[0])*indent[5];	// c[0]/c[2] is x, so high is back(5)
+			let c1 = c[1]+(c[3]-c[1])*(1-indent[1]);	// c[1]/c[3] is y, which is inverse, so use up(1) at bottom, AND use 1-indent
+			let c3 = c[1]+(c[3]-c[1])*(1-indent[0]);	// c[1]/c[3] is y, which is inverse, so use down(0) at top, AND use 1-indent
 
 			if( onMac ) {
 				c2 *= 0.999;
@@ -454,8 +483,8 @@ class World extends Rect3d {
 				hasTranslucentTextures ? vTrans : vSolid, x, y, z, 1,0,0, mode,
 				[ xHi, yLo, zLo,	c0, c3 ],
 				[ xHi, yHi, zLo,	c2, c3 ],
-				[ xHi, yHi, zHi,	c2, c1 ],
-				[ xHi, yLo, zHi,	c0, c1 ]
+				[ txHi, tyHi, zHi,	c2, c1 ],
+				[ txHi, tyLo, zHi,	c0, c1 ]
 			);
 		}
 	}
