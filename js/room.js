@@ -1048,12 +1048,52 @@ Module.add('room',function() {
 			plan.size = size;
 			plan.program = program;
 			plan.grew = grew;
+			plan.outline = Outline.ofCells( plan.cells );	// its floor in blocks (design.md, Rooms in blocks)
 			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
 				+ ( grew.length ? ' (grew for '+[...new Set(grew)].join(', ')+')' : '' );
 			return plan;
 		}
 		throw new Error( 'Room '+beat.id+' ('+role+'): no shape can hold it: '+tried.join('; ') );
 	};
+
+	// ---- A room's plan in blocks (design.md, Rooms in blocks) ----
+
+	// Its outline: the block columns of its floor, in the room's own frame (x across, y deep, its
+	// corner at 0,0), within w by d blocks. has(x,y): whether a block column is inside; area: how many
+	// are; rects: rectangles [x0,y0,x1,y1) of blocks that together are exactly the outline, each row's
+	// runs, rows alike merged, for the blu's placement and gaps (js/bluLayout.js, Offer).
+	// Until each shape plans in blocks (step 3), a plan's outline is its cells', each 3 by 3 (ofCells).
+	class Outline {
+		constructor(w,d,has) {
+			if( !(w > 0 && d > 0) ) throw new Error( 'Outline: needs a size over 0 (w '+w+', d '+d+')' );
+			this.w = w;
+			this.d = d;
+			this.has = (x,y) => x >= 0 && y >= 0 && x < w && y < d && has(x,y);
+			let rects = [], area = 0, last = null;
+			for( let y=0 ; y<d ; ++y ) {
+				let runs = [];
+				for( let x=0 ; x<w ; ++x ) {
+					if( !this.has(x,y) || this.has(x-1,y) ) continue;
+					let e = x;
+					while( this.has(e+1,y) ) ++e;
+					runs.push( [x,e+1] );
+					area += e+1-x;
+				}
+				let same = last && last.runs.length == runs.length && runs.every( (r,i) => r[0] == last.runs[i][0] && r[1] == last.runs[i][1] );
+				if( same ) for( let r of last.rects ) r[3] = y+1;
+				else last = { runs, rects: runs.map( ([x0,x1]) => [ x0, y, x1, y+1 ] ) }, rects.push( ...last.rects );
+			}
+			if( !area ) throw new Error( 'Outline: no block inside its '+w+' by '+d );
+			this.rects = rects;
+			this.area = area;
+		}
+		// A cell plan's outline: each cell {x,y} 3 by 3 blocks (the adapter till step 3).
+		static ofCells(cells) {
+			let at = new Set( cells.map( c => ck(c.x,c.y) ) );
+			let w = Math.max( ...cells.map( c => c.x ) ) + 1, d = Math.max( ...cells.map( c => c.y ) ) + 1;
+			return new Outline( w*U, d*U, (x,y) => at.has( ck( Math.floor(x/U), Math.floor(y/U) ) ) );
+		}
+	}
 
 	// ---- Interiors: after the layout, the path through each room, then its features ----
 
@@ -1583,6 +1623,7 @@ Module.add('room',function() {
 		RoomShapes: RoomShapes,
 		RoomFeatures: RoomFeatures,
 		planRoom: planRoom,
+		Outline: Outline,
 		districtsHold: districtsHold,
 		Interiors: Interiors,
 	}

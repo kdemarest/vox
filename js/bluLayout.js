@@ -180,12 +180,15 @@ Module.add('bluLayout',function() {
 		get W() { return this.turns % 2 ? this.d : this.w; }
 		get D() { return this.turns % 2 ? this.w : this.d; }
 		// Its frame in blocks, and as turned in the world.
-		get bw() { return this.w*U; }
-		get bd() { return this.d*U; }
+		// A real room's are its plan's outline's (js/room.js, Outline); a stand-in's, its cells'.
+		get bw() { return this.outline ? this.outline.w : this.w*U; }
+		get bd() { return this.outline ? this.outline.d : this.d*U; }
 		get BW() { return this.turns % 2 ? this.bd : this.bw; }
 		get BD() { return this.turns % 2 ? this.bw : this.bd; }
-		// Its footprint as block rectangles [x0,y0,x1,y1) in its frame: each row of cells' runs.
+		// Its footprint as block rectangles [x0,y0,x1,y1) in its frame: a real room's, its outline's
+		// (js/room.js, Outline); a stand-in's, each row of cells' runs.
 		get rects() {
+			if( this.outline ) return this.outline.rects;
 			if( this.rects_ ) return this.rects_;
 			let set = new Set( this.cells.map( ([x,y]) => key(x,y) ) ), out = [];
 			for( let y=0 ; y<this.d ; ++y ) for( let x=0 ; x<this.w ; ++x ) {
@@ -340,7 +343,9 @@ Module.add('bluLayout',function() {
 			if( Math.min(...xs) < 0 || Math.min(...ys) < 0 ) throw new Error( 'RoomOffer '+beat.id+': its plan has cells below 0,0 (planRoom, js/room.js); the layout turns rooms about their corner at 0,0' );
 			this.w = Math.max(...xs) + 1;
 			this.d = Math.max(...ys) + 1;
-			this.cells = plan.cells.map( c => [c.x,c.y] );
+			this.cells = plan.cells.map( c => [c.x,c.y] );	// on the unit grid, for a unit-grid layout's (js/pit.js)
+			this.outline = plan.outline;	// its footprint in blocks (design.md, Rooms in blocks)
+			if( this.outline.w != this.w*U || this.outline.d != this.d*U ) throw new Error( 'RoomOffer '+beat.id+': its outline is '+this.outline.w+' by '+this.outline.d+' blocks, its cells '+this.w+' by '+this.d+' units (js/room.js, Outline.ofCells)' );
 			this.h = plan.h * 3;
 			let hasIn = plan.spots.some( s => s.purpose == 'entry' ), hasOut = plan.spots.some( s => s.purpose == 'exit' );
 			// Districts (migration step 3; design.md, Districts in a room): a flat plan's footprint is
@@ -354,7 +359,7 @@ Module.add('bluLayout',function() {
 			// A flat room gets them by chance: its theme's times its own, from its floor area in blocks
 			// (intrinsicDistrictChance, above), rolled on a generator of its own so no other draw moves.
 			// A room that doesn't is one flat district at 0, as a terrace room is.
-			this.area = plan.cells.length * 9;
+			this.area = this.outline.area;
 			this.districtChance = flat ? BluThemes[themeName].districts * intrinsicDistrictChance( this.area ) : 0;
 			this.districted = flat && rngOf( seed, themeName, 'bluDistricted', beat.id ).floatRange( 0, 1 ) < this.districtChance;
 			// Features stand only on flat cells (Interiors.furnish), so the districts are drawn again, on
@@ -983,7 +988,9 @@ Module.add('bluLayout',function() {
 			let put = (x,y,c) => { marks.set( at(x,y), c ); x0 = Math.min(x0,Math.floor(x/U)); y0 = Math.min(y0,Math.floor(y/U)); x1 = Math.max(x1,Math.floor(x/U)); y1 = Math.max(y1,Math.floor(y/U)); };
 			let fill = { entry: ':', main: '#', climax: '%', spurEnd: '=' };
 			let mid = (room,[cx,cy]) => room.blockAt( cx*U+1, cy*U+1 );
-			for( let room of this.rooms ) for( let c of room.cells ) put( ...mid(room,c), fill[room.beat.role] );
+			// A room marks each square whose middle block is its floor (its outline, in the world).
+			let middles = (room) => { let out = []; for( let [x0,y0,x1,y1] of room.worldRects() ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( ((x%U)+U)%U == 1 && ((y%U)+U)%U == 1 ) out.push( [x,y] ); return out; };
+			for( let room of this.rooms ) for( let b of middles(room) ) put( ...b, fill[room.beat.role] );
 			for( let hall of this.halls ) {
 				for( let p of hall.path ) {
 					// A stair points the way it climbs: up the hall's way for a climb, back for a fall.
@@ -996,7 +1003,7 @@ Module.add('bluLayout',function() {
 			}
 			// Each room's name and its floor's height in blocks, on its middle rows where they fit.
 			for( let room of this.rooms ) {
-				let mine = new Set( room.cells.map( c => at( ...mid(room,c) ) ) );
+				let mine = new Set( middles(room).map( b => at( ...b ) ) );
 				let label = (text,x,y) => {
 					for( let i=0 ; i<text.length ; ++i ) if( !mine.has( (x+i)+','+y ) || '*o'.includes( marks.get( (x+i)+','+y ) ) ) return false;
 					for( let i=0 ; i<text.length ; ++i ) marks.set( (x+i)+','+y, text[i] );
@@ -1055,10 +1062,11 @@ Module.add('bluLayout',function() {
 
 	// A dungeon laid out in blocks (u3), as the interiors (js/room.js), the dressing (js/dress.js) and
 	// the carving (js/carve.js) read it: the blu's (BluLayout.asLayout) and the pit's (js/pit.js) alike.
-	//   rooms { id → { id, beat, plan, rot, turns, z0, feet, h, cells, doors, blockAt } }: blockAt(lbx,lby),
-	//     a local block of its frame (its plan's cells × 3, js/room.js) in the world; rot, its turns the
+	//   rooms { id → { id, beat, plan, rot, turns, z0, feet, h, rects, has, doors, blockAt } }: blockAt(lbx,lby),
+	//     a local block of its frame (its plan's outline, js/room.js) in the world; rot, its turns the
 	//     old way round (turnCW); feet, its floor in blocks, z0 the level (3 blocks) that's in, h levels
-	//     high; cells, its plan's cells, each { mx, my: its middle block in the world, floor, local };
+	//     high; rects, its outline's rectangles of blocks in the world, has(x,y) whether a world block
+	//     column is its floor (design.md, Rooms in blocks);
 	//     doors, each { hall, dir: the world facing out, mx, my: the doorway's middle block (in the wall
 	//     row past its cell), feet, z: its level, height over the room's floor, lx, ly: its local cell };
 	//   halls { id → { id, beat, from, to, path, ox, oy, stretch, width, turns } }: path, its units, each
@@ -1067,7 +1075,7 @@ Module.add('bluLayout',function() {
 	//     built: js/carve.js, buildHallPiece); stretch [r0, r1], the blocks its end units reach on past
 	//     their 3 toward their rooms (the doorway's row is the first of them); width, 3 or more;
 	//   ends { id → { from, to } }; bounds { x0, y0, z0, w, d, h } in blocks of its open space;
-	//   spaces: every room's cells and hall's units as boxes of blocks, and queries on them (near,
+	//   spaces: every room's rectangles and hall's units as boxes of blocks, and queries on them (near,
 	//     spaceAt, hallGrid), in place of the unit grid of owners there was before u3.
 	class BluDungeon {
 		constructor(story,lp,source) {
@@ -1082,7 +1090,11 @@ Module.add('bluLayout',function() {
 			if( !Number.isInteger( offer.X ) || !Number.isInteger( offer.z ) ) throw new Error( 'BluDungeon: room '+offer.id+' isn\'t placed (X, Y, z)' );
 			let lr = { id: offer.id, beat: offer.beat, plan: offer.plan, rot: (4 - offer.turns) % 4, turns: offer.turns, z0: level( offer.z ), feet: offer.z, h: offer.plan.h + ( offer.z % U ? 1 : 0 ), doors: [] };
 			lr.blockAt = (lbx,lby) => offer.blockAt( lbx, lby );
-			lr.cells = offer.plan.cells.map( c => { let [mx,my] = offer.blockAt( c.x*U+1, c.y*U+1 ); return { mx, my, floor: c.floor, local: c }; } );
+			// Its floor in the world, from its outline (design.md, Rooms in blocks): rects, has(x,y).
+			lr.rects = offer.worldRects();
+			let mine = new Set();
+			for( let [x0,y0,x1,y1] of lr.rects ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) mine.add( key(x,y) );
+			lr.has = (x,y) => mine.has( key(x,y) );
 			this.rooms[offer.id] = lr;
 			this.offers[offer.id] = offer;
 			return lr;
@@ -1112,14 +1124,14 @@ Module.add('bluLayout',function() {
 			}
 			return this.halls[id];
 		}
-		// Each room's cells and each hall's units as boxes of blocks [x0,y0,z0,x1,y1,z1) with their
+		// Each room's rectangles and each hall's units as boxes of blocks [x0,y0,z0,x1,y1,z1) with their
 		// owner and kind (room, hall; more from extra: a pit's shaft), filed in buckets; the bounds of
 		// the open space; then the check.
 		finish(extra) {
 			let spaces = this.spaces = [];
 			for( let id in this.rooms ) {
 				let r = this.rooms[id];
-				for( let c of r.cells ) spaces.push( { owner: id, kind: 'room', box: [ c.mx-1, c.my-1, r.z0*U, c.mx+2, c.my+2, (r.z0+r.h)*U ] } );
+				for( let [x0,y0,x1,y1] of r.rects ) spaces.push( { owner: id, kind: 'room', box: [ x0, y0, r.z0*U, x1, y1, (r.z0+r.h)*U ] } );
 			}
 			for( let id in this.halls ) {
 				let h = this.halls[id], path = h.path, rects = this.hallRects( h );
@@ -1188,7 +1200,7 @@ Module.add('bluLayout',function() {
 			let h = this.halls[hall.id];
 			return { get: (x,y,z) => this.near( [ x*U+h.ox, y*U+h.oy, z*U, x*U+h.ox+U, y*U+h.oy+U, z*U+U ] ) };
 		}
-		// What the interiors and the carving count on: every beat placed; no two rooms' cells within Gap
+		// What the interiors and the carving count on: every beat placed; no two rooms' floors within Gap
 		// blocks of rock across at heights that overlap (a pit stacks its levels: js/pit.js); every hall's
 		// units side by side on its lattice, in no room, within Gap of no room but its own two at its
 		// heights, and through no other hall; its ends just outside a door of its rooms (the doorway's
@@ -1197,14 +1209,14 @@ Module.add('bluLayout',function() {
 		check() {
 			let problems = [];
 			for( let beat of this.story.beats ) if( !this.rooms[beat.id] && !this.halls[beat.id] ) problems.push( beat.id+' ('+beat.kind+') has no place' );
-			// Boxes [x0,y0,z0,x1,y1,z1): a room's cell from its floor's level up its h levels; a hall's unit at its level (both, a stair's).
-			let cellBox = (r,c) => [ c.mx-1, c.my-1, r.z0*U, c.mx+2, c.my+2, (r.z0+r.h)*U ];
+			// Boxes [x0,y0,z0,x1,y1,z1): a room's rectangle from its floor's level up its h levels; a hall's unit at its level (both, a stair's).
+			let rectBox = (r,[x0,y0,x1,y1]) => [ x0, y0, r.z0*U, x1, y1, (r.z0+r.h)*U ];
 			let across = (p,q) => gapOf( [ p[0], p[1], p[3], p[4] ], [ q[0], q[1], q[3], q[4] ] );
 			let zOver = (p,q) => p[2] < q[5] && q[2] < p[5];
 			let ids = Object.keys( this.rooms );
 			for( let i=0 ; i<ids.length ; ++i ) for( let j=i+1 ; j<ids.length ; ++j ) {
 				let a = this.rooms[ids[i]], b = this.rooms[ids[j]], g = Infinity;
-				for( let p of a.cells ) for( let q of b.cells ) { let P = cellBox(a,p), Q = cellBox(b,q); if( zOver(P,Q) ) g = Math.min( g, across(P,Q) ); }
+				for( let p of a.rects ) for( let q of b.rects ) { let P = rectBox(a,p), Q = rectBox(b,q); if( zOver(P,Q) ) g = Math.min( g, across(P,Q) ); }
 				if( g < 0 ) problems.push( 'rooms '+ids[i]+' and '+ids[j]+' overlap' );
 				else if( g < Gap ) problems.push( 'rooms '+ids[i]+' and '+ids[j]+' touch, '+g+' blocks of rock between them, not '+Gap );
 			}
@@ -1222,8 +1234,8 @@ Module.add('bluLayout',function() {
 					let u = [ p.bx, p.by, boxes[i][2], p.bx+U, p.by+U, boxes[i][5] ];
 					for( let rid of ids ) {
 						let room = this.rooms[rid];
-						for( let c of room.cells ) {
-							let C = cellBox( room, c );
+						for( let rc of room.rects ) {
+							let C = rectBox( room, rc );
 							if( !zOver( u, C ) ) continue;
 							let g = across( u, C );
 							if( g < 0 ) { problems.push( 'hall '+id+' runs through room '+rid+' at unit '+i+' ('+p.bx+','+p.by+')' ); break; }
@@ -1235,11 +1247,11 @@ Module.add('bluLayout',function() {
 				for( let [i,roomId,end] of [ [0,hall.from,0], [path.length-1,hall.to,1] ] ) {
 					let p = path[i], room = this.rooms[roomId], door = room.doors.find( d => d.hall == id ), C = Compass[door.dir], r = hall.stretch[end];
 					if( p.bx+1 != door.mx + C.x*(1+r) || p.by+1 != door.my + C.y*(1+r) || p.z != door.z ) { problems.push( 'hall '+id+'\'s end at ('+(p.bx+1)+','+(p.by+1)+', level '+p.z+') is not just outside its door into '+roomId+' at ('+door.mx+','+door.my+', level '+door.z+'), stretched '+r ); continue; }
-					if( !offOwnRoom( rects[i], door.dir, room.cells.map( c => [ c.mx-1, c.my-1, c.mx+2, c.my+2 ] ) ) ) problems.push( 'hall '+id+'\'s end unit runs along room '+roomId+' past its doorway, in its wall' );
-					let c = room.cells.find( c => c.local.x == door.lx && c.local.y == door.ly );
-					if( !c ) problems.push( 'hall '+id+'\'s door into '+roomId+' is on no cell of it' );
-					else if( c.mx + 2*C.x != door.mx || c.my + 2*C.y != door.my ) problems.push( 'hall '+id+'\'s door into '+roomId+' at ('+door.mx+','+door.my+') is not in the wall past its cell' );
-					else if( room.cells.some( o => o.mx == c.mx + U*C.x && o.my == c.my + U*C.y ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' faces into the room, not out of it' );
+					if( !offOwnRoom( rects[i], door.dir, room.rects ) ) problems.push( 'hall '+id+'\'s end unit runs along room '+roomId+' past its doorway, in its wall' );
+					// The doorway is in the wall row just past the room's floor, facing out of it.
+					if( !room.has( door.mx - C.x, door.my - C.y ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' at ('+door.mx+','+door.my+') has none of the room\'s floor inside it' );
+					else if( room.has( door.mx, door.my ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' at ('+door.mx+','+door.my+') is on its floor, not in the wall past it' );
+					else if( room.has( door.mx + C.x, door.my + C.y ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' faces into the room, not out of it' );
 					if( door.feet != room.feet + door.height || door.z != Math.floor( door.feet/U ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' is at '+door.feet+' (level '+door.z+'), not its spot\'s height '+door.height+' over the room\'s floor '+room.feet );
 				}
 			}

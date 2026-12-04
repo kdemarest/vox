@@ -105,3 +105,4 @@ dist
 
 .DS_store
 media/block
+__pycache__/

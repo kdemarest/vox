@@ -17,7 +17,6 @@ Each entry has an id (a topic letter and number), the question, the options, and
 - **b34.** The shaft's outline. Ken's "do it" to u3 makes the shaft round once routes are in blocks. *With u3.*
 
 - **u5.** A chasm and a river in one dungeon. **Answer:** "as is": (a), each rolled on its own until they are Organizers. *Nothing to build; record in design.md.*
-- **u6.** Chasm Method A. **Answer:** "as is": (a), delete it now, before u3 (read as the recommendation). *The u3 worker does it.*
 
 ## Open
 

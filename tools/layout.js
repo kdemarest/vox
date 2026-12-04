@@ -257,17 +257,20 @@ const room = (l, id) => l.rooms[id];
 const longHall = (l) => { const h = Object.values(l.halls).find((h) => h.path.length >= 3); if (!h) throw new Error('no hall of 3 units or more to break'); return h; };
 const layoutBreaks = {
 	'the way home\'s spur gone': (l) => { delete l.halls[l.story.home.hall.id]; delete l.rooms[l.story.home.end.id]; },
-	'two rooms overlapping': (l) => { const r = room(l, l.story.mainRooms[1].id), e = room(l, l.story.entry.id); r.cells = e.cells.slice(); r.z0 = e.z0; r.feet = e.feet; },
+	'two rooms overlapping': (l) => { const r = room(l, l.story.mainRooms[1].id), e = room(l, l.story.entry.id); r.rects = e.rects.map((q) => q.slice()); r.has = e.has; r.z0 = e.z0; r.feet = e.feet; },
 	'a hall with a gap': (l) => { longHall(l).path.splice(1, 1); },
 	'a room at the wrong level': (l) => { const r = room(l, l.story.mainRooms[2].id); r.feet += 3; r.z0 += 1; },
 	'a hall missing its door': (l) => { room(l, l.story.mainRooms[1].id).doors = []; },
 	// The climax moved to just beside a hall's middle unit, across it, at its level (one cell of it: the
 	// blu's short halls leave no room for a whole room there that wouldn't land on another first). In
-	// blocks since u3: the cell's middle a unit's width (3) and a block of rock across from the unit's.
+	// blocks since u3: a 3 by 3 floor (its rects, design.md, Rooms in blocks), its middle a unit's width
+	// (3) and a block of rock across from the unit's.
 	'a room moved beside a hall': (l) => {
 		const r = room(l, l.story.climax.id), h = longHall(l), k = h.path.length >> 1, p = h.path[k], q = h.path[k - 1];
 		const ax = (q.by - p.by) / 3, ay = (p.bx - q.bx) / 3;	// across the hall, a unit
-		r.cells = [{ mx: p.bx + 1 + 4 * ax, my: p.by + 1 + 4 * ay, floor: r.cells[0].floor, local: r.cells[0].local }];
+		const mx = p.bx + 1 + 4 * ax, my = p.by + 1 + 4 * ay;
+		r.rects = [[mx - 1, my - 1, mx + 2, my + 2]];
+		r.has = (x, y) => x >= mx - 1 && x < mx + 2 && y >= my - 1 && y < my + 2;
 		r.z0 = p.z; r.feet = p.z * 3;
 	},
 };
