@@ -187,16 +187,24 @@ Module.add('traps',function() {
 			for( let { hall, site } of pieces ) {
 				if( rand.chance100( stairChance ) && !calm.halls.has( hall ) ) patch( site.why, site.plates.map( ([x,y]) => [ x, y ] ), site.plates[0][2]+1 );	// none in a hall out of the origin (Traps.calm)
 			}
-			// The rooms' stairs: each stair cell (a raised floor's, js/room.js), its foot the cell's own floor.
+			// The rooms' own stairs (a raised floor's, js/room.js; not the districts' between them):
+			// each flight, its steps' block columns, its foot the floor it climbs from.
 			for( let id in c.layout.rooms ) {
-				let room = c.layout.rooms[id], at = room.inside.at, columns = c.columns[id];
-				for( let k of Object.keys( at ) ) {
-					let cell = at[k];
-					if( cell.stairUp === undefined ) continue;
+				let room = c.layout.rooms[id], plan = room.plan, o = plan.outline, columns = c.columns[id];
+				let seen = new Set();
+				for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
+					if( seen.has( ck(x,y) ) || plan.floor.up(x,y) < 0 ) continue;
+					let flight = [], todo = [ [x,y] ];
+					seen.add( ck(x,y) );
+					while( todo.length ) {
+						let [a,b] = todo.pop();
+						flight.push( [a,b] );
+						for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) { let k = ck(a+dx,b+dy); if( !seen.has(k) && o.has(a+dx,b+dy) && plan.floor.up(a+dx,b+dy) >= 0 ) { seen.add(k); todo.push( [a+dx,b+dy] ); } }
+					}
 					let cols = [], feet = null;
-					for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-						let col = columns[ ck( cell.x*U+i, cell.y*U+j ) ];
-						if( !col ) throw new Error( 'Traps.sites: '+id+'\'s stair cell ('+k+') has no block column at its local ('+ck( cell.x*U+i, cell.y*U+j )+') (js/carve.js, carveRoom)' );
+					for( let [a,b] of flight ) {
+						let col = columns[ ck(a,b) ];
+						if( !col ) throw new Error( 'Traps.sites: '+id+'\'s stair at local ('+ck(a,b)+') has no block column (js/carve.js, carveRoom)' );
 						cols.push( [ col.x, col.y ] );
 						feet = col.floor;
 					}

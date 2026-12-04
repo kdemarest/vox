@@ -1198,88 +1198,76 @@ Module.add('carve',function() {
 				if( !c ) throw new Error( 'Carving '+room.id+': no block column at local ('+ck(lbx,lby)+')' );
 				return c;
 			};
-			let edge = (cx,cy,dir) => {
-				let [i,j] = dir==0 ? [1,2] : dir==1 ? [2,1] : dir==2 ? [1,0] : [0,1];
-				return col( cx*U+i, cy*U+j );
-			};
 			// The dais first: it raises its columns' floor (feet), and whatever stands at a wall over
 			// it, a pilaster, a column, a niche, a light, a prop, stands on it, a block up (Ken, 1 Dec
 			// 2026: "if dias starts covering wall sites then those sites need to rise in altitude
-			// when the dias is built").
+			// when the dais is built"). Each site's blocks and faces are in the room's frame
+			// (js/room.js; design.md, Rooms in blocks).
 			let taken = room.inside.taken.filter( t => t.feature == 'dais' ).concat( room.inside.taken.filter( t => t.feature != 'dais' ) );
 			for( let t of taken ) {
 				for( let s of t.sites ) {
-					for( let [cx,cy,l] of s.cells ) {
-						if( t.feature == 'columns' ) {
-							// Floor to ceiling, on a plinth, under a capital.
-							let c = col( cx*U+1, cy*U+1 );
+					if( t.feature == 'columns' ) {
+						// Floor to ceiling, on a plinth, under a capital.
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
 							for( let z=c.feet ; z<=c.top ; ++z ) p.set( c.x, c.y, z, z==c.feet || z==c.top ? Mat.CAPITAL : Mat.COLUMN );
 						}
-						else if( t.feature == 'pilasters' ) {
-							// Against the wall, up to where the ceiling springs from it, under a capital.
-							let c = edge( cx, cy, s.wall );
-							for( let z=c.feet+U*l ; z<=c.top ; ++z ) p.set( c.x, c.y, z, z==c.top ? Mat.CAPITAL : Mat.COLUMN );
-						}
-						else if( t.feature == 'dais' ) {
-							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-								let c = col( cx*U+i, cy*U+j );
-								p.set( c.x, c.y, c.feet, Mat.DAIS );
-								c.feet += 1;
-							}
-						}
-						else if( t.feature == 'balcony' ) {
-							// A floor a level up, two blocks deep from its wall. Nothing climbs to it yet.
-							let floorZ = F0 + U*l - 1;
-							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-								if( along(i,j,s.wall) == 0 ) continue;	// the row nearest the room's middle stays open
-								let c = col( cx*U+i, cy*U+j );
-								p.set( c.x, c.y, floorZ, Mat.BALCONY );
-							}
-						}
-						else if( t.feature == 'chasm' ) {
-							// Down through the floor: two blocks, or more where the rock below is no
-							// one's (a unit or two more). Its sides are climbable (climbWalls), so one
-							// who falls climbs out.
-							let deep = this.chasmDepth( room, t );
-							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-								let c = col( cx*U+i, cy*U+j );
-								for( let z=F0-deep ; z<F0 ; ++z ) p.open( c.x, c.y, z, Fw+2 );
-								p.chasms.push( [ c.x, c.y, F0-deep, F0-1 ] );
-							}
-						}
-						else if( t.feature == 'pool' ) {
-							// Water a block deep under the floor; two in its middle (below).
-							for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-								let c = col( cx*U+i, cy*U+j );
-								p.open( c.x, c.y, F0-1, Fw+2, Mat.WATER );
-							}
-						}
-						else if( t.feature == 'niches' ) {
-							// Cut by carveRoomNiches, after every feature, where the dressing says what lies in them.
-						}
-						else if( t.feature == 'bonework' || t.feature == 'boneCorners' ) {
-							// Laid on the walls by bonework, once the seal has made them.
-						}
-						else {
-							throw new Error( 'Carving '+room.id+': no blocks for feature '+t.feature+' (js/carve.js, carveFeatures)' );
+					}
+					else if( t.feature == 'pilasters' ) {
+						// Against the wall, up to where the ceiling springs from it, under a capital.
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
+							for( let z=c.feet+s.z ; z<=c.top ; ++z ) p.set( c.x, c.y, z, z==c.top ? Mat.CAPITAL : Mat.COLUMN );
 						}
 					}
-					if( s.stair ) {
-						// A site's stair up (the mezzanine's had one; none does now), filling its cell, climbing toward s.stair[2].
-						let [sx,sy,dir] = s.stair;
-						for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-							let c = col( sx*U+i, sy*U+j );
-							let feet = F0 + along(i,j,dir) + 1;
-							for( let z=c.feet ; z<feet ; ++z ) p.set( c.x, c.y, z, z==feet-1 ? Mat.STEP : Mat.FLOOR );
-							c.feet = feet;
+					else if( t.feature == 'dais' ) {
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
+							p.set( c.x, c.y, c.feet, Mat.DAIS );
+							c.feet += 1;
 						}
+					}
+					else if( t.feature == 'balcony' ) {
+						// A floor up the wall, under its height (s.z). Nothing climbs to it yet.
+						let floorZ = F0 + s.z - 1;
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
+							p.set( c.x, c.y, floorZ, Mat.BALCONY );
+						}
+					}
+					else if( t.feature == 'chasm' ) {
+						// Down through the floor: two blocks, or more where the rock below is no
+						// one's (a unit or two more). Its sides are climbable (climbWalls), so one
+						// who falls climbs out.
+						let deep = this.chasmDepth( room, t );
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
+							for( let z=F0-deep ; z<F0 ; ++z ) p.open( c.x, c.y, z, Fw+2 );
+							p.chasms.push( [ c.x, c.y, F0-deep, F0-1 ] );
+						}
+					}
+					else if( t.feature == 'pool' ) {
+						// Water a block deep under the floor; two in its middle (below).
+						for( let [bx,by] of s.blocks ) {
+							let c = col( bx, by );
+							p.open( c.x, c.y, F0-1, Fw+2, Mat.WATER );
+						}
+					}
+					else if( t.feature == 'niches' ) {
+						// Cut by carveRoomNiches, after every feature, where the dressing says what lies in them.
+					}
+					else if( t.feature == 'bonework' || t.feature == 'boneCorners' ) {
+						// Laid on the walls by bonework, once the seal has made them.
+					}
+					else {
+						throw new Error( 'Carving '+room.id+': no blocks for feature '+t.feature+' (js/carve.js, carveFeatures)' );
 					}
 				}
 				if( t.feature == 'pool' ) {
 					// Its middle a block deeper: where all eight blocks round are water too.
 					let deeper = [];
-					for( let s of t.sites ) for( let [cx,cy] of s.cells ) for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-						let c = col( cx*U+i, cy*U+j );
+					for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
+						let c = col( bx, by );
 						let all = true;
 						for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( p.get(c.x+dx,c.y+dy,F0-1) != Mat.WATER ) all = false;
 						if( all ) deeper.push(c);
@@ -1290,16 +1278,19 @@ Module.add('carve',function() {
 		}
 
 		// How deep a room's chasm goes, in blocks: two, through the rock under the floor, and 3 more
-		// for each 3 below whose blocks under the chasm's cells, and 3 round them, are no one's space
-		// (a room's or a hall's: js/bluLayout.js, BluDungeon.near), up to two more, and inside the grid.
+		// for each 3 below where the chasm's bounds, and 4 round them, are no one's space (a room's or
+		// a hall's: js/bluLayout.js, BluDungeon.near), up to two more, and inside the grid.
 		chasmDepth(room,t) {
 			let layout = this.layout;
-			let cells = [].concat( ...t.sites.map( s => s.cells ) ).map( ([cx,cy]) => room.blockAt( cx*U+1, cy*U+1 ) );
+			let world = [].concat( ...t.sites.map( s => s.blocks ) ).map( ([bx,by]) => room.blockAt( bx, by ) );
+			if( !world.length ) throw new Error( 'Carving '+room.id+': its chasm takes no blocks (js/room.js)' );
+			let xs = world.map( b => b[0] ), ys = world.map( b => b[1] );
+			let x0 = Math.min(...xs) - 4, y0 = Math.min(...ys) - 4, x1 = Math.max(...xs) + 5, y1 = Math.max(...ys) + 5;
 			let deep = 2, floor = room.z0*U;
 			for( let k=2 ; k<=3 ; ++k ) {
 				let z = floor - k*U;	// the bottom of the 3 blocks it would reach down to
 				if( z - U < layout.bounds.z0 ) break;	// the grid's margin holds rock below the lowest space
-				let clear = cells.every( ([x,y]) => !layout.near( [ x-1-U, y-1-U, z-U, x+2+U, y+2+U, z+U ], (s) => s.kind != 'room' && s.kind != 'hall' ) );
+				let clear = !layout.near( [ x0, y0, z-U, x1, y1, z+U ], (s) => s.kind != 'room' && s.kind != 'hall' );
 				if( !clear ) break;
 				deep += U;
 			}
@@ -1377,9 +1368,10 @@ Module.add('carve',function() {
 			}
 			// A wall block of the room, which a pattern must find there: the room put its site clear
 			// of doors and stairs (js/room.js, free), so anything else is its bug.
-			let skull = (lbx,lby,cx,cy,r,m) => {
-				let col = columns[ck(cx*U+1,cy*U+1)];
-				if( !col ) throw new Error( 'Carving '+room.id+': bonework at cell ('+ck(cx,cy)+') has no block column' );
+			// lbx,lby: the wall's block; fx,fy: the floor's block before it, whose floor and top it keeps to.
+			let skull = (lbx,lby,fx,fy,r,m) => {
+				let col = columns[ck(fx,fy)];
+				if( !col ) throw new Error( 'Carving '+room.id+': bonework before block ('+ck(fx,fy)+') has no block column' );
 				let [x,y] = p.block( lbx, lby );
 				let z = col.floor + r;
 				if( z > col.top ) return;	// the wall is lower than the bones here: they stop at its top
@@ -1392,11 +1384,10 @@ Module.add('carve',function() {
 				g.styles[g.index(x,y,z)] = style;
 			};
 			for( let s of walls.sites ) {
-				// The wall's blocks behind the site's cells, along it the way its wall+1 points.
+				// The wall's blocks behind the site's faces, along it the way its wall+1 points.
 				let C = Compass[s.wall], P = Compass[(s.wall+1)%4];
-				let cells = s.cells.slice().sort( (a,b) => (a[0]*P.x + a[1]*P.y) - (b[0]*P.x + b[1]*P.y) );
-				let span = [];
-				for( let [cx,cy] of cells ) for( let k=-1 ; k<=1 ; ++k ) span.push( [ cx*U+1 + 2*C.x + k*P.x, cx, cy, cy*U+1 + 2*C.y + k*P.y ] );
+				let faces = s.faces.slice().sort( (a,b) => (a[0]*P.x + a[1]*P.y) - (b[0]*P.x + b[1]*P.y) );
+				let span = faces.map( ([x,y]) => [ x+C.x, y+C.y, x, y ] );
 				// Facing walls share a pattern: a cross across one way of the room, a heart or a ring
 				// across the other, by the room's seed.
 				let seed = room.beat.seed;
@@ -1404,16 +1395,15 @@ Module.add('carve',function() {
 				if( !pattern ) throw new Error( 'Carving '+room.id+': no skull pattern '+span.length+' blocks wide (SkullPatterns, js/carve.js)' );
 				pattern.forEach( (line,t) => {
 					let r = pattern.length-1 - t;	// its first line is its top
-					span.forEach( ([lbx,cx,cy,lby],k) => skull( lbx, lby, cx, cy, r, line[k] == 'X' ? Mat.SKULLS : Mat.BONEWALL ) );
+					span.forEach( ([lbx,lby,fx,fy],k) => skull( lbx, lby, fx, fy, r, line[k] == 'X' ? Mat.SKULLS : Mat.BONEWALL ) );
 				} );
 			}
 			for( let s of corners ? corners.sites : [] ) {
-				let [cx,cy] = s.cells[0];
-				let A = Compass[s.wall], B = Compass[s.corner];
-				let mx = cx*U+1 + A.x + B.x, my = cy*U+1 + A.y + B.y;	// the room's corner block column
+				let [mx,my] = s.faces[0];	// the room's corner block column
+				let A = Compass[s.faces[0][2]], B = Compass[s.faces[1][2]];
 				for( let r=0 ; r<Rows.length ; ++r ) {
-					skull( mx+A.x, my+A.y, cx, cy, r, Mat.SKULLS );
-					skull( mx+B.x, my+B.y, cx, cy, r, Mat.SKULLS );
+					skull( mx+A.x, my+A.y, mx, my, r, Mat.SKULLS );
+					skull( mx+B.x, my+B.y, mx, my, r, Mat.SKULLS );
 				}
 			}
 		}
@@ -1535,18 +1525,13 @@ Module.add('carve',function() {
 					p.set( col.x, col.y, z, mat );
 				}
 			}
-			// A runner down the path: its cells' middles and the blocks between them, where the
-			// floor is plain floor (not a step or a dais).
+			// A runner down the path: the line walked through the room, where the floor is plain floor
+			// (not a step or a dais).
 			if( room.dress.runner ) {
-				let path = room.inside.path;
-				for( let k in path ) {
-					let [cx,cy] = k.split(',').map(Number);
-					let blocks = [[1,1]];
-					for( let C of Compass ) if( path[ck(cx+C.x,cy+C.y)] ) blocks.push( [1+C.x, 1+C.y] );
-					for( let [i,j] of blocks ) {
-						let col = columns[ck(cx*U+i,cy*U+j)];
-						if( p.get(col.x,col.y,col.feet-1) == Mat.FLOOR ) p.set( col.x, col.y, col.feet-1, Mat.RUNNER );
-					}
+				for( let [bx,by] of room.inside.line ) {
+					let col = columns[ck(bx,by)];
+					if( !col ) throw new Error( 'Carving '+room.id+': its path at local ('+ck(bx,by)+') has no block column' );
+					if( p.get(col.x,col.y,col.feet-1) == Mat.FLOOR ) p.set( col.x, col.y, col.feet-1, Mat.RUNNER );
 				}
 			}
 		}
@@ -1853,23 +1838,21 @@ Module.add('carve',function() {
 		// across spur room S0 along its one path cell, three wide, its groove all nine blocks), the
 		// place to stand nearest its middle anywhere in the room. Else it throws: the game can't load.
 		standIn(room) {
-			let cells = Object.keys(room.inside.path).map( k => k.split(',').map(Number) ).filter( ([x,y]) => room.inside.at[ck(x,y)].stairUp === undefined );
-			if( !cells.length ) throw new Error( 'Carving: '+room.id+' has no level cell on its path to stand in' );
-			let mx = 0, my = 0;
-			for( let c of room.plan.cells ) { mx += c.x; my += c.y; }
-			mx /= room.plan.cells.length; my /= room.plan.cells.length;
+			// The protected path's blocks off any stair, nearest the room's middle first.
+			let floor = room.inside.floor, o = room.plan.outline;
+			let cells = Object.keys(room.inside.path).map( k => k.split(',').map(Number) ).filter( ([x,y]) => !floor.stair(x,y) );
+			if( !cells.length ) throw new Error( 'Carving: '+room.id+' has no level block on its path to stand in' );
+			let mx = (o.w-1)/2, my = (o.d-1)/2;
 			cells.sort( (a,b) => (Math.abs(a[0]-mx)+Math.abs(a[1]-my)) - (Math.abs(b[0]-mx)+Math.abs(b[1]-my)) || a[0]-b[0] || a[1]-b[1] );
-			for( let [cx,cy] of cells ) {
-				for( let [i,j] of [[1,1],[0,1],[2,1],[1,0],[1,2],[0,0],[2,0],[0,2],[2,2]] ) {
-					let col = this.columns[room.id][ck(cx*U+i, cy*U+j)];
-					if( col && this.standable( col.x, col.y, col.feet ) ) return [ col.x, col.y, col.feet ];
-				}
+			for( let [bx,by] of cells ) {
+				let col = this.columns[room.id][ck(bx, by)];
+				if( col && this.standable( col.x, col.y, col.feet ) ) return [ col.x, col.y, col.feet ];
 			}
 			let best = null, bd = 0, columns = this.columns[room.id];
-			for( let key of Object.keys( columns ).sort() ) {	// by its local block, as the cells are
+			for( let key of Object.keys( columns ).sort() ) {	// by its local block
 				let col = columns[key], [lx,ly] = key.split(',').map(Number);
 				if( !this.standable( col.x, col.y, col.feet ) ) continue;
-				let d = Math.abs( lx - (mx*U+1) ) + Math.abs( ly - (my*U+1) );
+				let d = Math.abs( lx - mx ) + Math.abs( ly - my );
 				if( !best || d < bd ) { best = col; bd = d; }
 			}
 			if( best ) return [ best.x, best.y, best.feet ];

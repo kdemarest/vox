@@ -835,14 +835,16 @@ Module.add('room',function() {
 
 	let RoomFeatures = {
 		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true },
-		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: false },
+		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: true },	// its shaft stands in the floor's block against the wall
 		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true },
-		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: true,  prefer: 'focus' },
+		// A dais lifts its floor a block (lifts): one steps up onto it, but the path keeps off it.
+		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: false, lifts: 1, prefer: 'focus' },
 		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U, atFloor: true },
 		// The room's middle sunk: a chasm (two blocks deep, a fall one can't climb out of; the path
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
-		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 2, atFloor: true },
-		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 2, atFloor: true },
+		// least: the blocks at least it keeps once off the path and the doors.
+		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 12, atFloor: true },
+		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 12, atFloor: true },
 		// Bones stacked against an ossuary's walls, as in the catacombs of Paris (Ken, 30 Nov 2026:
 		// "use sites to make patterns of skulls"): a band of skulls along every wall, a pattern of
 		// skulls (a cross, a heart, a ring) in each free wall's middle, and skulls up each corner
@@ -859,15 +861,47 @@ Module.add('room',function() {
 		for( let f of plan.program.defining ) {
 			let feature = RoomFeatures[f];
 			if( !feature.min ) continue;
-			let ok = ([x,y]) => { let h = ds.flatCell(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
-			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.cells.filter( ok ).length >= feature.least : s.cells.every( ok ) ) );
+			let ok = ([x,y]) => { let h = ds.flatAt(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
+			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.blocks.filter( ok ).length >= feature.least : siteBlocks(s).every( ok ) ) );
 			if( options.length < feature.min ) return f;
 		}
 		return null;
 	};
 
-	// The walls a wall site holds: a corner holds two.
-	let wallsOf = (s) => s.wall === undefined ? [] : s.corner === undefined ? [s.wall] : [s.wall, s.corner];
+	// A cell site in blocks (design.md, Rooms in blocks; till each shape plans in blocks, step 3): the
+	// block columns it takes (blocks), the wall faces it dresses (faces, [x,y,dir]), its height over
+	// the floor (z), each where js/carve.js and js/dress.js built it from the cell:
+	//   column: the cell's middle block;  pilaster: the block against its wall at the cell's middle;
+	//   niche, wallMiddle: the cells' three blocks against the wall, a niche across two the middle four;
+	//   dais, pit: all nine;  balcony: the six against the wall;  corner: the corner block, two faces.
+	let cellSiteBlocks = (s) => {
+		let mid = ([cx,cy]) => [ cx*U+1, cy*U+1 ];
+		let edge = (c,d) => { let [x,y] = mid(c); return [ x+Compass[d].x, y+Compass[d].y ]; };
+		let nine = ([cx,cy]) => { let out = []; for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) out.push( [cx*U+i, cy*U+j] ); return out; };
+		let row = (d) => {
+			let P = Compass[(d+1)%4];
+			let out = [].concat( ...s.cells.map( c => { let [x,y] = edge(c,d); return [-1,0,1].map( k => [x+k*P.x, y+k*P.y] ); } ) );
+			return out.sort( (p,q) => (p[0]-q[0])*P.x + (p[1]-q[1])*P.y );
+		};
+		s.z = U*(s.cells[0][2] || 0);
+		s.blocks = [];
+		s.faces = [];
+		if( s.type == 'column' ) s.blocks = s.cells.map( mid );
+		else if( s.type == 'pilaster' ) { s.blocks = s.cells.map( c => edge(c,s.wall) ); s.faces = s.blocks.map( ([x,y]) => [x,y,s.wall] ); }
+		else if( s.type == 'niche' ) { let r = row(s.wall); if( s.cells.length > 1 ) r = r.slice( 1, -1 ); s.faces = r.map( ([x,y]) => [x,y,s.wall] ); }
+		else if( s.type == 'wallMiddle' ) s.faces = row(s.wall).map( ([x,y]) => [x,y,s.wall] );
+		else if( s.type == 'dais' || s.type == 'pit' ) s.blocks = [].concat( ...s.cells.map( nine ) );
+		else if( s.type == 'balcony' ) {
+			s.blocks = [].concat( ...s.cells.map( c => nine(c).filter( ([x,y]) => along( x%U, y%U, s.wall ) != 0 ) ) );
+			s.faces = [].concat( ...s.cells.map( c => { let [x,y] = edge(c,s.wall), P = Compass[(s.wall+1)%4]; return [-1,0,1].map( k => [x+k*P.x, y+k*P.y, s.wall] ); } ) );
+		}
+		else if( s.type == 'corner' ) {
+			let [x,y] = mid(s.cells[0]), A = Compass[s.wall], B = Compass[s.corner];
+			s.faces = [ [x+A.x+B.x, y+A.y+B.y, s.wall], [x+A.x+B.x, y+A.y+B.y, s.corner] ];
+		}
+		else throw new Error( 'cellSiteBlocks: no blocks for a '+s.type+' site (js/room.js)' );
+		return s;
+	};
 
 	// A feature's options among the given sites: each mirror group whole, and each untagged site
 	// alone (for 'all', those too: the niche behind the dais, each wall's middle).
@@ -1050,6 +1084,7 @@ Module.add('room',function() {
 			plan.grew = grew;
 			plan.outline = Outline.ofCells( plan.cells );	// its floor in blocks (design.md, Rooms in blocks)
 			plan.floor = floorOfCells( plan.at );
+			for( let st of plan.sites ) cellSiteBlocks( st );	// its sites in blocks
 			// Each door spot's doorway: the middle block of its row in the wall, just past the floor
 			// (bx, by, in the room's frame), and its feet over the room's floor.
 			for( let s of plan.spots ) {
@@ -1118,29 +1153,54 @@ Module.add('room',function() {
 			if( !c ) throw new Error( 'Room floor: block column '+ck(x,y)+' is outside the room' );
 			return c;
 		};
+		// flat(x,y): its height if something may stand on it (no stair's step, beside one, or a pit's
+		// ring), else null; up(x,y): a room's own stair's way up (Compass), or -1 (a district's stair: -1,
+		// its blocks and those beside it not flat).
 		if( ds ) return {
 			feet: (x,y) => ds.topAt(x,y),
 			stair: (x,y) => !!ds.stairAt(x,y),
 			base: (x,y) => ds.districtAt(x,y).edge,
+			flat: (x,y) => ds.flatAt(x,y),
+			up: (x,y) => -1,
 		};
-		return {
+		let f = {
 			feet: (x,y) => { let c = cell(x,y); return U*c.floor + ( c.stairUp !== undefined ? along( x%U, y%U, c.stairUp ) + 1 : 0 ); },
 			stair: (x,y) => cell(x,y).stairUp !== undefined,
 			base: (x,y) => U*cell(x,y).floor,
+			up: (x,y) => { let c = cell(x,y); return c.stairUp === undefined ? -1 : c.stairUp; },
 		};
+		f.flat = (x,y) => f.stair(x,y) ? null : f.feet(x,y);
+		return f;
 	};
 
 	// ---- Interiors: after the layout, the path through each room, then its features ----
+	// In blocks (design.md, Rooms in blocks): a room's floor is its outline's block columns, each at
+	// its feet (room.inside.floor); its sites are the block columns they take (blocks) and the wall
+	// faces they dress (faces, [x,y,dir]: a block column and the way its wall lies), at a height over
+	// the floor (z). Keys: a block column ck(x,y); one at a height rk(x,y,z); a wall face fk(x,y,dir,z).
 
-	// Whether one may walk from cell a to its neighbour b, heading dir: on one floor, or up or down
-	// a stair along its way. A stair is come onto and left only at its ends, from its landings, never
-	// from the side (Ken, 30 Nov 2026: "a hallway never intersects stairs from the left or right,
-	// it only connects to the landing").
-	let canStep = (a,b,dir) => {
-		if( a.stairUp !== undefined ) return (a.stairUp == dir && b.floor == a.floor+1) || ((a.stairUp+2)%4 == dir && b.floor == a.floor && b.stairUp === undefined);
-		if( b.stairUp !== undefined ) return (b.stairUp == dir && a.floor == b.floor) || ((b.stairUp+2)%4 == dir && a.floor == b.floor+1);
-		return a.floor == b.floor;
+	let rk = (x,y,z) => x+','+y+'@'+z;
+	let fk = (x,y,dir,z) => x+','+y+'|'+dir+'@'+z;
+	// What one may step between, block to block, heading dir: a rise of a block at most, and onto or
+	// off a room's own stair only along it, at its ends (Ken, 30 Nov 2026: "a hallway never intersects
+	// stairs from the left or right, it only connects to the landing").
+	// inside: a furnished room's, whose features may lift the floor (a dais: inside.lifted).
+	let canStep = (inside,ax,ay,bx,by,dir) => {
+		let floor = inside.floor, lift = inside.lifted;
+		if( Math.abs( floor.feet(bx,by) + (lift[ck(bx,by)] || 0) - floor.feet(ax,ay) - (lift[ck(ax,ay)] || 0) ) > 1 ) return false;
+		let ua = floor.up(ax,ay), ub = floor.up(bx,by);
+		if( ua >= 0 && dir % 2 != ua % 2 ) return false;
+		if( ub >= 0 && dir % 2 != ub % 2 ) return false;
+		return true;
 	};
+	// Every block column of an outline, row by row.
+	let blocksOf = (outline) => {
+		let out = [];
+		for( let [x0,y0,x1,y1] of outline.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) out.push( [x,y] );
+		return out;
+	};
+	// A site's block columns, or for a wall site with none of its own, those its faces stand before.
+	let siteBlocks = (s) => s.blocks.length ? s.blocks : s.faces.map( ([x,y]) => [x,y] );
 
 	class Interiors {
 		constructor(layout) {
@@ -1159,226 +1219,180 @@ Module.add('room',function() {
 			return this;
 		}
 
-		// A room's doors in its own frame, the way in first.
+		// A room's doors in its own frame, the way in first: bx, by the doorway's block (past the
+		// floor, in the wall's row), ix, iy the floor's block just inside it, dir its facing out.
 		doorsOf(room) {
 			let layout = this.layout;
 			let doors = room.doors.map( d => {
-				let hall = layout.halls[d.hall];
-				return { x: d.lx, y: d.ly, dir: (d.dir - room.rot + 4) % 4, hall: d.hall, inward: hall.to == room.id };
+				let hall = layout.halls[d.hall], dir = (d.dir - room.rot + 4) % 4, C = Compass[dir];
+				if( !Number.isInteger( d.bx ) ) throw new Error( 'Interiors '+room.id+': its door to '+d.hall+' has no block (bx, by: js/bluLayout.js, addHall)' );
+				return { bx: d.bx, by: d.by, ix: d.bx - C.x, iy: d.by - C.y, dir: dir, hall: d.hall, inward: hall.to == room.id };
 			} );
 			doors.sort( (p,q) => (q.inward?1:0) - (p.inward?1:0) );
+			for( let d of doors ) if( !room.plan.outline.has( d.ix, d.iy ) ) throw new Error( 'Interiors '+room.id+': its door to '+d.hall+' at ('+d.bx+','+d.by+') has no floor inside it' );
 			return doors;
 		}
 
-		// Cheapest walk from cell a to cell b through the room's open cells, avoiding the given
-		// blocked cells; sites cost extra, so the path keeps to the aisle and leaves them free.
-		walk(at,from,to,blocked,siteCost) {
-			let dist = { [ck(from.x,from.y)]: 0 };
-			let prev = {};
-			let open = [ck(from.x,from.y)];
-			let done = {};
-			while( open.length ) {
-				open.sort( (p,q) => dist[q] - dist[p] );
-				let k = open.pop();
-				if( done[k] ) continue;
-				done[k] = true;
-				if( k == ck(to.x,to.y) ) {
+		// Cheapest walk from block a to block b over the floor, round the blocked; sites cost extra, so
+		// the path keeps to the aisle and leaves them free. The blocks walked, a first, or null.
+		walk(room,from,to,blocked,siteCost) {
+			let o = room.plan.outline, inside = room.inside, W = o.w, D = o.d;
+			let dist = new Float64Array( W*D ).fill( Infinity ), prev = new Int32Array( W*D ).fill( -1 );
+			let heap = [], push = (i,c) => { heap.push([c,i]); let k = heap.length-1; while( k ) { let p = (k-1)>>1; if( heap[p][0] <= heap[k][0] ) break; [heap[p],heap[k]] = [heap[k],heap[p]]; k = p; } };
+			let pop = () => { let top = heap[0], last = heap.pop(); if( heap.length ) { heap[0] = last; let k = 0; for(;;) { let l = 2*k+1, r = l+1, m = k; if( l < heap.length && heap[l][0] < heap[m][0] ) m = l; if( r < heap.length && heap[r][0] < heap[m][0] ) m = r; if( m == k ) break; [heap[m],heap[k]] = [heap[k],heap[m]]; k = m; } } return top; };
+			let a = from[0]*D + from[1], b = to[0]*D + to[1];
+			dist[a] = 0; push( a, 0 );
+			while( heap.length ) {
+				let [c,i] = pop();
+				if( c > dist[i] ) continue;
+				if( i == b ) {
 					let path = [];
-					for( let p=k ; p ; p=prev[p] ) path.push( at[p] );
+					for( let k=i ; k>=0 ; k=prev[k] ) path.push( [ Math.floor(k/D), k%D ] );
 					return path.reverse();
 				}
-				let a = at[k];
+				let x = Math.floor(i/D), y = i%D;
 				for( let d=0 ; d<4 ; ++d ) {
-					let nk = ck(a.x+Compass[d].x, a.y+Compass[d].y);
-					let b = at[nk];
-					if( !b || done[nk] || blocked[nk] || !canStep(a,b,d) ) continue;
-					let cost = dist[k] + 1 + (siteCost[nk] || 0);
-					if( dist[nk] === undefined || cost < dist[nk] ) {
-						dist[nk] = cost;
-						prev[nk] = k;
-						open.push(nk);
-					}
+					let nx = x+Compass[d].x, ny = y+Compass[d].y;
+					if( !o.has(nx,ny) || blocked[ck(nx,ny)] || !canStep( inside, x, y, nx, ny, d ) ) continue;
+					let n = nx*D+ny, cost = c + 1 + (siteCost[ck(nx,ny)] || 0);
+					if( cost < dist[n] ) { dist[n] = cost; prev[n] = i; push( n, cost ); }
 				}
 			}
 			return null;
 		}
 
-		// Whether every door is still reached from the way in, around the cells features block.
-		walks(room,inside) {
-			let doors = inside.doors;
-			for( let i=1 ; i<doors.length ; ++i ) {
-				if( !this.walk( inside.at, doors[0], doors[i], inside.blocked, {} ) ) return doors[i];
-			}
-			return null;
-		}
-
-		// The open cells (not blocked) the walk from the way in never reaches: floor a feature cut
-		// off, one could drop into and not climb out of. Cell keys.
-		stranded(inside) {
-			let from = inside.doors[0];
-			let seen = { [ck(from.x,from.y)]: true };
-			let queue = [ck(from.x,from.y)];
+		// The floor the walk from the way in reaches, round the blocked: a set of block keys.
+		reach(room,inside) {
+			let o = room.plan.outline, d0 = inside.doors[0];
+			let seen = new Set( [ ck(d0.ix,d0.iy) ] ), queue = [ [d0.ix,d0.iy] ];
 			while( queue.length ) {
-				let a = inside.at[queue.pop()];
+				let [x,y] = queue.pop();
 				for( let d=0 ; d<4 ; ++d ) {
-					let nk = ck(a.x+Compass[d].x, a.y+Compass[d].y);
-					let b = inside.at[nk];
-					if( !b || seen[nk] || inside.blocked[nk] || !canStep(a,b,d) ) continue;
-					seen[nk] = true;
-					queue.push(nk);
+					let nx = x+Compass[d].x, ny = y+Compass[d].y, nk = ck(nx,ny);
+					if( seen.has(nk) || !o.has(nx,ny) || inside.blocked[nk] || !canStep( inside, x, y, nx, ny, d ) ) continue;
+					seen.add(nk);
+					queue.push( [nx,ny] );
 				}
 			}
-			return Object.keys(inside.at).filter( k => !seen[k] && !inside.blocked[k] );
+			return seen;
+		}
+		// The first door the walk from the way in doesn't reach, or null; and the open floor it never
+		// reaches (block keys): floor a feature cut off, one could drop into and not climb out of.
+		walks(room,inside) {
+			let seen = this.reach( room, inside );
+			return inside.doors.find( d => !seen.has( ck(d.ix,d.iy) ) ) || null;
+		}
+		stranded(room,inside) {
+			let seen = this.reach( room, inside );
+			return blocksOf( room.plan.outline ).map( ([x,y]) => ck(x,y) ).filter( k => !seen.has(k) && !inside.blocked[k] );
 		}
 
 		furnish(room) {
 			let plan = room.plan;
 			let program = plan.program;
+			let o = plan.outline;
 			let rand = new Random.PseudoGenerator();
 			rand.seed( room.beat.seed );
 			let inside = room.inside = {
 				doors: this.doorsOf(room),
-				at: Object.assign( {}, plan.at ),	// the cells as features leave them: a ledge lifts some
-				path: {},		// cell key → true, the protected path
-				roles: {},		// level key → role, what features made of cells
-				walls: {},		// wall key @ level → feature, for wall sites
-				blocked: {},	// cell key → true, where the walk can't go
+				floor: floorOfCells( plan.at, plan.districts ),	// its floor in blocks
+				line: [],		// the walked path, block by block, from the way in to each other door
+				path: {},		// block key → true: the protected path, the line and a block either side of it
+				roles: {},		// rk → role: what a feature made of a block column at a height
+				walls: {},		// fk → feature: the wall faces wall sites took
+				blocked: {},	// block key → true: where the walk can't go
+				lifted: {},		// block key → blocks: how far a feature lifts the floor there (a dais)
 				taken: [],		// { feature, sites }
 				dropped: [],	// { feature, why }
 			};
-			let doorWalls = {};
-			for( let d of inside.doors ) doorWalls[wk(d.x,d.y,d.dir)] = true;
-			// The path: from the way in to every other door, keeping off sites where it can.
-			// Sites a defining feature could take cost the path the most.
+			let floor = inside.floor;
+			// The doors' wall faces: the doorway's row of three (its lips), from the floor inside.
+			let doorFaces = {};
+			for( let d of inside.doors ) {
+				let P = Compass[(d.dir+1)%4];
+				for( let k=-1 ; k<=1 ; ++k ) doorFaces[ ck(d.ix+k*P.x, d.iy+k*P.y)+'|'+d.dir ] = d;
+			}
+			// The path: from the way in to every other door, keeping off sites where it can. Sites a
+			// defining feature could take cost the path the most.
 			let siteCost = {};
+			// Whether a site at z stands on the floor there: its plan's floor (a terrace's a level up;
+			// the districts, under all of a flat plan's sites, raise and sink it all alike).
+			let onFloor = (x,y,z) => plan.floor.base(x,y) == z;
 			let defining = program.defining.map( f => RoomFeatures[f].site );
 			let inTheWay = (type) => !Object.values(RoomFeatures).some( f => f.site == type && f.onPath );
-			for( let s of plan.sites ) if( inTheWay(s.type) ) for( let [x,y,l] of s.cells ) {
-				let c = plan.at[ck(x,y)];
-				if( c && l == c.floor ) siteCost[ck(x,y)] = Math.max( siteCost[ck(x,y)] || 0, defining.includes(s.type) ? 12 : 4 );
+			for( let s of plan.sites ) if( inTheWay(s.type) ) for( let [x,y] of siteBlocks(s) ) {
+				// The path keeps a block off them too, since it is protected a block either side.
+				if( o.has(x,y) && onFloor(x,y,s.z) ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) siteCost[ck(x+dx,y+dy)] = Math.max( siteCost[ck(x+dx,y+dy)] || 0, defining.includes(s.type) ? 12 : 4 );
 			}
-			for( let i=1 ; i<inside.doors.length ; ++i ) {
-				let path = this.walk( inside.at, inside.doors[0], inside.doors[i], {}, siteCost );
-				if( !path ) {
-					throw new Error( 'Room '+room.id+': no walk from its door to '+inside.doors[0].hall+' to its door to '+inside.doors[i].hall+' ('+plan.text+')' );
-				}
-				for( let c of path ) inside.path[ck(c.x,c.y)] = true;
+			let d0 = inside.doors[0];
+			for( let i=0 ; i<inside.doors.length ; ++i ) {
+				let d = inside.doors[i];
+				let line = i == 0 ? [ [d0.ix,d0.iy] ] : this.walk( room, [d0.ix,d0.iy], [d.ix,d.iy], {}, siteCost );
+				if( !line ) throw new Error( 'Room '+room.id+': no walk from its door to '+d0.hall+' to its door to '+d.hall+' ('+plan.text+')' );
+				for( let b of line ) inside.line.push( b );
 			}
-			if( inside.doors.length == 1 ) inside.path[ck(inside.doors[0].x,inside.doors[0].y)] = true;
-			// A site is free while its cells are open at their level, off the path at the floor, and
-			// (for a wall site at the floor) not on a door's wall.
-			let stairFree = (s) => {
-				let [x,y] = s.stair;
-				let c = plan.at[ck(x,y)];
-				return c && c.floor == 0 && c.stairUp === undefined && inside.at[ck(x,y)] === c && !inside.roles[lk(x,y,0)] && !inside.roles[lk(x,y,1)]
-					&& !inside.path[ck(x,y)] && ![0,1,2,3].some( d => doorWalls[wk(x,y,d)] );
-			};
-			// Every stair's landings (Ken, 30 Nov 2026): the cell at its foot, open floor at its level,
-			// and the cell past its top. A feature that blocks or lifts the floor keeps off them, and a
-			// new stair needs its own foot open.
-			let landings = () => {
-				let at = {};
-				for( let c of plan.cells ) {
-					let a = inside.at[ck(c.x,c.y)];
-					if( a.stairUp === undefined ) continue;
-					let C = Compass[a.stairUp];
-					at[ck(c.x-C.x,c.y-C.y)] = true;
-					at[ck(c.x+C.x,c.y+C.y)] = true;
+			for( let [x,y] of inside.line ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( o.has(x+dx,y+dy) ) inside.path[ck(x+dx,y+dy)] = true;
+			// A room's own stair's landings (Ken, 30 Nov 2026): the block before its foot and past its
+			// head; nothing that blocks the floor stands there.
+			let landings = {};
+			for( let [x,y] of blocksOf(o) ) {
+				let u = floor.up(x,y);
+				if( u < 0 ) continue;
+				let C = Compass[u];
+				for( let s of [1,-1] ) { let nx = x+s*C.x, ny = y+s*C.y; if( o.has(nx,ny) && floor.up(nx,ny) < 0 ) landings[ck(nx,ny)] = true; }
+			}
+			let wallsOf = (s) => s.faces;
+			// A site is free while each of its blocks is flat (at the room's floor, for one atFloor;
+			// a site across two districts stands on each, as one across two cells did), not another
+			// feature's at its height (but over:<role>), off the path where it stands on the floor, off
+			// a landing for what blocks; its faces not a door's nor taken.
+			let free = (s,feature) => {
+				for( let [x,y] of siteBlocks(s) ) {
+					if( !o.has(x,y) ) return false;
+					let f = floor.flat(x,y);
+					if( f === null || (feature.atFloor && f) ) return false;
 				}
-				for( let t of inside.taken ) for( let o of t.sites ) if( o.stair ) {
-					let [x,y,dir] = o.stair, C = Compass[dir];
-					at[ck(x-C.x,y-C.y)] = true;
-					at[ck(x+C.x,y+C.y)] = true;
+				for( let [x,y] of s.blocks ) {
+					let k = ck(x,y), role = inside.roles[rk(x,y,s.z)];
+					if( role && !s.tags.includes('over:'+role) ) return false;
+					if( onFloor(x,y,s.z) && inside.path[k] && !feature.onPath ) return false;
+					if( (feature.blocks || feature.lifts) && landings[k] ) return false;
 				}
-				return at;
-			};
-			let footOpen = (x,y,dir) => {
-				let C = Compass[dir], fx = x-C.x, fy = y-C.y;
-				let a = inside.at[ck(fx,fy)];
-				return a && a.floor == 0 && a.stairUp === undefined && !inside.blocked[ck(fx,fy)] && !inside.roles[lk(fx,fy,0)];
-			};
-			let keepsLandings = (s,feature) => {
-				if( s.stair && !footOpen( ...s.stair ) ) return false;
-				if( feature.raises ) {
-					let [[x,y],[nx,ny]] = s.cells;
-					if( !footOpen( x, y, [0,1,2,3].find( d => x+Compass[d].x==nx && y+Compass[d].y==ny ) ) ) return false;
-				}
-				if( !feature.blocks && !feature.raises ) return true;
-				let at = landings();
-				return s.cells.every( ([x,y,l]) => l != plan.at[ck(x,y)].floor || !at[ck(x,y)] );
-			};
-			// Whether wall art (bonework) dresses any wall of the cell at a level.
-			let artAt = (x,y,l) => [0,1,2,3].some( d => { let f = inside.walls[wk(x,y,d)+'@'+l]; return f && RoomFeatures[f].art; } );
-			// Districts (js/roomDistricts.js; a blu room's, migration step 3): a feature takes only a
-			// flat cell, its 9 blocks one height with no stair's step or pit's ring on it, and stands at
-			// that height (js/carve.js reads its column's feet); one atFloor only a flat cell at the
-			// room's floor. So nothing stands over a pit's rings or on a stair between districts.
-			let ds = plan.districts;
-			let flatFor = (feature,x,y) => { if( !ds ) return true; let h = ds.flatCell(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
-			let free = (s,feature) => (!s.stair || (stairFree(s) && !artAt(s.stair[0],s.stair[1],0))) && keepsLandings(s,feature) && s.cells.every( ([x,y,l]) => {
-				let c = plan.at[ck(x,y)];
-				if( !flatFor(feature,x,y) ) return false;
-				let role = inside.roles[lk(x,y,l)];
-				if( !c || (role && !s.tags.includes('over:'+role)) ) return false;
-				// A feature that lifts the floor needs the level above clear too (a balcony there).
-				if( feature.raises && inside.roles[lk(x,y,l+1)] ) return false;
-				// Standing on a dais, a niche is as high as a balcony's floor above it: not both.
-				if( role && s.wall !== undefined && inside.walls[wk(x,y,s.wall)+'@'+(l+1)] ) return false;
-				if( l == c.floor && inside.path[ck(x,y)] && !feature.onPath ) return false;
-				for( let w of wallsOf(s) ) {
-					if( (l == c.floor && doorWalls[wk(x,y,w)]) || inside.walls[wk(x,y,w)+'@'+l] ) return false;
+				for( let [x,y,w] of wallsOf(s) ) {
+					if( (onFloor(x,y,s.z) && doorFaces[ck(x,y)+'|'+w]) || inside.walls[fk(x,y,w,s.z)] ) return false;
+					if( onFloor(x,y,s.z) && inside.path[ck(x,y)] && !feature.onPath ) return false;
+					// Standing on a dais, a niche is as high as a balcony's floor above it: not both.
+					if( inside.roles[rk(x,y,s.z)] && inside.walls[fk(x,y,w,s.z+U)] ) return false;
 					if( feature.doorGap ) {
+						// Never within a door's own wall cell either side of it: a niche there breaks
+						// into the hall crossing the rock band.
 						let P = Compass[(w+1)%4];
-						if( doorWalls[wk(x+P.x,y+P.y,w)] || doorWalls[wk(x-P.x,y-P.y,w)] ) return false;
+						for( let d of inside.doors ) if( d.dir == w && (x-d.ix)*Compass[w].x + (y-d.iy)*Compass[w].y == 0 && Math.abs( (x-d.ix)*P.x + (y-d.iy)*P.y ) <= 4 ) return false;
 					}
 				}
-				// Wall art stands on the floor as it is: nothing lifts it, or stairs up beside it, after.
-				if( (feature.raises && artAt(x,y,l)) ) return false;
 				return true;
-			} );
+			};
 			let apply = (name,feature,option) => {
 				for( let s of option ) {
-					if( s.stair ) {
-						inside.roles[lk(s.stair[0],s.stair[1],0)] = 'stair';
-						inside.blocked[ck(s.stair[0],s.stair[1])] = true;
-					}
-					if( feature.raises ) {
-						// The first cell climbs toward the second; the rest stand a level up.
-						s.cells.forEach( ([x,y,l],i) => {
-							let c = plan.at[ck(x,y)];
-							let lifted = { x: x, y: y, floor: c.floor + (i ? 1 : 0) };
-							if( !i ) {
-								let [nx,ny] = s.cells[1];
-								lifted.stairUp = [0,1,2,3].find( d => x+Compass[d].x==nx && y+Compass[d].y==ny );
-							}
-							inside.at[ck(x,y)] = lifted;
-							inside.roles[lk(x,y,l+1)] = feature.role;
-						} );
-					}
-					for( let [x,y,l] of s.cells ) {
-						if( feature.role ) inside.roles[lk(x,y,l)] = feature.role;
+					for( let [x,y] of s.blocks ) {
+						if( feature.role ) inside.roles[rk(x,y,s.z)] = feature.role;
 						if( feature.blocks ) inside.blocked[ck(x,y)] = true;
-						for( let w of wallsOf(s) ) inside.walls[wk(x,y,w)+'@'+l] = name;
+						if( feature.lifts ) inside.lifted[ck(x,y)] = feature.lifts;
 					}
+					for( let [x,y,w] of wallsOf(s) ) inside.walls[fk(x,y,w,s.z)] = name;
 				}
 			};
 			let unapply = (option) => {
 				for( let s of option ) {
-					if( s.stair ) {
-						delete inside.roles[lk(s.stair[0],s.stair[1],0)];
-						delete inside.blocked[ck(s.stair[0],s.stair[1])];
-					}
-					for( let [x,y,l] of s.cells ) {
-						if( inside.at[ck(x,y)] !== plan.at[ck(x,y)] ) {
-							inside.at[ck(x,y)] = plan.at[ck(x,y)];
-							delete inside.roles[lk(x,y,l+1)];
-						}
-						delete inside.roles[lk(x,y,l)];
+					for( let [x,y] of s.blocks ) {
+						delete inside.roles[rk(x,y,s.z)];
 						delete inside.blocked[ck(x,y)];
-						for( let w of wallsOf(s) ) delete inside.walls[wk(x,y,w)+'@'+l];
+						delete inside.lifted[ck(x,y)];
 					}
+					for( let [x,y,w] of wallsOf(s) ) delete inside.walls[fk(x,y,w,s.z)];
 				}
 			};
+			let near = (x,y,blocks,r) => blocks.some( ([a,b]) => Math.abs(a-x) <= r && Math.abs(b-y) <= r );
 			let place = (name,defining) => {
 				let feature = RoomFeatures[name];
 				let fail = (why) => {
@@ -1390,37 +1404,33 @@ Module.add('room',function() {
 				if( feature.wall && program.wall < feature.wall ) return fail( 'it needs walls '+feature.wall+' blocks high; the room\'s are '+program.wall );
 				let options = optionsOf( feature, plan.sites );
 				if( feature.aroundPath ) {
-					// What's left of each site: off the path, not a door's cell or beside one, not beside
-					// a dais (one steps up onto it from the floor in front), free.
-					let nearDoor = (x,y) => inside.doors.some( d => Math.abs(d.x-x) + Math.abs(d.y-y) <= 1 );
-					let nearDais = (x,y) => [0,1,2,3].some( d => inside.roles[lk(x+Compass[d].x, y+Compass[d].y, 0)] == 'dais' );
-					options = options.map( o => o.map( s => Object.assign( {}, s, { cells: s.cells.filter( ([x,y,l]) => !inside.path[ck(x,y)] && !nearDoor(x,y) && !nearDais(x,y) && !inside.roles[lk(x,y,l)] && !inside.roles[lk(x,y,l+1)] && inside.at[ck(x,y)] === plan.at[ck(x,y)] && flatFor(feature,x,y) ) } ) ) )
-						.filter( o => o.every( s => s.cells.length >= feature.least ) );
+					// What's left of each site: off the path, off a door's floor and the blocks round it,
+					// not beside a dais (one steps up onto it from the floor before it), free, flat.
+					let doorBlocks = inside.doors.map( d => [d.ix,d.iy] );
+					let dais = (x,y) => { for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( inside.roles[rk(x+dx,y+dy,0)] == 'dais' ) return true; return false; };
+					options = options.map( o2 => o2.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !inside.path[ck(x,y)] && !near(x,y,doorBlocks,2) && !dais(x,y) && !inside.roles[rk(x,y,s.z)] && floor.flat(x,y) === 0 ) } ) ) )
+						.filter( o2 => o2.every( s => s.blocks.length >= feature.least ) );
 				}
-				options = options.filter( o => o.every( s => free(s,feature) ) );
+				options = options.filter( o2 => o2.every( s => free(s,feature) ) );
 				if( feature.prefer ) options.sort( (p,q) => (q[0].tags.includes(feature.prefer)?1:0) - (p[0].tags.includes(feature.prefer)?1:0) );
 				let chosen = feature.mode == 'one'
 					? ( options.length ? [ feature.prefer && options[0][0].tags.includes(feature.prefer) ? options[0] : options[ rand.intRange(0,options.length) ] ] : [] )
 					: options;
-				// A twin: the site across the spine, taken too at times, if it's free.
-				if( feature.twin && chosen.length == 1 ) {
-					let t = chosen[0][0].tags.find( g => g.startsWith('twin:') );
-					let other = t && options.find( o => o !== chosen[0] && o[0].tags.includes(t) );
-					if( other && rand.chance100(feature.twin) ) chosen.push(other);
-				}
 				let kept = [];
 				for( let option of chosen ) {
+					// Two options of 'all' may share a block or a face (a corner's): the second waits.
+					if( kept.length && !option.every( s => free(s,feature) ) ) continue;
 					for( ;; ) {
 						apply( name, feature, option );
 						let cut = this.walks( room, inside );
-						let lost = cut ? [] : this.stranded( inside );
+						let lost = cut ? [] : this.stranded( room, inside );
 						if( !cut && !lost.length ) { kept.push(option); break; }
 						unapply(option);	// it would cut the path to a door, or strand floor: not this one
-						// A sunk feature that strands floor gives up its cells beside it, and tries again.
+						// A sunk feature that strands floor gives up its blocks beside it, and tries again.
 						if( cut || !feature.aroundPath ) break;
-						let beside = (x,y) => lost.some( k => { let [a,b] = k.split(',').map(Number); return Math.abs(a-x) + Math.abs(b-y) == 1; } );
-						option = option.map( s => Object.assign( {}, s, { cells: s.cells.filter( ([x,y]) => !beside(x,y) ) } ) );
-						if( option.some( s => s.cells.length < feature.least ) ) break;
+						let lostAt = lost.map( k => k.split(',').map(Number) );
+						option = option.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !near(x,y,lostAt,1) ) } ) );
+						if( option.some( s => s.blocks.length < feature.least ) ) break;
 					}
 				}
 				if( kept.length < feature.min ) {
@@ -1431,7 +1441,6 @@ Module.add('room',function() {
 			};
 			for( let f of program.defining ) place( f, true );
 			for( let f of program.optional ) place( f, false );
-			inside.floor = floorOfCells( inside.at, plan.districts );	// its floor in blocks, as its features left it
 			this.light( room );
 			let held = inside.taken.map( t => t.feature+(t.sites.length>1 ? ' ×'+t.sites.length : '') );
 			let strengths = {};
@@ -1445,17 +1454,17 @@ Module.add('room',function() {
 		// The room decides where its lights go (archy.md, Lighting): less at the way in, more at the
 		// focus, more at the door one should leave by, some at every other door. Each is a block
 		// column in the room's own frame, { bx, by, strength, why }; js/carve.js makes the blocks.
-		// A light with no place for it (the wall beside a door is a ledge's) is listed in unlit.
+		// A light with no place for it (no wall of the room beside a door) is listed in unlit.
 		light(room) {
-			let plan = room.plan, inside = room.inside;
+			let plan = room.plan, inside = room.inside, o = plan.outline, floor = inside.floor;
 			let lighting = this.layout.theme.lighting;
 			if( !lighting ) throw new Error( 'RoomThemes.'+this.layout.theme.name+' has no lighting (js/room.js)' );
 			let base = LightMoods[lighting.mood];
 			if( !base ) throw new Error( 'RoomThemes.'+this.layout.theme.name+'.lighting.mood is '+lighting.mood+', not one of '+Object.keys(LightMoods).join(', ') );
 			if( room.beat.role == 'spurEnd' ) base = Math.max( Light.faint, base-1 );	// spurs are dimmer
 			base = Math.max( Light.faint, Math.min( Light.lit, base + plan.program.light ) );	// a guardroom's torches
-			// No light stands in a chasm, a pool or on a stair.
-			let sunk = (x,y) => ['chasm','pool','stair'].includes( inside.roles[lk(x,y,plan.at[ck(x,y)].floor)] );
+			// No light stands in a chasm, a pool, on a stair or on what blocks the floor (a column).
+			let sunk = (x,y) => ['chasm','pool'].includes( inside.roles[rk(x,y,0)] ) || floor.flat(x,y) === null || inside.blocked[ck(x,y)] && inside.roles[rk(x,y,0)] != 'dais';
 			let story = this.layout.story;
 			if( typeof story.plan.dilapidated != 'boolean' ) throw new Error( 'StoryPlans.'+story.plan.name+'.dilapidated must be true or false (js/story.js)' );
 			inside.lights = [];
@@ -1463,8 +1472,6 @@ Module.add('room',function() {
 			let at = {};
 			let add = (bx,by,strength,why) => {
 				let k = ck(bx,by);
-				// Never on or beside a stair between districts (js/roomDistricts.js): it would block the way up.
-				if( plan.districts && plan.districts.nearStair(bx,by) ) { inside.unlit.push( why+': its block is on or beside a district\'s stair' ); return; }
 				if( at[k] ) { if( at[k].strength < strength ) Object.assign( at[k], { strength: strength, why: why } ); return; }
 				at[k] = { bx: bx, by: by, strength: strength, why: why };
 				inside.lights.push( at[k] );
@@ -1476,46 +1483,41 @@ Module.add('room',function() {
 				let hall = layout.halls[d.hall];
 				return hall.from == room.id && (hall.beat.role == 'main' || hall.beat === layout.story.home.hall);
 			};
-			let doorOn = {};
-			for( let d of inside.doors ) doorOn[wk(d.x,d.y,d.dir)] = true;
-			// Beside each door but the way in, on its wall, in the cells either side of it.
+			let doorFace = (x,y,dir) => inside.doors.some( d => d.dir == dir && Math.abs( (x-d.ix)*Compass[(dir+1)%4].x + (y-d.iy)*Compass[(dir+1)%4].y ) <= 1 && (x-d.ix)*Compass[dir].x + (y-d.iy)*Compass[dir].y == 0 );
+			let wallOn = (x,y,d) => o.has(x,y) && !o.has( x+Compass[d].x, y+Compass[d].y ) && !doorFace(x,y,d);
+			// Beside each door but the way in, on its wall, two blocks either side of its middle, past its lips.
 			for( let d of inside.doors ) {
 				if( d === entry ) continue;
 				let strength = isExit(d) ? Math.min( Light.lit, base+1 ) : base;
-				let a = Compass[(d.dir+1)%4], w = Compass[d.dir];
-				let cell = inside.at[ck(d.x,d.y)];
+				let P = Compass[(d.dir+1)%4];
 				for( let sign of [1,-1] ) {
-					let n = inside.at[ck(d.x+sign*a.x, d.y+sign*a.y)];
+					let x = d.ix + 2*sign*P.x, y = d.iy + 2*sign*P.y;
 					let why = 'beside the door to '+d.hall;
-					if( !n || n.floor != cell.floor || n.stairUp !== undefined || plan.at[ck(n.x+w.x,n.y+w.y)] || doorOn[wk(n.x,n.y,d.dir)] || sunk(n.x,n.y) ) {
+					if( !wallOn(x,y,d.dir) || floor.feet(x,y) != floor.feet(d.ix,d.iy) || sunk(x,y) ) {
 						inside.unlit.push( why+', '+(sign>0?'right':'left')+': no wall of the room beside it at its floor' );
 						continue;
 					}
-					add( n.x*U+1 + w.x - sign*a.x, n.y*U+1 + w.y - sign*a.y, strength, why );
+					add( x, y, strength, why );
 				}
 			}
 			// The focus: braziers at the front corners of the dais, or a stronger light in the far
 			// corners of a room without one.
 			let dais = inside.taken.find( t => t.feature == 'dais' );
 			if( dais ) {
-				let cells = [].concat( ...dais.sites.map( s => s.cells ) ).sort( (p,q) => p[0]-q[0] || p[1]-q[1] );
-				let first = cells[0], last = cells[cells.length-1];
-				add( first[0]*U, first[1]*U, Light.blaze, 'the focus: the dais' );
-				add( last[0]*U+2, last[1]*U, Light.blaze, 'the focus: the dais' );
+				let blocks = [].concat( ...dais.sites.map( s => s.blocks ) );
+				let y0 = Math.min( ...blocks.map( b => b[1] ) ), front = blocks.filter( b => b[1] == y0 );
+				add( Math.min( ...front.map( b => b[0] ) ), y0, Light.blaze, 'the focus: the dais' );
+				add( Math.max( ...front.map( b => b[0] ) ), y0, Light.blaze, 'the focus: the dais' );
 			}
-			let far = Math.max( ...plan.cells.map( c => c.y ) );
 			// Corners: where two walls meet and no door opens; none by the way in.
-			let wallOn = (c,d) => !plan.at[ck(c.x+Compass[d].x, c.y+Compass[d].y)] && !doorOn[wk(c.x,c.y,d)];
-			for( let c of plan.cells ) {
-				let here = inside.at[ck(c.x,c.y)];
-				if( here.stairUp !== undefined || sunk(c.x,c.y) ) continue;
-				if( entry && Math.abs(c.x-entry.x) + Math.abs(c.y-entry.y) <= 1 ) continue;	// less at the way in
+			for( let [x,y] of blocksOf(o) ) {
+				if( sunk(x,y) ) continue;
+				if( entry && Math.abs(x-entry.ix) <= 4 && Math.abs(y-entry.iy) <= 4 ) continue;	// less at the way in
 				for( let d=0 ; d<4 ; ++d ) {
 					let e = (d+1) % 4;
-					if( !wallOn(c,d) || !wallOn(c,e) ) continue;
-					let focus = !dais && c.y == far;
-					add( c.x*U+1 + Compass[d].x + Compass[e].x, c.y*U+1 + Compass[d].y + Compass[e].y,
-						focus ? Math.min( Light.lit, base+1 ) : base, focus ? 'the focus: the far corners' : 'a corner' );
+					if( !wallOn(x,y,d) || !wallOn(x,y,e) ) continue;
+					let focus = !dais && y == o.d-1;
+					add( x, y, focus ? Math.min( Light.lit, base+1 ) : base, focus ? 'the focus: the far corners' : 'a corner' );
 				}
 			}
 			// Dilapidated: some have gone out; those with a purpose less often.
@@ -1528,78 +1530,55 @@ Module.add('room',function() {
 			}
 		}
 
-		// Checks each room from its cells and what features hold, trusting nothing furnish meant.
+		// Checks each room from its blocks and what features hold, trusting nothing furnish meant.
 		check() {
 			let problems = [];
 			for( let id in this.layout.rooms ) {
 				let room = this.layout.rooms[id];
-				let plan = room.plan;
+				let plan = room.plan, o = plan.outline;
 				let inside = room.inside;
 				let cut = this.walks( room, inside );
 				if( cut ) problems.push( id+': no walk from its way in to its door to '+cut.hall );
-				for( let k of this.stranded(inside) ) problems.push( id+': ('+k+') is open floor the walk from its way in never reaches' );
+				for( let k of this.stranded(room,inside) ) problems.push( id+': ('+k+') is open floor the walk from its way in never reaches' );
 				let owner = {};
 				let blocking = {};
-				for( let t of inside.taken ) {
-					if( RoomFeatures[t.feature].blocks ) for( let s of t.sites ) for( let [x,y] of s.cells ) blocking[ck(x,y)] = true;
-					for( let s of t.sites ) if( s.stair ) blocking[ck(s.stair[0],s.stair[1])] = true;
-				}
+				for( let t of inside.taken ) if( RoomFeatures[t.feature].blocks ) for( let s of t.sites ) for( let [x,y] of s.blocks ) blocking[ck(x,y)] = true;
 				for( let k in inside.blocked ) {
 					if( !blocking[k] ) problems.push( id+': ('+k+') is blocked, but no feature there blocks' );
 					if( inside.path[k] ) problems.push( id+': the path runs through blocked ('+k+')' );
 				}
 				for( let k in blocking ) if( !inside.blocked[k] ) problems.push( id+': ('+k+') holds a blocking feature the walk ignores' );
 				for( let t of inside.taken ) {
+					let feature = RoomFeatures[t.feature];
 					for( let s of t.sites ) {
-						if( s.type != RoomFeatures[t.feature].site ) problems.push( id+': '+t.feature+' holds a '+s.type+' site' );
-						let feature = RoomFeatures[t.feature];
-						for( let [x,y,l] of s.cells ) {
-							// A wall feature with no role owns its walls, not the cell: a niche behind a dais.
-							let keys = feature.role === null && s.wall !== undefined ? wallsOf(s).map( w => wk(x,y,w)+'@'+l ) : [lk(x,y,l)];
-							for( let k of keys ) {
-								if( owner[k] ) problems.push( id+': '+t.feature+' and '+owner[k]+' share '+(k.includes('|') ? 'wall' : 'cell')+' ('+k+')' );
-								owner[k] = t.feature;
-							}
-							let k = keys[0];
-							let c = plan.at[ck(x,y)];
-							if( l == c.floor && inside.path[ck(x,y)] && RoomFeatures[t.feature].blocks ) problems.push( id+': '+t.feature+' blocks the path at ('+k+')' );
+						if( s.type != feature.site ) problems.push( id+': '+t.feature+' holds a '+s.type+' site' );
+						let keys = feature.role ? s.blocks.map( ([x,y]) => rk(x,y,s.z) ) : [];
+						for( let [x,y,w] of s.faces ) keys.push( fk(x,y,w,s.z) );
+						for( let k of keys ) {
+							if( owner[k] ) problems.push( id+': '+t.feature+' and '+owner[k]+' share '+(k.includes('|') ? 'wall' : 'block')+' ('+k+')' );
+							owner[k] = t.feature;
+						}
+						for( let [x,y] of s.blocks ) {
+							if( !o.has(x,y) ) problems.push( id+': '+t.feature+' at ('+ck(x,y)+') is outside the room' );
+							else if( s.z == plan.floor.base(x,y) && inside.path[ck(x,y)] && feature.blocks ) problems.push( id+': '+t.feature+' blocks the path at ('+ck(x,y)+')' );
 						}
 						// Mirrored sites come in whole groups.
 						let m = s.tags.find( g => g.startsWith('mirror:') );
 						if( m ) {
-							let group = plan.sites.filter( o => o.tags.includes(m) );
-							if( !group.every( o => t.sites.includes(o) ) ) problems.push( id+': '+t.feature+' holds only part of '+m );
+							let group = plan.sites.filter( q => q.tags.includes(m) );
+							if( !group.every( q => t.sites.some( ts => ts.id == q.id ) ) ) problems.push( id+': '+t.feature+' holds only part of '+m );
 						}
 					}
 				}
 				for( let f of plan.program.defining ) {
 					if( !inside.taken.some( t => t.feature == f ) ) problems.push( id+': lacks its defining '+f );
 				}
-				// Every stair starts and ends on a landing as wide as itself (Ken, 30 Nov 2026): the
-				// cell before its foot open floor at its level, the cell past its top the level above.
-				let stairs = [];
-				for( let c of plan.cells ) {
-					let at = inside.at[ck(c.x,c.y)];
-					if( at.stairUp !== undefined ) stairs.push( { x: c.x, y: c.y, floor: at.floor, dir: at.stairUp, top: (x,y) => { let a = inside.at[ck(x,y)]; return a && a.floor == at.floor+1 && a.stairUp === undefined; } } );
-				}
-				for( let t of inside.taken ) for( let s of t.sites ) if( s.stair ) {
-					let [x,y,dir] = s.stair;
-					stairs.push( { x: x, y: y, floor: 0, dir: dir, top: (tx,ty) => inside.roles[lk(tx,ty,1)] == RoomFeatures[t.feature].role } );
-				}
-				for( let s of stairs ) {
-					let C = Compass[s.dir];
-					let fx = s.x-C.x, fy = s.y-C.y;
-					let foot = inside.at[ck(fx,fy)];
-					if( !foot || foot.floor != s.floor || foot.stairUp !== undefined || inside.blocked[ck(fx,fy)] ) problems.push( id+': its stair at ('+s.x+','+s.y+') climbing '+Compass[s.dir].name+' has no landing at its foot, ('+fx+','+fy+')' );
-					if( !s.top( s.x+C.x, s.y+C.y ) ) problems.push( id+': its stair at ('+s.x+','+s.y+') climbing '+Compass[s.dir].name+' has no landing at its top, ('+(s.x+C.x)+','+(s.y+C.y)+')' );
-				}
 				// Lights: inside the room, a brazier only on the dais (it stands in the way).
 				if( !inside.lights ) problems.push( id+': has no lights decided' );
 				for( let l of inside.lights || [] ) {
-					let cx = Math.floor(l.bx/U), cy = Math.floor(l.by/U);
-					if( !plan.at[ck(cx,cy)] ) problems.push( id+': a light ('+l.why+') at block ('+l.bx+','+l.by+') is outside the room' );
+					if( !o.has(l.bx,l.by) ) problems.push( id+': a light ('+l.why+') at block ('+l.bx+','+l.by+') is outside the room' );
 					if( !LightName[l.strength] ) problems.push( id+': a light ('+l.why+') has strength '+l.strength );
-					if( l.strength == Light.blaze && inside.roles[lk(cx,cy,plan.at[ck(cx,cy)].floor)] != 'dais' ) problems.push( id+': a brazier off the dais at ('+cx+','+cy+')' );
+					if( l.strength == Light.blaze && inside.roles[rk(l.bx,l.by,0)] != 'dais' ) problems.push( id+': a brazier off the dais at ('+ck(l.bx,l.by)+')' );
 				}
 			}
 			if( problems.length ) {
@@ -1616,32 +1595,32 @@ Module.add('room',function() {
 			return lines.join('\n');
 		}
 
-		// A room drawn in text, north up, in its own frame: # wall, . floor, : raised floor, / stair,
-		// + path, O column, D dais, = balcony above, I pilaster in the wall, d door, v chasm, ~ pool.
+		// A room drawn in text, north up, a block a character, in its own frame: # wall, . floor,
+		// 1-9 raised floor, / stair, + path, O column, D dais, = balcony above, I a wall feature, d door,
+		// v chasm, ~ pool.
 		ascii(room) {
-			let plan = room.plan, inside = room.inside;
+			let plan = room.plan, inside = room.inside, o = plan.outline, floor = inside.floor;
 			let rows = [];
-			for( let y=plan.d ; y>=-1 ; --y ) {
+			for( let y=o.d ; y>=-1 ; --y ) {
 				let row = '';
-				for( let x=-1 ; x<=plan.w ; ++x ) {
-					let c = plan.at[ck(x,y)];
-					if( !c ) {
+				for( let x=-1 ; x<=o.w ; ++x ) {
+					if( !o.has(x,y) ) {
 						let ch = ' ';
 						for( let d=0 ; d<4 ; ++d ) {
-							let n = plan.at[ck(x-Compass[d].x, y-Compass[d].y)];
-							if( !n ) continue;
+							let nx = x-Compass[d].x, ny = y-Compass[d].y;
+							if( !o.has(nx,ny) ) continue;
 							ch = '#';
-							if( inside.doors.some( o => o.x==n.x && o.y==n.y && o.dir==d ) ) { ch = 'd'; break; }
-							if( inside.walls[wk(n.x,n.y,d)+'@'+n.floor] ) { ch = 'I'; break; }
+							if( inside.doors.some( q => q.bx == x && q.by == y ) ) { ch = 'd'; break; }
+							if( Object.keys(inside.walls).some( k => k.startsWith( ck(nx,ny)+'|'+d+'@' ) ) ) { ch = 'I'; break; }
 						}
-						if( ch == ' ' && [0,1,2,3].some( d => plan.at[ck(x+Compass[d].x+Compass[(d+1)%4].x, y+Compass[d].y+Compass[(d+1)%4].y)] ) ) ch = '#';
+						if( ch == ' ' && [0,1,2,3].some( d => o.has( x+Compass[d].x+Compass[(d+1)%4].x, y+Compass[d].y+Compass[(d+1)%4].y ) ) ) ch = '#';
 						row += ch;
 						continue;
 					}
-					c = inside.at[ck(x,y)];
-					let role = inside.roles[lk(x,y,plan.at[ck(x,y)].floor)];
-					let above = inside.roles[lk(x,y,c.floor+1)];
-					row += role=='column' ? 'O' : role=='dais' ? 'D' : role=='chasm' ? 'v' : role=='pool' ? '~' : c.stairUp !== undefined || role=='stair' ? '/' : inside.path[ck(x,y)] ? '+' : above=='balcony' ? '=' : c.floor ? ':' : '.';
+					let role = inside.roles[rk(x,y,floor.feet(x,y))] || inside.roles[rk(x,y,0)];
+					let above = inside.roles[rk(x,y,U)];
+					let f = floor.feet(x,y);
+					row += role=='column' ? 'O' : role=='dais' ? 'D' : role=='chasm' ? 'v' : role=='pool' ? '~' : inside.blocked[ck(x,y)] ? 'I' : floor.stair(x,y) ? '/' : inside.path[ck(x,y)] ? '+' : above=='balcony' ? '=' : f > 0 ? String(Math.min(9,f)) : f < 0 ? 'abc'[Math.min(2,-f-1)] : '.';
 				}
 				rows.push(row);
 			}

@@ -278,11 +278,12 @@ const interiorBreaks = {
 	'a column on the path': (i) => { const r = room(i.layout, i.layout.story.mainRooms[1].id); const k = Object.keys(r.inside.path)[1]; r.inside.blocked[k] = true; },
 	'half a mirrored pair': (i) => { for (const id in i.layout.rooms) { const t = i.layout.rooms[id].inside.taken.find((t) => t.feature === 'pilasters'); if (t) { t.sites.pop(); return; } } throw new Error('no pilasters to break'); },
 	'a defining feature missing': (i) => { const r = room(i.layout, i.layout.story.climax.id); r.inside.taken = r.inside.taken.filter((t) => t.feature !== 'dais'); },
-	'floor cut off': (i) => { const r = room(i.layout, i.layout.story.climax.id); const k = Object.keys(r.inside.at).find((k) => !r.inside.path[k] && !r.inside.blocked[k]); const c = r.inside.at[k]; r.inside.at[k] = { x: c.x, y: c.y, floor: c.floor + 3 }; },
+	// A block of floor off the path raised 3 (js/room.js, inside.floor): no one steps up to it.
+	'floor cut off': (i) => { const r = room(i.layout, i.layout.story.climax.id), o = r.plan.outline; let at = null; for (const [x0, y0, x1, y1] of o.rects) for (let y = y0; y < y1 && !at; y++) for (let x = x0; x < x1 && !at; x++) if (!r.inside.path[x + ',' + y] && !r.inside.blocked[x + ',' + y]) at = [x, y]; const f = r.inside.floor.feet; r.inside.floor = Object.assign({}, r.inside.floor, { feet: (x, y) => f(x, y) + (x === at[0] && y === at[1] ? 3 : 0) }); },
 };
 const dressingBreaks = {
 	'a treasure with no chest': (i) => { room(i.layout, i.layout.story.climax.id).dress.loot = []; },
-	'a niche in a door': (i) => { for (const id in i.layout.rooms) { const r = i.layout.rooms[id], n = r.dress.niches[0]; if (n) { const d = r.inside.doors[0]; n.cells = [[d.x, d.y, 0]]; n.d = d.dir; return; } } throw new Error('no niche to break'); },
+	'a niche in a door': (i) => { for (const id in i.layout.rooms) { const r = i.layout.rooms[id], n = r.dress.niches[0]; if (n) { const d = r.inside.doors[0]; n.blocks = [[d.ix, d.iy]]; n.d = d.dir; return; } } throw new Error('no niche to break'); },
 	'a hall widened on a stair': (i) => { for (const id in i.layout.halls) { const h = i.layout.halls[id], n = h.path.findIndex((p) => p.stair); if (n > 0) { h.dress.forms[n].wide = [0]; return; } } throw new Error('no stair to break'); },
 };
 // Block breaks: a hole in the seal, a spur's hall walled up (a main hall would be too, but the

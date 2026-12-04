@@ -29,6 +29,7 @@ Module.add('roomDistricts',function() {
 	//   d.stairAt(x,y)	whether a block column is a stair's step; d.nearStair(x,y) a step or beside one
 	//   d.flatCell(x,y)	a cell's height if its 9 blocks are one height with no ring, step or block beside
 	//				a step, else null
+	//   d.flatAt(x,y)	a block column's height if nothing (a ring, a step or the block beside one) is on it, else null
 	//   d.districtAt(x,y)	the district a block column is in
 	//   d.socketHeight(x,y,dir)	a socket's height: its district's edge (Ken, 3 Dec 2026: "a raised or
 	//				lowered district probably needs to adjust the height of adjacent sockets, or
@@ -517,6 +518,13 @@ Module.add('roomDistricts',function() {
 						else if( t != h ) return null;
 					}
 					return h;
+				},
+				// A block column's floor height if something may stand there: not a pit's ring, a
+				// stair's step or beside one; else null (design.md, Rooms in blocks: js/room.js takes
+				// a site only where all its blocks are flat at one height).
+				flatAt(x,y) {
+					if( nearStair.has( ck(x,y) ) || rimAt.has( ck(x,y) ) ) return null;
+					return this.topAt(x,y);
 				},
 				socketHeight(x,y,dir) {
 					let [lx,ly] = self.insideSocket( { x: x, y: y, dir: dir } );

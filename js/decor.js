@@ -133,11 +133,11 @@ Module.add('decor',function() {
 					if( !cols ) throw new Error( 'Decor: room '+id+' has no block columns (Carving.carveRoom, js/carve.js)' );
 					for( let t of room.inside.taken ) {
 						if( t.feature != 'columns' ) continue;
-						for( let s of t.sites ) for( let [cx,cy] of s.cells ) {
-							// Where carveFeatures stands a column: its cell's middle block column.
-							let col = cols[ ck( cx*U+1, cy*U+1 ) ];
-							if( !col ) throw new Error( 'Decor: room '+id+'\'s column in cell '+cx+','+cy+' has no block column (js/carve.js, carveFeatures)' );
-							let r = c.story.rng( 'ladder', id, cx, cy );
+						for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
+							// Where carveFeatures stands a column: its site's block (js/room.js, in blocks).
+							let col = cols[ ck( bx, by ) ];
+							if( !col ) throw new Error( 'Decor: room '+id+'\'s column at local '+bx+','+by+' has no block column (js/carve.js, carveFeatures)' );
+							let r = c.story.rng( 'ladder', id, bx, by );
 							if( !r.chance100( LadderChance ) ) continue;
 							let why = 'up a column in '+id;
 							let x = col.x, y = col.y, foot = col.feet;
