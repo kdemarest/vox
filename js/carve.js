@@ -326,14 +326,17 @@ Module.add('carve',function() {
 	let SkullPatterns = {
 		cross: {
 			3: [ '.X.', 'XXX', '.X.', '.X.' ],
+			4: [ '.XX.', 'XXXX', '.XX.', '.XX.' ],
 			6: [ '..XX..', 'XXXXXX', '..XX..', '..XX..' ],
 		},
 		heart: {
 			3: [ 'X.X', 'XXX', 'XXX', '.X.' ],
+			4: [ 'X..X', 'XXXX', 'XXXX', '.XX.' ],
 			6: [ 'XX..XX', 'XXXXXX', '.XXXX.', '..XX..' ],
 		},
 		ring: {
 			3: [ '.X.', 'X.X', 'X.X', '.X.' ],
+			4: [ '.XX.', 'X..X', 'X..X', '.XX.' ],
 			6: [ '.XXXX.', 'X....X', 'X....X', '.XXXX.' ],
 		},
 	};
@@ -806,10 +809,9 @@ Module.add('carve',function() {
 		// How high the ceiling stands over a room's local block column, above its walls.
 		vaultOver(plan,lbx,lby) {
 			let ceiling = Ceilings[plan.program.ceiling];
-			let u = (lbx+0.5)/U - 0.5, v = (lby+0.5)/U - 0.5;
 			let up = 0;
-			for( let [x0,y0,x1,y1,half] of plan.vaults ) {
-				up = Math.max( up, ceiling.profile( toSegment(u,v,x0,y0,x1,y1)*U, half*U, plan.rise ) );
+			for( let [x0,y0,x1,y1,half] of plan.vaults ) {	// in blocks (js/room.js, RoomShapes)
+				up = Math.max( up, ceiling.profile( toSegment(lbx,lby,x0,y0,x1,y1), half, plan.rise ) );
 			}
 			return up;
 		}
@@ -905,6 +907,7 @@ Module.add('carve',function() {
 				let top = F0 + wall - 1 + this.vaultOver(plan,lbx,lby);
 				let stair = floor.stair(lbx,lby), feet = F0 + floor.feet(lbx,lby);
 				for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
+				if( stair && feet <= F0 ) p.set( x, y, feet-1, Mat.STEP );	// a step at the floor or under it, beside a sunken district: a step all the same (halfSteps)
 				for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
 				columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + floor.base(lbx,lby), stair: stair };
 			}

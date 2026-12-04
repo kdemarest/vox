@@ -24,25 +24,25 @@ if (!Number.isInteger(seed) || !['L', 'rect', 'T', 'plus'].includes(shape) || !N
 	process.exit(1);
 }
 
-// A stand-in footprint for a shape, its size from the seed: cells [x,y] in the room's frame.
+// A stand-in footprint for a shape, its size from the seed, in blocks: an outline as js/room.js's
+// (w, d, has(x,y)), in the room's frame, sized as its shapes are (any number of blocks).
 function footprint(shape, seed) {
 	const r = new vox.Random.PseudoGenerator();
 	r.seed(seed * 7919 + 13);	// not the districts' own sequence, which seeds with the seed itself
-	const cells = [];
-	const box = (w, d, keep) => { for (let x = 0; x < w; x++) for (let y = 0; y < d; y++) if (keep(x, y)) cells.push([x, y]); };
-	if (shape == 'rect') box(r.intRange(3, 7), r.intRange(3, 7), () => true);
-	if (shape == 'L') { const a = r.intRange(2, 4), b = r.intRange(2, 4), w = a + r.intRange(2, 4), d = b + r.intRange(2, 4); box(w, d, (x, y) => x < a || y >= d - b); }
-	if (shape == 'T') { const a = 3, k = r.intRange(1, 3), st = r.intRange(1, 4); box(a + 2 * k, st + a, (x, y) => y >= st || (x >= k && x < k + a)); }
-	if (shape == 'plus') { const a = 3, k = r.intRange(1, 3); box(a + 2 * k, a + 2 * k, (x, y) => (x >= k && x < k + a) || (y >= k && y < k + a)); }
-	return cells;
+	let w, d, keep;
+	if (shape == 'rect') { w = r.intRange(9, 22); d = r.intRange(9, 22); keep = () => true; }
+	if (shape == 'L') { const a = r.intRange(6, 13), b = r.intRange(6, 13); w = a + r.intRange(6, 13); d = b + r.intRange(6, 13); keep = (x, y) => x < a || y >= d - b; }
+	if (shape == 'T') { const a = 9, k = r.intRange(3, 9), st = r.intRange(3, 12); w = a + 2 * k; d = st + a; keep = (x, y) => y >= st || (x >= k && x < k + a); }
+	if (shape == 'plus') { const a = 9, k = r.intRange(3, 9); w = d = a + 2 * k; keep = (x, y) => (x >= k && x < k + a) || (y >= k && y < k + a); }
+	return { w, d, has: (x, y) => x >= 0 && y >= 0 && x < w && y < d && keep(x, y) };
 }
 
-// Two sockets (door spots, js/room.js): the entry, mid-south (the room's frame puts it there), and
-// an exit mid-north.
-function sockets(cells) {
-	const row = (y) => cells.filter(c => c[1] == y).sort((a, b) => a[0] - b[0]);
-	const ys = cells.map(c => c[1]), s = row(Math.min(...ys)), n = row(Math.max(...ys));
-	return [{ x: s[s.length >> 1][0], y: s[0][1], dir: 2 }, { x: n[n.length >> 1][0], y: n[0][1], dir: 0 }];
+// Two sockets (door spots, js/room.js: the floor's block inside the doorway): the entry, mid-south
+// (the room's frame puts it there), and an exit mid-north.
+function sockets(o) {
+	const row = (y) => { const xs = []; for (let x = 0; x < o.w; x++) if (o.has(x, y)) xs.push(x); return xs; };
+	const s = row(0), n = row(o.d - 1);
+	return [{ x: s[s.length >> 1], y: 0, dir: 2 }, { x: n[n.length >> 1], y: o.d - 1, dir: 0 }];
 }
 
 // A room's plan, its sockets checked: each stands at its district's edge (a pit's outline is at 0).
@@ -50,7 +50,7 @@ function plan(s) {
 	const c = footprint(shape, s), k = sockets(c);
 	const p = vox.planDistricts(c, s, height, { sockets: k });
 	for (const q of k) {
-		const h = p.socketHeight(q.x, q.y, q.dir), dist = p.districts.find(d => d.cells.some(e => e[0] == q.x && e[1] == q.y));
+		const h = p.socketHeight(q.x, q.y, q.dir), dist = p.districts.find(d => d.blocks.some(e => e[0] == q.x && e[1] == q.y));
 		if (h != dist.edge) throw new Error(`socket ${q.x},${q.y} is at ${h}, off its district's edge ${dist.edge}`);
 	}
 	if (p.districts.filter(d => d.floor).length != 1) throw new Error('no one district was forced to the room\'s floor');
@@ -67,7 +67,7 @@ if (pitWanted !== null) {
 const { p: shownPlan, socks } = plan(shown);
 console.log(`${shape} room, seed ${shown}, ${height} high: ${shownPlan.districts.length} districts${shownPlan.tries > 1 ? `, on attempt ${shownPlan.tries}` : ''}`);
 console.log(shownPlan.text());
-console.log('sockets: ' + socks.map(k => `cell ${k.x},${k.y} ${['north', 'east', 'south', 'west'][k.dir]} at ${shownPlan.socketHeight(k.x, k.y, k.dir)}`).join('; '));
+console.log('sockets: ' + socks.map(k => `block ${k.x},${k.y} ${['north', 'east', 'south', 'west'][k.dir]} at ${shownPlan.socketHeight(k.x, k.y, k.dir)}`).join('; '));
 console.log('marks: . level, 1 2 3 raised, a b c sunken 1 2 3, arrows a stair\'s way up (north is up)\n');
 
 const heights = {}, counts = {}, kinds = {}, pits = {};	// pits[drawn][got]: rimmed sunken draws, not forced to the floor

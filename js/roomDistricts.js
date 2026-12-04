@@ -1,19 +1,19 @@
 Module.add('roomDistricts',function() {
 
 	// Districts in a room (design.md, 3. Rooms, Room add-ons, Districts in a room; Ken, 3 Dec 2026).
-	// Works on a room's footprint alone: its cells on the unit grid (3 blocks), in the room's own
-	// frame, as js/room.js plans give them. Blu dungeons' rooms take it (the blueprint's migration
-	// step 3: js/bluLayout.js RoomOffer plans them, js/carve.js carveRoom builds them).
+	// Works on a room's footprint alone, in blocks (design.md, Rooms in blocks): its outline, in the
+	// room's own frame, as js/room.js plans give it. Blu dungeons' rooms take it (js/bluLayout.js
+	// RoomOffer plans them, js/carve.js carveRoom builds them).
 	//
 	//   let d = planDistricts( footprint, seed, roomHeight, opts )
-	//     footprint: a js/room.js plan, or its cells ({x,y} or [x,y]), flat (floor 0).
+	//     footprint: a js/room.js Outline (w, d, has(x,y)), flat (floor 0).
 	//     seed: an integer. roomHeight: the open blocks over the room's floor (its wall).
-	//     opts.level0: cells whose district stays at the room's floor (its doors' cells).
+	//     opts.level0: blocks [x,y] whose district stays at the room's floor.
 	//     opts.count: how many districts, in place of the draw.
-	//     opts.sockets: the room's sockets (door spots, js/room.js: a cell and the way its wall
-	//		faces, {x,y,dir}); the block just inside each is kept clear of stairs and rims, so the
-	//		socket stands at its district's height.
-	//   d.districts	[{ id, name, cells, blocks, height, edge, drawn, rimmed, pit, floor }], blocks [x,y]
+	//     opts.sockets: the room's sockets (door spots, js/room.js: the floor's block just inside the
+	//		doorway and the way its wall faces, {x,y,dir}); each is kept clear of stairs and rims, so
+	//		the socket stands at its district's height.
+	//   d.districts	[{ id, name, blocks, height, edge, drawn, rimmed, pit, floor }], blocks [x,y]
 	//				in the room's block frame. height: its floor (a pit's bottom); edge: the level along
 	//				its outline (0 for a pit, else its height); drawn: the height the draw gave; rimmed:
 	//				a sunken district chosen to be a stepped pit; pit: a rimmed district's depth (0 if
@@ -25,10 +25,7 @@ Module.add('roomDistricts',function() {
 	//				how is 'level', 'step' (a rise of one block, walkable anywhere), or a stair's index
 	//   d.topAt(x,y)	the floor's level at a block column, relative to the room's floor: whatever
 	//				stands there (a feature, a light, decor, a sill) moves up or down by it
-	//   d.cellHeight(x,y)	the height of the district a cell is in
 	//   d.stairAt(x,y)	whether a block column is a stair's step; d.nearStair(x,y) a step or beside one
-	//   d.flatCell(x,y)	a cell's height if its 9 blocks are one height with no ring, step or block beside
-	//				a step, else null
 	//   d.flatAt(x,y)	a block column's height if nothing (a ring, a step or the block beside one) is on it, else null
 	//   d.districtAt(x,y)	the district a block column is in
 	//   d.socketHeight(x,y,dir)	a socket's height: its district's edge (Ken, 3 Dec 2026: "a raised or
@@ -37,10 +34,10 @@ Module.add('roomDistricts',function() {
 	//   d.text()		the room from above, district letters beside heights and stairs
 	//
 	// The strategy:
-	// 1. Districts are whole cells, so their edges keep the room's 3-block grid; stairs and rims are
-	//    per block.
-	// 2. Guillotine cuts: the largest region is cut by an axis line leaving both sides connected and
-	//    MinCells or more; a cut along a step of the region's outline (an L's arm, a plus's centre)
+	// 1. All in blocks: districts, stairs and rims (till 4 Dec 2026 districts were whole cells).
+	// 2. Guillotine cuts: the largest region is cut by an axis line leaving both sides connected,
+	//    MinBlocks or more, and MinSide or more across the cut; a cut along a step of the region's
+	//    outline (an L's arm, a plus's centre)
 	//    scores higher. How many: 2 to 3 + (the footprint's reflex corners)/2, at most MaxDistricts:
 	//    a rectangle or an L up to 3, a T up to 4, a plus up to 5 (Ken: "an L shaped room might have
 	//    two or three. a rectangle also two or three. a plus room up to five").
@@ -49,7 +46,7 @@ Module.add('roomDistricts',function() {
 	//    0 49.7%, ±1 17.4% each, ±2 6.1% each, ±3 1.7% each; the standard deviation is 1.07, so 0
 	//    and ±1 lie within it. Headroom clamps the top: a district keeps HeadRoom open blocks.
 	//    One district, chosen by the seed, is forced to the room's floor (Ken: "force one randomly
-	//    chosen district to zero"), as are those holding opts.level0's cells.
+	//    chosen district to zero"), as are those holding opts.level0's blocks.
 	// 4. Sunken districts are rimmed or plain, by the seed, RimmedPct rimmed (Ken, 3 Dec 2026: "when
 	//    you CHOOSE 'rimmed' for a sunken district, then I told you how rimmed should work. I did not
 	//    say to eliminate the non rimmed choice"). A plain one keeps its drawn depth, its whole
@@ -78,7 +75,8 @@ Module.add('roomDistricts',function() {
 	let Lambda = 0.7;			// the Poisson mean of a district's step off the room's floor
 	let MaxStep = 3;			// Ken: "-3 to +3"
 	let RimmedPct = 50;			// of sunken districts, made stepped pits; the rest plain (as the old rims' 50%)
-	let MinCells = 2;			// a district's least size in cells
+	let MinBlocks = 2*U*U;		// a district's least size in blocks
+	let MinSide = U;			// and its least depth across the cut that made it
 	let MaxDistricts = 5;
 	let StairKinds = { perpendicular: 50, parallel: 30, face: 20 };	// Ken: "often ... meager 1x1 staircases, but sometimes across an entire face"
 	let ExtraStairPct = 25;		// of the unjoined neighbours off the tree: a second way
@@ -125,50 +123,42 @@ Module.add('roomDistricts',function() {
 		return order;
 	};
 
-	let readCells = (footprint) => {
-		let list = Array.isArray(footprint) ? footprint : footprint && footprint.cells;
-		if( !Array.isArray(list) || !list.length ) throw new Error( 'planDistricts: the footprint needs cells, an array of {x,y} or [x,y] (a js/room.js plan, or its .cells)' );
-		let seen = new Set();
-		return list.map( c => {
-			let x = Array.isArray(c) ? c[0] : c.x, y = Array.isArray(c) ? c[1] : c.y;
-			if( !Number.isInteger(x) || !Number.isInteger(y) ) throw new Error( 'planDistricts: a footprint cell has no integer x,y: '+JSON.stringify(c) );
-			if( c.floor ) throw new Error( 'planDistricts: cell '+ck(x,y)+' has floor '+c.floor+'; districts work on a flat footprint and make its levels themselves' );
-			if( seen.has(ck(x,y)) ) throw new Error( 'planDistricts: cell '+ck(x,y)+' is in the footprint twice' );
-			seen.add(ck(x,y));
-			return [x,y];
-		});
+	let readOutline = (footprint) => {
+		if( !footprint || typeof footprint.has != 'function' || !Number.isInteger(footprint.w) || !Number.isInteger(footprint.d) ) throw new Error( 'planDistricts: the footprint needs an outline (w, d, has(x,y): js/room.js, Outline)' );
+		return footprint;
 	};
 
-	let connected = (cells) => {
-		if( !cells.length ) return false;
-		let set = new Set( cells.map( c => ck(c[0],c[1]) ) );
-		let seen = new Set([ck(cells[0][0],cells[0][1])]), stack = [cells[0]];
+	// A region is a list of block indices (y*w+x) on a grid w by d.
+	let connected = (region,w,d) => {
+		if( !region.length ) return false;
+		let mark = new Uint8Array(w*d);
+		for( let i of region ) mark[i] = 1;
+		let stack = [region[0]], n = 1;
+		mark[region[0]] = 2;
 		while( stack.length ) {
-			let [x,y] = stack.pop();
-			for( let [dx,dy] of Dirs ) {
-				let k = ck(x+dx,y+dy);
-				if( set.has(k) && !seen.has(k) ) { seen.add(k); stack.push([x+dx,y+dy]); }
-			}
+			let i = stack.pop(), x = i%w;
+			for( let j of [ x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, i-w, i+w ] ) if( j >= 0 && j < w*d && mark[j] == 1 ) { mark[j] = 2; n += 1; stack.push(j); }
 		}
-		return seen.size == cells.length;
+		return n == region.length;
 	};
-	// Grid points where three of the four cells round them are in: the inner corners of an outline.
-	let reflexPoints = (cells) => {
-		let set = new Set( cells.map( c => ck(c[0],c[1]) ) ), pts = [];
-		let xs = cells.map( c => c[0] ), ys = cells.map( c => c[1] );
-		for( let px=Math.min(...xs) ; px<=Math.max(...xs)+1 ; ++px ) for( let py=Math.min(...ys) ; py<=Math.max(...ys)+1 ; ++py ) {
-			let n = [[px-1,py-1],[px,py-1],[px-1,py],[px,py]].filter( ([x,y]) => set.has(ck(x,y)) ).length;
-			if( n == 3 ) pts.push([px,py]);
+	// Grid points where three of the four blocks round them are in: the inner corners of an outline.
+	let reflexPoints = (region,w,d) => {
+		let mark = new Uint8Array(w*d), pts = [];
+		for( let i of region ) mark[i] = 1;
+		let at = (x,y) => x >= 0 && y >= 0 && x < w && y < d && mark[y*w+x];
+		for( let px=0 ; px<=w ; ++px ) for( let py=0 ; py<=d ; ++py ) {
+			if( at(px-1,py-1) + at(px,py-1) + at(px-1,py) + at(px,py) == 3 ) pts.push([px,py]);
 		}
 		return pts;
 	};
-	let bestCut = (cells,rand) => {
-		let reflex = reflexPoints(cells), best = null, bestScore = -1;
+	let bestCut = (region,w,d,rand) => {
+		let reflex = reflexPoints(region,w,d), best = null, bestScore = -1;
+		let coord = [ (i) => i%w, (i) => Math.floor(i/w) ];
 		for( let axis of [0,1] ) {
-			let vs = cells.map( c => c[axis] ), lo = Math.min(...vs), hi = Math.max(...vs);
-			for( let c=lo+1 ; c<=hi ; ++c ) {
-				let a = cells.filter( p => p[axis] < c ), b = cells.filter( p => p[axis] >= c );
-				if( a.length < MinCells || b.length < MinCells || !connected(a) || !connected(b) ) continue;
+			let vs = region.map( coord[axis] ), lo = Math.min(...vs), hi = Math.max(...vs);
+			for( let c=lo+MinSide ; c<=hi+1-MinSide ; ++c ) {
+				let a = region.filter( i => coord[axis](i) < c ), b = region.filter( i => coord[axis](i) >= c );
+				if( a.length < MinBlocks || b.length < MinBlocks || !connected(a,w,d) || !connected(b,w,d) ) continue;
 				let score = Math.min(a.length,b.length) / Math.max(a.length,b.length);
 				if( reflex.some( p => p[axis] == c ) ) score += 1;	// along a step of the outline
 				score += rand.floatRange(0,0.6);
@@ -177,12 +167,12 @@ Module.add('roomDistricts',function() {
 		}
 		return best;
 	};
-	let partition = (cells,count,rand) => {
-		let regions = [cells];
+	let partition = (region,w,d,count,rand) => {
+		let regions = [region];
 		while( regions.length < count ) {
 			let order = regions.map( (r,i) => ({ i: i, size: r.length + rand.floatRange(0,0.5) }) ).sort( (a,b) => b.size - a.size );
 			let cut = null, at = -1;
-			for( let o of order ) { cut = bestCut( regions[o.i], rand ); if( cut ) { at = o.i; break; } }
+			for( let o of order ) { cut = bestCut( regions[o.i], w, d, rand ); if( cut ) { at = o.i; break; } }
 			if( !cut ) break;	// nothing left can be cut: fewer districts, as small a footprint allows
 			regions.splice( at, 1, cut[0], cut[1] );
 		}
@@ -190,52 +180,50 @@ Module.add('roomDistricts',function() {
 	};
 
 	class Districts {
-		constructor(cells,rand,roomHeight,opts) {
-			this.cells = cells;
+		constructor(outline,region,rand,roomHeight,opts) {
+			this.outline = outline;
+			this.region = region;	// its blocks' indices
 			this.rand = rand;
 			this.roomHeight = roomHeight;
 			this.opts = opts;
-			let xs = cells.map( c => c[0] ), ys = cells.map( c => c[1] );
-			this.cx0 = Math.min(...xs); this.cy0 = Math.min(...ys);
-			this.w = (Math.max(...xs)-this.cx0+1)*U;	// blocks
-			this.d = (Math.max(...ys)-this.cy0+1)*U;
-			this.ox = this.cx0*U; this.oy = this.cy0*U;	// the grid's corner in the room's block frame
+			this.w = outline.w;
+			this.d = outline.d;
+			this.ox = 0; this.oy = 0;	// the grid's corner in the room's block frame
 		}
 		inside(x,y) { return x>=0 && y>=0 && x<this.w && y<this.d && this.own[y*this.w+x] >= 0; }
 		idx(x,y) { return y*this.w+x; }
 
 		attempt() {
 			let rand = this.rand, w = this.w, d = this.d;
-			let reflex = reflexPoints(this.cells).length;
-			let most = Math.min( MaxDistricts, 3 + Math.floor(reflex/2), Math.floor(this.cells.length/MinCells) );
+			let reflex = reflexPoints(this.region,w,d).length;
+			let most = Math.min( MaxDistricts, 3 + Math.floor(reflex/2), Math.floor(this.region.length/MinBlocks) );
 			let count = this.opts.count !== undefined ? this.opts.count : ( most < 2 ? 1 : rand.intRange(2,most+1) );
-			let regions = partition( this.cells, count, rand );
+			let regions = partition( this.region, w, d, count, rand );
 
 			this.own = new Int16Array(w*d).fill(-1);
 			this.top = new Int8Array(w*d);
 			this.used = new Uint8Array(w*d);	// 0 floor, 1 rim, 2 stair, 3 kept clear inside a socket
 			let top = Math.min( MaxStep, this.roomHeight - HeadRoom );
-			let level0 = new Set( (this.opts.level0 || []).map( c => Array.isArray(c) ? ck(c[0],c[1]) : ck(c.x,c.y) ) );
+			let level0 = new Set( (this.opts.level0 || []).map( ([x,y]) => ck(x,y) ) );
 			let floorAt = rand.intRange(0,regions.length);	// Ken: "force one randomly chosen district to zero"
-			this.districts = regions.map( (cells,id) => {
-				let keep = id == floorAt || cells.some( c => level0.has(ck(c[0],c[1])) );
+			this.districts = regions.map( (region,id) => {
+				let keep = id == floorAt || region.some( i => level0.has( ck( i%w, Math.floor(i/w) ) ) );
 				let drawn = drawHeight(rand);	// drawn even when kept, so the forced one leaves the others' draws as they were
 				let rim = rand.chance100(RimmedPct);	// likewise drawn for every district; it counts only for a sunken one
 				let height = keep ? 0 : Math.min( top, drawn );
 				let blocks = [];
-				for( let [cx,cy] of cells ) for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-					let x = (cx-this.cx0)*U+i, y = (cy-this.cy0)*U+j;
-					this.own[this.idx(x,y)] = id;
-					this.top[this.idx(x,y)] = height;
-					blocks.push([x,y]);
+				for( let i of region ) {
+					this.own[i] = id;
+					this.top[i] = height;
+					blocks.push( [ i%w, Math.floor(i/w) ] );
 				}
-				return { id: id, name: Letters[id], cells: cells, blocks: blocks, height: height, edge: height, drawn: drawn, rimmed: height < 0 && rim, pit: 0, floor: id == floorAt };
+				return { id: id, name: Letters[id], blocks: blocks, height: height, edge: height, drawn: drawn, rimmed: height < 0 && rim, pit: 0, floor: id == floorAt };
 			});
 			for( let sk of this.opts.sockets || [] ) {
 				let [x,y] = this.insideSocket(sk);
 				this.used[this.idx(x,y)] = 3;
 			}
-			for( let c of level0 ) if( !this.cells.some( p => ck(p[0],p[1]) == c ) ) throw new Error( 'planDistricts: opts.level0 cell '+c+' is not in the footprint' );
+			for( let c of level0 ) if( !this.outline.has( ...c.split(',').map(Number) ) ) throw new Error( 'planDistricts: opts.level0 block '+c+' is not in the footprint' );
 
 			// Neighbouring districts, and the block pairs across each one's edge.
 			this.edges = {};
@@ -445,14 +433,13 @@ Module.add('roomDistricts',function() {
 			for( let i of seen.keys() ) if( this.used[i] ) return null;
 			return [...seen];
 		}
-		// The block just inside a socket, local: the middle of its cell's edge on the wall it faces.
-		// The socket must be on the footprint's outline.
+		// The block of a socket, local: the floor's just inside its doorway, on the footprint's
+		// outline, facing a wall.
 		insideSocket(sk) {
-			if( !sk || !Number.isInteger(sk.x) || !Number.isInteger(sk.y) || ![0,1,2,3].includes(sk.dir) ) throw new Error( 'planDistricts: a socket needs a cell x,y and dir 0-3 (js/room.js Compass), not '+JSON.stringify(sk) );
-			if( !this.cells.some( c => c[0]==sk.x && c[1]==sk.y ) ) throw new Error( 'planDistricts: socket '+JSON.stringify(sk)+' is on no cell of the footprint' );
-			if( this.cells.some( c => c[0]==sk.x+Dirs[sk.dir][0] && c[1]==sk.y+Dirs[sk.dir][1] ) ) throw new Error( 'planDistricts: socket '+JSON.stringify(sk)+' faces another cell of the room, not a wall' );
-			let m = (U-1)/2, off = [[m,U-1],[U-1,m],[m,0],[0,m]][sk.dir];
-			return [ (sk.x-this.cx0)*U + off[0], (sk.y-this.cy0)*U + off[1] ];
+			if( !sk || !Number.isInteger(sk.x) || !Number.isInteger(sk.y) || ![0,1,2,3].includes(sk.dir) ) throw new Error( 'planDistricts: a socket needs a block x,y and dir 0-3 (js/room.js Compass), not '+JSON.stringify(sk) );
+			if( !this.outline.has(sk.x,sk.y) ) throw new Error( 'planDistricts: socket '+JSON.stringify(sk)+' is on no block of the footprint' );
+			if( this.outline.has( sk.x+Dirs[sk.dir][0], sk.y+Dirs[sk.dir][1] ) ) throw new Error( 'planDistricts: socket '+JSON.stringify(sk)+' faces another block of the room, not a wall' );
+			return [ sk.x-this.ox, sk.y-this.oy ];
 		}
 		// The way up from a step: toward the neighbour a block higher (the head of its run), or, on
 		// the top row of a band cut into the high side where a corner of it meets no landing, away
@@ -494,9 +481,6 @@ Module.add('roomDistricts',function() {
 					if( !self.inside(lx,ly) ) throw new Error( 'planDistricts districtAt: block '+ck(x,y)+' is outside the footprint' );
 					return self.districts[ self.own[self.idx(lx,ly)] ];
 				},
-				cellHeight(x,y) {
-					return this.districtAt( x*U, y*U ).height;
-				},
 				// Whether a block column is a step of a stair between districts, or beside one (its foot,
 				// its head, its sides): what stands there, or raises the floor there, blocks the stair.
 				stairAt(x,y) {
@@ -504,20 +488,6 @@ Module.add('roomDistricts',function() {
 				},
 				nearStair(x,y) {
 					return nearStair.has( ck(x,y) );
-				},
-				// A cell's floor height if it is flat: its 9 blocks at one height, none a pit's ring, a
-				// stair's step or beside one; else null. What stands on a cell (a feature, a prop) takes
-				// only a flat one (the blu's migration step 3, design.md).
-				flatCell(cx,cy) {
-					let h = null;
-					for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-						let x = cx*U+i, y = cy*U+j;
-						if( nearStair.has( ck(x,y) ) || rimAt.has( ck(x,y) ) ) return null;
-						let t = this.topAt(x,y);
-						if( h === null ) h = t;
-						else if( t != h ) return null;
-					}
-					return h;
 				},
 				// A block column's floor height if something may stand there: not a pit's ring, a
 				// stair's step or beside one; else null (design.md, Rooms in blocks: js/room.js takes
@@ -563,15 +533,16 @@ Module.add('roomDistricts',function() {
 		if( !Number.isInteger(seed) ) throw new Error( 'planDistricts: seed must be an integer, not '+seed );
 		if( !Number.isInteger(roomHeight) ) throw new Error( 'planDistricts: roomHeight (open blocks over the floor) must be an integer, not '+roomHeight );
 		if( roomHeight < HeadRoom ) throw new Error( 'planDistricts: a room '+roomHeight+' high has no room for districts; they keep '+HeadRoom+' open blocks' );
-		let cells = readCells(footprint);
-		if( !connected(cells) ) throw new Error( 'planDistricts: the footprint is in pieces' );
+		let o = readOutline(footprint), region = [];
+		for( let y=0 ; y<o.d ; ++y ) for( let x=0 ; x<o.w ; ++x ) if( o.has(x,y) ) region.push( y*o.w+x );
+		if( !connected(region,o.w,o.d) ) throw new Error( 'planDistricts: the footprint is in pieces' );
 		let rand = new Random.PseudoGenerator();
 		rand.seed( seed );	// seeding scrambles the seed, so a small one's first draws are sound (js/utilities.js)
 		for( let t=1 ; t<=Attempts ; ++t ) {
-			let ds = new Districts( cells, rand, roomHeight, opts );
+			let ds = new Districts( o, region, rand, roomHeight, opts );
 			if( ds.attempt() ) return ds.result(seed,t);
 		}
-		throw new Error( 'planDistricts: seed '+seed+' found no districts all reachable in '+Attempts+' attempts ('+cells.length+' cells, room '+roomHeight+' high)' );
+		throw new Error( 'planDistricts: seed '+seed+' found no districts all reachable in '+Attempts+' attempts ('+region.length+' blocks, room '+roomHeight+' high)' );
 	};
 
 	return {

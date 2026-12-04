@@ -328,24 +328,29 @@ Module.add('bluLayout',function() {
 	// way on; the others take spurs, and the way in or on too where the plan names no spot for it (the
 	// start room, a spur's end), as the old layout's doorSpots does.
 	class RoomOffer extends Offer {
-		constructor(beat,themeName,seed,doors) {
+		// opts.unitGrid: for a layout on the 3-block grid (js/pit.js; planRoom's own).
+		constructor(beat,themeName,seed,doors,opts={}) {
 			super();
 			let lp = LayoutPlans[themeName];
 			if( !lp ) throw new Error( 'RoomOffer: no LayoutPlans.'+themeName+' (js/bluLayout.js) to name its rooms\' theme' );
 			let theme = RoomThemes[lp.rooms];
 			if( !theme ) throw new Error( 'RoomOffer: LayoutPlans.'+themeName+'.rooms is '+lp.rooms+', not in RoomThemes (js/room.js)' );
 			let r = rngOf( seed, themeName, 'bluPlan', beat.id );
-			let plan = this.plan = planRoom( beat, theme, r, doors );
+			let plan = this.plan = planRoom( beat, theme, r, doors, opts );
 			this.id = beat.id;
 			this.beat = beat;
 			this.shape = plan.program.shape;
-			let xs = plan.cells.map( c => c.x ), ys = plan.cells.map( c => c.y );
-			if( Math.min(...xs) < 0 || Math.min(...ys) < 0 ) throw new Error( 'RoomOffer '+beat.id+': its plan has cells below 0,0 (planRoom, js/room.js); the layout turns rooms about their corner at 0,0' );
-			this.w = Math.max(...xs) + 1;
-			this.d = Math.max(...ys) + 1;
-			this.cells = plan.cells.map( c => [c.x,c.y] );	// on the unit grid, for a unit-grid layout's (js/pit.js)
 			this.outline = plan.outline;	// its footprint in blocks (design.md, Rooms in blocks)
-			if( this.outline.w != this.w*U || this.outline.d != this.d*U ) throw new Error( 'RoomOffer '+beat.id+': its outline is '+this.outline.w+' by '+this.outline.d+' blocks, its cells '+this.w+' by '+this.d+' units (js/room.js, Outline.ofCells)' );
+			// The units its outline touches, for a unit-grid layout (js/pit.js), which plans it a
+			// whole number of units across (planRoom's unitGrid).
+			this.w = Math.ceil( this.outline.w/U );
+			this.d = Math.ceil( this.outline.d/U );
+			this.cells = [];
+			for( let cx=0 ; cx<this.w ; ++cx ) for( let cy=0 ; cy<this.d ; ++cy ) {
+				let any = false;
+				for( let i=0 ; i<U && !any ; ++i ) for( let j=0 ; j<U && !any ; ++j ) any = this.outline.has( cx*U+i, cy*U+j );
+				if( any ) this.cells.push( [cx,cy] );
+			}
 			this.h = plan.h * 3;
 			let hasIn = plan.spots.some( s => s.purpose == 'entry' ), hasOut = plan.spots.some( s => s.purpose == 'exit' );
 			// Districts (migration step 3; design.md, Districts in a room): a flat plan's footprint is
@@ -367,7 +372,7 @@ Module.add('bluLayout',function() {
 			if( this.districted ) {
 				let dr = rngOf( seed, themeName, 'bluDistricts', beat.id ), lacks = [];
 				for( let t=0 ; t<DistrictDraws && !plan.districts ; ++t ) {
-					let d = planDistricts( plan.cells, dr.intRange( 1, 1<<30 ), plan.program.wall, { sockets: plan.spots.map( s => ({ x: s.x, y: s.y, dir: s.dir }) ) } );
+					let d = planDistricts( plan.outline, dr.intRange( 1, 1<<30 ), plan.program.wall, { sockets: plan.spots.map( s => ({ x: s.ix, y: s.iy, dir: s.dir }) ) } );
 					let short = districtsHold( plan, d );
 					if( short ) lacks.push( short ); else plan.districts = d;
 				}
@@ -377,7 +382,7 @@ Module.add('bluLayout',function() {
 			this.spots = plan.spots.map( (s,i) => {
 				if( !Number.isInteger(s.floor) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no floor (planRoom, js/room.js)' );
 				let takes = s.purpose == 'entry' ? 'in' : s.purpose == 'exit' ? 'out' : !hasIn ? 'both' : !hasOut ? 'out' : 'spur';
-				let height = plan.districts ? plan.districts.socketHeight( s.x, s.y, s.dir ) : s.floor*3;
+				let height = plan.districts ? plan.districts.socketHeight( s.ix, s.iy, s.dir ) : s.feet;
 				return { id: 's'+i, x: s.x, y: s.y, bx: s.bx, by: s.by, dir: s.dir, height, floor: s.floor, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
 			} );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && beat.role != 'entry' ) throw new Error( 'RoomOffer '+this.id+': no spot can take its way in ('+plan.text+')' );
