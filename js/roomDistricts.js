@@ -10,6 +10,10 @@ Module.add('roomDistricts',function() {
 	//     seed: an integer. roomHeight: the open blocks over the room's floor (its wall).
 	//     opts.level0: blocks [x,y] whose district stays at the room's floor.
 	//     opts.count: how many districts, in place of the draw.
+	//     opts.dais: the blocks [x,y] of the room's dais (js/room.js, plan.dais): kept in one district,
+	//		never rimmed, a block over it; the districts beside it no higher than its top, no stair on it.
+	//     opts.axis: the room is mirrored across x = (w-1)/2 (its dais on that line: plan.axis): its
+	//		districts are cut alike either side, each pair across it at one height.
 	//     opts.sockets: the room's sockets (door spots, js/room.js: the floor's block just inside the
 	//		doorway and the way its wall faces, {x,y,dir}); each is kept clear of stairs and rims, so
 	//		the socket stands at its district's height.
@@ -34,7 +38,8 @@ Module.add('roomDistricts',function() {
 	//   d.text()		the room from above, district letters beside heights and stairs
 	//
 	// The strategy:
-	// 1. All in blocks: districts, stairs and rims (till 4 Dec 2026 districts were whole cells).
+	// 1. All in blocks: districts, stairs and rims (till 4 Dec 2026 districts were whole cells). A
+	//    room with an axis (opts.axis) is cut alike either side of it; a dais is kept whole.
 	// 2. Guillotine cuts: the largest region is cut by an axis line leaving both sides connected,
 	//    MinBlocks or more, and MinSide or more across the cut; a cut along a step of the region's
 	//    outline (an L's arm, a plus's centre)
@@ -151,14 +156,16 @@ Module.add('roomDistricts',function() {
 		}
 		return pts;
 	};
-	let bestCut = (region,w,d,rand) => {
+	// whole: block indices no cut may part (a dais), or null.
+	let parts = (whole,a) => { if( !whole ) return false; let n = 0; for( let i of a ) if( whole.has(i) ) ++n; return n > 0 && n < whole.size; };
+	let bestCut = (region,w,d,rand,whole) => {
 		let reflex = reflexPoints(region,w,d), best = null, bestScore = -1;
 		let coord = [ (i) => i%w, (i) => Math.floor(i/w) ];
 		for( let axis of [0,1] ) {
 			let vs = region.map( coord[axis] ), lo = Math.min(...vs), hi = Math.max(...vs);
 			for( let c=lo+MinSide ; c<=hi+1-MinSide ; ++c ) {
 				let a = region.filter( i => coord[axis](i) < c ), b = region.filter( i => coord[axis](i) >= c );
-				if( a.length < MinBlocks || b.length < MinBlocks || !connected(a,w,d) || !connected(b,w,d) ) continue;
+				if( a.length < MinBlocks || b.length < MinBlocks || parts(whole,a) || !connected(a,w,d) || !connected(b,w,d) ) continue;
 				let score = Math.min(a.length,b.length) / Math.max(a.length,b.length);
 				if( reflex.some( p => p[axis] == c ) ) score += 1;	// along a step of the outline
 				score += rand.floatRange(0,0.6);
@@ -167,16 +174,56 @@ Module.add('roomDistricts',function() {
 		}
 		return best;
 	};
-	let partition = (region,w,d,count,rand) => {
-		let regions = [region];
-		while( regions.length < count ) {
-			let order = regions.map( (r,i) => ({ i: i, size: r.length + rand.floatRange(0,0.5) }) ).sort( (a,b) => b.size - a.size );
-			let cut = null, at = -1;
-			for( let o of order ) { cut = bestCut( regions[o.i], w, d, rand ); if( cut ) { at = o.i; break; } }
-			if( !cut ) break;	// nothing left can be cut: fewer districts, as small a footprint allows
-			regions.splice( at, 1, cut[0], cut[1] );
+	// A region's mirror across the room's axis, x to w-1-x.
+	let mirrorOf = (region,w) => region.map( i => { let x = i%w; return i - x + (w-1-x); } );
+	// The best cut of a region that is its own mirror: across the axis (a line of y, both sides
+	// their own mirrors), or a mirrored pair of lines of x (a side and its mirror, a pair, and what's
+	// between them, its own mirror), the latter only with room for two more districts (room).
+	let axisCut = (region,w,d,rand,whole,room) => {
+		let reflex = reflexPoints(region,w,d), best = null, bestScore = -1;
+		let ys = region.map( i => Math.floor(i/w) ), y0 = Math.min(...ys), y1 = Math.max(...ys);
+		let fair = (score) => score + rand.floatRange(0,0.6);
+		for( let c=y0+MinSide ; c<=y1+1-MinSide ; ++c ) {
+			let a = region.filter( i => Math.floor(i/w) < c ), b = region.filter( i => Math.floor(i/w) >= c );
+			if( a.length < MinBlocks || b.length < MinBlocks || parts(whole,a) || !connected(a,w,d) || !connected(b,w,d) ) continue;
+			let score = fair( Math.min(a.length,b.length) / Math.max(a.length,b.length) + ( reflex.some( p => p[1] == c ) ? 1 : 0 ) );
+			if( score > bestScore ) { best = [ { a: a }, { a: b } ]; bestScore = score; }
 		}
-		return regions;
+		if( room >= 2 ) {
+			let xs = region.map( i => i%w ), x0 = Math.min(...xs);
+			for( let c=x0+MinSide ; w-2*c >= MinSide ; ++c ) {
+				let side = region.filter( i => i%w < c ), mid = region.filter( i => i%w >= c && i%w < w-c );
+				if( side.length < MinBlocks || mid.length < MinBlocks || parts(whole,mid) || !connected(side,w,d) || !connected(mid,w,d) ) continue;
+				let score = fair( Math.min(side.length,mid.length) / Math.max(side.length,mid.length) + ( reflex.some( p => p[0] == c ) ? 1 : 0 ) );
+				if( score > bestScore ) { best = [ { a: side, b: mirrorOf(side,w) }, { a: mid } ]; bestScore = score; }
+			}
+		}
+		return best;
+	};
+	// Cuts a region into count districts or as near as it allows: pieces { a, b }, a its blocks and b,
+	// for a piece of a room with an axis, its mirror (a pair of districts at one height), else none.
+	let partition = (region,w,d,count,rand,whole,axis) => {
+		let pieces = [ { a: region } ];
+		let n = () => pieces.reduce( (k,p) => k + ( p.b ? 2 : 1 ), 0 );
+		while( n() < count ) {
+			let order = pieces.map( (p,i) => ({ i: i, size: p.a.length + rand.floatRange(0,0.5) }) ).sort( (a,b) => b.size - a.size );
+			let cut = null, at = -1;
+			for( let o of order ) {
+				let p = pieces[o.i];
+				if( !axis ) { let c = bestCut( p.a, w, d, rand, whole ); cut = c && [ { a: c[0] }, { a: c[1] } ]; }
+				else if( p.b ) {
+					// A pair: one side cut, its mirror alike; two districts more.
+					if( n() + 2 > count ) continue;
+					let c = bestCut( p.a, w, d, rand, whole );
+					cut = c && c.map( a => ({ a: a, b: mirrorOf(a,w) }) );
+				}
+				else cut = axisCut( p.a, w, d, rand, whole, count - n() );
+				if( cut ) { at = o.i; break; }
+			}
+			if( !cut ) break;	// nothing left can be cut: fewer districts, as small a footprint allows
+			pieces.splice( at, 1, ...cut );
+		}
+		return pieces;
 	};
 
 	class Districts {
@@ -198,7 +245,14 @@ Module.add('roomDistricts',function() {
 			let reflex = reflexPoints(this.region,w,d).length;
 			let most = Math.min( MaxDistricts, 3 + Math.floor(reflex/2), Math.floor(this.region.length/MinBlocks) );
 			let count = this.opts.count !== undefined ? this.opts.count : ( most < 2 ? 1 : rand.intRange(2,most+1) );
-			let regions = partition( this.region, w, d, count, rand );
+			let whole = this.opts.dais ? new Set( this.opts.dais.map( ([x,y]) => this.idx(x,y) ) ) : null;
+			let pieces = partition( this.region, w, d, count, rand, whole, !!this.opts.axis );
+			// Each piece's districts, a pair's two drawing one height (twin: the first's id).
+			let regions = [], twin = [];
+			for( let p of pieces ) {
+				regions.push( p.a ); twin.push( -1 );
+				if( p.b ) { regions.push( p.b ); twin.push( regions.length-2 ); }
+			}
 
 			this.own = new Int16Array(w*d).fill(-1);
 			this.top = new Int8Array(w*d);
@@ -206,10 +260,14 @@ Module.add('roomDistricts',function() {
 			let top = Math.min( MaxStep, this.roomHeight - HeadRoom );
 			let level0 = new Set( (this.opts.level0 || []).map( ([x,y]) => ck(x,y) ) );
 			let floorAt = rand.intRange(0,regions.length);	// Ken: "force one randomly chosen district to zero"
+			if( twin[floorAt] >= 0 ) floorAt = twin[floorAt];	// a pair's: both
+			let draws = [];
 			this.districts = regions.map( (region,id) => {
-				let keep = id == floorAt || region.some( i => level0.has( ck( i%w, Math.floor(i/w) ) ) );
+				let keep = id == floorAt || twin[id] == floorAt && floorAt >= 0 || region.some( i => level0.has( ck( i%w, Math.floor(i/w) ) ) );
 				let drawn = drawHeight(rand);	// drawn even when kept, so the forced one leaves the others' draws as they were
 				let rim = rand.chance100(RimmedPct);	// likewise drawn for every district; it counts only for a sunken one
+				if( twin[id] >= 0 ) [drawn,rim] = draws[twin[id]];	// a pair's second: its first's
+				draws[id] = [drawn,rim];
 				let height = keep ? 0 : Math.min( top, drawn );
 				let blocks = [];
 				for( let i of region ) {
@@ -219,6 +277,25 @@ Module.add('roomDistricts',function() {
 				}
 				return { id: id, name: Letters[id], blocks: blocks, height: height, edge: height, drawn: drawn, rimmed: height < 0 && rim, pit: 0, floor: id == floorAt };
 			});
+			// The dais (Ken, 4 Dec 2026): a block over its district, which is never a stepped pit, and
+			// no district beside it higher than its top; nothing else on it (no stair, kept clear).
+			this.daisAt = new Set();
+			if( whole ) {
+				let under = this.districts[ this.own[ [...whole][0] ] ];
+				for( let i of whole ) if( this.own[i] != under.id ) throw new Error( 'planDistricts: a cut parted the dais (js/roomDistricts.js, partition)' );
+				under.rimmed = false;
+				if( under.height + 1 > top ) { under.height = under.edge = top - 1; for( let [x,y] of under.blocks ) this.top[this.idx(x,y)] = under.height; }
+				let crown = under.height + 1;
+				for( let i of whole ) { this.top[i] = crown; this.used[i] = 3; this.daisAt.add(i); }
+				let beside = new Set();
+				for( let i of whole ) { let x = i%w, y = Math.floor(i/w); for( let [dx,dy] of Dirs ) if( this.inside(x+dx,y+dy) ) beside.add( this.own[this.idx(x+dx,y+dy)] ); }
+				for( let id of beside ) {
+					let s = this.districts[id];
+					if( s == under || s.height <= crown ) continue;
+					s.height = s.edge = crown;
+					for( let [x,y] of s.blocks ) this.top[this.idx(x,y)] = crown;
+				}
+			}
 			for( let sk of this.opts.sockets || [] ) {
 				let [x,y] = this.insideSocket(sk);
 				this.used[this.idx(x,y)] = 3;
@@ -499,6 +576,7 @@ Module.add('roomDistricts',function() {
 				socketHeight(x,y,dir) {
 					let [lx,ly] = self.insideSocket( { x: x, y: y, dir: dir } );
 					let h = self.districts[ self.own[self.idx(lx,ly)] ].edge, t = self.top[self.idx(lx,ly)];
+					if( self.daisAt.has( self.idx(lx,ly) ) ) return t;	// a door onto the dais: at its top
 					if( t != h ) throw new Error( 'planDistricts socketHeight: a stair took the block inside socket '+ck(x,y)+' dir '+dir+' (its floor '+t+', the district\'s edge '+h+'): pass the room\'s sockets in opts.sockets' );
 					return h;
 				},

@@ -360,7 +360,8 @@ Module.add('bluLayout',function() {
 			// Every spot is passed as a socket, so the block inside each stays clear of stairs and rims.
 			// A plan with a raised floor of its own (the overlook's terrace, a level up) has none: its
 			// levels are its plan's (a rule of step 3).
-			let flat = this.flat = this.outline.rects.every( ([x0,y0,x1,y1]) => { for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( plan.floor.feet(x,y) || plan.floor.stair(x,y) ) return false; return true; } );
+			// (A dais is part of the floor, but no level of its own: the districts take it, plan.dais.)
+			let flat = this.flat = this.outline.rects.every( ([x0,y0,x1,y1]) => { for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( plan.floor.base(x,y) || plan.floor.stair(x,y) ) return false; return true; } );
 			// A flat room gets them by chance: its theme's times its own, from its floor area in blocks
 			// (intrinsicDistrictChance, above), rolled on a generator of its own so no other draw moves.
 			// A room that doesn't is one flat district at 0, as a terrace room is.
@@ -372,7 +373,7 @@ Module.add('bluLayout',function() {
 			if( this.districted ) {
 				let dr = rngOf( seed, themeName, 'bluDistricts', beat.id ), lacks = [];
 				for( let t=0 ; t<DistrictDraws && !plan.districts ; ++t ) {
-					let d = planDistricts( plan.outline, dr.intRange( 1, 1<<30 ), plan.program.wall, { sockets: plan.spots.map( s => ({ x: s.ix, y: s.iy, dir: s.dir }) ) } );
+					let d = planDistricts( plan.outline, dr.intRange( 1, 1<<30 ), plan.program.wall, { sockets: plan.spots.map( s => ({ x: s.ix, y: s.iy, dir: s.dir }) ), dais: plan.dais, axis: plan.axis } );
 					let short = districtsHold( plan, d );
 					if( short ) lacks.push( short ); else plan.districts = d;
 				}
@@ -380,10 +381,10 @@ Module.add('bluLayout',function() {
 				this.districtDraws = lacks.length + 1;
 			}
 			this.spots = plan.spots.map( (s,i) => {
-				if( !Number.isInteger(s.floor) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no floor (planRoom, js/room.js)' );
+				if( !Number.isInteger(s.feet) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no feet (planRoom, js/room.js)' );
 				let takes = s.purpose == 'entry' ? 'in' : s.purpose == 'exit' ? 'out' : !hasIn ? 'both' : !hasOut ? 'out' : 'spur';
 				let height = plan.districts ? plan.districts.socketHeight( s.ix, s.iy, s.dir ) : s.feet;
-				return { id: 's'+i, x: s.x, y: s.y, bx: s.bx, by: s.by, dir: s.dir, height, floor: s.floor, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
+				return { id: 's'+i, x: s.x, y: s.y, bx: s.bx, by: s.by, dir: s.dir, height, feet: s.feet, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
 			} );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && beat.role != 'entry' ) throw new Error( 'RoomOffer '+this.id+': no spot can take its way in ('+plan.text+')' );
 			this.lintel = Math.max( ...this.spots.map( s => s.height ) ) + DoorHigh;

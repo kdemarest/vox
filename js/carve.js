@@ -1224,10 +1224,10 @@ Module.add('carve',function() {
 						}
 					}
 					else if( t.feature == 'dais' ) {
+						// Part of the floor, a block up (js/room.js, plan.dais): its top block of dais.
 						for( let [bx,by] of s.blocks ) {
 							let c = col( bx, by );
-							p.set( c.x, c.y, c.feet, Mat.DAIS );
-							c.feet += 1;
+							p.set( c.x, c.y, c.feet-1, Mat.DAIS );
 						}
 					}
 					else if( t.feature == 'balcony' ) {

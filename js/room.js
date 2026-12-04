@@ -292,6 +292,14 @@ Module.add('room',function() {
 		return f;
 	};
 	let flatFloor = (o) => floorOf( o, () => 0, null );
+	// A floor with a dais in it: a block higher on the dais's blocks, its base (the area's level
+	// under it) as it was; one steps up onto it (design.md, Rooms in blocks: the dais is floor).
+	let raised = (f,blocks) => {
+		let on = new Set( blocks.map( b => ck(...b) ) );
+		let g = Object.assign( {}, f, { feet: (x,y) => f.feet(x,y) + ( on.has( ck(x,y) ) ? 1 : 0 ) } );
+		g.flat = (x,y) => g.stair(x,y) ? null : g.feet(x,y);
+		return g;
+	};
 
 	// A site: type, tags, the block columns it takes, the wall faces it dresses, its height (blocks
 	// over the floor) and, for a wall site, the way its wall lies.
@@ -410,9 +418,8 @@ Module.add('room',function() {
 
 	// Door spots, from the wall's runs: a doorway 3 wide, its middle block (bx, by) in the wall's row
 	// just past the floor, the floor's block inside it (ix, iy), along a run that holds all three.
-	// A wall 9 or more long keeps 3 blocks at each end for its corner, and has spots every 3 from
-	// each end and from its middle; a shorter one, anywhere along it (on the unit grid's own middles
-	// only, for a unit-grid layout: unitGrid). No
+	// A wall under 9 long has spots anywhere along it; a longer one, every 3 from each end and from
+	// its middle (on the unit grid's own middles only, for a unit-grid layout: unitGrid). No
 	// spot in a notch: its hall's 3 blocks and a block of rock either side, 3 blocks out from the
 	// wall, must be clear of the room (u3, js/bluLayout.js: a hall keeps a block of rock off its room
 	// but at its doorway). x, y: the unit the inside block is in, for a unit-grid layout (js/pit.js).
@@ -421,7 +428,7 @@ Module.add('room',function() {
 		for( let r of runs ) {
 			let n = r.blocks.length, d = r.d, C = Compass[d], P = Compass[(d+1)%4];
 			if( n < U ) continue;
-			let m0 = n >= 3*U ? U+1 : 1, m1 = n-1 - ( n >= 3*U ? U+1 : 1 );
+			let m0 = 1, m1 = n-2;	// a doorway needs only its own 3 blocks of the wall
 			let ms = [];
 			if( unitGrid ) {
 				for( let m=m0 ; m<=m1 ; ++m ) {
@@ -443,7 +450,7 @@ Module.add('room',function() {
 				let notch = false;
 				for( let k=1 ; k<=U && !notch ; ++k ) for( let j=-2 ; j<=2 && !notch ; ++j ) notch = o.has( ix + k*C.x + j*P.x, iy + k*C.y + j*P.y );
 				if( notch ) continue;
-				spots.push( { x: Math.floor(ix/U), y: Math.floor(iy/U), ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet, floor: r.feet/U } );
+				spots.push( { x: Math.floor(ix/U), y: Math.floor(iy/U), ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet } );
 			}
 		}
 		return spots;
@@ -461,24 +468,26 @@ Module.add('room',function() {
 		plan.sites = plan.sites.filter( s => !thin.includes(s) && !( s.type == 'niche' && s.tags.some( t => gone.includes(t) ) ) );
 	};
 
-	// Finishes a plan: drops thin niches, adds the wall's sites, finds the door spots and tags each
-	// entry, exit or other (none by blocks kept clear: a dais against the wall), and names the sites.
-	let finishPlan = (plan,program,entryFn,exitFn,clear) => {
+	// Finishes a plan: drops thin niches, builds its dais into its floor when the room has one
+	// (dais: the blocks of the shape's dais site; the room's plan fixes it, as the focus: plan.dais),
+	// adds the wall's sites, finds the door spots (those on the dais's wall stand a block up with
+	// it) and tags each entry, exit or other, and names the sites.
+	let finishPlan = (plan,program,entryFn,exitFn,dais) => {
 		thinNiches( plan );
+		if( dais ) {
+			plan.dais = dais;
+			plan.floor = raised( plan.floor, dais );
+		}
 		let runs = wallRuns( plan );
 		wallSites( plan, runs );
-		let kept = new Set( (clear || []).map( b => ck(...b) ) );
-		// A spot is clear of what's kept clear by the path's first blocks: its block inside the
-		// doorway and the block either side, and the row in from them.
-		let off = (s) => { let P = Compass[(s.dir+1)%4], C = Compass[s.dir]; return [-1,0,1].every( j => [0,1].every( k => !kept.has( ck( s.ix+j*P.x-k*C.x, s.iy+j*P.y-k*C.y ) ) ) ); };
-		plan.spots = doorSpots( plan, runs, program.unitGrid ).filter( off );
+		plan.spots = doorSpots( plan, runs, program.unitGrid );
 		for( let s of plan.spots ) s.purpose = entryFn && entryFn(s) ? 'entry' : exitFn && exitFn(s) ? 'exit' : 'other';
 		plan.sites.forEach( (s,i) => s.id = s.type+i );
 		return plan;
 	};
 	let needsBoth = (plan) => plan.spots.some( p => p.purpose == 'entry' ) && plan.spots.some( p => p.purpose == 'exit' ) ? plan : { problem: 'size' };
 
-	// Mirrors a plan across x (an L becomes a J): outline, floor, sites, spots, spine and vaults.
+	// Mirrors a plan across x (an L becomes a J): outline, floor, dais, sites, spots, spine and vaults.
 	let mirrorPlan = (plan) => {
 		let w = plan.outline.w, fx = (x) => w-1-x, fd = (d) => d==1 ? 3 : d==3 ? 1 : d;
 		let o = plan.outline, f = plan.floor;
@@ -495,6 +504,7 @@ Module.add('room',function() {
 			s.ix = fx(s.ix); s.bx = fx(s.bx); s.dir = fd(s.dir);
 			s.x = Math.floor( s.ix/U );
 		}
+		if( plan.dais ) plan.dais = plan.dais.map( ([x,y]) => [fx(x),y] );
 		plan.spine = plan.spine.map( ([x0,y0,x1,y1]) => [fx(x0),y0,fx(x1),y1] );
 		plan.vaults = plan.vaults.map( ([x0,y0,x1,y1,half]) => [fx(x0),y0,fx(x1),y1,half] );
 	};
@@ -577,14 +587,14 @@ Module.add('room',function() {
 				plan.sites.push( site( 'balcony', ['mirror:b'], box( w-2, U, w-1, d-U-1 ), faced( box( w-1, U, w-1, d-U-1 ), 1 ), U, 1 ) );
 			}
 			pitSite( plan );
-			let clear = wants('dais') ? dais : null;
-			if( !program.recipe ) return finishPlan( plan, program, null, null, clear );
+			let fixed = wants('dais') ? dais : null;
+			if( !program.recipe ) return finishPlan( plan, program, null, null, fixed );
 			// Straight through: in and out on the spine, pulling the player down the room. With a
 			// dais at the far end, the way out is beside it.
 			finishPlan( plan, program,
 				(p) => p.dir==2 && near(p.ix,cx),
 				(p) => p.dir==0 && ( wants('dais') || near(p.ix,cx) ),
-				clear );
+				fixed );
 			if( !plan.spots.some( p => p.purpose=='exit' ) ) return { problem: 'exit' };
 			return plan;
 		},
@@ -828,8 +838,7 @@ Module.add('room',function() {
 	// pairs down a hall); 'one' takes one free option, a single site or a mirror group. min: the
 	// fewest options it must take to stand. wall: the least wall height (blocks) it needs: a level up
 	// for its floor, and headroom over it. role: what its blocks become; blocks: whether that stops
-	// the walk; lifts: how far it lifts the floor one walks on (a dais); level: all its blocks at one
-	// height. onPath: it may stand on the path (it's in the wall, in no one's way); doorGap: none
+	// the walk; planned: it is part of the room's plan, not placed by Interiors (a dais). onPath: it may stand on the path (it's in the wall, in no one's way); doorGap: none
 	// within 4 blocks of a door on the same wall. aroundPath: it takes what's left of its site once
 	// the path and the doors' blocks are kept out, least: the fewest blocks it needs then. atFloor:
 	// it cuts into the room's own floor or hangs from it (js/carve.js, carveFeatures), so in a room
@@ -839,9 +848,10 @@ Module.add('room',function() {
 		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true },
 		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: true },	// its shaft stands in the floor's block against the wall
 		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true },
-		// A dais lifts its floor a block (lifts): one steps up onto it, but the path keeps off it. It
-		// stands at one height (level), never across districts' edge, which may be their only join.
-		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: false, lifts: 1, level: true, prefer: 'focus' },
+		// A dais is planned with the room (planned: its shape's focus, built into its floor a block up,
+		// plan.dais; js/roomDistricts.js keeps it whole and the districts by it no higher): Interiors
+		// only records it.
+		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: false, planned: true },
 		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U, atFloor: true },
 		// The room's middle sunk: a chasm (two blocks deep, a fall one can't climb out of; the path
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
@@ -858,16 +868,14 @@ Module.add('room',function() {
 	};
 	// Whether a plan's districts (js/roomDistricts.js) leave each of its defining features room to
 	// stand, as Interiors.furnish takes blocks: at least its min options whose sites' blocks are all
-	// flat (an aroundPath feature's: least of them), at the floor for one atFloor, at one height for
-	// one level. The name of the
+	// flat (an aroundPath feature's: least of them), at the floor for one atFloor. The name of the
 	// first that has too few, or null. The blu's RoomOffer redraws districts until none (js/bluLayout.js).
 	let districtsHold = (plan,ds) => {
 		for( let f of plan.program.defining ) {
 			let feature = RoomFeatures[f];
-			if( !feature.min ) continue;
+			if( !feature.min || feature.planned ) continue;	// a dais: the districts keep it whole
 			let ok = ([x,y]) => { let h = ds.flatAt(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
-			let level = (s) => !feature.level || new Set( siteBlocks(s).map( ([x,y]) => ds.flatAt(x,y) ) ).size == 1;
-			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.blocks.filter( ok ).length >= feature.least : siteBlocks(s).every( ok ) && level(s) ) );
+			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.blocks.filter( ok ).length >= feature.least : siteBlocks(s).every( ok ) ) );
 			if( options.length < feature.min ) return f;
 		}
 		return null;
@@ -1057,6 +1065,11 @@ Module.add('room',function() {
 			plan.size = size;
 			plan.program = program;
 			plan.grew = grew;
+			// A room with its dais on a line it is mirrored across (the spine, x = (w-1)/2) has that
+			// line as its axis: its districts are cut and raised alike either side (js/roomDistricts.js).
+			let ow = plan.outline.w, mirrored = (x,y) => plan.outline.has(x,y) == plan.outline.has(ow-1-x,y);
+			let daisSet = plan.dais ? new Set( plan.dais.map( b => ck(...b) ) ) : null;
+			plan.axis = !!plan.dais && plan.dais.every( ([x,y]) => daisSet.has( ck(ow-1-x,y) ) ) && blocksOf( plan.outline ).every( ([x,y]) => mirrored(x,y) );
 			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
 				+ ( grew.length ? ' (grew for '+[...new Set(grew)].join(', ')+')' : '' );
 			return plan;
@@ -1118,10 +1131,10 @@ Module.add('room',function() {
 	// What one may step between, block to block, heading dir: a rise of a block at most, and onto or
 	// off a room's own stair only along it, at its ends (Ken, 30 Nov 2026: "a hallway never intersects
 	// stairs from the left or right, it only connects to the landing").
-	// inside: a furnished room's, whose features may lift the floor (a dais: inside.lifted).
+	// inside: a furnished room's.
 	let canStep = (inside,ax,ay,bx,by,dir) => {
-		let floor = inside.floor, lift = inside.lifted;
-		if( Math.abs( floor.feet(bx,by) + (lift[ck(bx,by)] || 0) - floor.feet(ax,ay) - (lift[ck(ax,ay)] || 0) ) > 1 ) return false;
+		let floor = inside.floor;
+		if( Math.abs( floor.feet(bx,by) - floor.feet(ax,ay) ) > 1 ) return false;
 		let ua = floor.up(ax,ay), ub = floor.up(bx,by);
 		if( ua >= 0 && dir % 2 != ua % 2 ) return false;
 		if( ub >= 0 && dir % 2 != ub % 2 ) return false;
@@ -1235,11 +1248,20 @@ Module.add('room',function() {
 				roles: {},		// rk → role: what a feature made of a block column at a height
 				walls: {},		// fk → feature: the wall faces wall sites took
 				blocked: {},	// block key → true: where the walk can't go
-				lifted: {},		// block key → blocks: how far a feature lifts the floor there (a dais)
 				taken: [],		// { feature, sites }
 				dropped: [],	// { feature, why }
 			};
 			let floor = inside.floor;
+			// A dais is the room's plan's (planned: its floor is a block up there already): recorded,
+			// its blocks' role the dais.
+			if( program.features.includes('dais') ) {
+				if( !plan.dais ) throw new Error( 'Room '+room.id+': it wants a dais, but its plan built none into its floor (plan.dais: js/room.js, finishPlan) ('+plan.text+')' );
+				let on = new Set( plan.dais.map( b => ck(...b) ) );
+				let s = plan.sites.find( st => st.type == 'dais' && st.blocks.length == on.size && st.blocks.every( b => on.has( ck(...b) ) ) );
+				if( !s ) throw new Error( 'Room '+room.id+': no dais site is its plan\'s dais ('+plan.text+')' );
+				for( let [x,y] of s.blocks ) inside.roles[rk(x,y,0)] = 'dais';
+				inside.taken.push( { feature: 'dais', sites: [s] } );
+			}
 			// The doors' wall faces: the doorway's row of three (its lips), from the floor inside.
 			let doorFaces = {};
 			for( let d of inside.doors ) {
@@ -1286,22 +1308,20 @@ Module.add('room',function() {
 			}
 			let wallsOf = (s) => s.faces;
 			// A site is free while each of its blocks is flat (at the room's floor, for one atFloor;
-			// all at one height, for one level; else a site across two districts stands on each), not another
+			// a site across two districts stands on each), not another
 			// feature's at its height (but over:<role>), off the path where it stands on the floor, off
 			// a landing for what blocks; its faces not a door's nor taken.
 			let free = (s,feature) => {
-				let h = null;
 				for( let [x,y] of siteBlocks(s) ) {
 					if( !o.has(x,y) ) return false;
 					let f = floor.flat(x,y);
-					if( f === null || (feature.atFloor && f) || (feature.level && h !== null && f != h) ) return false;
-					h = f;
+					if( f === null || (feature.atFloor && f) ) return false;
 				}
 				for( let [x,y] of s.blocks ) {
 					let k = ck(x,y), role = inside.roles[rk(x,y,s.z)];
 					if( role && !s.tags.includes('over:'+role) ) return false;
 					if( onFloor(x,y,s.z) && inside.path[k] && !feature.onPath ) return false;
-					if( (feature.blocks || feature.lifts) && landings[k] ) return false;
+					if( feature.blocks && landings[k] ) return false;
 				}
 				for( let [x,y,w] of wallsOf(s) ) {
 					if( (onFloor(x,y,s.z) && doorFaces[ck(x,y)+'|'+w]) || inside.walls[fk(x,y,w,s.z)] ) return false;
@@ -1322,7 +1342,6 @@ Module.add('room',function() {
 					for( let [x,y] of s.blocks ) {
 						if( feature.role ) inside.roles[rk(x,y,s.z)] = feature.role;
 						if( feature.blocks ) inside.blocked[ck(x,y)] = true;
-						if( feature.lifts ) inside.lifted[ck(x,y)] = feature.lifts;
 					}
 					for( let [x,y,w] of wallsOf(s) ) inside.walls[fk(x,y,w,s.z)] = name;
 				}
@@ -1332,31 +1351,14 @@ Module.add('room',function() {
 					for( let [x,y] of s.blocks ) {
 						delete inside.roles[rk(x,y,s.z)];
 						delete inside.blocked[ck(x,y)];
-						delete inside.lifted[ck(x,y)];
 					}
 					for( let [x,y,w] of wallsOf(s) ) delete inside.walls[fk(x,y,w,s.z)];
 				}
 			};
-			// The path yields to a defining feature that takes one site (a tomb's dais) where it would
-			// cross every one of them: laid again round each in turn, a block off it, till one is free;
-			// if none, as it was (and the feature fails, saying so).
-			for( let f of program.defining ) {
-				let feature = RoomFeatures[f];
-				if( feature.mode != 'one' || feature.aroundPath ) continue;
-				let options = optionsOf( feature, plan.sites );
-				if( options.some( op => op.every( s => free(s,feature) ) ) ) continue;
-				let found = false;
-				for( let op of options ) {
-					let keep = {};
-					for( let st of op ) for( let [x,y] of siteBlocks(st) ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) keep[ck(x+dx,y+dy)] = true;
-					for( let d of inside.doors ) delete keep[ck(d.ix,d.iy)];
-					if( !lay( keep ) && op.every( s => free(s,feature) ) ) { found = true; break; }
-				}
-				if( !found ) lay( {} );
-			}
 			let near = (x,y,blocks,r) => blocks.some( ([a,b]) => Math.abs(a-x) <= r && Math.abs(b-y) <= r );
 			let place = (name,defining) => {
 				let feature = RoomFeatures[name];
+				if( feature.planned ) return;	// the plan's (a dais), recorded above
 				let fail = (why) => {
 					if( defining ) {
 						throw new Error( 'Room '+room.id+': its defining '+name+' found no place: '+why+' ('+plan.text+')' );

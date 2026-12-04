@@ -280,8 +280,12 @@ Module.add('dress',function() {
 			let daisBlocks = dais ? [].concat( ...dais.sites.map( s => s.blocks ) ) : [];
 			let daisBack = null, daisMiddle = null;
 			if( daisBlocks.length ) {
-				let yb = Math.max( ...daisBlocks.map( b => b[1] ) ), back = daisBlocks.filter( b => b[1] == yb ).sort( (p,q) => p[0]-q[0] );
-				daisBack = back[ back.length >> 1 ];
+				// The loot's place on it: its back row's middle, or the nearest to it off the path
+				// and clear of a door onto the dais.
+				let yb = Math.max( ...daisBlocks.map( b => b[1] ) ), mid = daisBlocks.filter( b => b[1] == yb ).sort( (p,q) => p[0]-q[0] );
+				mid = mid[ mid.length >> 1 ];
+				let clear = ([x,y]) => !inside.path[ck(x,y)] && !inside.doors.some( q => Math.abs(q.ix-x) <= 1 && Math.abs(q.iy-y) <= 1 );
+				daisBack = daisBlocks.filter( clear ).sort( (p,q) => Math.abs(p[0]-mid[0])+Math.abs(p[1]-mid[1]) - Math.abs(q[0]-mid[0])-Math.abs(q[1]-mid[1]) )[0] || null;
 				let xs = daisBlocks.map( b => b[0] ), ys = daisBlocks.map( b => b[1] );
 				let mx = Math.round( (Math.min(...xs)+Math.max(...xs))/2 ), my = Math.round( (Math.min(...ys)+Math.max(...ys))/2 );
 				daisMiddle = daisBlocks.find( b => b[0] == mx && b[1] == my ) || daisBlocks[ daisBlocks.length >> 1 ];
@@ -293,7 +297,9 @@ Module.add('dress',function() {
 				let place = null;
 				if( daisBack && used[ck(...daisBack)] === undefined ) place = { bx: daisBack[0], by: daisBack[1], on: 'the dais' };
 				if( !place ) {
-					let w = wallsForLoot.find( w => w.blocks.length == U && used[ck(...w.blocks[1])] === undefined );
+					// A wall two blocks or more: the loot, and its light beside it (a round room's walls
+					// are short runs).
+					let w = wallsForLoot.find( w => w.blocks.length >= 2 && used[ck(...w.blocks[0])] === undefined && used[ck(...w.blocks[1])] === undefined );
 					if( !w ) throw new Error( 'Dressing '+room.id+': no wall free for its '+what.name+' ('+plan.text+')' );
 					place = { bx: w.blocks[1][0], by: w.blocks[1][1], on: 'a wall' };
 					w.taken = true;
