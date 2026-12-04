@@ -221,7 +221,7 @@ Module.add('decor',function() {
 						if( m != Mat.OPEN ) return 'moulding: something in its way';
 						return null;
 					};
-					for( let k in cols ) {
+					for( let k of Object.keys( cols ).sort() ) {	// by its local block, whatever order the carving made them in
 						let col = cols[k], mask = 0, door = false;
 						if( pillarAt( col.x, col.y, z ) ) continue;	// a pillar itself: the band wraps it, from the blocks round it
 						MouldingSides.forEach( (s,b) => {

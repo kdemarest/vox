@@ -214,7 +214,7 @@ Module.add('bluLayout',function() {
 		// A spot's doorway: the middle block of its row in the wall (the block past the cell's edge
 		// row, where a hall's end unit begins), in the world, and its facing out of the room.
 		doorAt(s) {
-			let C = Compass[s.dir], [x,y] = this.blockAt( s.x*U+1 + 2*C.x, s.y*U+1 + 2*C.y );
+			let C = Compass[s.dir], [x,y] = this.outline ? this.blockAt( s.bx, s.by ) : this.blockAt( s.x*U+1 + 2*C.x, s.y*U+1 + 2*C.y );	// a real room's spot knows its block (js/room.js, planRoom)
 			return { x, y, dir: turnDir( s.dir, this.turns ) };
 		}
 		// A local unit's world unit, with the room's corner at units x,y (a unit-grid layout's, js/pit.js).
@@ -355,7 +355,7 @@ Module.add('bluLayout',function() {
 			// Every spot is passed as a socket, so the block inside each stays clear of stairs and rims.
 			// A plan with a raised floor of its own (the overlook's terrace, a level up) has none: its
 			// levels are its plan's (a rule of step 3).
-			let flat = this.flat = plan.cells.every( c => c.floor == 0 && c.stairUp === undefined );
+			let flat = this.flat = this.outline.rects.every( ([x0,y0,x1,y1]) => { for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( plan.floor.feet(x,y) || plan.floor.stair(x,y) ) return false; return true; } );
 			// A flat room gets them by chance: its theme's times its own, from its floor area in blocks
 			// (intrinsicDistrictChance, above), rolled on a generator of its own so no other draw moves.
 			// A room that doesn't is one flat district at 0, as a terrace room is.
@@ -378,7 +378,7 @@ Module.add('bluLayout',function() {
 				if( !Number.isInteger(s.floor) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no floor (planRoom, js/room.js)' );
 				let takes = s.purpose == 'entry' ? 'in' : s.purpose == 'exit' ? 'out' : !hasIn ? 'both' : !hasOut ? 'out' : 'spur';
 				let height = plan.districts ? plan.districts.socketHeight( s.x, s.y, s.dir ) : s.floor*3;
-				return { id: 's'+i, x: s.x, y: s.y, dir: s.dir, height, floor: s.floor, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
+				return { id: 's'+i, x: s.x, y: s.y, bx: s.bx, by: s.by, dir: s.dir, height, floor: s.floor, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
 			} );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && beat.role != 'entry' ) throw new Error( 'RoomOffer '+this.id+': no spot can take its way in ('+plan.text+')' );
 			this.lintel = Math.max( ...this.spots.map( s => s.height ) ) + DoorHigh;
@@ -1068,7 +1068,8 @@ Module.add('bluLayout',function() {
 	//     high; rects, its outline's rectangles of blocks in the world, has(x,y) whether a world block
 	//     column is its floor (design.md, Rooms in blocks);
 	//     doors, each { hall, dir: the world facing out, mx, my: the doorway's middle block (in the wall
-	//     row past its cell), feet, z: its level, height over the room's floor, lx, ly: its local cell };
+	//     row past the floor), bx, by: the same in the room's frame (js/room.js, planRoom), feet, z: its
+	//     level, height over the room's floor, lx, ly: its local cell };
 	//   halls { id → { id, beat, from, to, path, ox, oy, stretch, width, turns } }: path, its units, each
 	//     { x, y: on the hall's own lattice (units), bx, by: its 3 by 3's corner block in the world
 	//     (x*3+ox), z: its level, stair: whether its level changes there }, later its feet (blocks, as
@@ -1120,7 +1121,7 @@ Module.add('bluLayout',function() {
 				if( !lr ) throw new Error( 'BluDungeon: hall '+id+' meets room '+room.id+', not added (addRoom)' );
 				let feet = lr.feet + s.height, z = level( feet );
 				if( p.z != z ) throw new Error( 'BluDungeon seed '+this.story.seed+': hall '+id+' meets '+room.id+' at level '+p.z+', not its spot '+s.id+'\'s level '+z+' (its feet '+feet+')' );
-				lr.doors.push( { hall: id, dir: D.dir, mx: D.x, my: D.y, z, feet, height: s.height, lx: s.x, ly: s.y } );
+				lr.doors.push( { hall: id, dir: D.dir, mx: D.x, my: D.y, z, feet, height: s.height, lx: s.x, ly: s.y, bx: s.bx, by: s.by } );
 			}
 			return this.halls[id];
 		}

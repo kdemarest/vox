@@ -1049,6 +1049,15 @@ Module.add('room',function() {
 			plan.program = program;
 			plan.grew = grew;
 			plan.outline = Outline.ofCells( plan.cells );	// its floor in blocks (design.md, Rooms in blocks)
+			plan.floor = floorOfCells( plan.at );
+			// Each door spot's doorway: the middle block of its row in the wall, just past the floor
+			// (bx, by, in the room's frame), and its feet over the room's floor.
+			for( let s of plan.spots ) {
+				let C = Compass[s.dir];
+				s.bx = s.x*U+1 + 2*C.x;
+				s.by = s.y*U+1 + 2*C.y;
+				s.feet = U*s.floor;
+			}
 			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
 				+ ( grew.length ? ' (grew for '+[...new Set(grew)].join(', ')+')' : '' );
 			return plan;
@@ -1094,6 +1103,32 @@ Module.add('room',function() {
 			return new Outline( w*U, d*U, (x,y) => at.has( ck( Math.floor(x/U), Math.floor(y/U) ) ) );
 		}
 	}
+
+	// A floor in blocks: at each block column of a room's frame, feet(x,y), the height one stands at
+	// over the room's floor (a raised cell's, a district's, a stair's step's); stair(x,y), whether it is
+	// a stair's step; base(x,y), the floor of the area it is in, under any step (a district's edge, a
+	// raised cell's floor). A plan's own (plan.floor, before features and districts) and a furnished
+	// room's (room.inside.floor: as its features left its cells, then its districts, js/roomDistricts.js).
+	// From cells (at: cell key → { floor, stairUp }) till each shape plans in blocks (step 3); the
+	// districts, when given, are per block already.
+	let along = (i,j,dir) => dir==0 ? j : dir==1 ? i : dir==2 ? U-1-j : U-1-i;	// a stair's steps climb toward dir
+	let floorOfCells = (at,ds) => {
+		let cell = (x,y) => {
+			let c = at[ck( Math.floor(x/U), Math.floor(y/U) )];
+			if( !c ) throw new Error( 'Room floor: block column '+ck(x,y)+' is outside the room' );
+			return c;
+		};
+		if( ds ) return {
+			feet: (x,y) => ds.topAt(x,y),
+			stair: (x,y) => !!ds.stairAt(x,y),
+			base: (x,y) => ds.districtAt(x,y).edge,
+		};
+		return {
+			feet: (x,y) => { let c = cell(x,y); return U*c.floor + ( c.stairUp !== undefined ? along( x%U, y%U, c.stairUp ) + 1 : 0 ); },
+			stair: (x,y) => cell(x,y).stairUp !== undefined,
+			base: (x,y) => U*cell(x,y).floor,
+		};
+	};
 
 	// ---- Interiors: after the layout, the path through each room, then its features ----
 
@@ -1396,6 +1431,7 @@ Module.add('room',function() {
 			};
 			for( let f of program.defining ) place( f, true );
 			for( let f of program.optional ) place( f, false );
+			inside.floor = floorOfCells( inside.at, plan.districts );	// its floor in blocks, as its features left it
 			this.light( room );
 			let held = inside.taken.map( t => t.feature+(t.sites.length>1 ? ' ×'+t.sites.length : '') );
 			let strengths = {};

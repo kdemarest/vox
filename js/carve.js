@@ -525,11 +525,10 @@ Module.add('carve',function() {
 	// local blocks, js/room.js), then composed into the dungeon's BlockGrid by its transform
 	// (Carving.buildRoom, composeRoom). What the layout reads off it, and will negotiate with
 	// (design.md, Blueprint: the room ↔ layout contract):
-	//   footprint: w×d blocks, its cells' blocks with RoomMargin round them (its walls, its niches
+	//   footprint: w×d blocks, its outline's blocks with RoomMargin round them (its walls, its niches
 	//     and their rock); h blocks high, from under its deepest chasm or pool to over its vault;
 	//   F0: its floor's local z (the room's level's feet), so heights in the room read from it;
-	//   sockets (the contract's connection spots): where its halls join, each { hall, unit: the door's
-	//     cell (local units), dir: its local facing out (Compass), cols: the three local block columns
+	//   sockets (the contract's connection spots): where its halls join, each { hall, dir: its local facing out (Compass), cols: the three local block columns
 	//     of the doorway's row, z: their local feet, height: blocks above the floor (0 today), kind
 	//     ('floor' today; a balcony's, a district's later), main: its hall on story.main }. A socket's
 	//     blocks are reserved: left void, for the hall to open and frame (Carving.hallDoorways).
@@ -843,18 +842,14 @@ Module.add('carve',function() {
 			return door.feet;
 		}
 
-		// A room's own grid (RoomPiece): its cells' blocks with RoomMargin round them, from under its
-		// deepest chasm or pool to over its highest vault, placed by the layout's transform, with a
-		// socket reserved at each of its doors for the hall's end.
+		// A room's own grid (RoomPiece): its outline's blocks (js/room.js, Outline) with RoomMargin round
+		// them, from under its deepest chasm or pool to over its highest vault, placed by the layout's
+		// transform, with a socket reserved at each of its doors for the hall's end.
 		roomPiece(room) {
 			let plan = room.plan, wall = plan.program.wall, Fw = this.roomFeet(room), M = RoomMargin;
-			let cw = 0, cd = 0, top = -Infinity;
-			for( let c of plan.cells ) {
-				if( c.x < 0 || c.y < 0 ) throw new Error( 'Carving '+room.id+': a cell at local ('+ck(c.x,c.y)+'), before its frame\'s corner (planRoom, js/room.js)' );
-				cw = Math.max( cw, c.x+1 );
-				cd = Math.max( cd, c.y+1 );
-				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) top = Math.max( top, Fw + wall - 1 + this.vaultOver( plan, c.x*U+i, c.y*U+j ) );
-			}
+			let o = plan.outline, top = -Infinity;
+			if( !o ) throw new Error( 'Carving '+room.id+': its plan has no outline (js/room.js, planRoom)' );
+			for( let [x0,y0,x1,y1] of o.rects ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) top = Math.max( top, Fw + wall - 1 + this.vaultOver( plan, x, y ) );
 			// How deep it reaches under its floor: a pool's middle two, a chasm as deep as the layout
 			// leaves rock no one else has under it (chasmDepth); and a block of rock under that.
 			let deep = 2;
@@ -862,23 +857,25 @@ Module.add('carve',function() {
 			// A sunken district's floor (js/roomDistricts.js), and a door on it, a block of floor under that.
 			if( plan.districts ) for( let s of plan.districts.districts ) deep = Math.max( deep, 1 - s.height );
 			let below = deep + 1;
-			let p = new RoomPiece( room, cw*U + 2*M, cd*U + 2*M, top - (Fw-below) + 2, below, this.roomStyleFor( plan.program ) );
+			let p = new RoomPiece( room, o.w + 2*M, o.d + 2*M, top - (Fw-below) + 2, below, this.roomStyleFor( plan.program ) );
 			// Its transform: the layout's turn (the Piece's quarter turns go the other way round) and
 			// where its frame's corner block lands; checked against blockOf at the frame's far corners.
 			let [x0,y0] = this.blockOf( room, 0, 0 );
 			p.placeBy( (4 - room.rot) % 4, [M,M,0], [x0,y0,Fw-below] );
-			for( let [lbx,lby] of [ [cw*U-1,0], [0,cd*U-1], [cw*U-1,cd*U-1] ] ) {
+			for( let [lbx,lby] of [ [o.w-1,0], [0,o.d-1], [o.w-1,o.d-1] ] ) {
 				let [x,y] = this.blockOf( room, lbx, lby ), [px,py] = p.world( lbx+M, lby+M, 0 );
 				if( x != px || y != py ) throw new Error( 'Carving '+room.id+': its grid puts local block ('+ck(lbx,lby)+') at ('+ck(px,py)+'), the layout at ('+ck(x,y)+'), turned '+room.rot );
 			}
-			// A socket at each door: the doorway's row of three block columns just outside the door's
-			// cell, as high as a hall (U), where the hall's end unit is (Carving.hallDoorways frames it).
+			// A socket at each door: the doorway's row of three block columns, its middle the door's block
+			// just past the floor (bx, by: js/room.js, planRoom), as high as a hall (U), where the hall's
+			// end unit is (Carving.hallDoorways frames it).
 			let main = {};	// the halls of the main way (story.main: its rooms and halls in order)
 			for( let b of this.story.main ) if( b.kind == 'hall' ) main[b.id] = true;
 			for( let door of room.doors ) {
 				let dir = (door.dir - room.rot + 4) % 4, C = Compass[dir], P = Compass[(dir+1)%4];
-				let mx = door.lx*U+1 + 2*C.x, my = door.ly*U+1 + 2*C.y, z = this.doorFeet(room,door) - p.at.z;
-				let socket = { hall: door.hall, unit: [ door.lx, door.ly ], dir: dir, cols: [], z: z, height: z - p.F0, kind: z == p.F0 ? 'floor' : 'district', main: main[door.hall] === true };
+				if( !Number.isInteger( door.bx ) ) throw new Error( 'Carving '+room.id+': its door to '+door.hall+' has no block (bx, by: js/room.js planRoom, js/bluLayout.js addHall)' );
+				let mx = door.bx, my = door.by, z = this.doorFeet(room,door) - p.at.z;
+				let socket = { hall: door.hall, dir: dir, cols: [], z: z, height: z - p.F0, kind: z == p.F0 ? 'floor' : 'district', main: main[door.hall] === true };
 				for( let k=-1 ; k<=1 ; ++k ) {
 					let [lx,ly] = p.block( mx + k*P.x, my + k*P.y );
 					socket.cols.push( [lx,ly] );
@@ -900,26 +897,16 @@ Module.add('carve',function() {
 			// its district's (topAt: a pit's rings, a stair's steps), raised on floor or sunk under the
 			// room's; a stair's top block is a step. A sunken column's floor below is the seal's.
 			// Whatever stands on the floor after this reads its column's feet, so it follows.
-			let ds = plan.districts;
-			for( let c of plan.cells ) {
-				let cell = inside.at[ck(c.x,c.y)];
-				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-					let lbx = c.x*U+i, lby = c.y*U+j;
-					let [x,y] = p.block(lbx,lby);
-					let top = F0 + wall - 1 + this.vaultOver(plan,lbx,lby);
-					if( ds ) {
-						let stair = ds.stairAt(lbx,lby), feet = F0 + ds.topAt(lbx,lby);
-						for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
-						for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
-						columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + ds.districtAt(lbx,lby).edge, stair: stair };
-						continue;
-					}
-					let stair = cell.stairUp !== undefined;
-					let feet = F0 + U*cell.floor + (stair ? along(i,j,cell.stairUp)+1 : 0);
-					for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
-					for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
-					columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + U*cell.floor, stair: stair };
-				}
+			// Its floor in blocks (room.inside.floor, js/room.js: as its features left it, with its districts).
+			let floor = inside.floor;
+			if( !floor ) throw new Error( 'Carving '+room.id+': its interior has no floor in blocks (js/room.js, Interiors.furnish)' );
+			for( let [x0,y0,x1,y1] of plan.outline.rects ) for( let lby=y0 ; lby<y1 ; ++lby ) for( let lbx=x0 ; lbx<x1 ; ++lbx ) {
+				let [x,y] = p.block(lbx,lby);
+				let top = F0 + wall - 1 + this.vaultOver(plan,lbx,lby);
+				let stair = floor.stair(lbx,lby), feet = F0 + floor.feet(lbx,lby);
+				for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
+				for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
+				columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + floor.base(lbx,lby), stair: stair };
 			}
 		}
 
