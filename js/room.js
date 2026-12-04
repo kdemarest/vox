@@ -417,17 +417,19 @@ Module.add('room',function() {
 	};
 
 	// Door spots, from the wall's runs: a doorway 3 wide, its middle block (bx, by) in the wall's row
-	// just past the floor, the floor's block inside it (ix, iy), along a run that holds all three.
-	// A wall under 9 long has spots anywhere along it; a longer one, every 3 from each end and from
-	// its middle (on the unit grid's own middles only, for a unit-grid layout: unitGrid). No
-	// spot in a notch: its hall's 3 blocks and a block of rock either side, 3 blocks out from the
-	// wall, must be clear of the room (u3, js/bluLayout.js: a hall keeps a block of rock off its room
-	// but at its doorway). x, y: the unit the inside block is in, for a unit-grid layout (js/pit.js).
+	// just past the floor, the floor's block inside it (ix, iy), along a run that holds all three:
+	// every place one fits (Ken, 4 Dec 2026: rated, "only outright denied if impossible"; rateSpots),
+	// on a unit-grid layout only the unit grid's own middles (unitGrid). Denied: a spot in a notch
+	// (its hall's 3 blocks and a block of rock either side, 3 blocks out from the wall, must be clear
+	// of the room: u3, js/bluLayout.js, a hall keeps a block of rock off its room but at its doorway),
+	// and one onto a dais with under 2 blocks of it to land on. Each keeps where it stands on its run
+	// (run, m) for its rating. x, y: the unit the inside block is in, for a unit-grid layout (js/pit.js).
 	let doorSpots = (plan,runs,unitGrid) => {
 		let o = plan.outline, spots = [];
+		let dais = new Set( (plan.dais || []).map( b => ck(...b) ) );
 		for( let r of runs ) {
 			let n = r.blocks.length, d = r.d, C = Compass[d], P = Compass[(d+1)%4];
-			if( n < U ) continue;
+			if( n < 3 ) continue;
 			let m0 = 1, m1 = n-2;	// a doorway needs only its own 3 blocks of the wall
 			let ms = [];
 			if( unitGrid ) {
@@ -436,24 +438,76 @@ Module.add('room',function() {
 					if( ((a % U) + U) % U == 1 && ((c % U) + U) % U == ( C.x + C.y > 0 ? U-1 : 0 ) ) ms.push(m);
 				}
 			}
-			else if( n < 3*U ) for( let m=m0 ; m<=m1 ; ++m ) ms.push(m);	// a short wall: anywhere along it
-			else {
-				// A long one: every 3 from each end, and from its middle.
-				let mid = Math.floor( (n-1)/2 ), set = new Set();
-				for( let m=m0 ; m<=m1 ; m+=U ) set.add(m);
-				for( let m=m1 ; m>=m0 ; m-=U ) set.add(m);
-				for( let m = mid - U*Math.floor( (mid-m0)/U ) ; m<=m1 ; m+=U ) set.add(m);
-				ms = [...set].sort( (p,q) => p-q );
-			}
+			else for( let m=m0 ; m<=m1 ; ++m ) ms.push(m);
 			for( let m of ms ) {
 				let [ix,iy] = r.blocks[m];
 				let notch = false;
-				for( let k=1 ; k<=U && !notch ; ++k ) for( let j=-2 ; j<=2 && !notch ; ++j ) notch = o.has( ix + k*C.x + j*P.x, iy + k*C.y + j*P.y );
+				for( let k=1 ; k<=3 && !notch ; ++k ) for( let j=-2 ; j<=2 && !notch ; ++j ) notch = o.has( ix + k*C.x + j*P.x, iy + k*C.y + j*P.y );
 				if( notch ) continue;
-				spots.push( { x: Math.floor(ix/U), y: Math.floor(iy/U), ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet } );
+				let onDais = dais.has( ck(ix,iy) ), land = 0;
+				while( onDais && dais.has( ck( ix-land*C.x, iy-land*C.y ) ) ) ++land;
+				if( onDais && land < 2 ) continue;	// (no dais yet is under 3 deep; one that was could grow to take it)
+				spots.push( { x: Math.floor(ix/U), y: Math.floor(iy/U), ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet, onDais: onDais, run: r, m: m } );
 			}
 		}
 		return spots;
+	};
+
+	// Door spots' ratings (Ken, 4 Dec 2026: "less desirable near wall. less desirable near dias", and
+	// centred, "when a dias is injected, centered to the left or right"). Each factor runs -1 to +1
+	// and is weighted (DoorWeights); js/bluLayout.js adds a spot's worth, by the kind of door it would
+	// be, to its choice of halls (doorWorth). Each spot gets:
+	//   at: where it stands. centre: +1 at its run's middle, -1 at its ends (a dais's wall is runs of
+	//     its own, a block up, so the middles either side of it are as good as any; one on the dais is
+	//     the dais's own run). corner: -1 with its doorway at a corner, -0.5 a block off, 0 from two (a
+	//     run's end where the wall turns, not where it steps up to a dais). feature: the same, from
+	//     what is placed that a door minds, the dais and the floor's stairs (none for a door onto the
+	//     dais: onDais, which js/bluLayout.js weighs by its kind).
+	//   view: what a way in through it shows: the focus straight ahead (its dais), as strongly as the
+	//     room has one (focus: 1 a dais it is defined by, 0.5 one it wants, 0 none), else the room's
+	//     length before it; +0.5 from up on a floor above the room's.
+	// Done again whenever the plan places something a door minds (finishPlan, once its dais is in).
+	let DoorWeights = { centre: 2, corner: 1.5, feature: 1.5, purpose: 1.5 };
+	let near01 = (gap) => gap <= 0 ? -1 : gap == 1 ? -0.5 : 0;
+	let clamp1 = (v) => Math.max( -1, Math.min( 1, v ) );
+	let rateSpots = (plan,program) => {
+		let o = plan.outline, f = plan.floor;
+		let minded = ( plan.dais || [] ).concat( blocksOf(o).filter( ([x,y]) => f.stair(x,y) ) );
+		let focus = 0, fx = 0, fy = 0;
+		if( plan.dais ) {
+			focus = program.defining.includes('dais') ? 1 : 0.5;
+			for( let [x,y] of plan.dais ) { fx += x/plan.dais.length; fy += y/plan.dais.length; }
+		}
+		let longest = Math.max( o.w, o.d );
+		for( let s of plan.spots ) {
+			let r = s.run, n = r.blocks.length, d = r.d, C = Compass[d], P = Compass[(d+1)%4], m = s.m;
+			let mid = (n-1)/2, centre = n <= 3 ? 1 : clamp1( 1 - 2*Math.abs(m-mid)/(mid-1) );
+			// A run's end is a corner where the wall turns (nothing of the room past it, or room beyond
+			// the wall there), not where the floor steps.
+			let turns = ([x,y]) => !o.has(x,y) || o.has( x+C.x, y+C.y );
+			let [x0,y0] = r.blocks[0], [x1,y1] = r.blocks[n-1];
+			let gaps = [];
+			if( turns( [x0-P.x, y0-P.y] ) ) gaps.push( m-1 );
+			if( turns( [x1+P.x, y1+P.y] ) ) gaps.push( n-2-m );
+			let corner = gaps.length ? near01( Math.min(...gaps) ) : 0;
+			let feature = 0;
+			if( !s.onDais && minded.length ) {
+				let dist = Infinity;
+				for( let j=-1 ; j<=1 ; ++j ) for( let [x,y] of minded ) dist = Math.min( dist, Math.max( Math.abs(x-s.ix-j*P.x), Math.abs(y-s.iy-j*P.y) ) );
+				feature = near01( dist-1 );
+			}
+			s.at = DoorWeights.centre*centre + DoorWeights.corner*corner + DoorWeights.feature*feature;
+			let depth = 0;
+			while( o.has( s.ix-depth*C.x, s.iy-depth*C.y ) ) ++depth;
+			let ahead = clamp1( 2*depth/longest - 1 ), seen = 0;
+			if( focus ) {
+				let vx = fx-s.ix, vy = fy-s.iy, len = Math.hypot(vx,vy) || 1;
+				seen = -(vx*C.x + vy*C.y)/len;
+			}
+			s.view = clamp1( focus*seen + (1-focus)*ahead + ( s.feet > 0 && !s.onDais ? 0.5 : 0 ) );
+			s.centre = centre; s.corner = corner; s.feature = feature;	// for map.html and probes
+		}
+		for( let s of plan.spots ) delete s.run;
 	};
 
 	// A niche is cut a block into the wall: one whose wall ends at an inner corner (a T's stem against
@@ -471,8 +525,8 @@ Module.add('room',function() {
 	// Finishes a plan: drops thin niches, builds its dais into its floor when the room has one
 	// (dais: the blocks of the shape's dais site; the room's plan fixes it, as the focus: plan.dais),
 	// adds the wall's sites, finds the door spots (those on the dais's wall stand a block up with
-	// it) and tags each entry, exit or other, and names the sites.
-	let finishPlan = (plan,program,entryFn,exitFn,dais) => {
+	// it) and rates them (rateSpots), and names the sites.
+	let finishPlan = (plan,program,dais) => {
 		thinNiches( plan );
 		if( dais ) {
 			plan.dais = dais;
@@ -481,11 +535,10 @@ Module.add('room',function() {
 		let runs = wallRuns( plan );
 		wallSites( plan, runs );
 		plan.spots = doorSpots( plan, runs, program.unitGrid );
-		for( let s of plan.spots ) s.purpose = entryFn && entryFn(s) ? 'entry' : exitFn && exitFn(s) ? 'exit' : 'other';
+		rateSpots( plan, program );
 		plan.sites.forEach( (s,i) => s.id = s.type+i );
 		return plan;
 	};
-	let needsBoth = (plan) => plan.spots.some( p => p.purpose == 'entry' ) && plan.spots.some( p => p.purpose == 'exit' ) ? plan : { problem: 'size' };
 
 	// Mirrors a plan across x (an L becomes a J): outline, floor, dais, sites, spots, spine and vaults.
 	let mirrorPlan = (plan) => {
@@ -533,7 +586,6 @@ Module.add('room',function() {
 	// [x0,y0,x1,y1,half]: in blocks, the ends at the walls, half the span the vault crosses.
 
 	let RoomShapes = {};
-	let near = (v,c) => Math.abs( v - c ) <= 1.5;	// a door spot's block on a line (the spine), give or take
 
 	RoomShapes.rectangle = {
 		name: 'rectangle',
@@ -562,11 +614,8 @@ Module.add('room',function() {
 				for( let b of bays( t-U, d-1 ) ) sidePair( plan, b.k % 2 ? 'pilaster' : 'niche', b.k % 2 ? 'p' : 'n', b, 0, w-1 );
 				let dais = farDais( plan, cx, d, ['end','focus'] );
 				pitSite( plan );
-				finishPlan( plan, program,
-					(p) => p.dir==2 && p.feet==U && near(p.ix,cx),
-					(p) => p.dir==0 && ( wants('dais') || near(p.ix,cx) ),
-					wants('dais') ? dais : null );
-				return needsBoth( plan );
+				finishPlan( plan, program, wants('dais') ? dais : null );
+				return plan;
 			}
 			// Columns in two rows set in from the long walls at the pilasters' bays, leaving an aisle
 			// down the spine; pilasters on the walls behind them, niches between.
@@ -587,16 +636,7 @@ Module.add('room',function() {
 				plan.sites.push( site( 'balcony', ['mirror:b'], box( w-2, U, w-1, d-U-1 ), faced( box( w-1, U, w-1, d-U-1 ), 1 ), U, 1 ) );
 			}
 			pitSite( plan );
-			let fixed = wants('dais') ? dais : null;
-			if( !program.recipe ) return finishPlan( plan, program, null, null, fixed );
-			// Straight through: in and out on the spine, pulling the player down the room. With a
-			// dais at the far end, the way out is beside it.
-			finishPlan( plan, program,
-				(p) => p.dir==2 && near(p.ix,cx),
-				(p) => p.dir==0 && ( wants('dais') || near(p.ix,cx) ),
-				fixed );
-			if( !plan.spots.some( p => p.purpose=='exit' ) ) return { problem: 'exit' };
-			return plan;
+			return finishPlan( plan, program, wants('dais') ? dais : null );
 		},
 	};
 
@@ -631,11 +671,8 @@ Module.add('room',function() {
 			let dx = Math.round(sx), dais = box( dx-1, d-U, dx+1, d-1 );
 			plan.sites.push( site( 'dais', ['corner','focus'], dais ) );
 			plan.sites.push( site( 'balcony', ['end'], box( 0, d-2, a-1, d-1 ), faced( box( 0, d-1, a-1, d-1 ), 0 ), U, 0 ) );
-			finishPlan( plan, program,
-				(p) => p.dir==2 && near(p.ix,sx),
-				(p) => p.dir==1 && p.ix==w-1 && near(p.iy,sy),
-				program.features.includes('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, program.features.includes('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -671,11 +708,8 @@ Module.add('room',function() {
 			let dais = farDais( plan, c, n, ['end','focus'] );
 			pitSite( plan );
 			// With the dais on the north wall, the way out is on a side wall.
-			finishPlan( plan, program,
-				(p) => p.dir==2 && p.ix==c,
-				(p) => wants('dais') ? (p.dir==1 || p.dir==3) && p.iy >= c : p.dir==0 && p.ix==c,
-				wants('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, wants('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -705,11 +739,8 @@ Module.add('room',function() {
 			}
 			let dais = farDais( plan, c, w, ['end','focus'] );
 			pitSite( plan );
-			finishPlan( plan, program,
-				(p) => p.dir==2 && p.ix==c,
-				(p) => wants('dais') ? p.dir==1 && p.ix==w-1 : p.dir==0 && p.ix==c,
-				wants('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, wants('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -734,11 +765,8 @@ Module.add('room',function() {
 			if( k >= 2*U ) for( let x of [1, w-2] ) plan.sites.push( site( 'pilaster', ['mirror:pb'], [[x,st]], [[x,st,2]], 0, 2 ) );
 			let dais = farDais( plan, c, d, ['end','focus'] );
 			pitSite( plan );
-			finishPlan( plan, program,
-				(p) => p.dir==2 && p.ix==c,
-				(p) => p.dir==1 && p.ix==w-1,
-				program.features.includes('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, program.features.includes('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -763,11 +791,8 @@ Module.add('room',function() {
 				sidePair( plan, b.k % 2 ? 'pilaster' : 'niche', b.k % 2 ? 'p' : 'n', b, 0, w-1 );
 			}
 			let dais = farDais( plan, c, d, ['end','focus'] );
-			finishPlan( plan, program,
-				(p) => p.dir==2 && p.ix==c,
-				(p) => p.dir==0 && ( wants('dais') || p.ix==c ),
-				wants('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, wants('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -825,11 +850,8 @@ Module.add('room',function() {
 			let dais = box( sx-1, d-U, sx+1, d-1 );
 			plan.sites.push( site( 'dais', ['end','focus'], dais ) );
 			pitSite( plan );
-			finishPlan( plan, program,
-				(p) => p.dir==2 && p.ix==sx,
-				(p) => wants('dais') ? (p.dir==1 || p.dir==3) && p.iy >= cy : p.dir==0 && Math.abs(p.ix-sx) <= 1,
-				wants('dais') ? dais : null );
-			return needsBoth( plan );
+			finishPlan( plan, program, wants('dais') ? dais : null );
+			return plan;
 		},
 	};
 
@@ -1604,6 +1626,7 @@ Module.add('room',function() {
 		planRoom: planRoom,
 		Outline: Outline,
 		districtsHold: districtsHold,
+		DoorWeights: DoorWeights,
 		Interiors: Interiors,
 	}
 });

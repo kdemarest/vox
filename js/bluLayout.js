@@ -310,6 +310,8 @@ Module.add('bluLayout',function() {
 				s.kind = 'balcony';
 				s.inward = [ ix, iy ];		// the local unit its front edge projects over
 			}
+			// A stand-in has no plan to rate its spots by (js/room.js, rateSpots): all stand alike.
+			for( let s of this.spots ) Object.assign( s, { at: 0, view: 0, onDais: false } );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && role != 'entry' ) throw new Error( 'StandIn '+this.id+': no spot can take its way in ('+this.shape+' '+this.w+'×'+this.d+')' );
 			// Leaning: does this room want its way in up the wall, on a loggia or balcony, when one faces
 			// right (a Preview)?
@@ -323,10 +325,9 @@ Module.add('bluLayout',function() {
 	// A real room's offer (migration step 1, Ken, 3 Dec 2026): the room planned as the old layout plans
 	// it (planRoom, js/room.js), its footprint its plan's cells and its spots its plan's door spots,
 	// each at its cell's floor (a raised floor's spot is a district's, its height in blocks). No
-	// loggias or balconies: they are room add-ons that don't exist yet. A spot's takes come from its
-	// plan's purpose (an extension of the contract): the entry's spots take the way in, the exit's the
-	// way on; the others take spurs, and the way in or on too where the plan names no spot for it (the
-	// start room, a spur's end), as the old layout's doorSpots does.
+	// loggias or balconies: they are room add-ons that don't exist yet. Any spot takes any door but
+	// one onto a dais, which no way in comes by; which suits each kind of door is its rating (its
+	// plan's at, view and onDais: js/room.js, rateSpots; doorWorth, below).
 	class RoomOffer extends Offer {
 		// opts.unitGrid: for a layout on the 3-block grid (js/pit.js; planRoom's own).
 		constructor(beat,themeName,seed,doors,opts={}) {
@@ -352,7 +353,6 @@ Module.add('bluLayout',function() {
 				if( any ) this.cells.push( [cx,cy] );
 			}
 			this.h = plan.h * 3;
-			let hasIn = plan.spots.some( s => s.purpose == 'entry' ), hasOut = plan.spots.some( s => s.purpose == 'exit' );
 			// Districts (migration step 3; design.md, Districts in a room): a flat plan's footprint is
 			// cut into districts -3 to +3 blocks off its floor (js/roomDistricts.js), before any layout,
 			// so each spot offers the height of the district it sits on (socketHeight: its edge, 0 for
@@ -382,9 +382,8 @@ Module.add('bluLayout',function() {
 			}
 			this.spots = plan.spots.map( (s,i) => {
 				if( !Number.isInteger(s.feet) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no feet (planRoom, js/room.js)' );
-				let takes = s.purpose == 'entry' ? 'in' : s.purpose == 'exit' ? 'out' : !hasIn ? 'both' : !hasOut ? 'out' : 'spur';
 				let height = plan.districts ? plan.districts.socketHeight( s.ix, s.iy, s.dir ) : s.feet;
-				return { id: 's'+i, x: s.x, y: s.y, bx: s.bx, by: s.by, dir: s.dir, height, feet: s.feet, kind: height ? 'district' : 'floor', takes, purpose: s.purpose };
+				return { id: 's'+i, x: s.x, y: s.y, ix: s.ix, iy: s.iy, bx: s.bx, by: s.by, dir: s.dir, height, feet: s.feet, kind: height ? 'district' : 'floor', takes: s.onDais ? 'out' : 'both', at: s.at, view: s.view, onDais: s.onDais };
 			} );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && beat.role != 'entry' ) throw new Error( 'RoomOffer '+this.id+': no spot can take its way in ('+plan.text+')' );
 			this.lintel = Math.max( ...this.spots.map( s => s.height ) ) + DoorHigh;
@@ -689,6 +688,7 @@ Module.add('bluLayout',function() {
 					for( let t=0 ; t<4 ; ++t ) for( let sb of b.spots ) {
 						if( !bOk(sb) || turnDir(sb.dir,t) != (dir+2)%4 ) continue;
 						let score = -10*di + ( main ? this.serves( b, t, sb, this.spine ) : 0 ) + r.floatRange(0,1) - 2*this.crowds( a, sa );
+						score += this.doorWorth( a, sa, main ? 'out' : 'spurOut' ) + this.doorWorth( b, sb, main ? 'in' : 'spurIn' );
 						if( sa.height ) score -= 3;
 						// A room that likes a way in up the wall (a Preview) leans toward one, unless its way on
 						// opens straight into the next room: placed lower, it would need stairs there.
@@ -743,7 +743,25 @@ Module.add('bluLayout',function() {
 				if( s == sa || a.used.has(s) ) return false;
 				let B = a.doorAt(s);
 				return B.dir == A.dir && Math.abs( B.x-A.x ) + Math.abs( B.y-A.y ) < U + Gap;
-			} ).length;
+			} ).length / U;	// in doorways: a real room's spots stand every block (js/room.js, doorSpots)
+		}
+		// A door's worth as the kind of door it would be (Ken, 4 Dec 2026: "door in, door out, spur
+		// door, balcony door"): where it stands (s.at: js/room.js, rateSpots) and, weighted alike
+		// (DoorWeights.purpose, js/room.js), what suits its kind: a way in (in), or a spur's into its room (spurIn), the view
+		// it gives (s.view); a way on (out), the further from the room's way in the better, onto the
+		// dais acceptable but not terrific (Ken); a spur's way out of its room (spurOut), better on a
+		// side wall than the way in's, worse on the dais. A door up the wall (a balcony's, a Preview's)
+		// is weighed beside it, in lay.
+		doorWorth(room,s,kind) {
+			let purpose;
+			if( kind == 'in' || kind == 'spurIn' ) purpose = s.view;
+			else {
+				let i = room.inSpot;
+				if( kind == 'out' ) purpose = s.onDais ? 0.25 : !i ? 0 : Math.max( -1, Math.min( 1, 2*Math.hypot( s.ix-i.ix, s.iy-i.iy ) / Math.hypot( room.outline.w, room.outline.d ) - 1 ) );
+				else if( kind == 'spurOut' ) purpose = s.onDais ? -0.5 : !i ? 0 : s.dir == i.dir ? -0.5 : s.dir == (i.dir+2)%4 ? 0 : 0.5;
+				else throw new Error( 'BluLayout.doorWorth: no door kind '+kind );
+			}
+			return s.at + DoorWeights.purpose*purpose;
 		}
 		// Which spots a hall may leave a by and arrive at b by: a main hall from a way on to a way in, a
 		// spur anywhere but those (a real room's exit; as the old layout's doorSpots).
@@ -761,6 +779,7 @@ Module.add('bluLayout',function() {
 			this.claim( b );
 			b.z = b.beat.level*3 - c.sb.height;
 			a.used.add( c.sa ); b.used.add( c.sb );
+			b.inSpot = c.sb;	// its way in, which its other doors are rated from (doorWorth)
 			hall.sa = c.sa; hall.sb = c.sb;
 			hall.units = tried.units;
 			hall.stretch = c.stretch;
@@ -835,7 +854,7 @@ Module.add('bluLayout',function() {
 				let tries = [];
 				for( let t=0 ; t<4 ; ++t ) for( let sb of b.spots ) {
 					if( !bOk(sb) || turnDir(sb.dir,t) != (last.dir+2)%4 ) continue;
-					tries.push( { sb, t, score: ( main ? this.serves( b, t, sb, this.spine ) : 0 ) + r.floatRange(0,1) } );
+					tries.push( { sb, t, score: ( main ? this.serves( b, t, sb, this.spine ) : 0 ) + r.floatRange(0,1) + this.doorWorth( b, sb, main ? 'in' : 'spurIn' ) } );
 				}
 				tries.sort( (p,q) => q.score - p.score );
 				for( let { sb, t } of tries ) for( let r1 of [0,Porch] ) {

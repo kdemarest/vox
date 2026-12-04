@@ -281,10 +281,10 @@ Module.add('dress',function() {
 			let daisBack = null, daisMiddle = null;
 			if( daisBlocks.length ) {
 				// The loot's place on it: its back row's middle, or the nearest to it off the path
-				// and clear of a door onto the dais.
+				// and clear of a door onto the dais and of a light.
 				let yb = Math.max( ...daisBlocks.map( b => b[1] ) ), mid = daisBlocks.filter( b => b[1] == yb ).sort( (p,q) => p[0]-q[0] );
 				mid = mid[ mid.length >> 1 ];
-				let clear = ([x,y]) => !inside.path[ck(x,y)] && !inside.doors.some( q => Math.abs(q.ix-x) <= 1 && Math.abs(q.iy-y) <= 1 );
+				let clear = ([x,y]) => !inside.path[ck(x,y)] && !lit[ck(x,y)] && !inside.doors.some( q => Math.abs(q.ix-x) <= 1 && Math.abs(q.iy-y) <= 1 );
 				daisBack = daisBlocks.filter( clear ).sort( (p,q) => Math.abs(p[0]-mid[0])+Math.abs(p[1]-mid[1]) - Math.abs(q[0]-mid[0])-Math.abs(q[1]-mid[1]) )[0] || null;
 				let xs = daisBlocks.map( b => b[0] ), ys = daisBlocks.map( b => b[1] );
 				let mx = Math.round( (Math.min(...xs)+Math.max(...xs))/2 ), my = Math.round( (Math.min(...ys)+Math.max(...ys))/2 );
