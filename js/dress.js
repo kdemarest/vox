@@ -40,7 +40,7 @@ Module.add('dress',function() {
 	//     a block deep down the middle, 'flooded', a block deep across the whole hall, or 'none'.
 	//     Either is on every level unit but the ends and pits; a hall no rule matches has none.
 	//   purposes: by room purpose (js/story.js, StoryPlans purposes): props, { prop: weight } along
-	//     its free walls, on % of them (walls); kinds, its monsters in place of the theme's; a runner
+	//     its free walls, on % of each 3 blocks of them (walls); kinds, its monsters in place of the theme's; a runner
 	//     down its path (runner). Every purpose a theme's story names must be here.
 	// The way home's room, a foyer in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."; js/story.js,
 	// HomePurposes): a modest, tidy entrance hall, a bench or two and maybe a table, nothing to loot.
@@ -53,7 +53,7 @@ Module.add('dress',function() {
 			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,0], spurEnd: [0,1] },	// least and most standing in a room
 			kinds:		[ 'ghoul', 'giant rat' ],	// no skeletons: they rise from bone piles (Ken, 1 Dec 2026; js/monsters.js, rise)
 			boss:		'barrow lord',				// on the climax's dais
-			rubble:		30,							// % of free walls with rubble, when dilapidated
+			rubble:		30,							// % of 3 blocks of free wall with rubble, when dilapidated
 			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15, worked: true },
 			water:		[],
 			purposes: {
@@ -188,13 +188,6 @@ Module.add('dress',function() {
 		return Object.keys(weights).pop();	// rounding left a sliver
 	};
 
-	// A side of a cell: the middle block column against that wall, and the three along it.
-	let edgeBlocks = (cx,cy,d) => {
-		let C = Compass[d], P = Compass[(d+1)%4];
-		let mx = cx*U+1 + C.x, my = cy*U+1 + C.y;
-		return [ [mx-P.x, my-P.y], [mx, my], [mx+P.x, my+P.y] ];
-	};
-
 	class Dressing {
 		constructor(interiors) {
 			if( !interiors || !interiors.checked ) throw new Error( 'Dressing: needs built, checked Interiors (js/room.js)' );
@@ -245,37 +238,38 @@ Module.add('dress',function() {
 			let lit = {};
 			for( let l of inside.lights ) lit[ck(l.bx,l.by)] = true;
 			let used = {};	// block column → the way the wall is that something stands against there (-1: none)
-			// Free walls (design.md, Rooms in blocks): each straight run of the room's wall faces at one
-			// floor, against rock, with no door, no feature on it but wall art, no light by it, cut into
-			// lengths of three (the rhythm things stand along; a run's last may be shorter). Nothing
-			// stands on a stair, beside one, or on a pit's rings (floor.flat: js/room.js, js/roomDistricts.js).
+			// Wall blocks (design.md, Rooms in blocks): each floor block against the room's wall at its
+			// floor, against rock, with no door, no light by it, no feature on its face but a niche or wall
+			// art (niche: a niche's face, which a chest may stand before, rated lower); in runs along each
+			// wall at one floor. No rhythm of 3: what stands there takes the blocks it needs. Nothing stands
+			// on a stair, beside one, or on a pit's rings (floor.flat: js/room.js, js/roomDistricts.js).
 			let doorFace = (x,y,d) => inside.doors.some( q => q.dir == d && (x-q.ix)*Compass[d].x + (y-q.iy)*Compass[d].y == 0 && Math.abs( (x-q.ix)*Compass[(d+1)%4].x + (y-q.iy)*Compass[(d+1)%4].y ) <= 1 );
-			let faceFree = (x,y,d) => {
-				if( !o.has(x,y) || o.has( x+Compass[d].x, y+Compass[d].y ) || floor.flat(x,y) === null || doorFace(x,y,d) || lit[ck(x,y)] ) return false;
+			let faceOf = (x,y,d) => {
+				if( !o.has(x,y) || o.has( x+Compass[d].x, y+Compass[d].y ) || floor.flat(x,y) === null || doorFace(x,y,d) || lit[ck(x,y)] ) return null;
 				let held = inside.walls[x+','+y+'|'+d+'@'+plan.floor.base(x,y)];
-				return !held || RoomFeatures[held].art;
+				return !held || RoomFeatures[held].art ? 'free' : held == 'niches' ? 'niche' : null;
 			};
-			let walls = [];
+			let runs = [];
 			for( let d=0 ; d<4 ; ++d ) {
 				let P = Compass[(d+1)%4], seen = {};
 				let blocks = [];
-				for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) if( faceFree(x,y,d) ) blocks.push( [x,y] );
-				let free = new Set( blocks.map( ([x,y]) => ck(x,y) ) );
+				for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) if( faceOf(x,y,d) ) blocks.push( [x,y] );
+				let on = new Set( blocks.map( ([x,y]) => ck(x,y) ) );
 				for( let [x,y] of blocks ) {
-					if( seen[ck(x,y)] || free.has( ck(x-P.x,y-P.y) ) && floor.feet(x-P.x,y-P.y) == floor.feet(x,y) ) continue;	// not a run's first
+					if( seen[ck(x,y)] || on.has( ck(x-P.x,y-P.y) ) && floor.feet(x-P.x,y-P.y) == floor.feet(x,y) ) continue;	// not a run's first
 					let run = [];
-					for( let k=0 ; free.has( ck(x+k*P.x,y+k*P.y) ) && floor.feet(x+k*P.x,y+k*P.y) == floor.feet(x,y) ; ++k ) { run.push( [x+k*P.x,y+k*P.y] ); seen[ck(x+k*P.x,y+k*P.y)] = true; }
-					for( let i=0 ; i<run.length ; i+=U ) {
-						let piece = run.slice( i, i+U ), [cx,cy] = piece[ piece.length >> 1 ];
-						walls.push( { cx, cy, d, blocks: piece, path: piece.some( ([a,b]) => inside.path[ck(a,b)] ), blocked: piece.some( ([a,b]) => inside.blocked[ck(a,b)] ) } );
-					}
+					for( let k=0 ; on.has( ck(x+k*P.x,y+k*P.y) ) && floor.feet(x+k*P.x,y+k*P.y) == floor.feet(x,y) ; ++k ) { run.push( [x+k*P.x,y+k*P.y] ); seen[ck(x+k*P.x,y+k*P.y)] = true; }
+					runs.push( { d: d, blocks: run, niche: run.map( ([a,b]) => faceOf(a,b,d) == 'niche' ) } );
 				}
 			}
 			let entry = inside.doors.find( d => d.inward ) || inside.doors[0];
-			let far = (w) => Math.abs(w.cx-entry.ix) + Math.abs(w.cy-entry.iy);
+			let far = ([x,y]) => ( Math.abs(x-entry.ix) + Math.abs(y-entry.iy) ) / ( o.w + o.d );
 			let take = (x,y,d) => { used[ck(x,y)] = d; };
-			// Loot: a chest for treasure, a plinth for a key; on the dais if the room has one, else
-			// against the wall farthest from the way in, off the path if it can be.
+			let open = (x,y) => used[ck(x,y)] === undefined && !inside.blocked[ck(x,y)];
+			// Loot: a chest for treasure, a plinth for a key; on the dais if the room has one, else on
+			// the floor, its light beside it, rated (Ken, 4 Dec 2026: desirability, not rules): off the
+			// path, far from the way in, by the wall rather than out on the floor, before a free wall
+			// rather than a niche.
 			let dais = inside.taken.find( t => t.feature == 'dais' );
 			let daisBlocks = dais ? [].concat( ...dais.sites.map( s => s.blocks ) ) : [];
 			let daisBack = null, daisMiddle = null;
@@ -290,22 +284,37 @@ Module.add('dress',function() {
 				let mx = Math.round( (Math.min(...xs)+Math.max(...xs))/2 ), my = Math.round( (Math.min(...ys)+Math.max(...ys))/2 );
 				daisMiddle = daisBlocks.find( b => b[0] == mx && b[1] == my ) || daisBlocks[ daisBlocks.length >> 1 ];
 			}
-			let wallsForLoot = walls.filter( w => !w.blocked ).sort( (p,q) => (p.path?1:0) - (q.path?1:0) || far(q) - far(p) || p.cx-q.cx || p.cy-q.cy || p.d-q.d );
 			for( let h of beat.holds ) {
 				let what = h == 'treasure' ? { kind: 'chest', name: 'treasure' } : h.startsWith('key:') ? { kind: 'plinth', name: this.story.keyLocks.find( k => k.id == h.slice(4) ).key } : null;
 				if( !what ) continue;	// 'entrance' and 'focus' are no loot
 				let place = null;
 				if( daisBack && used[ck(...daisBack)] === undefined ) place = { bx: daisBack[0], by: daisBack[1], on: 'the dais' };
 				if( !place ) {
-					// A wall two blocks or more: the loot, and its light beside it (a round room's walls
-					// are short runs).
-					let w = wallsForLoot.find( w => w.blocks.length >= 2 && used[ck(...w.blocks[0])] === undefined && used[ck(...w.blocks[1])] === undefined );
-					if( !w ) throw new Error( 'Dressing '+room.id+': no wall free for its '+what.name+' ('+plan.text+')' );
-					place = { bx: w.blocks[1][0], by: w.blocks[1][1], on: 'a wall' };
-					w.taken = true;
+					let best = null;
+					for( let r of runs ) for( let i=0 ; i<r.blocks.length ; ++i ) {
+						let b = r.blocks[i];
+						if( !open(...b) ) continue;
+						for( let j of [i-1,i+1] ) {
+							let l = r.blocks[j];
+							if( !l || !open(...l) ) continue;
+							let rate = 2*( inside.path[ck(...b)] ? -1 : 1 ) + ( 2*far(b) - 1 ) + 0.5*( r.niche[i] ? -1 : 1 ) + rand.floatRange( 0, 0.3 );
+							if( !best || rate > best.rate ) best = { rate: rate, b: b, l: l, d: r.d };
+						}
+					}
+					for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
+						if( !open(x,y) || floor.flat(x,y) === null || lit[ck(x,y)] ) continue;
+						for( let C of Compass ) {
+							let lx = x+C.x, ly = y+C.y;
+							if( !o.has(lx,ly) || !open(lx,ly) || floor.flat(lx,ly) !== floor.flat(x,y) || lit[ck(lx,ly)] ) continue;
+							let rate = 2*( inside.path[ck(x,y)] ? -1 : 1 ) + ( 2*far([x,y]) - 1 ) - 1.5 + rand.floatRange( 0, 0.3 );
+							if( !best || rate > best.rate ) best = { rate: rate, b: [x,y], l: [lx,ly], d: -1 };
+						}
+					}
+					if( !best ) throw new Error( 'Dressing '+room.id+': no open block of floor, with one beside it for a light, for its '+what.name+' ('+plan.text+')' );
+					place = { bx: best.b[0], by: best.b[1], on: best.d >= 0 ? 'a wall' : 'the floor' };
 					// Some light at treasure (archy.md, Lighting): beside it, on the floor.
-					dress.lights.push( { bx: w.blocks[0][0], by: w.blocks[0][1], strength: this.base, why: 'at the '+what.name } );
-					take( w.blocks[0][0], w.blocks[0][1], w.d );
+					dress.lights.push( { bx: best.l[0], by: best.l[1], strength: this.base, why: 'at the '+what.name } );
+					take( best.l[0], best.l[1], best.d );
 				}
 				take( place.bx, place.by, -1 );
 				dress.loot.push( Object.assign( place, what ) );
@@ -321,35 +330,39 @@ Module.add('dress',function() {
 				let broken = this.ruined && rand.chance100(this.theme.broken);
 				dress.niches.push( { d: d, blocks: blocks, focus: site.tags.includes('focus'), broken: broken, sleeper: !broken && rand.chance100(sleepers) } );
 			}
+			// Rubble, in a ruin: here and there along the walls, off the path (theme.rubble: % a 3 blocks
+			// of wall, as it was when walls came in threes).
 			if( this.ruined ) {
-				for( let w of walls ) {
-					if( w.taken || w.path || w.blocked ) continue;
-					let k = rand.intRange(0,U);
-					if( k >= w.blocks.length ) continue;
-					let [x,y] = w.blocks[k];
-					if( used[ck(x,y)] !== undefined || !rand.chance100(this.theme.rubble) ) continue;
+				for( let r of runs ) for( let [x,y] of r.blocks ) {
+					if( !open(x,y) || inside.path[ck(x,y)] || !rand.chance100(this.theme.rubble/3) ) continue;
 					dress.rubble.push( { bx: x, by: y } );
-					take( x, y, w.d );
+					take( x, y, r.d );
 				}
 			}
-			// Props by the room's purpose, against the free walls left: a bookshelf fills its wall,
-			// a barrel takes one block of it (a tall one its middle). Never at a corner beside one
-			// against the other wall, so two never shut a corner's block in between them.
+			// Props by the room's purpose, along the walls off the path (purpose.walls: % a 3 blocks of
+			// wall): a row prop (a bookshelf) takes 3 blocks of it, another one; a block clear between
+			// two; never at a corner beside one against the other wall, so two never shut a corner's
+			// block in between them; not before a niche.
 			let cornered = (x,y,d) => { for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) { let u = used[ck(x+dx,y+dy)]; if( u !== undefined && u >= 0 && u != d ) return true; } return false; };
-			for( let w of walls ) {
-				if( w.taken || w.path || w.blocked || !rand.chance100(purpose.walls) ) continue;
-				let name = pickWeighted( purpose.props, rand );
-				let prop = Props[name];
-				if( prop.row && w.blocks.length < U ) continue;
-				let blocks = prop.row ? w.blocks : [ w.blocks[ prop.tall > 1 ? w.blocks.length >> 1 : rand.intRange(0,w.blocks.length) ] ];
-				if( blocks.some( ([x,y]) => used[ck(x,y)] !== undefined || cornered(x,y,w.d) ) ) continue;
-				for( let [x,y] of blocks ) {
-					dress.props.push( { bx: x, by: y, name: name, tall: prop.tall } );
-					take( x, y, w.d );
+			for( let r of runs ) {
+				for( let i=0 ; i<r.blocks.length ; ++i ) {
+					if( !rand.chance100(purpose.walls/3) ) continue;
+					let name = pickWeighted( purpose.props, rand ), prop = Props[name];
+					let blocks = r.blocks.slice( i, i + ( prop.row ? 3 : 1 ) );
+					if( blocks.length < ( prop.row ? 3 : 1 ) ) continue;
+					let ok = (x,y) => open(x,y) && !inside.path[ck(x,y)] && !cornered(x,y,r.d);
+					let ends = [ r.blocks[i-1], r.blocks[i+blocks.length] ].filter( b => b );
+					if( !blocks.every( ([x,y],k) => ok(x,y) && !r.niche[i+k] ) || ends.some( ([x,y]) => used[ck(x,y)] !== undefined ) ) continue;
+					for( let [x,y] of blocks ) {
+						dress.props.push( { bx: x, by: y, name: name, tall: prop.tall } );
+						take( x, y, r.d );
+					}
+					i += blocks.length;	// and the block clear after it
 				}
-				w.taken = true;
 			}
-			// Monsters: a boss on the climax's dais; the rest on the floor, apart, away from the way in.
+			// Monsters: a boss on the climax's dais; the rest on the floor, each the best rated of a few
+			// blocks drawn (Ken, 4 Dec 2026: desirability, not rules): away from the way in (within 4
+			// of it, poor), and room apart from one another (within 2, poor).
 			if( beat.role == 'climax' && daisMiddle ) {
 				dress.monsters.push( { bx: daisMiddle[0], by: daisMiddle[1], kind: this.theme.boss, boss: true } );
 			}
@@ -357,14 +370,23 @@ Module.add('dress',function() {
 			let count = rand.intRange( lo, hi+1 );
 			let floorBlocks = [];
 			for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
-				if( inside.blocked[ck(x,y)] || floor.flat(x,y) === null || Math.abs(x-entry.ix)+Math.abs(y-entry.iy) <= 4 ) continue;
+				if( inside.blocked[ck(x,y)] || floor.flat(x,y) === null || ( x == entry.ix && y == entry.iy ) ) continue;
 				floorBlocks.push( [x,y] );
 			}
 			let kinds = purpose.kinds || this.theme.kinds;	// a purpose with no monsters of its own has the theme's
+			let rateMonster = ([x,y]) => {
+				let rate = Math.min( 0, ( Math.abs(x-entry.ix) + Math.abs(y-entry.iy) - 5 )/3 );
+				for( let m of dress.monsters ) { let g = Math.max( Math.abs(m.bx-x), Math.abs(m.by-y) ); if( g <= 2 ) rate -= g <= 1 ? 2 : 1; }
+				return rate;
+			};
 			for( let i=0 ; i<count && floorBlocks.length ; ++i ) {
-				let [x,y] = floorBlocks.splice( rand.intRange(0,floorBlocks.length), 1 )[0];
+				let best = null;
+				for( let k=0 ; k<12 ; ++k ) {
+					let at = rand.intRange( 0, floorBlocks.length ), rate = rateMonster( floorBlocks[at] ) + rand.floatRange( 0, 0.3 );
+					if( !best || rate > best.rate ) best = { rate: rate, at: at };
+				}
+				let [x,y] = floorBlocks.splice( best.at, 1 )[0];
 				dress.monsters.push( { bx: x, by: y, kind: kinds[ rand.intRange(0,kinds.length) ] } );
-				floorBlocks = floorBlocks.filter( ([a,b]) => Math.abs(a-x) > 2 || Math.abs(b-y) > 2 );	// a body's room apart
 			}
 			dress.short = count - (dress.monsters.length - (beat.role == 'climax' && daisMiddle ? 1 : 0));
 		}

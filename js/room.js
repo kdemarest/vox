@@ -1,39 +1,42 @@
 Module.add('room',function() {
 
 	// Rooms: the third layer of the dungeon generator (design.md, 3. Rooms). A room is built from
-	// plugins: a shape makes its floor and offers sites; features take sites; a ceiling tops it.
+	// plugins: a shape makes its outline, floor and dais; features lay themselves out in it, each
+	// arrangement rated; a ceiling tops it.
 	//
 	// Two stages, in two places:
 	//   planRoom( beat, theme, rand, doors )	before the layout places a room: picks its shape,
 	//		recipe, ceiling and features from the theme, then grows the shape until it can hold
 	//		them, its doors and its height. Returns the room's plan, in the room's own frame.
 	//   new Interiors( layout ).build()		after the layout: in each placed room, routes the path
-	//		between its doors, then lets features take sites, checking the walk after each.
+	//		between its doors, then places each feature by its best layout, checking the walk.
 	//
 	// A room's own frame: x across, y deep, in blocks. Its entry door is on the south wall (y = 0,
 	// facing -y); its spine runs north from there toward its focus. The layout turns the frame to fit
 	// the world. All of it is in blocks (design.md, Rooms in blocks): its outline, its floor's height
-	// at each block column, its sites; 3 blocks are a rhythm a shape may choose (bays), not a grain.
+	// at each block column, its features; a rhythm is something a layout chooses (columns every 4).
 	//
-	// Sites are places a shape offers, each with a type and tags: the block columns it takes (blocks),
-	// the wall faces it dresses (faces, [x,y,dir]) and its height over the floor (z). A tag
-	// 'mirror:<name>' joins the sites either side of the spine that must be taken together or not at
-	// all; 'end', 'focus' and the like describe a site; features choose by them. Sites that share a
-	// block exclude each other, but for a site tagged 'over:<role>', which may stand on blocks a
-	// feature made that (a niche in the wall behind a dais).
+	// Desirability, not rules (Ken, 4 Dec 2026): where a door or a feature could go is rated, never
+	// refused but where it can't be. Door spots stand wherever a doorway fits (rateSpots); a feature's
+	// layouts are whole arrangements (columns in rows at a spacing and an inset; pilasters at a rhythm
+	// or behind the columns), each rated, and placing one re-rates the next (Feature layouts, below).
 	//
-	// Wall sites take faces: pilasters (a block before the wall, and its face), and burial niches, a
-	// shelf for the dead one block deep in the wall, a block above the floor (design.md, Sites). A
-	// niche eats a block of the rock band round the room, leaving two between it and the next space,
-	// and the seal needs one; but beside a door the hall crosses that band, so no niche stands within
-	// 4 blocks of a door on its wall (doorGap). A walk-in alcove (a statue, a chest) is another kind
-	// of site, a unit deep: not yet.
+	// Sites are what a layout is made of, each with a type and tags: the block columns it takes
+	// (blocks), the wall faces it dresses (faces, [x,y,dir]) and its height over the floor (z). A
+	// tag 'mirror:<n>' joins the sites either side of a line of the spine that stand or go together;
+	// 'focus' marks the dais and the niche behind it. Sites that share a block exclude each other,
+	// but for a site tagged 'over:<role>', which may stand on blocks a feature made that (a niche in
+	// the wall behind a dais).
 	//
-	// Besides a shape's own sites, every plan has each wall's middle and each corner as sites,
-	// found from its wall's runs (wallSites): what dresses a wall's face takes them (an ossuary's
-	// skulls). A corner site holds two faces, its wall's and its corner's.
+	// Wall sites take faces: pilasters (a block before the wall, and its face), burial niches (a
+	// shelf for the dead one block deep in the wall, a block above the floor: design.md, Sites), and
+	// an ossuary's skulls (each wall's middle, each corner). A niche eats a block of the rock band
+	// round the room, leaving two between it and the next space, and the seal needs one; but beside a
+	// door the hall crosses that band, so no niche stands within 2 blocks of a doorway's lips on its
+	// wall (doorGap).
 
-	let U = 3;	// blocks per unit, as in the layout (js/bluLayout.js)
+	let U = 3;	// blocks per unit of the layout's grid (js/bluLayout.js; a pit's, js/pit.js), and a story's levels
+	let Story = 3;	// blocks a story up: a terrace, a balcony's floor (the layout's levels, js/bluLayout.js)
 
 	// Directions by index: 0 north (+y), 1 east (+x), 2 south, 3 west. Left is d+3, right d+1.
 	let Compass = [
@@ -320,54 +323,21 @@ Module.add('room',function() {
 		if( P.x < 0 || P.y < 0 ) out.reverse();
 		return out;
 	};
-	// Bays along a wall from lo to hi (blocks, inclusive): the rhythm things stand along it, a band
-	// of 3 blocks after the corner's own band, then every 3, leaving the far corner's band too; the
-	// spare blocks of a length not a multiple of 3 split between the two ends. Each { k, lo, mid }:
-	// k counts from 1, odd ones take pilasters (or columns before them), even ones niches between.
-	let bays = (lo,hi) => {
-		let n = hi-lo+1, off = Math.floor( (n % U) / 2 ), out = [];
-		for( let k=1 ; lo+off+U*k+2 <= hi-U ; ++k ) out.push( { k: k, lo: lo+off+U*k, mid: lo+off+U*k+1 } );
-		return out;
-	};
-	// A pair of wall sites mirrored across the spine, on walls facing west (x = xw) and east (x = xe),
-	// along y: pilasters at a bay's middle, niches its three faces.
-	let sidePair = (plan,type,name,b,xw,xe) => {
-		let tag = ['mirror:'+name+b.lo];
-		let one = (x,d) => type == 'pilaster'
-			? site( 'pilaster', tag, [[x,b.mid]], [[x,b.mid,d]], 0, d )
-			: site( 'niche', tag, [], faced( [[x,b.lo],[x,b.lo+1],[x,b.lo+2]], d ), 0, d );
-		plan.sites.push( one(xw,3), one(xe,1) );
-	};
-	// The same along x, on walls facing north (y = yn) and south (y = ys): an L's second arm.
-	let barPair = (plan,type,name,b,yn,ys) => {
-		let tag = ['mirror:'+name+b.lo];
-		let one = (y,d) => type == 'pilaster'
-			? site( 'pilaster', tag, [[b.mid,y]], [[b.mid,y,d]], 0, d )
-			: site( 'niche', tag, [], faced( [[b.lo,y],[b.lo+1,y],[b.lo+2,y]], d ), 0, d );
-		plan.sites.push( one(yn,0), one(ys,2) );
-	};
-	// The dais at the far wall (y = d-1), centred on cx: 3 blocks wide, 4 when the room is an even
-	// number wide, 3 deep; and the niche in the wall behind it, over it (over:dais).
-	let farDais = (plan,cx,d,tags) => {
-		let n = Number.isInteger(cx) ? 3 : 4;
-		let back = wallRow( 0, d-1, cx, n ).sort( (p,q) => p[0]-q[0] );
-		let blocks = box( back[0][0], d-3, back[n-1][0], d-1 );
-		plan.sites.push( site( 'dais', tags, blocks ) );
-		plan.sites.push( site( 'niche', tags.concat(['over:dais']), [], faced( back, 0 ), 0, 0 ) );
-		return blocks;
-	};
-	// A pit: the room's inner block columns, 3 or more from any wall every way, all on its floor (at 0,
-	// no stair), for a pool or a chasm (Interiors keeps the path and the doors out of it); its edge
-	// stays floor, a walk round it, and the walls free for loot.
-	let pitSite = (plan) => {
-		let o = plan.outline, f = plan.floor, blocks = [];
-		let level = (x,y) => o.has(x,y) && f.base(x,y) == 0 && !f.stair(x,y);
-		for( let [x,y] of blocksOf(o) ) {
-			let ok = true;
-			for( let dx=-U ; dx<=U && ok ; ++dx ) for( let dy=-U ; dy<=U && ok ; ++dy ) ok = level( x+dx, y+dy );
-			if( ok ) blocks.push( [x,y] );
+	// The dais against the far wall (y = yb), centred on cx, sized to the room (Ken, 4 Dec 2026):
+	// about a quarter of the floor's width there, 3 to 7 blocks, odd when centred on a block and even
+	// between two (so never under 4 then), 3 deep or 4 when 6 or wider; the widest of those inside the
+	// outline, or null.
+	let farDais = (plan,cx,yb) => {
+		let o = plan.outline, lo = Math.floor(cx), hi = Math.ceil(cx);
+		while( o.has(lo-1,yb) ) --lo;
+		while( o.has(hi+1,yb) ) ++hi;
+		let par = Number.isInteger(cx) ? 1 : 0;
+		for( let wd = Math.min( 7, Math.max( 3, Math.round( (hi-lo+1)/4 ) ) ) ; wd >= 3 ; --wd ) {
+			if( wd % 2 != par ) continue;
+			let dd = wd >= 6 ? 4 : 3, x0 = Math.ceil( cx - (wd-1)/2 ), blocks = box( x0, yb-dd+1, x0+wd-1, yb );
+			if( blocks.every( b => o.has(...b) ) ) return blocks;
 		}
-		if( blocks.length >= 2*U*U ) plan.sites.push( site( 'pit', [], blocks ) );
+		return null;
 	};
 
 	// The straight runs of a plan's wall: each the block columns in order along d+1 that face the way
@@ -387,33 +357,6 @@ Module.add('room',function() {
 			}
 		}
 		return runs;
-	};
-
-	// The sites every shape has, from its wall's runs (Ken, 30 Nov 2026: "center of this wall is
-	// probably a site, corners are probably sites"), a run 6 blocks or longer being a wall:
-	//   wallMiddle: its middle three faces (on a wall an even number long, four; six, from ten);
-	//   corner: the block where two walls meet: its two faces, its wall's and its corner's way.
-	// A shorter run (a round room's steps) is neither.
-	let WallLeast = 2*U;
-	let wallSites = (plan,runs) => {
-		let walls = runs.filter( r => r.blocks.length >= WallLeast );
-		for( let r of walls ) {
-			let n = r.blocks.length, k = n % 2 ? 3 : n >= 10 ? 6 : 4, lo = (n-k)/2;
-			plan.sites.push( site( 'wallMiddle', [], [], faced( r.blocks.slice( lo, lo+k ), r.d ), r.feet, r.d ) );
-		}
-		let ends = {};
-		for( let r of walls ) for( let b of [ r.blocks[0], r.blocks[r.blocks.length-1] ] ) (ends[ck(...b)] = ends[ck(...b)] || []).push( r.d );
-		for( let k in ends ) {
-			let ds = ends[k];
-			for( let d of ds ) {
-				let e = (d+1)%4;
-				if( !ds.includes(e) ) continue;
-				let [x,y] = k.split(',').map(Number);
-				let s = site( 'corner', [], [], [ [x,y,d], [x,y,e] ], plan.floor.feet(x,y), d );
-				s.corner = e;
-				plan.sites.push( s );
-			}
-		}
 	};
 
 	// Door spots, from the wall's runs: a doorway 3 wide, its middle block (bx, by) in the wall's row
@@ -510,31 +453,18 @@ Module.add('room',function() {
 		for( let s of plan.spots ) delete s.run;
 	};
 
-	// A niche is cut a block into the wall: one whose wall ends at an inner corner (a T's stem against
-	// its bar) would break through to the room round it, so such a niche goes, with its mirror.
-	let thinNiches = (plan) => {
-		let o = plan.outline;
-		let thin = plan.sites.filter( s => s.type == 'niche' && s.faces.some( ([x,y,d]) => {
-			let C = Compass[d], P = Compass[(d+1)%4];
-			return o.has( x+C.x, y+C.y ) || o.has( x+C.x+P.x, y+C.y+P.y ) || o.has( x+C.x-P.x, y+C.y-P.y );
-		} ) );
-		let gone = thin.map( s => s.tags.find( t => t.startsWith('mirror:') ) ).filter( t => t );
-		plan.sites = plan.sites.filter( s => !thin.includes(s) && !( s.type == 'niche' && s.tags.some( t => gone.includes(t) ) ) );
-	};
-
-	// Finishes a plan: drops thin niches, builds its dais into its floor when the room has one
+	// Finishes a plan: builds its dais into its floor when the room has one
 	// (dais: the blocks of the shape's dais site; the room's plan fixes it, as the focus: plan.dais),
 	// adds the wall's sites, finds the door spots (those on the dais's wall stand a block up with
 	// it) and rates them (rateSpots), and names the sites.
 	let finishPlan = (plan,program,dais) => {
-		thinNiches( plan );
 		if( dais ) {
 			plan.dais = dais;
 			plan.floor = raised( plan.floor, dais );
+			plan.sites.push( site( 'dais', ['focus'], dais ) );
 		}
-		let runs = wallRuns( plan );
-		wallSites( plan, runs );
-		plan.spots = doorSpots( plan, runs, program.unitGrid );
+		plan.runs = wallRuns( plan );
+		plan.spots = doorSpots( plan, plan.runs, program.unitGrid );
 		rateSpots( plan, program );
 		plan.sites.forEach( (s,i) => s.id = s.type+i );
 		return plan;
@@ -560,6 +490,9 @@ Module.add('room',function() {
 		if( plan.dais ) plan.dais = plan.dais.map( ([x,y]) => [fx(x),y] );
 		plan.spine = plan.spine.map( ([x0,y0,x1,y1]) => [fx(x0),y0,fx(x1),y1] );
 		plan.vaults = plan.vaults.map( ([x0,y0,x1,y1,half]) => [fx(x0),y0,fx(x1),y1,half] );
+		if( plan.columns.kind == 'scatter' ) plan.columns = Object.assign( {}, plan.columns, { mid: fx(plan.columns.mid) } );
+		if( plan.columns.kind == 'ring' ) plan.columns = Object.assign( {}, plan.columns, { cx: fx(plan.columns.cx) } );
+		plan.runs = wallRuns( plan );
 	};
 
 	// A position's hash, 0..1, for a cavern's ragged edge: the same seed, the same cavern.
@@ -591,61 +524,41 @@ Module.add('room',function() {
 		name: 'rectangle',
 		recipes: ['straight','overlook'],
 		start: (min) => ({ w: min[0], d: min[1] }),
+		// Lengthening keeps it a little longer than wide (3 blocks: a proportion, not a unit).
 		grow: (s,why) => why=='height'
 			? ( s.w <= s.d ? { w: s.w+1, d: s.d } : { w: s.w, d: s.d+1 } )
-			: ( s.d < s.w+U ? { w: s.w, d: s.d+1 } : { w: s.w+1, d: s.d } ),
+			: ( s.d < s.w+3 ? { w: s.w, d: s.d+1 } : { w: s.w+1, d: s.d } ),
 		span:  (s) => Math.min(s.w,s.d),
 		short: (s) => Math.min(s.w,s.d),
 		text:  (s) => s.w+'×'+s.d,
 		plan(s,program) {
 			let {w,d} = s, cx = (w-1)/2;
 			let o = new Outline( w, d, () => true );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[cx, 0, cx, d-1]],
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[cx, 0, cx, d-1]], columns: { kind: 'rows' },
 				// A vault runs the length of the room, across its short span.
 				vaults: d >= w ? [[cx, -0.5, cx, d-0.5, w/2]] : [[-0.5, (d-1)/2, w-0.5, (d-1)/2, d/2]] };
 			let wants = (f) => program.features.includes(f);
 			if( program.recipe == 'overlook' ) {
-				// A terrace across the entry end, a level up, looking over the room below: in on the
-				// terrace, down a stair on the spine, out at the far end (Ken, 30 Nov 2026: a balcony
-				// over a lower room). The stair, 3 wide, climbs south to the terrace's level.
-				if( d < 4*U || w < U ) return { problem: 'size' };
-				let t = d >= 6*U ? 2*U : U, sx = Math.floor( (w-U)/2 );
-				plan.floor = floorOf( o, (x,y) => y < t ? U : 0, (x,y) => x >= sx && x < sx+U && y >= t && y < t+U ? { feet: t+U-y, up: 2 } : null );
-				for( let b of bays( t-U, d-1 ) ) sidePair( plan, b.k % 2 ? 'pilaster' : 'niche', b.k % 2 ? 'p' : 'n', b, 0, w-1 );
-				let dais = farDais( plan, cx, d, ['end','focus'] );
-				pitSite( plan );
-				finishPlan( plan, program, wants('dais') ? dais : null );
-				return plan;
+				// A terrace across the entry end, a story up, looking over the room below (Ken, 30 Nov
+				// 2026: a balcony over a lower room): about a quarter of the room deep, 3 to 6 blocks, its
+				// stair 3 wide down the spine, a block a step; the floor below at least 4 deep past it.
+				let t = Math.max( 3, Math.min( 6, Math.floor( d/4 ) ) ), sx = Math.floor( (w-3)/2 );
+				if( d < t + Story + 4 || w < 5 ) return { problem: 'size' };
+				plan.floor = floorOf( o, (x,y) => y < t ? Story : 0, (x,y) => x >= sx && x < sx+3 && y >= t && y < t+Story ? { feet: t+Story-y, up: 2 } : null );
 			}
-			// Columns in two rows set in from the long walls at the pilasters' bays, leaving an aisle
-			// down the spine; pilasters on the walls behind them, niches between.
-			for( let b of bays( 0, d-1 ) ) {
-				if( b.k % 2 && w >= 5*U ) plan.sites.push( site( 'column', ['mirror:c'+b.lo,'row:west'], [[U+1,b.mid]] ), site( 'column', ['mirror:c'+b.lo,'row:east'], [[w-U-2,b.mid]] ) );
-				sidePair( plan, b.k % 2 ? 'pilaster' : 'niche', b.k % 2 ? 'p' : 'n', b, 0, w-1 );
-			}
-			// The dais at the far end of the spine, facing the entry, the niche behind it.
-			let dais = d >= U ? farDais( plan, cx, d, ['end','focus'] ) : null;
-			// Balconies a level up, two blocks deep: one alone on the far wall, or a facing pair on
-			// the long walls, a corner's band clear at each end.
-			if( w >= U*U ) {
-				let face = box( U, d-1, w-U-1, d-1 );
-				plan.sites.push( site( 'balcony', ['end'], box( U, d-2, w-U-1, d-1 ), faced( face, 0 ), U, 0 ) );
-			}
-			if( d >= 4*U ) {
-				plan.sites.push( site( 'balcony', ['mirror:b'], box( 0, U, 1, d-U-1 ), faced( box( 0, U, 0, d-U-1 ), 3 ), U, 3 ) );
-				plan.sites.push( site( 'balcony', ['mirror:b'], box( w-2, U, w-1, d-U-1 ), faced( box( w-1, U, w-1, d-U-1 ), 1 ), U, 1 ) );
-			}
-			pitSite( plan );
-			return finishPlan( plan, program, wants('dais') ? dais : null );
+			let dais = wants('dais') ? farDais( plan, cx, d-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
 	// An L: an arm north from the entry, then an arm east to the way out. a is the first arm's
-	// width, b the second's; w and d the whole. Mirrored, it's a J.
+	// width, b the second's; w and d the whole. Mirrored, it's a J. Each arm reaches at least 3
+	// blocks past the other, room for a doorway.
 	RoomShapes.L = {
 		name: 'L',
 		recipes: ['straight'],
-		start: (min) => { let a = Math.max(U*U,min[0]); return { a: a, b: a, w: a+U*U, d: Math.max(min[1],a+U*U) }; },
+		start: (min) => { let a = Math.max( 5, Math.round( min[0]/2 ) ); return { a: a, b: a, w: Math.max( min[0], a+5 ), d: Math.max( min[1], a+5 ) }; },
 		grow: (s,why) => why=='height'
 			? { a: s.a+1, b: s.b+1, w: s.w+1, d: s.d+1 }
 			: ( s.d <= s.w ? Object.assign( {}, s, { d: s.d+1 } ) : Object.assign( {}, s, { w: s.w+1 } ) ),
@@ -654,35 +567,26 @@ Module.add('room',function() {
 		text:  (s) => s.w+'×'+s.d+' (arms '+s.a+', '+s.b+')',
 		plan(s,program) {
 			let {a,b,w,d} = s;
-			if( w < a+2*U || d < b+2*U ) return { problem: 'size' };
+			if( w < a+3 || d < b+3 ) return { problem: 'size' };
 			let sx = (a-1)/2, sy = d-1-(b-1)/2;	// the spine: up the first arm, along the second
 			let o = new Outline( w, d, (x,y) => x < a || y >= d-b );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[sx,0,sx,sy],[sx,sy,w-1,sy]],
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[sx,0,sx,sy],[sx,sy,w-1,sy]], columns: { kind: 'rows' },
 				// A vault down each arm, crossing where they meet.
 				vaults: [[sx,-0.5,sx,d-0.5,a/2],[-0.5,sy,w-0.5,sy,b/2]] };
-			// Pilasters in facing pairs along each arm, niches between, clear of the inner corner
-			// (its wall is the other arm's); columns down the first arm when it's wide enough.
-			for( let bb of bays( 0, d-b+U-1 ) ) {
-				if( bb.k % 2 && a >= 5*U ) plan.sites.push( site( 'column', ['mirror:c'+bb.lo,'row:west'], [[U+1,bb.mid]] ), site( 'column', ['mirror:c'+bb.lo,'row:east'], [[a-U-2,bb.mid]] ) );
-				sidePair( plan, bb.k % 2 ? 'pilaster' : 'niche', bb.k % 2 ? 'pa' : 'na', bb, 0, a-1 );
-			}
-			for( let bb of bays( a-U, w-1 ) ) barPair( plan, bb.k % 2 ? 'pilaster' : 'niche', bb.k % 2 ? 'pb' : 'nb', bb, d-1, d-b );
 			// The focus: the dais in the outer corner, ahead of the player coming up the first arm.
-			let dx = Math.round(sx), dais = box( dx-1, d-U, dx+1, d-1 );
-			plan.sites.push( site( 'dais', ['corner','focus'], dais ) );
-			plan.sites.push( site( 'balcony', ['end'], box( 0, d-2, a-1, d-1 ), faced( box( 0, d-1, a-1, d-1 ), 0 ), U, 0 ) );
-			finishPlan( plan, program, program.features.includes('dais') ? dais : null );
-			return plan;
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, sx, d-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
 	// A round room (Ken, 4 Dec 2026: the octagon as a true circle), under a dome; the shrine's shape.
-	// n across, odd. Niches mid-wall; a ring of four columns round the middle and pilasters either
-	// side of the niches when it's big; the dais north.
+	// n across, odd. Its columns stand in a ring round the middle; the dais north.
 	RoomShapes.round = {
 		name: 'round',
 		recipes: ['straight'],
-		start: (min) => { let n = Math.max(5*U, min[0], min[1]); return { n: n%2 ? n : n+1 }; },
+		start: (min) => { let n = Math.max(7, min[0], min[1]); return { n: n%2 ? n : n+1 }; },
 		grow:  (s,why) => ({ n: s.n+2 }),
 		coarse: true,
 		span:  (s) => s.n,
@@ -690,26 +594,12 @@ Module.add('room',function() {
 		text:  (s) => s.n+'×'+s.n,
 		plan(s,program) {
 			let n = s.n, c = (n-1)/2, r2 = (n/2)*(n/2);
-			let wants = (f) => program.features.includes(f);
 			let o = new Outline( n, n, (x,y) => (x-c)*(x-c) + (y-c)*(y-c) <= r2 );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,n-1]], vaults: [[c,c,c,c,n/2]] };
-			// The rim's block in row y on the side d faces (3 west, 1 east).
-			let rim = (y,d) => { let x = d == 3 ? 0 : n-1; while( !o.has(x,y) ) x += d == 3 ? 1 : -1; return x; };
-			plan.sites.push( site( 'niche', ['mirror:nw'], [], faced( [[0,c-1],[0,c],[0,c+1]], 3 ), 0, 3 ) );
-			plan.sites.push( site( 'niche', ['mirror:nw'], [], faced( [[n-1,c-1],[n-1,c],[n-1,c+1]], 1 ), 0, 1 ) );
-			if( n >= 7*U ) {
-				for( let y of [c-U,c+U] ) {
-					plan.sites.push( site( 'pilaster', ['mirror:p'+y], [[rim(y,3),y]], [[rim(y,3),y,3]], 0, 3 ) );
-					plan.sites.push( site( 'pilaster', ['mirror:p'+y], [[rim(y,1),y]], [[rim(y,1),y,1]], 0, 1 ) );
-				}
-				let k = Math.floor( n/2 * 0.5 );
-				for( let y of [c-k,c+k] ) plan.sites.push( site( 'column', ['mirror:c'+y], [[c-k,y]] ), site( 'column', ['mirror:c'+y], [[c+k,y]] ) );
-			}
-			let dais = farDais( plan, c, n, ['end','focus'] );
-			pitSite( plan );
-			// With the dais on the north wall, the way out is on a side wall.
-			finishPlan( plan, program, wants('dais') ? dais : null );
-			return plan;
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,n-1]], vaults: [[c,c,c,c,n/2]], columns: { kind: 'ring', cx: c, cy: c, half: n/2 } };
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, c, n-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
@@ -717,7 +607,7 @@ Module.add('room',function() {
 	RoomShapes.cross = {
 		name: 'cross',
 		recipes: ['straight'],
-		start: (min) => ({ a: U*U, k: Math.max( U, Math.ceil( (Math.max(min[0],min[1]) - U*U) / 2 ) ) }),
+		start: (min) => { let m = Math.max(min[0],min[1]), a = Math.max( 5, Math.round( m/2.5 ) ); a += a % 2 ? 0 : 1; return { a: a, k: Math.max( 3, Math.ceil( (m-a)/2 ) ) }; },
 		grow:  (s,why) => why=='height' ? { a: s.a+2, k: s.k } : { a: s.a, k: s.k+1 },
 		coarse: true,
 		span:  (s) => s.a,
@@ -725,31 +615,21 @@ Module.add('room',function() {
 		text:  (s) => (s.a+2*s.k)+'×'+(s.a+2*s.k)+' (arms '+s.a+' wide)',
 		plan(s,program) {
 			let {a,k} = s, w = a+2*k, c = k+(a-1)/2;
-			let wants = (f) => program.features.includes(f);
 			let o = new Outline( w, w, (x,y) => (x >= k && x < k+a) || (y >= k && y < k+a) );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,w-1]], vaults: [[c,-0.5,c,w-0.5,a/2],[-0.5,c,w-0.5,c,a/2]] };
-			// Niches in the ends of the side arms, and down the sides of the south arm if it's long.
-			plan.sites.push( site( 'niche', ['mirror:ne'], [], faced( [[0,c-1],[0,c],[0,c+1]], 3 ), 0, 3 ) );
-			plan.sites.push( site( 'niche', ['mirror:ne'], [], faced( [[w-1,c-1],[w-1,c],[w-1,c+1]], 1 ), 0, 1 ) );
-			for( let b of bays( -U, k+U-1 ) ) if( b.k % 2 ) sidePair( plan, 'niche', 'ns', b, k, k+a-1 );
-			if( a >= 5*U ) {
-				let lo = k+U+1, hi = k+a-U-2;
-				plan.sites.push( site( 'column', ['mirror:c0'], [[lo,lo]] ), site( 'column', ['mirror:c0'], [[hi,lo]] ) );
-				plan.sites.push( site( 'column', ['mirror:c1'], [[lo,hi]] ), site( 'column', ['mirror:c1'], [[hi,hi]] ) );
-			}
-			let dais = farDais( plan, c, w, ['end','focus'] );
-			pitSite( plan );
-			finishPlan( plan, program, wants('dais') ? dais : null );
-			return plan;
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,w-1]], vaults: [[c,-0.5,c,w-0.5,a/2],[-0.5,c,w-0.5,c,a/2]], columns: { kind: 'ring', cx: c, cy: c, half: a/2 } };
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, c, w-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
 	// A T: a stem a wide and st long north from the entry into a crossbar a deep and a+2k wide;
-	// the dais faces the stem from the bar's far wall, the way out at one end of the bar.
+	// the dais faces the stem from the bar's far wall.
 	RoomShapes.T = {
 		name: 'T',
 		recipes: ['straight'],
-		start: (min) => ({ a: U*U, k: U, st: Math.max( U, min[1]-U*U ) }),
+		start: (min) => { let a = Math.max( 5, Math.round( min[0]/2.5 ) ); return { a: a, k: Math.max( 2, Math.round( a/3 ) ), st: Math.max( 3, min[1]-a ) }; },
 		grow:  (s,why) => why=='height' ? { a: s.a+2, k: s.k, st: s.st } : s.st <= s.k ? { a: s.a, k: s.k, st: s.st+1 } : { a: s.a, k: s.k+1, st: s.st },
 		span:  (s) => s.a,
 		short: (s) => s.a,
@@ -757,68 +637,59 @@ Module.add('room',function() {
 		plan(s,program) {
 			let {a,k,st} = s, w = a+2*k, d = st+a, c = k+(a-1)/2, r = st+(a-1)/2;
 			let o = new Outline( w, d, (x,y) => y >= st || (x >= k && x < k+a) );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,d-1]], vaults: [[c,-0.5,c,r,a/2],[-0.5,r,w-0.5,r,a/2]] };
-			plan.sites.push( site( 'niche', ['mirror:ne'], [], faced( [[0,r-1],[0,r],[0,r+1]], 3 ), 0, 3 ) );
-			plan.sites.push( site( 'niche', ['mirror:ne'], [], faced( [[w-1,r-1],[w-1,r],[w-1,r+1]], 1 ), 0, 1 ) );
-			if( c-2*U >= U ) for( let x of [c-2*U, c+2*U] ) plan.sites.push( site( 'niche', ['mirror:nb'], [], faced( [[x-1,d-1],[x,d-1],[x+1,d-1]], 0 ), 0, 0 ) );
-			for( let b of bays( -U, st+U-1 ) ) if( b.k % 2 ) sidePair( plan, 'niche', 'ns', b, k, k+a-1 );
-			if( k >= 2*U ) for( let x of [1, w-2] ) plan.sites.push( site( 'pilaster', ['mirror:pb'], [[x,st]], [[x,st,2]], 0, 2 ) );
-			let dais = farDais( plan, c, d, ['end','focus'] );
-			pitSite( plan );
-			finishPlan( plan, program, program.features.includes('dais') ? dais : null );
-			return plan;
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,d-1]], vaults: [[c,-0.5,c,r,a/2],[-0.5,r,w-0.5,r,a/2]], columns: { kind: 'rows' } };
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, c, d-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
 	// A gallery: long and pillared, a nave between two rows of columns and an aisle outside each,
-	// a barrel down its length. Its columns are what it is (defining), wherever it's chosen.
+	// a barrel down its length, twice as long as wide. Its columns are what it is (defining),
+	// wherever it's chosen.
 	RoomShapes.gallery = {
 		name: 'gallery',
 		recipes: ['straight'],
 		defining: ['columns'],
-		start: (min) => ({ w: 5*U, d: Math.max(7*U, min[1]) }),
-		grow:  (s,why) => why=='height' && s.w < 7*U ? { w: s.w+2, d: s.d } : { w: s.w, d: s.d+1 },
+		start: (min) => { let w = Math.max( 9, min[0] ); return { w: w, d: Math.max( min[1], 2*w ) }; },
+		grow:  (s,why) => why=='height' ? { w: s.w+2, d: Math.max( s.d, 2*(s.w+2) ) } : { w: s.w, d: s.d+1 },
 		span:  (s) => s.w,
 		short: (s) => s.w,
 		text:  (s) => s.w+'×'+s.d,
 		plan(s,program) {
 			let {w,d} = s, c = (w-1)/2;
-			let wants = (f) => program.features.includes(f);
 			let o = new Outline( w, d, () => true );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,d-1]], vaults: [[c,-0.5,c,d-0.5,w/2]] };
-			for( let b of bays( 0, d-1 ) ) {
-				if( b.k % 2 ) plan.sites.push( site( 'column', ['mirror:c'+b.lo,'row:west'], [[U+1,b.mid]] ), site( 'column', ['mirror:c'+b.lo,'row:east'], [[w-U-2,b.mid]] ) );
-				sidePair( plan, b.k % 2 ? 'pilaster' : 'niche', b.k % 2 ? 'p' : 'n', b, 0, w-1 );
-			}
-			let dais = farDais( plan, c, d, ['end','focus'] );
-			finishPlan( plan, program, wants('dais') ? dais : null );
-			return plan;
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[c,0,c,d-1]], vaults: [[c,-0.5,c,d-0.5,w/2]], columns: { kind: 'rows' } };
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, c, d-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
 	// A cavern: never square; an oval with a ragged edge (smooth noise from program.seed), always
 	// open 5 blocks wide down the middle from the way in to the far end, under a dome. Stalagmites
-	// (column sites, each alone) stand here and there off the middle; a rock outcrop at the far end
-	// is its dais.
+	// (columns, each alone) stand here and there off the middle; a rock outcrop at the far end is
+	// its dais.
 	RoomShapes.cavern = {
 		name: 'cavern',
 		natural: true,		// a natural room (js/carve.js, CarvePalettes: natural)
 		recipes: ['straight'],
-		start: (min) => ({ w: Math.max(U*U,min[0]), d: Math.max(U*U,min[1]) }),
+		start: (min) => ({ w: Math.max(7,min[0]), d: Math.max(7,min[1]) }),
 		grow:  (s,why) => why=='height'
 			? ( s.w <= s.d ? { w: s.w+1, d: s.d } : { w: s.w, d: s.d+1 } )
-			: ( s.d < s.w+U ? { w: s.w, d: s.d+1 } : { w: s.w+1, d: s.d } ),
+			: ( s.d < s.w+3 ? { w: s.w, d: s.d+1 } : { w: s.w+1, d: s.d } ),
 		span:  (s) => Math.min(s.w,s.d),
-		short: (s) => Math.min(s.w,s.d) - U,
+		short: (s) => Math.min(s.w,s.d) - 3,	// its ragged edge takes up to a block and a half a side
 		text:  (s) => s.w+'×'+s.d+' (ragged)',
 		plan(s,program) {
 			let {w,d} = s, sx = Math.floor((w-1)/2), cx = (w-1)/2, cy = (d-1)/2;
 			if( !Number.isInteger(program.seed) ) throw new Error( 'RoomShapes.cavern: the program has no seed for its edge (planRoom, js/room.js)' );
-			let wants = (f) => program.features.includes(f);
 			let keep = new Uint8Array( w*d );
 			for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) {
 				let e = ((x+0.5-w/2)/(w/2))**2 + ((y+0.5-d/2)/(d/2))**2;
-				if( Math.abs(x-sx) <= 2 || e <= 0.95 + 0.7*(noise01(program.seed,x,y,U)-0.5) ) keep[y*w+x] = 1;
+				if( Math.abs(x-sx) <= 2 || e <= 0.95 + 0.7*(noise01(program.seed,x,y,3)-0.5) ) keep[y*w+x] = 1;	// ragged on a 3-block lattice
 			}
 			let kept = (x,y) => x >= 0 && y >= 0 && x < w && y < d && keep[y*w+x];
 			// No spur a block wide: each block in a 2 by 2 of the floor, but down the middle.
@@ -836,90 +707,376 @@ Module.add('room',function() {
 				for( let C of Compass ) if( kept(x+C.x,y+C.y) && !seen[(y+C.y)*w+x+C.x] ) { seen[(y+C.y)*w+x+C.x] = 1; todo.push( [x+C.x,y+C.y] ); }
 			}
 			let o = new Outline( w, d, (x,y) => seen[y*w+x] == 1 );
-			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[sx,0,sx,d-1]], vaults: [[cx,cy,cx,cy,Math.min(w,d)/2]] };
-			// Stalagmites: blocks 2 or more inside the edge, off the middle, none within 3 of another.
-			let taken = [];
-			for( let [x,y] of blocksOf(o) ) {
-				if( Math.abs(x-sx) <= U || hash01(program.seed+7,x,y) > 0.04 ) continue;
-				let inner = true;
-				for( let i=-2 ; i<=2 && inner ; ++i ) for( let j=-2 ; j<=2 && inner ; ++j ) inner = o.has(x+i,y+j);
-				if( !inner || taken.some( ([a,b]) => Math.abs(a-x) <= U && Math.abs(b-y) <= U ) ) continue;
-				taken.push( [x,y] );
-				plan.sites.push( site( 'column', ['mirror:s'+taken.length], [[x,y]] ) );
-			}
-			let dais = box( sx-1, d-U, sx+1, d-1 );
-			plan.sites.push( site( 'dais', ['end','focus'], dais ) );
-			pitSite( plan );
-			finishPlan( plan, program, wants('dais') ? dais : null );
-			return plan;
+			let plan = { outline: o, floor: flatFloor(o), sites: [], spine: [[sx,0,sx,d-1]], vaults: [[cx,cy,cx,cy,Math.min(w,d)/2]], columns: { kind: 'scatter', mid: sx, keep: 2, seed: program.seed } };
+			let wants = (f) => program.features.includes(f);
+			let dais = wants('dais') ? farDais( plan, sx, d-1 ) : null;
+			if( wants('dais') && !dais ) return { problem: 'dais' };
+			return finishPlan( plan, program, dais );
 		},
 	};
 
+	// ---- Feature layouts (Ken, 4 Dec 2026: "rating multiple SETS of options, like columns laid out
+	// with spacing A vs spacing B") ----
+	// A feature's layouts are the whole arrangements it could take in a room: columns in two rows at
+	// an inset and a spacing, pilasters along the walls at a rhythm or behind the columns, niches
+	// between the pilasters... Each is { groups, rate, text }: its sites in groups that stand or go
+	// together (a site and its mirror across a line of the spine: groupSites), and its rating, the
+	// sum of its factors, each -1 to +1 and weighted, as door spots are (rateSpots). A feature's
+	// generator (RoomFeatures[f].layouts) reads the plan and, once the room is furnished, what's
+	// placed (ctx: the doors, the way in, the features taken), so placing one thing re-rates the next:
+	// pilasters line up behind the columns, niches fall between the pilasters, a balcony faces the
+	// way in. Only what can't be is left out: a column with no aisle (that's a pilaster), a niche that
+	// would break through to the room past its wall or into a hall's rock.
+	// Columns, pilasters, niches and balconies stand on the room's own floor (base 0): not on a
+	// terrace; a niche may stand behind the dais.
+	let FeatureLoss = 2;	// what a layout's rating loses as it loses its groups (to the path, a door), pro rata
+	let PitLeast = 12;		// the blocks at least a pit keeps once off the path and the doors
+	let rateOf = (factors) => factors.reduce( (sum,[w,v]) => sum + w*clamp1(v), 0 );
+	// Indices every s along a length n (0..n-1), at least e in from each end, centred: { at, even },
+	// even when the two ends' margins match; null if none fits.
+	let spaced = (n,s,e) => {
+		let span = n-1-2*e;
+		if( span < 0 ) return null;
+		let k = Math.floor( span/s ), left = span - k*s, first = e + Math.floor(left/2), at = [];
+		for( let i=0 ; i<=k ; ++i ) at.push( first + i*s );
+		return { at: at, even: left % 2 == 0 };
+	};
+	// A layout's sites in groups: each with its mirror across a line of the spine, when the layout
+	// has it; tagged mirror:<n>, and each knows its group's size (of), for Interiors' check.
+	let groupSites = (plan,sites) => {
+		let key = (s) => siteBlocks(s).map( b => ck(b[0],b[1]) ).sort().join(' ');
+		let byKey = new Map( sites.map( s => [key(s), s] ) ), done = new Set(), groups = [];
+		let flips = plan.spine.map( ([x0,y0,x1,y1]) => x0 == x1
+			? { in: (x,y) => y >= Math.min(y0,y1) && y <= Math.max(y0,y1), f: ([x,y,d]) => [2*x0-x, y, d] }
+			: { in: (x,y) => x >= Math.min(x0,x1) && x <= Math.max(x0,x1), f: ([x,y,d]) => [x, 2*y0-y, d] } );
+		for( let s of sites ) {
+			if( done.has(s) ) continue;
+			done.add(s);
+			let g = [s];
+			for( let fl of flips ) {
+				if( !siteBlocks(s).every( ([x,y]) => fl.in(x,y) ) ) continue;
+				let t = byKey.get( key( { blocks: s.blocks.map( fl.f ), faces: s.faces.map( fl.f ) } ) );
+				if( t && !done.has(t) ) { done.add(t); g.push(t); break; }
+			}
+			groups.push( g );
+		}
+		groups.forEach( (g,i) => g.forEach( s => { s.tags = s.tags.concat( g.length > 1 ? ['mirror:'+i] : [] ); s.of = g.length; } ) );
+		return groups;
+	};
+	let daisSetOf = (plan) => new Set( (plan.dais || []).map( b => ck(...b) ) );
+	// A run along the room's length (beside a line of the spine): a side wall.
+	let alongSpine = (plan,r) => plan.spine.some( ([x0,y0,x1,y1]) => x0 == x1 ? r.d % 2 == 1 : r.d % 2 == 0 );
+	// The room's own floor: a run there, not on a terrace (a dais's is at its base too).
+	let onBase = (plan,r) => plan.floor.base( ...r.blocks[0] ) == 0;
+	// Blocks between a wall face (x, y facing d) and the nearest doorway's lips on that wall.
+	let gapToDoor = (ctx,x,y,d) => {
+		let best = Infinity, C = Compass[d], P = Compass[(d+1)%4];
+		for( let q of ctx ? ctx.doors : [] ) {
+			if( q.dir != d || (x-q.ix)*C.x + (y-q.iy)*C.y != 0 ) continue;
+			best = Math.min( best, Math.abs( (x-q.ix)*P.x + (y-q.iy)*P.y ) - 2 );
+		}
+		return best;
+	};
+	// The block against the wall straight out from (x,y) the way (dx,dy).
+	let wallOut = (plan,x,y,dx,dy) => { let o = plan.outline; while( o.has(x+dx,y+dy) ) { x += dx; y += dy; } return [x,y]; };
+	let takenOf = (ctx,name) => { let t = ctx && ctx.taken.find( t => t.feature == name ); return t ? t.sites : null; };
+
+	// Columns: as the shape has them (plan.columns): two rows beside a line of the spine, a ring round
+	// the middle, or stalagmites scattered off a cavern's middle.
+	let columnLayouts = (plan,ctx) => {
+		let c = plan.columns;
+		if( !c ) throw new Error( 'columnLayouts: the plan names no kind of columns (plan.columns, RoomShapes in js/room.js)' );
+		return c.kind == 'rows' ? columnRows(plan,ctx) : c.kind == 'ring' ? columnRing(plan) : c.kind == 'scatter' ? columnScatter(plan) : (() => { throw new Error( 'columnLayouts: no kind of columns '+c.kind ); })();
+	};
+	// Two rows, k either side of a line of the spine (a nave 2k-1 between them), along the longest
+	// stretch where both have the same aisle to their wall, every s (3 to 6), 2 or more in from each
+	// end. Rated: an aisle of 3 best (1 cramped), the nave nearly half the room across, every 4 best,
+	// the ends alike, 4 or more a row, and lined up with pilasters placed.
+	let columnRows = (plan,ctx) => {
+		let o = plan.outline, f = plan.floor, dais = daisSetOf(plan), out = [];
+		let stand = (x,y) => o.has(x,y) && f.flat(x,y) !== null && f.base(x,y) == 0 && !dais.has( ck(x,y) );
+		let pil = takenOf(ctx,'pilasters'), pilAt = pil && new Set( pil.map( s => ck(...s.blocks[0]) ) );
+		for( let [x0,y0,x1,y1] of plan.spine ) {
+			let vert = x0 == x1, c = vert ? x0 : y0;
+			let lo = Math.ceil( vert ? Math.min(y0,y1) : Math.min(x0,x1) ), hi = Math.floor( vert ? Math.max(y0,y1) : Math.max(x0,x1) );
+			let P = (t,v) => vert ? [v,t] : [t,v];
+			let aisle = (t,v,dir) => { let a = 0; while( o.has( ...P( t, v+dir*(a+1) ) ) ) ++a; return a; };
+			for( let k = c % 1 ? 1.5 : 2 ; k < 64 ; ++k ) {
+				let vl = c-k, vr = c+k, best = null, cur = null, any = false;
+				for( let t=lo ; t<=hi+1 ; ++t ) {
+					if( t <= hi && ( o.has( ...P(t,vl) ) || o.has( ...P(t,vr) ) ) ) any = true;
+					let ok = t <= hi && stand( ...P(t,vl) ) && stand( ...P(t,vr) );
+					let al = ok ? aisle(t,vl,-1) : 0, ar = ok ? aisle(t,vr,1) : 0;
+					ok = ok && al >= 1 && ar >= 1;
+					if( ok && cur && cur.al == al && cur.ar == ar ) { cur.hi = t; continue; }
+					if( cur && ( !best || cur.hi-cur.lo > best.hi-best.lo ) ) best = cur;
+					cur = ok ? { lo: t, hi: t, al: al, ar: ar } : null;
+				}
+				if( !any ) break;
+				if( !best ) continue;
+				let n = best.hi-best.lo+1, nave = 2*k-1, a = Math.min( best.al, best.ar ), across = best.al + best.ar + 2 + nave;
+				for( let s of [3,4,5,6] ) {
+					let sp = spaced( n, s, 2 );
+					if( !sp || sp.at.length < 2 ) continue;
+					let sites = [];
+					for( let i of sp.at ) for( let v of [vl,vr] ) sites.push( site( 'column', [], [ P( best.lo+i, v ) ] ) );
+					let factors = [
+						[1.5, { 1: -1, 2: 0.5, 3: 1, 4: 0.5 }[a] || 0],
+						[1, 1 - 5*Math.abs( nave/across - 0.45 )],
+						[1, { 3: 0.5, 4: 1, 5: 0.5, 6: -0.5 }[s]],
+						[0.5, sp.even ? 1 : 0],
+						[1, sp.at.length == 2 ? -0.5 : sp.at.length == 3 ? 0.5 : 1],
+					];
+					if( pilAt ) {
+						let lined = sites.filter( st => { let [x,y] = st.blocks[0], dir = (vert ? x : y) < c ? -1 : 1; return pilAt.has( ck( ...wallOut( plan, x, y, vert ? dir : 0, vert ? 0 : dir ) ) ); } ).length;
+						factors.push( [1, 2*lined/sites.length - 1] );
+					}
+					out.push( { groups: groupSites( plan, sites ), rate: rateOf( factors ), text: 'rows '+nave+' apart, aisles '+a+', every '+s } );
+				}
+			}
+		}
+		return out;
+	};
+	// Four round the middle, k off it each way, each with 2 blocks of floor all round; rated by k
+	// against half the room across (half of that best).
+	let columnRing = (plan) => {
+		let o = plan.outline, f = plan.floor, dais = daisSetOf(plan), { cx, cy, half } = plan.columns, out = [];
+		let inner = (x,y) => {
+			for( let i=-2 ; i<=2 ; ++i ) for( let j=-2 ; j<=2 ; ++j ) if( !o.has(x+i,y+j) ) return false;
+			return f.flat(x,y) === 0 && !dais.has( ck(x,y) );
+		};
+		for( let k = cx % 1 ? 1.5 : 2 ; k < half ; ++k ) {
+			let at = [[cx-k,cy-k],[cx+k,cy-k],[cx-k,cy+k],[cx+k,cy+k]];
+			if( !at.every( ([x,y]) => inner(x,y) ) ) continue;
+			out.push( { groups: groupSites( plan, at.map( b => site( 'column', [], [b] ) ) ), rate: rateOf( [ [2, 1 - 4*Math.abs( k/half - 0.5 )] ] ), text: 'a ring of four, '+k+' off the middle' } );
+		}
+		return out;
+	};
+	// Stalagmites: blocks 2 or more inside the edge, a block clear of the open middle, here and there
+	// (by the cavern's seed, 4 or 10 in 100 of the blocks drawn), none within s (3 to 5) of another.
+	// Rated: every 4 best, and about one to 40 blocks of floor.
+	let columnScatter = (plan) => {
+		let o = plan.outline, { mid, keep, seed } = plan.columns, out = [], want = o.area/40;
+		for( let p of [0.04,0.1] ) for( let s of [3,4,5] ) {
+			let taken = [];
+			for( let [x,y] of blocksOf(o) ) {
+				if( Math.abs(x-mid) <= keep+1 || hash01(seed+7,x,y) > p ) continue;
+				let inner = true;
+				for( let i=-2 ; i<=2 && inner ; ++i ) for( let j=-2 ; j<=2 && inner ; ++j ) inner = o.has(x+i,y+j);
+				if( !inner || taken.some( ([a,b]) => Math.abs(a-x) <= s && Math.abs(b-y) <= s ) ) continue;
+				taken.push( [x,y] );
+			}
+			if( taken.length < 2 ) continue;
+			out.push( { groups: groupSites( plan, taken.map( b => site( 'column', [], [b] ) ) ), rate: rateOf( [ [1, { 3: 0, 4: 1, 5: 0.5 }[s]], [1, 1 - Math.abs( taken.length - want )/want] ] ), text: 'stalagmites '+s+' apart' } );
+		}
+		return out;
+	};
+	// Pilasters along the side walls (5 or more long), every s (3 to 6), 2 or more from each end; or,
+	// once columns stand in rows, on the walls straight out from them. Rated: every 4 best, behind
+	// the columns better still, and off the doors.
+	let pilasterLayouts = (plan,ctx) => {
+		let dais = daisSetOf(plan), out = [];
+		let runs = plan.runs.filter( r => alongSpine(plan,r) && onBase(plan,r) && !dais.has( ck(...r.blocks[0]) ) && r.blocks.length >= 5 );
+		let pil = (r,m) => { let [x,y] = r.blocks[m]; return site( 'pilaster', [], [[x,y]], [[x,y,r.d]], 0, r.d ); };
+		let make = (sites,factors,text) => {
+			if( !sites.length ) return;
+			factors.push( [1, sites.reduce( (sum,s) => sum + near01( gapToDoor( ctx, s.blocks[0][0], s.blocks[0][1], s.wall ) ), 0 ) / sites.length] );
+			out.push( { groups: groupSites( plan, sites ), rate: rateOf( factors ), text: text } );
+		};
+		for( let s of [3,4,5,6] ) {
+			let sites = [];
+			for( let r of runs ) { let sp = spaced( r.blocks.length, s, 2 ); if( sp ) for( let m of sp.at ) sites.push( pil(r,m) ); }
+			make( sites, [ [1, { 3: 0.5, 4: 1, 5: 0.5, 6: 0 }[s]] ], 'every '+s );
+		}
+		let cols = takenOf(ctx,'columns');
+		if( cols && plan.columns.kind == 'rows' ) {
+			let at = new Map(), seen = new Set(), sites = [];
+			for( let r of runs ) r.blocks.forEach( (b,m) => at.set( ck(...b), [r,m] ) );
+			for( let c of cols ) for( let d=0 ; d<4 ; ++d ) {
+				let w = wallOut( plan, c.blocks[0][0], c.blocks[0][1], Compass[d].x, Compass[d].y ), hit = at.get( ck(...w) );
+				if( !hit || hit[0].d != d || seen.has( ck(...w) ) ) continue;
+				seen.add( ck(...w) );
+				sites.push( pil( ...hit ) );
+			}
+			make( sites, [ [1.5, 1] ], 'behind the columns' );
+		}
+		return out;
+	};
+	// Niches, 3 faces cut a block into a wall (4 behind a dais an even number wide): one behind the
+	// dais, its focus, in every layout; and along the walls, between the pilasters placed (5 blocks or
+	// more apart), or every s (6 to 9), 2 or more from each end. Never where the cut would break
+	// through to the room past its wall, nor within 2 blocks of a doorway's lips on its wall (it would
+	// break into the hall's rock). Rated: between the pilasters best, centred between them, every 7
+	// best, and few on the way in's own wall (one can't see them coming in).
+	let nicheLayouts = (plan,ctx) => {
+		let o = plan.outline, dais = daisSetOf(plan), out = [];
+		let runs = plan.runs.filter( r => onBase(plan,r) && r.blocks.length >= 3 );
+		let solid = (x,y,d) => { let C = Compass[d], P = Compass[(d+1)%4]; return !o.has(x+C.x,y+C.y) && !o.has(x+C.x+P.x,y+C.y+P.y) && !o.has(x+C.x-P.x,y+C.y-P.y); };
+		let niche = (r,m,n,tags) => {
+			let faces = r.blocks.slice( m, m+n ).map( ([x,y]) => [x,y,r.d] );
+			if( m < 0 || faces.length < n || !faces.every( ([x,y,d]) => solid(x,y,d) && gapToDoor(ctx,x,y,d) > 2 ) ) return null;
+			return site( 'niche', tags || [], [], faces, 0, r.d );
+		};
+		let onDais = (r) => dais.has( ck(...r.blocks[0]) );
+		let focus = [], back = runs.filter( onDais ).sort( (p,q) => q.blocks.length - p.blocks.length )[0];
+		if( back ) {
+			let n = back.blocks.length, k = n % 2 ? 3 : 4, s = n >= k ? niche( back, (n-k)/2, k, ['focus','over:dais'] ) : null;
+			if( s ) focus.push( s );
+		}
+		let walls = runs.filter( r => !onDais(r) );
+		let make = (sites,factors,text) => {
+			sites = focus.concat( sites );
+			if( !sites.length ) return;
+			if( ctx && ctx.entry ) factors.push( [1, -sites.filter( s => s.wall == ctx.entry.dir ).length / sites.length] );
+			out.push( { groups: groupSites( plan, sites ), rate: rateOf( factors ), text: text } );
+		};
+		let pil = takenOf(ctx,'pilasters');
+		if( pil ) {
+			let at = new Set( pil.map( s => ck(...s.blocks[0])+'|'+s.wall ) ), sites = [], odd = 0;
+			for( let r of walls ) {
+				let ms = [];
+				r.blocks.forEach( (b,m) => { if( at.has( ck(...b)+'|'+r.d ) ) ms.push(m); } );
+				for( let i=0 ; i+1<ms.length ; ++i ) {
+					let g = ms[i+1]-ms[i]-1;
+					if( g < 5 ) continue;
+					let st = niche( r, ms[i]+1+Math.floor( (g-3)/2 ), 3 );
+					if( st ) { sites.push( st ); if( (g-3) % 2 ) ++odd; }
+				}
+			}
+			if( sites.length ) make( sites, [ [1.5, 1], [0.5, 1 - 2*odd/sites.length] ], 'between the pilasters' );
+		}
+		for( let s of [6,7,8,9] ) {
+			let sites = [];
+			for( let r of walls ) {
+				let sp = spaced( r.blocks.length, s, 3 );
+				if( sp ) for( let m of sp.at ) { let st = niche( r, m-1, 3 ); if( st ) sites.push( st ); }
+			}
+			make( sites, [ [1, { 6: 0.5, 7: 1, 8: 0.5, 9: 0 }[s]] ], 'every '+s );
+		}
+		make( [], [], 'only behind the dais' );
+		return out;
+	};
+	// A balcony a story up, 2 blocks deep along a wall 5 or more long, e (1 to 3) in from each end;
+	// one alone or a pair mirrored. Rated: about 0.7 of its wall long, 3 from the corners best, and
+	// facing the way in (seen as one comes in), a side wall's fair, the way in's own poor.
+	let balconyLayouts = (plan,ctx) => {
+		let o = plan.outline, f = plan.floor, dais = daisSetOf(plan), sites = [];
+		for( let r of plan.runs ) {
+			let n = r.blocks.length, C = Compass[r.d];
+			if( n < 5 || !onBase(plan,r) || dais.has( ck(...r.blocks[0]) ) ) continue;
+			for( let e of [1,2,3] ) {
+				if( n-2*e < 3 ) continue;
+				let line = r.blocks.slice( e, n-e ), blocks = [];
+				for( let [x,y] of line ) for( let k=0 ; k<2 ; ++k ) blocks.push( [ x-k*C.x, y-k*C.y ] );
+				if( !blocks.every( ([x,y]) => o.has(x,y) && f.flat(x,y) === 0 && !dais.has( ck(x,y) ) ) ) continue;
+				sites.push( Object.assign( site( 'balcony', [], blocks, faced( line, r.d ), Story, r.d ), { e: e, n: n } ) );
+			}
+		}
+		return groupSites( plan, sites ).map( g => {
+			let s = g[0], factors = [ [1, 1 - 4*Math.abs( (s.n-2*s.e)/s.n - 0.7 )], [0.5, { 1: -0.5, 2: 0.5, 3: 1 }[s.e]] ];
+			if( ctx && ctx.entry ) { let de = ctx.entry.dir; factors.push( [1.5, s.wall == (de+2)%4 ? 1 : s.wall == de ? -1 : 0.3] ); }
+			return { groups: [g], rate: rateOf( factors ), text: ( g.length > 1 ? 'a pair' : 'one' )+' on the '+'NESW'[s.wall]+' wall' };
+		} );
+	};
+	// A pit: the blocks on the room's floor (base 0, no stair, off the dais) with a walk m (2 to 4)
+	// wide round them, or against one wall or two (Ken, 4 Dec 2026: "pools up against one or two
+	// walls are fine"): no walk on those sides, the pit reaching the wall. PitLeast blocks or more.
+	// Rated: a walk of 3 best, and about a quarter of the room's floor; against a wall or two as good
+	// as not.
+	let pitLayouts = (plan) => {
+		let o = plan.outline, f = plan.floor, dais = daisSetOf(plan), out = [];
+		let level = (x,y) => o.has(x,y) && f.base(x,y) == 0 && !f.stair(x,y) && !dais.has( ck(x,y) );
+		// Which sides (0 north, 1 east, 2 south, 3 west) reach the wall: none, one, two beside each
+		// other (a corner), two across.
+		let sides = [ [], [0], [1], [2], [3], [0,1], [1,2], [2,3], [3,0], [0,2], [1,3] ];
+		for( let m of [2,3,4] ) for( let against of sides ) {
+			let mN = against.includes(0) ? 0 : m, mE = against.includes(1) ? 0 : m, mS = against.includes(2) ? 0 : m, mW = against.includes(3) ? 0 : m;
+			let blocks = [];
+			for( let [x,y] of blocksOf(o) ) {
+				let ok = true;
+				for( let dx=-mW ; dx<=mE && ok ; ++dx ) for( let dy=-mS ; dy<=mN && ok ; ++dy ) ok = level( x+dx, y+dy );
+				if( ok ) blocks.push( [x,y] );
+			}
+			// Against a wall means touching it: else it is the walk-round pit again, or a part of it.
+			if( blocks.length < PitLeast || !against.every( d => blocks.some( ([x,y]) => !o.has( x+Compass[d].x, y+Compass[d].y ) ) ) ) continue;
+			out.push( { groups: groupSites( plan, [ site( 'pit', [], blocks ) ] ), rate: rateOf( [ [1, { 2: 0, 3: 1, 4: 0.5 }[m]], [1, 1 - 4*Math.abs( blocks.length/o.area - 0.25 )] ] ),
+				text: against.length ? 'against the '+against.map( d => 'NESW'[d] ).join(' and ')+' wall'+( against.length > 1 ? 's' : '' )+', a walk '+m+' wide on its other sides' : 'a walk '+m+' wide round it' } );
+		}
+		return out;
+	};
+	// Each wall's middle (bonework's patterns: 3 faces on a wall an odd number long, 4 or, from 10,
+	// 6 on an even one; a block or more of wall either side); and each corner where two walls 4 or
+	// more long meet: its two faces, its wall's and its corner's way.
+	let middleLayouts = (plan) => {
+		let sites = [];
+		for( let r of plan.runs ) {
+			let n = r.blocks.length, k = n % 2 ? 3 : n >= 10 ? 6 : 4;
+			if( n < k+2 ) continue;
+			sites.push( site( 'wallMiddle', [], [], faced( r.blocks.slice( (n-k)/2, (n+k)/2 ), r.d ), r.feet, r.d ) );
+		}
+		return sites.length ? [ { groups: groupSites( plan, sites ), rate: 0, text: 'each wall\'s middle' } ] : [];
+	};
+	let cornerLayouts = (plan) => {
+		let ends = {}, sites = [];
+		for( let r of plan.runs.filter( r => r.blocks.length >= 4 ) ) for( let b of [ r.blocks[0], r.blocks[r.blocks.length-1] ] ) (ends[ck(...b)] = ends[ck(...b)] || []).push( r.d );
+		for( let k in ends ) for( let d of ends[k] ) {
+			let e = (d+1)%4;
+			if( !ends[k].includes(e) ) continue;
+			let [x,y] = k.split(',').map(Number);
+			sites.push( Object.assign( site( 'corner', [], [], [ [x,y,d], [x,y,e] ], plan.floor.feet(x,y), d ), { corner: e } ) );
+		}
+		return sites.length ? [ { groups: groupSites( plan, sites ), rate: 0, text: 'each corner' } ] : [];
+	};
+
 	// ---- Features ----
-	// site: the site type taken. mode 'all' takes every free mirror group of that type (columns in
-	// pairs down a hall); 'one' takes one free option, a single site or a mirror group. min: the
-	// fewest options it must take to stand. wall: the least wall height (blocks) it needs: a level up
-	// for its floor, and headroom over it. role: what its blocks become; blocks: whether that stops
-	// the walk; planned: it is part of the room's plan, not placed by Interiors (a dais). onPath: it may stand on the path (it's in the wall, in no one's way); doorGap: none
-	// within 4 blocks of a door on the same wall. aroundPath: it takes what's left of its site once
-	// the path and the doors' blocks are kept out, least: the fewest blocks it needs then. atFloor:
-	// it cuts into the room's own floor or hangs from it (js/carve.js, carveFeatures), so in a room
-	// with districts it takes only blocks at the floor's height (Interiors.furnish).
+	// site: the type of its layouts' sites; layouts: its layouts' generator (above). mode 'all' keeps
+	// every group of its layout that can stand; 'one' takes one group (a layout of one). min: the
+	// fewest groups it must keep. wall: the least wall height (blocks) it needs: a story up for its
+	// floor, and headroom over it. role: what its blocks become; blocks: whether that stops the walk;
+	// planned: it is part of the room's plan, not placed by Interiors (a dais). onPath: it may stand
+	// on the path (it's in the wall, in no one's way); doorGap: none within 2 blocks of a doorway's
+	// lips on its wall. aroundPath: it takes what's left of its site once the path and the doors'
+	// blocks are kept out, least: the fewest blocks it needs then. atFloor: it cuts into the room's
+	// own floor or hangs from it (js/carve.js, carveFeatures), so in a room with districts it takes
+	// only blocks at the floor's height (Interiors.furnish). Placed in this order, so what lines up
+	// with another comes after it (pilasters behind columns, niches between pilasters).
 
 	let RoomFeatures = {
-		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true },
-		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: true },	// its shaft stands in the floor's block against the wall
-		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true },
-		// A dais is planned with the room (planned: its shape's focus, built into its floor a block up,
-		// plan.dais; js/roomDistricts.js keeps it whole and the districts by it no higher): Interiors
-		// only records it.
+		// A dais is planned with the room (planned: its shape's focus, sized to it, built into its
+		// floor a block up, plan.dais; js/roomDistricts.js keeps it whole and the districts by it no
+		// higher): Interiors only records it.
 		dais:		{ site: 'dais',     mode: 'one', min: 1, role: 'dais',    blocks: false, planned: true },
-		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*U, atFloor: true },
 		// The room's middle sunk: a chasm (two blocks deep, a fall one can't climb out of; the path
 		// crosses it on a causeway) or a pool of water one wades through, a block deep.
-		// least: the blocks at least it keeps once off the path and the doors.
-		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: 12, atFloor: true },
-		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: 12, atFloor: true },
+		chasm:		{ site: 'pit',      mode: 'one', min: 1, role: 'chasm',   blocks: true, aroundPath: true, least: PitLeast, atFloor: true, layouts: pitLayouts },
+		pool:		{ site: 'pit',      mode: 'one', min: 1, role: 'pool',    blocks: true, aroundPath: true, least: PitLeast, atFloor: true, layouts: pitLayouts },
+		columns:	{ site: 'column',   mode: 'all', min: 2, role: 'column',  blocks: true, layouts: columnLayouts },
+		pilasters:	{ site: 'pilaster', mode: 'all', min: 1, role: null,      blocks: true, layouts: pilasterLayouts },	// its shaft stands in the floor's block against the wall
+		niches:		{ site: 'niche',    mode: 'all', min: 1, role: null,      blocks: false, onPath: true, doorGap: true, layouts: nicheLayouts },
+		balcony:	{ site: 'balcony',  mode: 'one', min: 1, role: 'balcony', blocks: false, wall: 2*Story, atFloor: true, layouts: balconyLayouts },
 		// Bones stacked against an ossuary's walls, as in the catacombs of Paris (Ken, 30 Nov 2026:
 		// "use sites to make patterns of skulls"): a band of skulls along every wall, a pattern of
 		// skulls (a cross, a heart, a ring) in each free wall's middle, and skulls up each corner
 		// (js/carve.js, bonework). art: it dresses the wall's face up to four blocks from the
 		// floor, so nothing may lift that floor after it (a ledge) or put a stair before it.
-		bonework:	{ site: 'wallMiddle', mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
-		boneCorners:	{ site: 'corner',  mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true },
+		bonework:	{ site: 'wallMiddle', mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true, layouts: middleLayouts },
+		boneCorners:	{ site: 'corner',  mode: 'all', min: 0, role: null, blocks: false, onPath: true, art: true, layouts: cornerLayouts },
 	};
+	let FeatureOrder = Object.keys( RoomFeatures );
 	// Whether a plan's districts (js/roomDistricts.js) leave each of its defining features room to
-	// stand, as Interiors.furnish takes blocks: at least its min options whose sites' blocks are all
-	// flat (an aroundPath feature's: least of them), at the floor for one atFloor. The name of the
-	// first that has too few, or null. The blu's RoomOffer redraws districts until none (js/bluLayout.js).
+	// stand, as Interiors.furnish takes blocks: a layout with at least its min groups whose sites'
+	// blocks are all flat (an aroundPath feature's: least of them), at the floor for one atFloor. The
+	// name of the first that has none, or null. The blu's RoomOffer redraws districts until none
+	// (js/bluLayout.js).
 	let districtsHold = (plan,ds) => {
 		for( let f of plan.program.defining ) {
 			let feature = RoomFeatures[f];
 			if( !feature.min || feature.planned ) continue;	// a dais: the districts keep it whole
 			let ok = ([x,y]) => { let h = ds.flatAt(x,y); return h !== null && ( !feature.atFloor || h == 0 ); };
-			let options = optionsOf( feature, plan.sites ).filter( o => o.every( s => feature.aroundPath ? s.blocks.filter( ok ).length >= feature.least : siteBlocks(s).every( ok ) ) );
-			if( options.length < feature.min ) return f;
+			let stands = (g) => g.every( s => feature.aroundPath ? s.blocks.filter( ok ).length >= feature.least : siteBlocks(s).every( ok ) );
+			if( !feature.layouts( plan, null ).some( l => l.groups.filter( stands ).length >= feature.min ) ) return f;
 		}
 		return null;
-	};
-
-	// A feature's options among the given sites: each mirror group whole, and each untagged site
-	// alone (for 'all', those too: the niche behind the dais, each wall's middle).
-	let optionsOf = (feature,sites) => {
-		let groups = {};
-		let options = [];
-		for( let s of sites ) {
-			if( s.type != feature.site ) continue;
-			let m = s.tags.find( t => t.startsWith('mirror:') );
-			if( m ) {
-				if( !groups[m] ) { groups[m] = []; options.push( groups[m] ); }
-				groups[m].push(s);
-			}
-			else {
-				options.push( [s] );
-			}
-		}
-		return options;
 	};
 
 	// ---- The room's program and plan, before the layout places it ----
@@ -930,11 +1087,12 @@ Module.add('room',function() {
 	// height, sites for its defining features, and for a unit-grid layout a size of whole units.
 	let lacks = (shape,size,plan,program,doors) => {
 		if( plan.problem ) return plan.problem;
-		// Two spots 4 blocks or less apart on one wall are one: their halls can't both come.
+		// Two spots 4 blocks or less apart on one wall are one: their halls (3 blocks, and a block of
+		// rock each side) can't both come.
 		let usable = 0;
 		let taken = [];
 		for( let s of plan.spots ) {
-			if( taken.some( t => t.dir==s.dir && Math.abs(t.ix-s.ix) + Math.abs(t.iy-s.iy) <= U+1 ) ) continue;
+			if( taken.some( t => t.dir==s.dir && Math.abs(t.ix-s.ix) + Math.abs(t.iy-s.iy) <= 4 ) ) continue;
 			taken.push(s);
 			++usable;
 		}
@@ -944,7 +1102,7 @@ Module.add('room',function() {
 		if( program.unitGrid && (plan.outline.w % U || plan.outline.d % U) ) return 'grid';
 		for( let f of program.defining ) {
 			let feature = RoomFeatures[f];
-			if( optionsOf( feature, plan.sites ).filter( o => o.length > 0 ).length < feature.min ) return 'sites';
+			if( !feature.planned && !feature.layouts( plan, null ).some( l => l.groups.length >= feature.min ) ) return 'sites';
 		}
 		return null;
 	};
@@ -1014,7 +1172,7 @@ Module.add('room',function() {
 			let program = {
 				shape: shapeName, recipe: recipe, ceiling: ceiling, purpose: beat.purpose,
 				// The overlook's terrace needs a level of headroom above it.
-				wall: recipe == 'overlook' ? Math.max( spec.wall, 2*U ) : spec.wall,
+				wall: recipe == 'overlook' ? Math.max( spec.wall, 2*Story ) : spec.wall,
 				defining: defining,
 				optional: spec.optional.filter( f => !defining.includes(f) && (!spec.chance || spec.chance[f] === undefined || rand.chance100(spec.chance[f])) ),
 				mirror: rand.chance100(50),
@@ -1290,17 +1448,21 @@ Module.add('room',function() {
 				let P = Compass[(d.dir+1)%4];
 				for( let k=-1 ; k<=1 ; ++k ) doorFaces[ ck(d.ix+k*P.x, d.iy+k*P.y)+'|'+d.dir ] = d;
 			}
-			// The path: from the way in to every other door, keeping off sites where it can. Sites a
-			// defining feature could take cost the path the most.
+			// The path: from the way in to every other door, keeping off where the room's features would
+			// best stand (each wanted one's best layout, before the doors re-rate them) where it can; a
+			// defining feature's cost the path the most.
 			let siteCost = {};
-			// Whether a site at z stands on the floor there: its plan's floor (a terrace's a level up;
+			// Whether a site at z stands on the floor there: its plan's floor (a terrace's a story up;
 			// the districts, under all of a flat plan's sites, raise and sink it all alike).
 			let onFloor = (x,y,z) => plan.floor.base(x,y) == z;
-			let defining = program.defining.map( f => RoomFeatures[f].site );
-			let inTheWay = (type) => !Object.values(RoomFeatures).some( f => f.site == type && f.onPath );
-			for( let s of plan.sites ) if( inTheWay(s.type) ) for( let [x,y] of siteBlocks(s) ) {
-				// The path keeps a block off them too, since it is protected a block either side.
-				if( o.has(x,y) && onFloor(x,y,s.z) ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) siteCost[ck(x+dx,y+dy)] = Math.max( siteCost[ck(x+dx,y+dy)] || 0, defining.includes(s.type) ? 12 : 4 );
+			for( let f of program.features ) {
+				let feature = RoomFeatures[f];
+				if( feature.planned || feature.onPath ) continue;
+				let best = feature.layouts( plan, null ).sort( (p,q) => q.rate - p.rate )[0];
+				for( let s of best ? [].concat( ...best.groups ) : [] ) for( let [x,y] of siteBlocks(s) ) {
+					// The path keeps a block off them too, since it is protected a block either side.
+					if( o.has(x,y) && onFloor(x,y,s.z) ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) siteCost[ck(x+dx,y+dy)] = Math.max( siteCost[ck(x+dx,y+dy)] || 0, program.defining.includes(f) ? 12 : 4 );
+				}
 			}
 			// Lays the path, kept off the blocks in keep; the door it can't reach, or null.
 			let d0 = inside.doors[0];
@@ -1349,10 +1511,10 @@ Module.add('room',function() {
 					if( (onFloor(x,y,s.z) && doorFaces[ck(x,y)+'|'+w]) || inside.walls[fk(x,y,w,s.z)] ) return false;
 					if( onFloor(x,y,s.z) && inside.path[ck(x,y)] && !feature.onPath ) return false;
 					// Standing on a dais, a niche is as high as a balcony's floor above it: not both.
-					if( inside.roles[rk(x,y,s.z)] && inside.walls[fk(x,y,w,s.z+U)] ) return false;
+					if( inside.roles[rk(x,y,s.z)] && inside.walls[fk(x,y,w,s.z+Story)] ) return false;
 					if( feature.doorGap ) {
-						// Never within 4 blocks of a door either side of it on its wall: a niche there
-						// breaks into the hall crossing the rock band.
+						// Never within 4 blocks of a door's middle either side of it on its wall (2 of its
+						// lips): a niche there breaks into the hall crossing the rock band.
 						let P = Compass[(w+1)%4];
 						for( let d of inside.doors ) if( d.dir == w && (x-d.ix)*Compass[w].x + (y-d.iy)*Compass[w].y == 0 && Math.abs( (x-d.ix)*P.x + (y-d.iy)*P.y ) <= 4 ) return false;
 					}
@@ -1388,45 +1550,56 @@ Module.add('room',function() {
 					inside.dropped.push( { feature: name, why: why } );
 				};
 				if( feature.wall && program.wall < feature.wall ) return fail( 'it needs walls '+feature.wall+' blocks high; the room\'s are '+program.wall );
-				let options = optionsOf( feature, plan.sites );
-				if( feature.aroundPath ) {
-					// What's left of each site: off the path, off a door's floor and the blocks round it,
-					// not beside a dais (one steps up onto it from the floor before it), free, flat.
-					let doorBlocks = inside.doors.map( d => [d.ix,d.iy] );
-					let dais = (x,y) => { for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( inside.roles[rk(x+dx,y+dy,0)] == 'dais' ) return true; return false; };
-					options = options.map( o2 => o2.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !inside.path[ck(x,y)] && !near(x,y,doorBlocks,2) && !dais(x,y) && !inside.roles[rk(x,y,s.z)] && floor.flat(x,y) === 0 ) } ) ) )
-						.filter( o2 => o2.every( s => s.blocks.length >= feature.least ) );
-				}
-				options = options.filter( o2 => o2.every( s => free(s,feature) ) );
-				if( feature.prefer ) options.sort( (p,q) => (q[0].tags.includes(feature.prefer)?1:0) - (p[0].tags.includes(feature.prefer)?1:0) );
-				let chosen = feature.mode == 'one'
-					? ( options.length ? [ feature.prefer && options[0][0].tags.includes(feature.prefer) ? options[0] : options[ rand.intRange(0,options.length) ] ] : [] )
-					: options;
-				let kept = [];
-				for( let option of chosen ) {
-					// Two options of 'all' may share a block or a face (a corner's): the second waits.
-					if( kept.length && !option.every( s => free(s,feature) ) ) continue;
-					for( ;; ) {
-						apply( name, feature, option );
-						let cut = this.walks( room, inside );
-						let lost = cut ? [] : this.stranded( room, inside );
-						if( !cut && !lost.length ) { kept.push(option); break; }
-						unapply(option);	// it would cut the path to a door, or strand floor: not this one
-						// A sunk feature that strands floor gives up its blocks beside it, and tries again.
-						if( cut || !feature.aroundPath ) break;
-						let lostAt = lost.map( k => k.split(',').map(Number) );
-						option = option.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !near(x,y,lostAt,1) ) } ) );
-						if( option.some( s => s.blocks.length < feature.least ) ) break;
+				// Its layouts, rated with what's placed (the doors, the way in, the features before it),
+				// best first, with a little chance in the rating so like rooms differ. Each keeps the
+				// groups that can stand (free, the path to every door whole, no floor stranded) and loses
+				// rating for those it can't (FeatureLoss); the best kept wins. An optional feature takes
+				// only a layout worth having (rated 0 or more).
+				let ctx = { doors: inside.doors, entry: inside.doors.find( d => d.inward ), taken: inside.taken };
+				let layouts = feature.layouts( plan, ctx );
+				for( let l of layouts ) l.rate += rand.floatRange( 0, 0.5 );
+				layouts.sort( (p,q) => q.rate - p.rate );
+				if( !layouts.length ) return fail( 'no layout of it fits the room' );
+				// A sunk feature's sites, trimmed: off the path, off a door's floor and the blocks round it,
+				// not beside a dais (one steps up onto it from the floor before it), free, flat.
+				let doorBlocks = inside.doors.map( d => [d.ix,d.iy] );
+				let byDais = (x,y) => { for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) if( inside.roles[rk(x+dx,y+dy,0)] == 'dais' ) return true; return false; };
+				let trim = (g) => g.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !inside.path[ck(x,y)] && !near(x,y,doorBlocks,2) && !byDais(x,y) && !inside.roles[rk(x,y,s.z)] && floor.flat(x,y) === 0 ) } ) );
+				let best = null;
+				for( let lay of layouts ) {
+					if( best && lay.rate <= best.rate ) break;	// none after it can do better
+					if( !defining && lay.rate < 0 ) break;
+					if( best ) best.kept.forEach( g => unapply(g) );
+					let groups = feature.aroundPath ? lay.groups.map( trim ).filter( g => g.every( s => s.blocks.length >= feature.least ) ) : lay.groups;
+					let kept = [];
+					for( let g of groups ) {
+						if( !g.every( s => free(s,feature) ) ) continue;
+						for( ;; ) {
+							apply( name, feature, g );
+							let cut = this.walks( room, inside );
+							let lost = cut ? [] : this.stranded( room, inside );
+							if( !cut && !lost.length ) { kept.push(g); break; }
+							unapply(g);	// it would cut the path to a door, or strand floor: not this one
+							// A sunk feature that strands floor gives up its blocks beside it, and tries again.
+							if( cut || !feature.aroundPath ) break;
+							let lostAt = lost.map( k => k.split(',').map(Number) );
+							g = g.map( s => Object.assign( {}, s, { blocks: s.blocks.filter( ([x,y]) => !near(x,y,lostAt,1) ) } ) );
+							if( g.some( s => s.blocks.length < feature.least ) ) break;
+						}
+					}
+					let rate = lay.rate - FeatureLoss*( lay.groups.length - kept.length )/lay.groups.length;
+					if( kept.length >= feature.min && ( !best || rate > best.rate ) ) best = { rate: rate, kept: kept, text: lay.text };
+					else {
+						kept.forEach( g => unapply(g) );
+						if( best ) best.kept.forEach( g => apply( name, feature, g ) );
 					}
 				}
-				if( kept.length < feature.min ) {
-					for( let option of kept ) unapply(option);
-					return fail( options.length ? 'only '+kept.length+' of '+feature.min+' it needs left the path whole' : 'no free '+feature.site+' site' );
-				}
-				inside.taken.push( { feature: name, sites: [].concat(...kept) } );
+				if( !best ) return fail( 'no layout of '+layouts.length+' left the path whole with '+feature.min+' of its groups'+( defining ? '' : ', or rated 0 or more' ) );
+				inside.taken.push( { feature: name, sites: [].concat( ...best.kept ), layout: best.text, rate: best.rate } );
 			};
-			for( let f of program.defining ) place( f, true );
-			for( let f of program.optional ) place( f, false );
+			let ordered = (fs) => fs.slice().sort( (a,b) => FeatureOrder.indexOf(a) - FeatureOrder.indexOf(b) );
+			for( let f of ordered( program.defining ) ) place( f, true );
+			for( let f of ordered( program.optional ) ) place( f, false );
 			this.light( room );
 			let held = inside.taken.map( t => t.feature+(t.sites.length>1 ? ' ×'+t.sites.length : '') );
 			let strengths = {};
@@ -1471,19 +1644,21 @@ Module.add('room',function() {
 			};
 			let doorFace = (x,y,dir) => inside.doors.some( d => d.dir == dir && Math.abs( (x-d.ix)*Compass[(dir+1)%4].x + (y-d.iy)*Compass[(dir+1)%4].y ) <= 1 && (x-d.ix)*Compass[dir].x + (y-d.iy)*Compass[dir].y == 0 );
 			let wallOn = (x,y,d) => o.has(x,y) && !o.has( x+Compass[d].x, y+Compass[d].y ) && !doorFace(x,y,d);
-			// Beside each door but the way in, on its wall, two blocks either side of its middle, past its lips.
+			// Beside each door but the way in, on its wall either side, past its lips: nearest best (two
+			// blocks from its middle), else a block or two further along (Ken, 4 Dec 2026: desirability,
+			// not rules).
 			for( let d of inside.doors ) {
 				if( d === entry ) continue;
 				let strength = isExit(d) ? Math.min( Light.lit, base+1 ) : base;
 				let P = Compass[(d.dir+1)%4];
 				for( let sign of [1,-1] ) {
-					let x = d.ix + 2*sign*P.x, y = d.iy + 2*sign*P.y;
 					let why = 'beside the door to '+d.hall;
-					if( !wallOn(x,y,d.dir) || floor.feet(x,y) != floor.feet(d.ix,d.iy) || sunk(x,y) ) {
-						inside.unlit.push( why+', '+(sign>0?'right':'left')+': no wall of the room beside it at its floor' );
+					let at = [2,3,4].map( k => [ d.ix + k*sign*P.x, d.iy + k*sign*P.y ] ).find( ([x,y]) => wallOn(x,y,d.dir) && floor.feet(x,y) == floor.feet(d.ix,d.iy) && !sunk(x,y) );
+					if( !at ) {
+						inside.unlit.push( why+', '+(sign>0?'right':'left')+': no wall of the room within 4 of it at its floor' );
 						continue;
 					}
-					add( x, y, strength, why );
+					add( at[0], at[1], strength, why );
 				}
 			}
 			// The focus: braziers at the front corners of the dais, or a stronger light in the far
@@ -1495,15 +1670,16 @@ Module.add('room',function() {
 				add( Math.min( ...front.map( b => b[0] ) ), y0, Light.blaze, 'the focus: the dais' );
 				add( Math.max( ...front.map( b => b[0] ) ), y0, Light.blaze, 'the focus: the dais' );
 			}
-			// Corners: where two walls meet and no door opens; none by the way in.
+			// Corners: where two walls meet and no door opens; a step dimmer within 4 of the way in (less
+			// at the way in).
 			for( let [x,y] of blocksOf(o) ) {
 				if( sunk(x,y) ) continue;
-				if( entry && Math.abs(x-entry.ix) <= 4 && Math.abs(y-entry.iy) <= 4 ) continue;	// less at the way in
+				let byEntry = entry && Math.abs(x-entry.ix) <= 4 && Math.abs(y-entry.iy) <= 4;
 				for( let d=0 ; d<4 ; ++d ) {
 					let e = (d+1) % 4;
 					if( !wallOn(x,y,d) || !wallOn(x,y,e) ) continue;
 					let focus = !dais && y == o.d-1;
-					add( x, y, focus ? Math.min( Light.lit, base+1 ) : base, focus ? 'the focus: the far corners' : 'a corner' );
+					add( x, y, focus ? Math.min( Light.lit, base+1 ) : byEntry ? Math.max( Light.faint, base-1 ) : base, focus ? 'the focus: the far corners' : byEntry ? 'a corner by the way in' : 'a corner' );
 				}
 			}
 			// Dilapidated: some have gone out; those with a purpose less often.
@@ -1550,10 +1726,7 @@ Module.add('room',function() {
 						}
 						// Mirrored sites come in whole groups.
 						let m = s.tags.find( g => g.startsWith('mirror:') );
-						if( m ) {
-							let group = plan.sites.filter( q => q.tags.includes(m) );
-							if( !group.every( q => t.sites.some( ts => ts.id == q.id ) ) ) problems.push( id+': '+t.feature+' holds only part of '+m );
-						}
+						if( m && t.sites.filter( q => q.tags.includes(m) ).length != s.of ) problems.push( id+': '+t.feature+' holds only part of '+m );
 					}
 				}
 				for( let f of plan.program.defining ) {
@@ -1604,7 +1777,7 @@ Module.add('room',function() {
 						continue;
 					}
 					let role = inside.roles[rk(x,y,floor.feet(x,y))] || inside.roles[rk(x,y,0)];
-					let above = inside.roles[rk(x,y,U)];
+					let above = inside.roles[rk(x,y,Story)];
 					let f = floor.feet(x,y);
 					row += role=='column' ? 'O' : role=='dais' ? 'D' : role=='chasm' ? 'v' : role=='pool' ? '~' : inside.blocked[ck(x,y)] ? 'I' : floor.stair(x,y) ? '/' : inside.path[ck(x,y)] ? '+' : above=='balcony' ? '=' : f > 0 ? String(Math.min(9,f)) : f < 0 ? 'abc'[Math.min(2,-f-1)] : '.';
 				}

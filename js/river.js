@@ -1003,10 +1003,12 @@ Module.add('river',function() {
 		// After the seal: RV's chest, its teleporter, its lights; the walk check's waypoint.
 		furnish(rv) {
 			let g = this.g, c = this.c, st = this.stats;
-			// RV's chest, on its floor in the corner farthest from its water; two lights on its walls.
+			// RV's chest, on its floor in the corner farthest from its water with somewhere to stand
+			// beside it; two lights on its walls.
 			let floorZ = rv.floorZ, best = null;
 			for( let x=rv.x0 ; x<=rv.x1 ; ++x ) for( let y=rv.y0 ; y<=rv.y1 ; ++y ) {
 				if( g.get(x,y,floorZ) != Mat.OPEN || KindOf[ g.get(x,y,floorZ-1) ] != Rock ) continue;
+				if( !Compass.some( o => c.standable( x+o.x, y+o.y, floorZ ) ) ) continue;	// none could reach it
 				let d = abs( x - this.end.x ) + abs( y - this.end.y );
 				if( !best || d > best.d ) best = { x: x, y: y, d: d };
 			}
