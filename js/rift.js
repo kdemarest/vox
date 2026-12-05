@@ -15,7 +15,7 @@ Module.add('rift',function() {
 	// (Carving.check) follows; if it fails, the build throws, saying where, or the game shows it and
 	// plays on (Carving.build, lookAnyway).
 
-	let { U, Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
+	let { Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
 	let { abs, hypot, floor, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
 
 	let RiftLeast = 6;					// blocks from its floor to its top, at least
@@ -26,9 +26,9 @@ Module.add('rift',function() {
 	let Climbable = [ Mat.FLOOR, Mat.WALL, Mat.CEILING, Mat.STEP, Mat.DAIS, Mat.RUNNER, Mat.BALCONY ];
 	let ClimbableOf = new Uint8Array( MatName.length );	// the same, looked up (finish asks it per block)
 	for( let m of Climbable ) ClimbableOf[m] = 1;
-	// The grid's rock over its highest space and under its lowest, beyond its usual unit, for the
-	// rift's reach and its seal (Carving.build).
-	let RiftMargin = 2*U;
+	// The grid's rock over its highest space and under its lowest, beyond its usual margin, for the
+	// rift's reach and its seal (Carving.build), in blocks.
+	let RiftMargin = 6;
 	let Opened = 32767;	// BlockGrid.cut for the blocks it opens: the overview never cuts round them
 
 	// Every container is a Notable (Ken, 2 Dec 2026: "all containers are notables"; js/play.js, Containers),
@@ -61,8 +61,8 @@ Module.add('rift',function() {
 			// up to a couple of blocks under the rooms' average floor.
 			let c = this.c, feet = [];
 			for( let id in c.layout.rooms ) feet.push( c.roomFeet( c.layout.rooms[id] ) );
-			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].path ) {
-				if( !Number.isInteger( p.feet ) ) throw new Error( 'Rift: '+id+'\'s unit ('+bk(p.bx,p.by,p.z)+') has no feet: its hall isn\'t built (Carving.build)' );
+			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].line ) {
+				if( !Number.isInteger( p.feet ) ) throw new Error( 'Rift: '+id+'\'s block ('+p.x+','+p.y+') has no feet (js/bluLayout.js, BluDungeon)' );
 				feet.push( p.feet );
 			}
 			let highest = max( ...feet ), average = feet.reduce( (a,b) => a+b, 0 ) / feet.length;
@@ -129,7 +129,7 @@ Module.add('rift',function() {
 	//     it cuts loses its lips and lintel (unframe; Ken, f1).
 	//   - Everything the carving knows by grid block moves with its block (columns, niches, the
 	//     rooms' chasms, doors, the river's waypoints), and what it works out
-	//     from the layout's blocks goes through Carving.pullAt (blockOf, unitStand, markers).
+	//     from the layout's blocks goes through Carving.pullAt (blockOf, lineStand, markers).
 	//
 	//   new Pull( carving ).cut( riverWay )	once the river is cut, before the spawn and the walk check
 	let PullApart = 4;		// blocks the far side moves (Ken: "move north four squares")
@@ -147,7 +147,7 @@ Module.add('rift',function() {
 			this.aim( rand, crosses, riverWay );
 			// What the line crosses, before anything moves: rooms with columns either side of it.
 			this.rooms = Object.keys( c.layout.rooms ).sort().filter( id => crosses( Object.values( c.columns[id] ).map( col => [ col.x, col.y ] ) ) );
-			this.halls = Object.keys( c.layout.halls ).sort().filter( id => crosses( c.layout.halls[id].path.map( p => [ p.bx+1, p.by+1 ] ) ) );
+			this.halls = Object.keys( c.layout.halls ).sort().filter( id => crosses( c.layout.halls[id].line.map( p => [ p.x, p.y ] ) ) );
 			this.move();
 			this.unframe();
 			this.gap();
@@ -163,7 +163,7 @@ Module.add('rift',function() {
 		// (it runs where most rooms lie, along the path: Ken, 1 Dec 2026, not the same way as the chasm).
 		// PullTries lines, each through the middle half of one such room along v, leaning up to
 		// PullTilt; the best: one that splits its room, then one that keeps out of the entry (where one
-		// starts), then the fewest doorways beside its gap (each one unframe would take), then the seed. Sets alongX, middle, at0, tilt, slope, and aimed.
+		// starts), then the fewest halls it cuts where they climb (no level floor to climb out from), then the fewest doorways beside its gap (each one unframe would take), then the seed. Sets alongX, middle, at0, tilt, slope, and aimed.
 		aim(rand,crosses,riverWay) {
 			let c = this.c, main = c.story.main;
 			let rooms = main.filter( b => b.kind == 'room' && b !== c.story.entry );
@@ -192,7 +192,18 @@ Module.add('rift',function() {
 				Object.assign( this, aim );
 				let near = 0;
 				for( let d of c.doorways ) if( d.cols.some( ([x,y]) => { let [u,v] = uv(x,y), L = this.line(u); return v >= L-1 && v <= L; } ) ) near += 1;
-				aim.score = ( crosses( xy ) ? 0 : 1000 ) + ( crosses( entry ) ? 100 : 0 ) + 10*near + rand.floatRange( 0, 1 );
+				// A hall cut where it climbs leaves no level floor either side to climb down and out from (ruined
+				// 9, once halls stepped a block at a time): each such cut costs more than a doorway.
+				let stairCut = 0;
+				for( let hid in c.layout.halls ) {
+					let l = c.layout.halls[hid].line;
+					for( let k=1 ; k<l.length ; ++k ) {
+						if( this.far( l[k-1].x, l[k-1].y ) == this.far( l[k].x, l[k].y ) ) continue;
+						let near3 = l.slice( Math.max( 0, k-4 ), k+4 );
+						if( near3.some( q => q.feet != l[k].feet ) ) ++stairCut;
+					}
+				}
+				aim.score = ( crosses( xy ) ? 0 : 1000 ) + ( crosses( entry ) ? 100 : 0 ) + 30*stairCut + 10*near + rand.floatRange( 0, 1 );
 				if( !best || aim.score < best.score ) best = aim;
 			}
 			delete best.score;
@@ -224,7 +235,7 @@ Module.add('rift',function() {
 			let frames = new Uint8Array( n.mat.length ), sz = g.sz;
 			for( let x=g.x0 ; x<g.x0+g.sx ; ++x ) for( let y=g.y0 ; y<g.y0+g.sy ; ++y ) {
 				let i = g.index(x,y,g.z0), [nx,ny] = this.at(x,y), j = n.index(nx,ny,g.z0);
-				for( let a of [ 'mat', 'cut', 'level', 'style', 'flow' ] ) n[a].set( g[a].subarray( i, i+sz ), j );
+				for( let a of [ 'mat', 'cut', 'floor', 'style', 'flow' ] ) n[a].set( g[a].subarray( i, i+sz ), j );
 				frames.set( c.frames.subarray( i, i+sz ), j );
 			}
 			c.grid = this.g = n;
@@ -260,7 +271,7 @@ Module.add('rift',function() {
 						if( !( z >= this.bottom && z <= this.top ) && !( isOpen(s) && isOpen(n) ) ) { rock.push(i); continue; }
 						g.mat[i] = Mat.OPEN;
 						g.cut[i] = Opened;
-						g.level[i] = floor( z/U );
+						g.floor[i] = z;
 						g.style[i] = s != Mat.VOID ? g.style[ g.index(sx,sy,z) ] : n != Mat.VOID ? g.style[ g.index(nx,ny,z) ] : 0;
 						opened.push( x, y, z );
 					}

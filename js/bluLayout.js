@@ -1,23 +1,22 @@
 Module.add('bluLayout',function() {
 
-	// The blu laying out a whole ordinary dungeon (design.md, Blueprint; The room ↔ layout contract):
-	// a prototype of step 3, with 2D stand-ins for rooms. Each room beat of a story (js/story.js)
-	// gets a stand-in that makes the room's offer (footprint on the unit grid, height, connection
-	// spots); the linear arrangement strings the main path's rooms along a straight spine, its way
+	// The blu laying out a whole ordinary dungeon (design.md, Blueprint; The room ↔ layout contract).
+	// Each room beat of a story (js/story.js) is planned as the game plans it (RoomOffer, its plan's
+	// outline, height and door spots: js/room.js); the linear arrangement strings the main path's rooms along a straight spine, its way
 	// chosen by seed, each room turned and slid across the spine so its way in faces the last room's
 	// way out, and the spurs' ends off to its sides (Ken, 3 Dec 2026, b10: "straight for now"). Rooms
-	// keep only a unit of rock between them, so two may sit wall to wall; a hall's length is drawn
+	// keep a wall or more of rock between them; a hall's length is drawn
 	// from what its theme likes, long, short or none, a room opening straight into the next (b11).
 	// Halls are routed between spots with stairs where heights differ, and each room is placed, in
 	// story order, at the height its arrival needs: as far down or up as that takes, with no limit
-	// (only the entry is fixed). Nothing here touches the game.
+	// (only the entry is fixed). asLayout() hands the result on as a BluDungeon, which the carving builds.
 	//
 	//   let bl = new BluLayout( seed, 'crypt' ).build();	// throws, naming what failed
 	//   console.log( bl.text() );							// the plan from above, the measures, the feedback
 	//
 	// node tools/blulayout.js <seed...> [--plan cave] prints them.
 	//
-	// Units: footprints and halls in units (u = 3 blocks), heights in blocks. Facings as js/room.js's
+	// Blocks throughout (Blocks.md): footprints, halls and heights. Facings as js/room.js's
 	// Compass: 0 north (+y), 1 east, 2 south, 3 west.
 
 	let Compass = [ { x: 0, y: 1 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 } ];
@@ -27,58 +26,60 @@ Module.add('bluLayout',function() {
 	// halls' flood controls.
 	let LayoutPlans = {};
 	for( let name of [ 'crypt', 'sewer', 'cistern', 'cave', 'mines' ] ) LayoutPlans[name] = { name: name, rooms: name };
-	// Placement and halls are in blocks (u3, Ken, 3 Dec 2026: "do it"): a room's frame may stand at any
-	// block, and a hall's units (3 by 3 blocks, the hall's own rhythm for its stairs and forms) at any
-	// block too, each hall on a lattice of its own; its end units may reach Stretch blocks further on
-	// toward their rooms, so a hall runs any number of blocks between its doorways.
-	let U = 3;				// blocks a side of a room's cell, and of a hall's unit
-	let Gap = 3;			// blocks of rock at least between two spaces (rooms, halls): wall to wall, each room's wall and margin in it (b11)
+	// Placement and halls are in blocks (u3, Ken, 3 Dec 2026: "do it"; Blocks.md, H2, 5 Dec 2026): a
+	// room's frame may stand at any block, and a hall is a line of blocks from one doorway to the other,
+	// any length, turning at any block (js/hall.js builds it).
+	// Blocks of rock between two spaces (rooms, halls): GapWant where it can be (b11: room for walls
+	// and what digs into them), else GapLeast, a wall (Ken, 5 Dec 2026: "nice to have, not must have,
+	// when one block will suffice"; roomy). Gap is what the searches are holding to just now.
+	let GapWant = 3, GapLeast = 1;
+	let Gap = GapWant;
 	let StubWall = 1;		// blocks of rock at least between a room's stub and its own halls: a wall, as the room's own (js/room.js, placeStubs)
 	let MaxPush = 90;		// blocks a hall may run longer than drawn so its far room clears what's placed
-	let Stretch = 2;		// blocks an end unit of a hall may reach on past its 3, toward its room
-	let Porch = 3;			// blocks an end unit may be drawn out more, out of a notch of its room (fitsStraight)
-	let EscapeMost = 600;	// units at most a room's way out is followed to the open rock (escapes)
-	let FloodMost = 30;		// units at most of a hall that finds its way round what's placed (flood)
-	let StairRise = 3;		// blocks one stair unit climbs at most (a 1:1 flight across a unit)
+	// A hall's end pieces: the blocks past each doorway's row it runs straight out of its room before it
+	// may turn (js/hall.js: its first and last two run straight; turned at the second, it runs along the
+	// room's wall a wall's thickness off, as a hotel's corridor: Ken, 5 Dec 2026), Reach, or Reach+Porch
+	// out of a notch of its room. Its own room it keeps GapLeast off, its end pieces a block of rock
+	// (its wall) off but at its doorway (offOwnRoom).
+	let Reach = 2, Porch = 3;
+	let Stride = 3;			// blocks a step of the search for a room's way out (keepsWayOn): a hall's width
+	let EscapeMost = 600;	// steps at most a room's way out is followed to the open rock (keepsWayOn)
+	let FloodMost = 90;		// blocks at most of a hall that finds its way round what's placed (flood)
+	let FloodTurn = 6;		// what a turn costs the flood, in blocks: straighter ways first
+	let FloodFits = 4000;	// far rooms the flood tries at most before it gives up
+	let SpineSlack = 3;		// blocks off the spine's line that cost a main room's placement a point (lay)
+	let EntryHallFor = (k) => 12 + 6*(k-1);	// blocks between its doorways the entry's way on takes for k spurs off it (restsOf)
+	let BranchFirst = 33;	// % of spurs that try branching off a hall before leaving their room's wall (spursOf)
+	let BranchMost = 40;	// blocks from its room's middle a spur may branch off a hall (junctions)
+	let PlanScale = 3;		// blocks a character of the text plan covers, each way (plan)
 	let DistrictDraws = 30;	// a real room's districts drawn at most this often for its defining features (RoomOffer)
 	// A hall's width in blocks (u3; design.md, Why sizes are fixed): 3 by default, a promise that a body
 	// 2.8 across fits (Ken, 3 Dec 2026: "to someday accommodate much larger monsters, as big as 2.8x2.8").
 	// A theme may ask for wider galleries now and then (BluThemes.wide: % of its worked main halls 5
-	// wide); nothing is narrower than 3 but a squeeze, which says so (js/dress.js, squeezeHall).
+	// wide); nothing is narrower than 3 but a squeeze, which says so (js/hall.js, squeezeIt).
 	let HallWidth = 3;
 	let DoorHigh = 3;		// blocks a doorway (a hall) is open over its feet; its lintel is the block above
-	// Up the wall a room has loggias and balconies (Ken, 3 Dec 2026, b24: "Both exist. So a balcony is
-	// partly inset, and loggia are fully inset"): a loggia's ledge lies wholly in its wall unit; a
-	// balcony is the same ledge with its front edge projecting one block on into the room, over the
-	// floor below. Every rule of height is the same for both.
-	let LedgeOverLintel = 2;	// a loggia's or balcony's ledge (its plank) is at least this many blocks over the highest lintel (Ken)
-	let LedgeSpread = 2;	// blocks a loggia or balcony may stand over its lowest, drawn by seed (Ken, 3 Dec 2026, b16)
-	let OverLedge = 3;		// open blocks a room keeps over its highest loggia or balcony
-	let BalconyShare = 40;	// % of those up the wall that are balconies, where the floor before them is free (a first guess, b24)
-	let upTheWall = (s) => s.kind == 'loggia' || s.kind == 'balcony';
-
 	// What a theme likes of its halls (Ken, 3 Dec 2026, b11: "I like long halls", or "I like short (or
-	// zero) halls"). A hall's length is the units it runs between its rooms' walls: 0, none, the room
+	// zero) halls"). A hall's length is the blocks it runs between its rooms' walls: 0, none, the room
 	// opening straight into the next through their two walls. Each hall draws: none (zero %), long
 	// (long %, from far), else short (from near). Long halls are for their content, for drama, and to
 	// keep fights apart. A hall that must climb is laid long enough for its stairs, whatever it drew.
 	let HallLikes = {
-		long:	{ zero:  5, long: 45, near: [1,4], far: [7,14] },
-		short:	{ zero: 40, long: 10, near: [1,3], far: [6,10] },
-		mixed:	{ zero: 20, long: 25, near: [1,4], far: [6,12] },
+		long:	{ zero:  5, long: 45, near: [3,14], far: [21,44] },
+		short:	{ zero: 40, long: 10, near: [3,11], far: [18,32] },
+		mixed:	{ zero: 20, long: 25, near: [3,14], far: [18,38] },
 	};
 
-	// What each theme asks of the stand-ins and the layout. halls: what it likes (HallLikes); upWall:
-	// % of rooms with a loggia or balcony; districts: its themeChance, 0 to 1, how often its rooms get
+	// What each theme asks of the layout. halls: what it likes (HallLikes); districts: its themeChance, 0 to 1, how often its rooms get
 	// districts, times the room's own chance from its floor area (districtChance, below). 0.5 is Ken's
 	// default ("default themeChance is 0.5", 3 Dec 2026); every theme has it until one has a reason not to.
 	// wide: % of its main halls that are galleries 5 blocks wide (u3; a first guess; only worked themes').
 	let BluThemes = {
-		crypt:		{ halls: 'short', shapes: { rect: 3, L: 2, T: 2, plus: 1 }, upWall: 45, height: [7,13], districts: 0.5, wide: 15 },
-		sewer:		{ halls: 'long',  shapes: { rect: 4, L: 2, T: 1 },          upWall: 30, height: [6,10], districts: 0.5, wide: 0 },
-		cistern:	{ halls: 'short', shapes: { rect: 3, L: 1, T: 1, plus: 2 }, upWall: 60, height: [9,18], districts: 0.5, wide: 25 },
-		cave:		{ halls: 'mixed', shapes: { rect: 1, L: 3, T: 2, plus: 2 }, upWall: 35, height: [7,15], districts: 0.5, wide: 0 },
-		mines:		{ halls: 'long',  shapes: { rect: 3, L: 2, T: 2 },          upWall: 25, height: [6,10], districts: 0.5, wide: 10 },
+		crypt:		{ halls: 'short', districts: 0.5, wide: 15 },
+		sewer:		{ halls: 'long',  districts: 0.5, wide: 0 },
+		cistern:	{ halls: 'short', districts: 0.5, wide: 25 },
+		cave:		{ halls: 'mixed', districts: 0.5, wide: 0 },
+		mines:		{ halls: 'long',  districts: 0.5, wide: 10 },
 	};
 	for( let name in BluThemes ) {
 		let t = BluThemes[name];
@@ -101,108 +102,30 @@ Module.add('bluLayout',function() {
 
 	let rngOf = (...parts) => { let g = new Random.PseudoGenerator(); g.seed( mixSeed(...parts) ); return g; };
 	let between = (r,[a,b]) => r.intRange( a, b+1 );
-	let pickWeighted = (r,table) => {
-		let total = 0;
-		for( let k in table ) total += table[k];
-		let roll = r.floatRange( 0, total );
-		for( let k in table ) { roll -= table[k]; if( roll < 0 ) return k; }
-		return Object.keys(table).pop();
-	};
 	// Quarter turns about the footprint's corner, as Piece's rotate (js/carve.js): one turn takes local
 	// east to north, so a facing turns by +3 (mod 4) per turn.
 	let rotate = (lx,ly,w,d,t) => t == 0 ? [lx,ly] : t == 1 ? [d-1-ly,lx] : t == 2 ? [w-1-lx,d-1-ly] : [ly,w-1-lx];
 	let turnDir = (dir,t) => (dir + 3*t) % 4;
 	let key = (x,y) => x+','+y;
-	let UK = 32768;		// a unit's number for the placement's maps: x and y each within ±UK/2
-	let ukey = (x,y) => (x+UK/2)*UK + (y+UK/2);
 
-	// ---- The stand-in room: its offer (the contract, What a room offers the layout). Its spots are
-	// RoomPiece's sockets offered before any hall (js/carve.js): unit (here x,y), dir, height, kind, takes. ----
-
-	let footprintCells = (shape,r,w,d) => {
-		let cells = [];
-		let inside;
-		if( shape == 'rect' ) inside = () => true;
-		else if( shape == 'L' ) {
-			let cw = r.intRange( 1, w-1 ), cd = r.intRange( 1, d-1 );	// the corner cut away, north-east
-			inside = (x,y) => !(x >= w-cw && y >= d-cd);
-		}
-		else if( shape == 'T' ) {
-			let bar = r.intRange( 2, Math.max(3,d-1) ), stem = Math.max( 2, Math.floor(w/2) - (w%2 ? 0 : 1) + (w%2) );
-			let s0 = Math.floor( (w-stem)/2 );
-			inside = (x,y) => y >= d-bar || (x >= s0 && x < s0+stem);
-		}
-		else if( shape == 'plus' ) {
-			let aw = Math.max( 2, w-2*r.intRange(1,Math.floor((w-1)/2)) ), ad = Math.max( 2, d-2*r.intRange(1,Math.floor((d-1)/2)) );
-			let x0 = Math.floor( (w-aw)/2 ), y0 = Math.floor( (d-ad)/2 );
-			inside = (x,y) => (x >= x0 && x < x0+aw) || (y >= y0 && y < y0+ad);
-		}
-		else throw new Error( 'bluLayout: no footprint shape "'+shape+'"' );
-		for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) if( inside(x,y) ) cells.push( [x,y] );
-		return cells;
-	};
-
-	// The straight runs of a footprint's edge: unit faces with no unit beyond, grouped by facing and line.
-	let edgeRuns = (cells) => {
-		let at = new Set( cells.map( ([x,y]) => key(x,y) ) );
-		let faces = {};
-		for( let [x,y] of cells ) {
-			for( let dir=0 ; dir<4 ; ++dir ) {
-				if( at.has( key(x+Compass[dir].x, y+Compass[dir].y) ) ) continue;
-				let line = Compass[dir].x ? x : y, along = Compass[dir].x ? y : x;
-				( faces[dir+':'+line] = faces[dir+':'+line] || [] ).push( { x, y, dir, along } );
-			}
-		}
-		let runs = [];
-		for( let k in faces ) {
-			let f = faces[k].sort( (a,b) => a.along - b.along );
-			let run = [f[0]];
-			for( let i=1 ; i<=f.length ; ++i ) {
-				if( i < f.length && f[i].along == f[i-1].along+1 ) { run.push( f[i] ); continue; }
-				runs.push( run );
-				if( i < f.length ) run = [f[i]];
-			}
-		}
-		return runs;
-	};
-
-	// What every room's offer does once placed, a stand-in's or a real room's (RoomOffer, below). Its
-	// footprint is its cells (3 by 3 blocks each, its plan's rhythm) as block rectangles (rects, in its
-	// frame: bw by bd blocks); the layout places that frame in blocks (X, Y: its corner, after its turns),
-	// at any block (u3). The unit methods (world, spotAt, worldCells) are for a layout on the unit grid
-	// (js/pit.js), which places a room at units x, y; the blu never sets them.
-	class Offer {
-		// Whether loggia s may project, as a balcony, over local unit ix,iy (StandIn, below).
-		balconyFits(s,ix,iy,cellSet) {
-			if( !cellSet.has( key(ix,iy) ) ) return false;
-			if( this.spots.some( o => o != s && o.kind != 'floor' && o.x == ix && o.y == iy ) ) return false;
-			return !this.spots.some( o => o != s && o.kind == 'balcony' && o.inward[0] == ix && o.inward[1] == iy && o.dir != (s.dir+2)%4 );
-		}
-		get W() { return this.turns % 2 ? this.d : this.w; }
-		get D() { return this.turns % 2 ? this.w : this.d; }
+	// A room's offer (the contract, What a room offers the layout): the room planned as the game plans
+	// it (planRoom, js/room.js), its footprint its plan's outline in blocks (rects, in its frame: bw by
+	// bd blocks) and its spots its plan's door spots, each at its district's floor (a raised floor's
+	// spot is a district's, its height in blocks). Any spot takes any door but one onto a dais, which no
+	// way in comes by; which suits each kind of door is its rating (its plan's at, view and onDais:
+	// js/room.js, rateSpots; doorWorth, below). The layout places its frame in blocks (X, Y: its corner,
+	// after its turns), at any block, its floor at z.
+	class RoomOffer {
 		// Its frame in blocks, and as turned in the world.
-		// A real room's are its plan's outline's (js/room.js, Outline); a stand-in's, its cells'.
-		get bw() { return this.outline ? this.outline.w : this.w*U; }
-		get bd() { return this.outline ? this.outline.d : this.d*U; }
+		get bw() { return this.outline.w; }
+		get bd() { return this.outline.d; }
 		get BW() { return this.turns % 2 ? this.bd : this.bw; }
 		get BD() { return this.turns % 2 ? this.bw : this.bd; }
-		// Its footprint as block rectangles [x0,y0,x1,y1) in its frame: a real room's, its outline's
-		// (js/room.js, Outline); a stand-in's, each row of cells' runs.
-		get rects() {
-			if( this.outline ) return this.outline.rects;
-			if( this.rects_ ) return this.rects_;
-			let set = new Set( this.cells.map( ([x,y]) => key(x,y) ) ), out = [];
-			for( let y=0 ; y<this.d ; ++y ) for( let x=0 ; x<this.w ; ++x ) {
-				if( !set.has( key(x,y) ) || set.has( key(x-1,y) ) ) continue;
-				let e = x;
-				while( set.has( key(e+1,y) ) ) ++e;
-				out.push( [ x*U, y*U, (e+1)*U, (y+1)*U ] );
-			}
-			return this.rects_ = out;
-		}
+		// Its footprint as block rectangles [x0,y0,x1,y1) in its frame (its outline's: js/room.js, Outline).
+		get rects() { return this.outline.rects; }
 		// A local block (its frame's) in the world, its frame's corner at X,Y; any block, in or out of it.
 		blockAt(lx,ly) {
-			if( !Number.isInteger( this.X ) ) throw new Error( 'Offer '+this.id+': not placed in blocks (X, Y), so it has no world blocks' );
+			if( !Number.isInteger( this.X ) ) throw new Error( 'RoomOffer '+this.id+': not placed in blocks (X, Y), so it has no world blocks' );
 			let [a,b] = rotate( lx, ly, this.bw, this.bd, this.turns );
 			return [ this.X+a, this.Y+b ];
 		}
@@ -211,155 +134,34 @@ Module.add('bluLayout',function() {
 			let [a,b] = this.blockAt( x0, y0 ), [c,d] = this.blockAt( x1-1, y1-1 );
 			return [ Math.min(a,c), Math.min(b,d), Math.max(a,c)+1, Math.max(b,d)+1 ];
 		}
-		// Its stubs' insides as world rectangles (a real room's plan's stubs: js/room.js, placeStubs);
-		// a stand-in has none.
+		// Its stubs' insides as world rectangles (its plan's stubs: js/room.js, placeStubs).
 		stubRects() {
-			return ( this.plan ? this.plan.stubs : [] ).map( ({ inside: [x0,y0,x1,y1] }) => this.worldRect( [ x0, y0, x1+1, y1+1 ] ) );
+			return this.plan.stubs.map( ({ inside: [x0,y0,x1,y1] }) => this.worldRect( [ x0, y0, x1+1, y1+1 ] ) );
 		}
 		// All the space it takes, which nothing else may come within Gap of: its floor and its stubs.
 		spaceRects() { return this.worldRects().concat( this.stubRects() ); }
-		// A spot's doorway: the middle block of its row in the wall (the block past the cell's edge
-		// row, where a hall's end unit begins), in the world, and its facing out of the room.
+		// A spot's doorway: its block in the wall row past the floor (bx, by: js/room.js, planRoom), in the
+		// world, and its facing out of the room.
 		doorAt(s) {
-			let C = Compass[s.dir], [x,y] = this.outline ? this.blockAt( s.bx, s.by ) : this.blockAt( s.x*U+1 + 2*C.x, s.y*U+1 + 2*C.y );	// a real room's spot knows its block (js/room.js, planRoom)
+			let [x,y] = this.blockAt( s.bx, s.by );
 			return { x, y, dir: turnDir( s.dir, this.turns ) };
 		}
-		// A local unit's world unit, with the room's corner at units x,y (a unit-grid layout's, js/pit.js).
-		world(lx,ly) {
-			if( !Number.isInteger( this.x ) ) throw new Error( 'Offer '+this.id+': not placed on the unit grid (x, y); the blu places it in blocks (blockAt)' );
-			let [a,b] = rotate( lx, ly, this.w, this.d, this.turns ); return [ this.x+a, this.y+b ];
-		}
-		worldCells() { return this.cells.map( ([x,y]) => this.world(x,y) ); }
-		// A spot's world unit, facing, and the unit beyond it where its hall begins or ends.
-		spotAt(s) {
-			let [x,y] = this.world( s.x, s.y ), dir = turnDir( s.dir, this.turns );
-			return { x, y, dir, ox: x+Compass[dir].x, oy: y+Compass[dir].y };
-		}
 		offerText() {
-			let spots = this.spots.map( s => s.id+(s.height ? '+'+s.height : '')+'/'+'NESW'[s.dir]+(s.takes=='both'?'':' '+s.takes)+(s.on ? ' on '+s.on : '')+(upTheWall(s) ? ' '+s.kind : '') ).join(' ');
-			let h = 'h'+this.h+(this.raisedFrom ? ' (from '+this.raisedFrom+')' : '');
-			return this.id.padEnd(3)+' '+this.shape.padEnd(4)+' '+String(this.bw+'×'+this.bd).padEnd(6)+' '+h.padEnd(13)+'lintel '+String(this.lintel).padEnd(3)+'spots '+spots;
+			let spots = this.spots.map( s => s.id+(s.height ? '+'+s.height : '')+'/'+'NESW'[s.dir]+(s.takes=='both'?'':' '+s.takes) ).join(' ');
+			return this.id.padEnd(3)+' '+this.shape.padEnd(4)+' '+String(this.bw+'×'+this.bd).padEnd(6)+' '+('high '+this.h).padEnd(9)+'lintel '+String(this.lintel).padEnd(3)+'spots '+spots;
 		}
-	}
-
-	class StandIn extends Offer {
-		constructor(beat,themeName,seed) {
-			super();
-			let theme = BluThemes[themeName];
-			let r = rngOf( seed, themeName, 'bluRoom', beat.id );
-			this.id = beat.id;
-			this.beat = beat;
-			let role = beat.role;
-			let big = role == 'climax', small = role == 'entry' || role == 'spurEnd';
-			this.shape = small ? ( r.chance100(70) ? 'rect' : 'L' ) : pickWeighted( r, theme.shapes );
-			let lo = big ? 5 : small ? 2 : 3, hi = big ? 8 : small ? 4 : 6;
-			if( this.shape == 'plus' || this.shape == 'T' ) lo = Math.max( lo, 4 );
-			if( this.shape == 'L' ) lo = Math.max( lo, 3 );
-			this.w = r.intRange( lo, hi+1 );
-			this.d = r.intRange( lo, hi+1 );
-			this.cells = footprintCells( this.shape, r, this.w, this.d );
-			this.h = small ? r.intRange( 6, 10 ) : between( r, theme.height ) + (big ? 4 : 0);
-			// Spots: one at floor level in the middle of each straight run of wall (runs of 3 or more keep
-			// their corners); a run of 2 or more can take the main passage, a lone unit only a spur.
-			this.spots = [];
-			let runs = edgeRuns( this.cells );
-			for( let run of runs ) {
-				let u = run[ Math.floor( (run.length-1)/2 ) ];
-				this.spots.push( { id: 'f'+this.spots.length, x: u.x, y: u.y, dir: u.dir, height: 0, kind: 'floor', takes: run.length >= 2 ? 'both' : 'spur' } );
-			}
-			// Loggias up the wall (design.md, Room add-ons): on a run of 2 or more, a fine way in (a
-			// Preview), sometimes a way out too. Its height is set over the doors below, after the district;
-			// some become balconies after that, below.
-			let chance = role == 'entry' ? 0 : big ? Math.min( 90, theme.upWall+30 ) : small ? theme.upWall/2 : theme.upWall;
-			let long = runs.filter( run => run.length >= 2 );
-			let count = r.chance100(chance) ? ( big && r.chance100(50) ? 2 : 1 ) : 0;
-			Array.shuffle( long, r );
-			for( let i=0 ; i<Math.min(count,long.length) ; ++i ) {
-				let run = long[i];
-				let u = run[ Math.min( run.length-1, Math.floor( (run.length-1)/2 ) + 1 ) ];
-				this.spots.push( { id: 'b'+this.spots.length, x: u.x, y: u.y, dir: u.dir, height: 0, over: r.intRange( 0, LedgeSpread+1 ), kind: 'loggia', takes: r.chance100(70) ? 'in' : 'both' } );
-			}
-			// A raised district against a wall, now and then (Districts in a room): a spot 1 to 3 up.
-			if( !small && long.length > count && r.chance100(25) ) {
-				let run = long[count];
-				let u = run[ run.length-1 ];
-				let d = { id: 'd'+this.spots.length, x: u.x, y: u.y, dir: u.dir, height: r.intRange( 1, 4 ), kind: 'district', takes: 'both' };
-				this.spots.push( d );
-				// A door on the district's unit rises with it (Ken, 3 Dec 2026): a floor spot there (another
-				// face of a corner unit) opens onto the district's top, not into its side.
-				for( let s of this.spots ) if( s.kind == 'floor' && s.x == d.x && s.y == d.y ) { s.height = d.height; s.on = d.id; }
-			}
-			// No loggia or balcony clashes with a door (Ken, 3 Dec 2026: "a balcony should always have its
-			// ledge no lower than the second block above the highest door lintel in the room"): its ledge,
-			// the block one stands on, is LedgeOverLintel over the lintel of the highest door, so a doorway
-			// on the same wall unit opens well under it. Each stands that minimum plus its drawn 0 to
-			// LedgeSpread (Ken, 3 Dec 2026, b16). The ceiling rises to keep OverLedge over it.
-			let doorTop = Math.max( ...this.spots.filter( s => !upTheWall(s) ).map( s => s.height ) );
-			this.lintel = doorTop + DoorHigh;			// the lintel's block, over the floor
-			let lowest = this.lintel + LedgeOverLintel + 1;		// stood on: the ledge's block is one under
-			for( let s of this.spots ) if( upTheWall(s) ) s.height = lowest + s.over;
-			let topLedge = Math.max( 0, ...this.spots.filter( upTheWall ).map( s => s.height ) );
-			if( topLedge && this.h < topLedge + OverLedge ) { this.raisedFrom = this.h; this.h = topLedge + OverLedge; }
-			// Balconies (b24): a loggia becomes one, BalconyShare in 100, where its front edge can project
-			// a block into the unit before it without blocking the walk: that unit is the room's floor
-			// with no district, loggia or balcony on it (so no door rides a ledge there, and no ladder up
-			// one stands under it), and no other balcony projects into it from a side (where the two
-			// edges would cross at a corner). One from the opposite side may: their edges stand 1 block
-			// apart. The projection keeps the room's headroom under it: it is as high as its ledge, at
-			// least LedgeOverLintel over the highest lintel. Drawn on a generator of its own, so the
-			// room's other draws, and every layout, are as they were.
-			let rb = rngOf( seed, themeName, 'bluBalcony', beat.id );
-			let cellSet = new Set( this.cells.map( ([x,y]) => key(x,y) ) );
-			for( let s of this.spots ) {
-				if( s.kind != 'loggia' || !rb.chance100(BalconyShare) ) continue;
-				let ix = s.x - Compass[s.dir].x, iy = s.y - Compass[s.dir].y;
-				if( !this.balconyFits( s, ix, iy, cellSet ) ) continue;
-				s.kind = 'balcony';
-				s.inward = [ ix, iy ];		// the local unit its front edge projects over
-			}
-			// A stand-in has no plan to rate its spots by (js/room.js, rateSpots): all stand alike.
-			for( let s of this.spots ) Object.assign( s, { at: 0, view: 0, onDais: false, stubWall: false } );
-			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && role != 'entry' ) throw new Error( 'StandIn '+this.id+': no spot can take its way in ('+this.shape+' '+this.w+'×'+this.d+')' );
-			// Leaning: does this room want its way in up the wall, on a loggia or balcony, when one faces
-			// right (a Preview)?
-			this.likesPreview = r.chance100(60);
-			// The layout's side, filled in later: the placement (the contract, What the layout returns).
-			this.turns = 0;
-			this.z = 0;	// its floor; placed in blocks (X, Y) by the blu, in units (x, y) by a unit-grid layout (js/pit.js)
-		}
-	}
-
-	// A real room's offer (migration step 1, Ken, 3 Dec 2026): the room planned as the old layout plans
-	// it (planRoom, js/room.js), its footprint its plan's cells and its spots its plan's door spots,
-	// each at its cell's floor (a raised floor's spot is a district's, its height in blocks). No
-	// loggias or balconies: they are room add-ons that don't exist yet. Any spot takes any door but
-	// one onto a dais, which no way in comes by; which suits each kind of door is its rating (its
-	// plan's at, view and onDais: js/room.js, rateSpots; doorWorth, below).
-	class RoomOffer extends Offer {
-		// opts.unitGrid: for a layout on the 3-block grid (js/pit.js; planRoom's own).
-		constructor(beat,themeName,seed,doors,opts={}) {
-			super();
+		constructor(beat,themeName,seed,doors) {
 			let lp = LayoutPlans[themeName];
 			if( !lp ) throw new Error( 'RoomOffer: no LayoutPlans.'+themeName+' (js/bluLayout.js) to name its rooms\' theme' );
 			let theme = RoomThemes[lp.rooms];
 			if( !theme ) throw new Error( 'RoomOffer: LayoutPlans.'+themeName+'.rooms is '+lp.rooms+', not in RoomThemes (js/room.js)' );
 			let r = rngOf( seed, themeName, 'bluPlan', beat.id );
-			let plan = this.plan = planRoom( beat, theme, r, doors, opts );
+			let plan = this.plan = planRoom( beat, theme, r, doors );
 			this.id = beat.id;
 			this.beat = beat;
 			this.shape = plan.program.shape;
 			this.outline = plan.outline;	// its footprint in blocks (design.md, Rooms in blocks)
-			// The units its outline touches, for a unit-grid layout (js/pit.js), which plans it a
-			// whole number of units across (planRoom's unitGrid).
-			this.w = Math.ceil( this.outline.w/U );
-			this.d = Math.ceil( this.outline.d/U );
-			this.cells = [];
-			for( let cx=0 ; cx<this.w ; ++cx ) for( let cy=0 ; cy<this.d ; ++cy ) {
-				let any = false;
-				for( let i=0 ; i<U && !any ; ++i ) for( let j=0 ; j<U && !any ; ++j ) any = this.outline.has( cx*U+i, cy*U+j );
-				if( any ) this.cells.push( [cx,cy] );
-			}
-			this.h = plan.h * 3;
+			this.h = plan.high;
 			// Districts (migration step 3; design.md, Districts in a room): a flat plan's footprint is
 			// cut into districts -3 to +3 blocks off its floor (js/roomDistricts.js), before any layout,
 			// so each spot offers the height of the district it sits on (socketHeight: its edge, 0 for
@@ -394,13 +196,13 @@ Module.add('bluLayout',function() {
 				if( !Number.isInteger(s.feet) ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no feet (planRoom, js/room.js)' );
 				let height = plan.districts ? plan.districts.socketHeight( s.ix, s.iy, s.dir ) : s.feet;
 				if( typeof s.stubWall != 'boolean' ) throw new Error( 'RoomOffer '+beat.id+': spot '+i+' has no stubWall (placeStubs, js/room.js)' );
-				return { id: 's'+i, x: s.x, y: s.y, ix: s.ix, iy: s.iy, bx: s.bx, by: s.by, dir: s.dir, height, feet: s.feet, kind: height ? 'district' : 'floor', takes: s.onDais ? 'out' : 'both', at: s.at, view: s.view, onDais: s.onDais, stubWall: s.stubWall };
+				return { id: 's'+i, ix: s.ix, iy: s.iy, bx: s.bx, by: s.by, dir: s.dir, height, feet: s.feet, kind: height ? 'district' : 'floor', takes: s.notch ? 'spur' : s.onDais ? 'out' : 'both', at: s.at, view: s.view, onDais: s.onDais, stubWall: s.stubWall };
 			} );
 			if( !this.spots.some( s => s.takes == 'both' || s.takes == 'in' ) && beat.role != 'entry' ) throw new Error( 'RoomOffer '+this.id+': no spot can take its way in ('+plan.text+')' );
 			this.lintel = Math.max( ...this.spots.map( s => s.height ) ) + DoorHigh;
 			this.likesPreview = rngOf( seed, themeName, 'bluPreview', beat.id ).chance100(60);
 			this.turns = 0;
-			this.z = 0;	// its floor; placed in blocks (X, Y) by the blu, in units (x, y) by a unit-grid layout (js/pit.js)
+			this.z = 0;	// its floor, in blocks; placed at X, Y by the layout (the blu's, or js/pit.js's)
 		}
 	}
 
@@ -432,66 +234,91 @@ Module.add('bluLayout',function() {
 		}
 	}
 
-	// ---- A hall's route in blocks (u3) ----
-	// Its units from doorway A (a world block, A.dir its room's facing out), the first reaching r0
-	// blocks on toward its room past its 3 (its stretch), then legs: [ [dir, k] ], k more units each
-	// way, a turn between legs. Each unit { cx, cy, dir }: its middle block, the way the route runs
-	// into it. Its units keep to the lattice of the first: the hall's own (its offset, BluDungeon).
-	let unitsFrom = (A,legs,r0) => {
-		let f = Compass[A.dir], cx = A.x + f.x*(1+r0), cy = A.y + f.y*(1+r0), units = [ { cx, cy, dir: A.dir } ];
+	// ---- A hall's route in blocks (u3; Blocks.md, H2) ----
+	// Its line from doorway A (A.x, A.y: the doorway's block, in its room's wall row; A.dir its room's
+	// facing out) by legs [ [dir, k] ], k blocks each way, the first leg's way A.dir: each block
+	// { x, y, dir }, dir the way the line runs into it (the first's, out of its room). It turns at a
+	// block whose next runs another way.
+	let lineFrom = (A,legs) => {
+		let x = A.x, y = A.y, line = [ { x, y, dir: A.dir } ];
 		for( let [dir,k] of legs ) {
 			let C = Compass[dir];
-			for( let i=0 ; i<k ; ++i ) { cx += U*C.x; cy += U*C.y; units.push( { cx, cy, dir } ); }
+			for( let i=0 ; i<k ; ++i ) { x += C.x; y += C.y; line.push( { x, y, dir } ); }
 		}
-		return units;
+		return line;
 	};
-	// The block rectangles a hall's units take: each its 3 by 3, grown by its width's more either
-	// side across its way (wl), the end units on through their stretch to the doorway's row (the room's wall). The
-	// doorway's row at each end is in its room's wall: that unit may touch its own room.
-	// A unit's 3 by 3 at middle block cx, cy, grown wl blocks either side across its way (dir), and
-	// across another (dir2: the way on from a turn) where given.
-	let unitRect = (cx,cy,dir,wl,dir2) => {
-		let r = [ cx-1, cy-1, cx+2, cy+2 ];
-		for( let d of dir2 === undefined ? [dir] : [dir,dir2] ) {
-			if( Compass[d].x ) { r[1] = cy-1-wl; r[3] = cy+2+wl; } else { r[0] = cx-1-wl; r[2] = cx+2+wl; }
+	let turnAt = (line,i) => i > 0 && i < line.length-1 && line[i+1].dir != line[i].dir;
+	let turnsOf = (line) => line.map( (p,i) => turnAt( line, i ) );
+	// Its legs, from a line: [ [dir, k] ].
+	let legsOf = (line) => {
+		let legs = [];
+		for( let i=1 ; i<line.length ; ++i ) {
+			if( legs.length && legs[legs.length-1][0] == line[i].dir ) legs[legs.length-1][1]++;
+			else legs.push( [ line[i].dir, 1 ] );
 		}
-		return r;
+		return legs;
 	};
-	let unitRects = (units,stretch,wl) => units.map( (u,i) => {
-		let next = units[i+1], r = unitRect( u.cx, u.cy, u.dir, wl, next && next.dir != u.dir ? next.dir : undefined );
-		let grow = (dir,by) => { let C = Compass[dir]; if( C.x > 0 ) r[2] += by; if( C.x < 0 ) r[0] -= by; if( C.y > 0 ) r[3] += by; if( C.y < 0 ) r[1] -= by; };
-		if( i == 0 ) grow( (u.dir+2)%4, stretch[0] );
-		if( i == units.length-1 ) grow( u.dir, stretch[1] );
-		return r;
-	} );
-	// Whether an end unit's rectangle r (its stretch included), its doorway's row (on the side of its
-	// room, the way out) taken off, keeps a block of rock (its room's wall) from every one of its own
-	// room's rects. Only its doorway may open the room: a door in a notch of an L, its hall running on
-	// along the arm, would put the hall's air in the arm's wall (crypt 4, SH0 by S0).
-	// Whether a hall's unit r (the ith of its units) is excused from Gap to a placed rectangle e of
-	// room o, a: the room it leaves. Its first unit from a's floor (offOwnRoom then keeps it off a's
-	// wall); any unit from a's stubs, kept StubWall off them.
-	let ownExcuse = (a,i,r) => (o,e) => o == a && ( e.stub ? gapOf( e.r, r ) >= StubWall : i == 0 );
-	// A hall's unit r too near its own room b's space (its floor's rects, Gap; its stubs', StubWall).
-	let nearOwn = (b,r) => b.worldRects().some( m => gapOf( m, r ) < Gap ) || b.stubRects().some( m => gapOf( m, r ) < StubWall );
+	// The rectangles a hall's air takes, [x0,y0,x1,y1) in blocks, each { r, i, j, a, b }: its blocks i..j
+	// grown 1 (and wl, a gallery's more) either side across its way, and on along it at a turn (the turn's
+	// 3 by 3). Its end pieces (ends: the blocks of each past its doorway's row, Reach or more) are their
+	// own: a, the first's (it meets the first room); b, the last's. A hall too short for both is one, both.
+	let lineRects = (line,ends,wl) => {
+		let last = line.length-1, w = 1+wl, cuts = new Set( [ 0, last ] );
+		if( ends[0] < last - ends[1] ) { cuts.add( ends[0] ); cuts.add( last - ends[1] ); }
+		for( let i=1 ; i<last ; ++i ) if( turnAt( line, i ) ) cuts.add( i );
+		let cs = [...cuts].sort( (p,q) => p-q ), out = [];
+		for( let k=0 ; k+1<cs.length ; ++k ) {
+			let i = cs[k], j = cs[k+1], C = Compass[ line[i+1].dir ];
+			let r = [ Math.min( line[i].x, line[j].x ), Math.min( line[i].y, line[j].y ), Math.max( line[i].x, line[j].x )+1, Math.max( line[i].y, line[j].y )+1 ];
+			if( C.x ) { r[1] -= w; r[3] += w; } else { r[0] -= w; r[2] += w; }
+			let on = (by,sign) => { if( C.x*sign > 0 ) r[2] += by; if( C.x*sign < 0 ) r[0] -= by; if( C.y*sign > 0 ) r[3] += by; if( C.y*sign < 0 ) r[1] -= by; };
+			if( turnAt( line, j ) ) on( w, 1 );
+			if( turnAt( line, i ) ) on( w, -1 );
+			out.push( { r, i, j, a: i == 0, b: j == last } );
+		}
+		return out;
+	};
+	// Whether a line keeps clear of itself: blocks k apart along it at least min(6, k/2) apart (Chebyshev),
+	// so its air keeps Gap of rock from its own but where it runs on or turns (a U-turn's two legs 6 apart).
+	let selfClear = (line,gap = Gap) => {	// gap optional: what the searches hold to just now
+		let Gap = gap, n = line.length, far = 2*(Gap+3);
+		for( let i=0 ; i<n ; ++i ) for( let j=i+4 ; j<n ; ++j ) {
+			let d = Math.max( Math.abs( line[i].x-line[j].x ), Math.abs( line[i].y-line[j].y ) );
+			if( d < Math.min( Gap+3, Math.ceil( (j-i)/2 ) ) ) return false;
+			if( j-i > far && d > Gap+3 ) j += d - (Gap+3) - 1;	// nothing nearer for a while: a block on brings it a block nearer at most
+		}
+		return true;
+	};
+	// A block's 3 by 3 (grown wl, a gallery's more, both ways): what the searches check a block by.
+	let squareAt = (cx,cy,wl) => [ cx-1-wl, cy-1-wl, cx+2+wl, cy+2+wl ];
+	// Whether a hall's rectangle r is excused from Gap to a placed rectangle e of room o, a: the room it
+	// leaves. Its first end piece (first) from a's floor (offOwnRoom then keeps it off a's wall); any
+	// from a's stubs, kept StubWall off them.
+	let ownExcuse = (a,first,r) => (o,e) => o == a && ( e.stub ? gapOf( e.r, r ) >= StubWall : first || gapOf( e.r, r ) >= GapLeast );
+	// A hall's rectangle r too near its own room b's space (its floor's rects, GapLeast; its stubs', StubWall).
+	let nearOwn = (b,r) => b.worldRects().some( m => gapOf( m, r ) < GapLeast ) || b.stubRects().some( m => gapOf( m, r ) < StubWall );
+	// Whether an end piece's rectangle r, its doorway's row (on the side of its room, the way out) taken
+	// off, keeps a block of rock (its room's wall) from every one of its own room's rects. Only its doorway
+	// may open the room: a door in a notch of an L, its hall running on along the arm, would put the hall's
+	// air in the arm's wall (crypt 4, SH0 by S0).
 	let offOwnRoom = (r,out,rects) => {
 		let t = r.slice(), C = Compass[out];
 		if( C.x > 0 ) t[0] += 1; if( C.x < 0 ) t[2] -= 1; if( C.y > 0 ) t[1] += 1; if( C.y < 0 ) t[3] -= 1;
 		return rects.every( q => gapOf( t, q ) >= 1 );
 	};
-	// The units a straight hall of D blocks between its doorways' rows has, and its two ends' stretch:
-	// D = 3n - 1 + r0 + r1. Null under one unit.
-	let straightOf = (D) => {
-		let n = Math.floor( (D+1)/U ), e = D + 1 - U*n;
-		if( n < 1 ) return null;
-		let r0 = e >> 1;
-		return { n, stretch: [ r0, e - r0 ] };
+	// What kind of halls a theme's are, for their climb (js/hall.js: a worked hall's flights have more
+	// level between them): DressThemes' (js/dress.js), as the dressing reads it (Dressing.hallWorked).
+	let hallKindOf = (planName) => {
+		if( typeof DressThemes === 'undefined' ) throw new Error( 'BluLayout: needs js/dress.js loaded (DressThemes: whether a theme\'s halls are worked, for their climb)' );
+		if( typeof Hall === 'undefined' ) throw new Error( 'BluLayout: needs js/hall.js loaded (Hall.climbOf: a hall\'s climb)' );
+		let t = DressThemes[ LayoutPlans[planName].rooms ];
+		if( !t || typeof t.halls.worked != 'boolean' ) throw new Error( 'BluLayout: DressThemes.'+LayoutPlans[planName].rooms+'.halls.worked is not true or false (js/dress.js)' );
+		return t.halls.worked ? 'worked' : 'natural';
 	};
 
 	class BluLayout {
-		// options (optional; none: the prototype's stand-ins): rooms: 'real', each room planned as the
-		// game plans it (RoomOffer), for asLayout(); story: a built Story to lay out, in place of one
-		// made from StoryPlans[themeName] (the game's, dilapidated or with its traps' level).
+		// options (optional): story, a built Story to lay out, in place of one made from
+		// StoryPlans[themeName] (the game's, dilapidated or with its traps' level).
 		constructor(seed,themeName,options) {
 			if( !Number.isInteger(seed) ) throw new Error( 'BluLayout: the seed must be a whole number, not '+seed );
 			if( !BluThemes[themeName] ) throw new Error( 'BluLayout: no theme "'+themeName+'" in BluThemes (js/bluLayout.js); there are: '+Object.keys(BluThemes).join(', ') );
@@ -501,34 +328,45 @@ Module.add('bluLayout',function() {
 			this.theme = BluThemes[themeName];
 			this.feedback = [];		// every answer and adjustment, in order (the contract, Feedback)
 			this.measures = {};
-			let o = options || {};	// genuinely optional: none means the stand-ins
-			for( let k in o ) if( k != 'rooms' && k != 'story' ) throw new Error( 'BluLayout: unknown option '+k+' (rooms, story)' );
-			if( o.rooms !== undefined && o.rooms != 'real' && o.rooms != 'standIn' ) throw new Error( 'BluLayout: options.rooms is "'+o.rooms+'", not real or standIn' );
-			this.real = o.rooms == 'real';
+			let o = options || {};	// genuinely optional: none means the theme's own story
+			for( let k in o ) if( k != 'story' ) throw new Error( 'BluLayout: unknown option '+k+' (story)' );
 			this.givenStory = o.story || null;
 		}
 
 		build() {
 			let t0 = Date.now();
 			let story = this.story = this.givenStory || new Story( this.seed, StoryPlans[this.themeName] ).build();
-			let doorsOf = (b) => story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
-			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => this.real ? new RoomOffer( b, this.themeName, this.seed, doorsOf(b) ) : new StandIn( b, this.themeName, this.seed ) );
+			// The doors a room grows to have room for: all of them (a spur's door out is desirable, though
+			// it may branch off a hall instead; Ken, 5 Dec 2026), but the entry's spurs' (they branch off its
+			// way on: restsOf), and the entry's blue teleporter to town as one more (js/carve.js, cutTownDoor).
+			let mainHall = (id) => story.beats.find( q => q.id == id ).role == 'main';
+			let doorsOf = (b) => b == story.entry ? story.doors.filter( d => d.a == b.id && mainHall( d.b ) ).length + 1 : story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
+			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new RoomOffer( b, this.themeName, this.seed, doorsOf(b) ) );
 			this.byId = {};
 			for( let room of this.rooms ) this.byId[room.id] = room;
 			// Halls: each story hall between the rooms its doors join, its length drawn as its theme likes,
-			// in units, then 0 to 2 blocks more (u3: halls any length in blocks), and its width.
+			// in blocks, and its width.
+			this.hallKind = hallKindOf( this.themeName );
 			let likes = HallLikes[this.theme.halls];
 			this.halls = story.beats.filter( b => b.kind == 'hall' ).map( beat => {
 				let from = story.doors.find( d => d.b == beat.id ).a, to = story.doors.find( d => d.a == beat.id ).b;
 				let r = rngOf( this.seed, this.themeName, 'bluHall', beat.id );
 				let roll = r.floatRange( 0, 100 );
 				let len = roll < likes.zero ? 0 : roll < likes.zero + likes.long ? between( r, likes.far ) : between( r, likes.near );
-				let more = rngOf( this.seed, this.themeName, 'bluHallBlocks', beat.id ).intRange( 0, U );
 				let width = beat.role == 'main' && rngOf( this.seed, this.themeName, 'bluWide', beat.id ).chance100( this.theme.wide ) ? 5 : HallWidth;
 				// D: the blocks from one doorway's row to the other's (a hall of none: 2, wall, a block, wall).
-				return { id: beat.id, beat, role: beat.role, a: this.byId[from], b: this.byId[to], len, drawn: len, D: U*(len+1) - 1 + more, width };
+				return { id: beat.id, beat, role: beat.role, a: this.byId[from], b: this.byId[to], len, drawn: len, D: len + 2, width };
 			} );
 			for( let hall of this.halls ) if( !hall.a || !hall.b ) throw new Error( 'BluLayout: hall '+hall.id+' does not join two rooms' );
+			// The entry's way on, long enough for its spurs to branch off it (restsOf).
+			this.entry = this.byId[ story.entry.id ];
+			this.entrySpurs = this.halls.filter( h => h.a == this.entry && h.role != 'main' ).length;
+			let onward = this.halls.find( h => h.a == this.entry && h.role == 'main' );
+			if( this.entrySpurs && !onward ) throw new Error( 'BluLayout: the entry '+this.entry.id+' has spurs and no way on for them to branch off' );
+			if( this.entrySpurs && onward.D < EntryHallFor( this.entrySpurs ) ) {
+				this.feedback.push( onward.id+' is drawn '+EntryHallFor( this.entrySpurs )+' blocks between its doorways, not '+onward.D+': the entry\'s '+this.entrySpurs+' spur'+( this.entrySpurs == 1 ? '' : 's' )+' branch off it' );
+				onward.D = EntryHallFor( this.entrySpurs );
+			}
 			for( let room of this.rooms ) room.inHall = this.halls.find( h => h.b == room );
 			// One layout, no rerun (Ken, 3 Dec 2026, b14: the whole-layout rerun "seems wasteful"): the
 			// placement lays each hall's route, long enough for its climb, from the start, so a hall
@@ -558,48 +396,70 @@ Module.add('bluLayout',function() {
 			this.hallRects = new Rects();	// each laid hall's units, by its hall
 			this.extent = null;				// all of them, [x0,y0,x1,y1) (grow)
 			for( let room of this.rooms ) { room.used = new Set(); room.laid = false; }
-			for( let hall of this.halls ) hall.units = null;
-			this.measures.pushed = 0; this.measures.climbLonger = 0; this.measures.offSpine = 0; this.measures.turned = 0;
+			for( let hall of this.halls ) { hall.line = null; hall.via = null; hall.branchAt = []; }
+			this.measures.pushed = 0; this.measures.climbLonger = 0; this.measures.offSpine = 0; this.measures.turned = 0; this.measures.branched = 0; this.measures.tight = 0;
 			// The entry: at the origin, turned to serve its way on and its spurs.
 			let entry = this.byId[ this.story.main[0].id ];
 			let bestT = 0, best = -1e9;
 			for( let t=0 ; t<4 ; ++t ) { let s = this.serves( entry, t, null, dir ) + r.floatRange(0,1); if( s > best ) { best = s; bestT = t; } }
 			entry.turns = bestT;
 			entry.X = -Math.floor( entry.BW/2 ); entry.Y = -Math.floor( entry.BD/2 );
-			entry.z = entry.beat.level*3;
+			entry.z = entry.beat.feet;
 			this.spineAt = { x: entry.X + entry.BW/2, y: entry.Y + entry.BD/2 };
 			this.claim( entry );
 			this.side = r.chance100(50) ? 1 : 3;
+			// Each room's spurs as soon as its way on is laid (the climax's, last): the main path is never
+			// boxed in by them, and they may leave by its walls or branch off either of its halls.
+			let last = entry;
 			for( let beat of this.story.main ) {
 				if( beat.kind != 'hall' ) continue;
 				let hall = this.halls.find( h => h.id == beat.id );
-				if( this.lay( hall, [dir], r ) ) continue;
-				// No way out of its room faces along the spine: it leaves to a side, and the spine jogs.
-				if( this.lay( hall, [(dir+1)%4,(dir+3)%4], r ) ) {
-					++this.measures.offSpine;
-					this.feedback.push( hall.id+' leaves '+hall.a.id+' to a side: no free way out of it faces along the spine' );
-					continue;
-				}
-				// Nor to a side: it leaves back along the spine. A real room's way on is where its plan puts
-				// it (a T's turns off its stem, js/room.js), so a room entered from a side may face its way
-				// on back; the hall then runs back beside what's placed, clear of it (fits).
-				if( this.lay( hall, [(dir+2)%4], r ) ) {
-					++this.measures.offSpine;
-					this.feedback.push( hall.id+' leaves '+hall.a.id+' back along the spine: its only free way out faces back' );
-					continue;
-				}
-				// Nor straight back, past everything placed: it finds its way round what's placed (flood).
-				if( !this.flood( hall, r ) ) throw new Error( 'BluLayout seed '+this.seed+' '+this.themeName+': '+hall.b.id+' found no place off '+hall.a.id+' along the spine, to its sides or back, nor by any way round within '+FloodMost+' units' );
-				++this.measures.offSpine;
+				if( !this.roomy( () => this.layOn( hall, dir, r ) ) ) throw new Error( 'BluLayout seed '+this.seed+' '+this.themeName+': '+hall.b.id+' found no place off '+hall.a.id+' along the spine, to its sides or back, nor by any way round within '+FloodMost+' blocks' );
+				this.spursOf( hall.a, r );
+				last = hall.b;
 			}
-			for( let room of this.rooms ) if( room.laid && this.story.main.some( b => b.id == room.id ) ) this.spursOf( room, r );
-			for( let hall of this.halls ) if( !hall.units ) throw new Error( 'BluLayout seed '+this.seed+': '+hall.id+' was never laid (place)' );
+			this.spursOf( last, r );
+			for( let hall of this.halls ) if( !hall.line ) throw new Error( 'BluLayout seed '+this.seed+': '+hall.id+' was never laid (place)' );
 		}
 
-		// A placed room's spurs, after the main path (each hall of which kept its rooms a way out for
-		// every hall still to leave them: keepsWayOn; Ken, 5 Dec 2026: "spurs should be determined
-		// first ... because high level nav must take precedence"), and each spur's own: off a side of
-		// the spine, alternating sides (this.side), else back or ahead.
+		// Whatever lay does (laying a hall and its far room), with GapWant of rock round them where it can,
+		// else GapLeast (a wall; Gap); true if it laid them.
+		roomy(lay) {
+			if( lay() ) return true;
+			Gap = GapLeast;
+			try {
+				if( !lay() ) return false;
+				++this.measures.tight;
+				return true;
+			}
+			finally { Gap = GapWant; }
+		}
+
+		// Lays a main hall: along the spine (dir), else to a side, else back, else round what's placed.
+		layOn(hall,dir,r) {
+			if( this.lay( hall, [dir], r ) ) return true;
+			// No way out of its room faces along the spine: it leaves to a side, and the spine jogs.
+			if( this.lay( hall, [(dir+1)%4,(dir+3)%4], r ) ) {
+				++this.measures.offSpine;
+				this.feedback.push( hall.id+' leaves '+hall.a.id+' to a side: no free way out of it faces along the spine' );
+				return true;
+			}
+			// Nor to a side: it leaves back along the spine. A real room's way on is where its plan puts
+			// it (a T's turns off its stem, js/room.js), so a room entered from a side may face its way
+			// on back; the hall then runs back beside what's placed, clear of it (fits).
+			if( this.lay( hall, [(dir+2)%4], r ) ) {
+				++this.measures.offSpine;
+				this.feedback.push( hall.id+' leaves '+hall.a.id+' back along the spine: its only free way out faces back' );
+				return true;
+			}
+			// Nor straight back, past everything placed: it finds its way round what's placed (flood).
+			if( !this.flood( hall, r ) ) return false;
+			++this.measures.offSpine;
+			return true;
+		}
+
+		// A room's spurs, once its way on is laid (place), and each spur's own: off a side of the spine,
+		// alternating sides (this.side), else back or ahead.
 		spursOf(room,r) {
 			let dir = this.spine;
 			for( let hall of this.halls ) {
@@ -607,9 +467,79 @@ Module.add('bluLayout',function() {
 				let way = (dir+this.side)%4;
 				this.side = 4-this.side;
 				let dirs = [ way, (way+2)%4, dir, (dir+2)%4 ];
-				if( !this.lay( hall, dirs, r ) && !this.flood( hall, r ) ) throw new Error( 'BluLayout seed '+this.seed+' '+this.themeName+': spur end '+hall.b.id+' found no place off '+hall.a.id+' on any side, nor by any way round within '+FloodMost+' units' );
+				// Off its room's wall, or branching off a hall near it (Ken, 5 Dec 2026: "why not branch a spur
+				// off a hall?"; BranchFirst% of spurs try that first), else round what's placed from either.
+				// The entry's only branch (restsOf): none leaves its walls.
+				let first = r.chance100( BranchFirst );
+				let laid = this.roomy( () => {
+					if( room == this.entry ) return this.branch( hall, r ) || this.flood( hall, r, this.junctions( hall, r ) );
+					let ok = first ? this.branch( hall, r ) || this.lay( hall, dirs, r ) : this.lay( hall, dirs, r ) || this.branch( hall, r );
+					return ok || this.flood( hall, r ) || this.flood( hall, r, this.junctions( hall, r ) );
+				} );
+				if( !laid ) {
+					throw new Error( 'BluLayout seed '+this.seed+' '+this.themeName+': spur end '+hall.b.id+' found no place off '+hall.a.id+' or its halls on any side, nor by any way round within '+FloodMost+' blocks' );
+				}
 				this.spursOf( hall.b, r );	// a spur's own spurs
 			}
+		}
+
+		// Where a spur may branch off a laid hall, best first: a block of one with straight line 2 either
+		// side (its floor may step there: the branch is a connection, no door; Ken, 5 Dec 2026), 3 or more from its ends, Gap and a hall's
+		// width from its other branches, on either side, within BranchMost of its room; the nearer its
+		// room, and on the side the spurs are going (this.side), the better. Every hall laid is before the
+		// spur's room's way on, so before any lock past it (a key's spur stays on the near side of its lock).
+		// Each { hall, i, side, A: the branch's first block, in the hall's wall row (2 from its middle: a
+		// gallery is 3 wide there), feet, score }.
+		junctions(spur,r) {
+			let a = spur.a, out = [], ax = a.X + a.BW/2, ay = a.Y + a.BD/2;
+			for( let H of this.halls ) {
+				if( !H.line || H == spur ) continue;
+				let line = H.line, last = line.length-1;
+				for( let i=3 ; i<=last-3 ; ++i ) {
+					let near = Math.max( Math.abs( line[i].x-ax ), Math.abs( line[i].y-ay ) );
+					if( near > BranchMost ) continue;
+					let ok = true;
+					for( let j=i-2 ; j<=i+2 && ok ; ++j ) ok = !turnAt( line, j );
+					if( !ok || H.branchAt.some( q => Math.abs( q.i-i ) < HallWidth + Gap ) ) continue;
+					for( let side of [ (line[i].dir+1)%4, (line[i].dir+3)%4 ] ) {
+						let C = Compass[side], A = { x: line[i].x + C.x*2, y: line[i].y + C.y*2, dir: side };	// a gallery is 3 wide by a junction (js/hall.js keeps its rows plain)
+						out.push( { hall: H, i, side, A, feet: line[i].feet, score: -near/3 + ( side == (this.spine+this.side)%4 ? 2 : 0 ) + r.floatRange(0,1) } );
+					}
+				}
+			}
+			return out.sort( (p,q) => q.score - p.score );
+		}
+		// Whether a branch's first end piece (e0 blocks out of its hall's wall row) clears what's placed,
+		// its own hall excused.
+		branchLeaves(via,e0) {
+			let sr = lineRects( lineFrom( via.A, [ [ via.A.dir, e0 ] ] ), [ e0, 0 ], 0 )[0].r;
+			return !this.hallRects.clash( sr, Gap, (o) => o == via.hall ) && !this.roomRects.clash( sr, Gap );
+		}
+		// Lays a spur straight off the side of one of its room's halls (junctions), b at its end facing
+		// back, run on a block at a time till it and b clear what's placed.
+		branch(hall,r) {
+			let b = hall.b, { bOk } = this.oks( hall );
+			for( let via of this.junctions( hall, r ) ) {
+				if( !this.branchLeaves( via, Reach ) && !this.branchLeaves( via, Reach+Porch ) ) continue;
+				let tries = [];
+				for( let t=0 ; t<4 ; ++t ) for( let sb of b.spots ) {
+					if( !bOk(sb) || turnDir(sb.dir,t) != (via.side+2)%4 ) continue;
+					tries.push( { sb, t, score: this.doorWorth( b, sb, 'spurIn' ) + r.floatRange(0,1) } );
+				}
+				tries.sort( (p,q) => q.score - p.score );
+				for( let { sb, t } of tries ) {
+					let c = { dir: via.side, via, sb, t }, rise = this.riseFor( hall, c ), D0 = hall.D;
+					while( !this.climbs( lineFrom( { x: 0, y: 0, dir: c.dir }, [ [ c.dir, D0 ] ] ), rise, hall ) ) ++D0;
+					for( let extra=0 ; extra<=MaxPush ; ++extra ) {
+						if( !this.fitsStraight( hall, c, D0+extra ) ) continue;
+						this.take( hall, c, hall.try );
+						++this.measures.branched;
+						this.feedback.push( hall.id+' branches off '+via.hall.id+' at its block '+via.i+', '+(D0+extra)+' blocks: no way off '+hall.a.id+'\'s own walls had room for '+b.id );
+						return true;
+					}
+				}
+			}
+			return false;
 		}
 
 		// How well a room, turned t, with its way in at spot inS, serves the halls that leave it: a way
@@ -618,113 +548,118 @@ Module.add('bluLayout',function() {
 			let spare = room.spots.filter( s => s != inS );
 			let onward = this.halls.find( h => h.a == room && h.role == 'main' );
 			let out = onward ? spare.find( s => (s.takes == 'out' || s.takes == 'both') && turnDir(s.dir,t) == dir ) : null;
-			let spurs = this.halls.filter( h => h.a == room && h.role != 'main' ).length;
+			let spurs = room == this.entry ? 0 : this.halls.filter( h => h.a == room && h.role != 'main' ).length;	// the entry's branch off its way on
 			let sides = spare.filter( s => s != out && s.takes != 'in' && turnDir(s.dir,t) % 2 != dir % 2 ).length;
 			return ( out ? 20 : 0 ) + 4*Math.min( spurs, sides );
 		}
 
-		// The stair units a hall needs at least, for the climb its spots make: its stairs on straight
-		// units, never its first or last, nor a turn (negotiate).
-		stairsFor(hall,sa) {
-			let rise = hall.b.beat.level*3 - ( hall.a.z + sa.height );	// it arrives at b's story level
-			return Math.ceil( Math.abs(rise)/StairRise );
+		// The blocks a hall climbs (or falls, less than 0) to b's story level from where c starts it: a's
+		// spot c.sa, or the floor of the hall it branches off (c.via.feet).
+		riseFor(hall,c) { return hall.b.beat.feet - ( c.via ? c.via.feet : hall.a.z + c.sa.height ); }
+		// Whether hall's line holds that climb on its straight blocks (js/hall.js, Hall.capacityOf), its
+		// rests kept level (climbMask).
+		climbs(line,rise,hall) { return !rise || Hall.capacityOf( this.climbMask( hall, line ), this.hallKind, Math.sign(rise) ) >= Math.abs(rise); }
+		// The blocks of hall's line no step may be on or just past, for its climb: its turns, and its rests
+		// (restsOf), each level with the blocks either side, where a spur will branch off (junctions).
+		climbMask(hall,line) {
+			let mask = turnsOf( line );
+			for( let i of this.restsOf( hall, line.length-1 ) ) mask[i] = true;	// no step at i or i+1 (Hall.stepOk): i-1..i+1 level
+			return mask;
+		}
+		// The entry's spurs branch off its way on (Ken, 5 Dec 2026: "can the entry area forbid spurs? if
+		// the following room needs a key, just make a long enough hallway to fit the spur's hallway"):
+		// that hall, D blocks between its doorways, rests level at a block for each, 6 apart about its
+		// middle, each 6 or more from its ends (build lays it long enough: EntryHallFor), so each has a
+		// flat place to branch from (a door could stand there). None for any other.
+		restsOf(hall,D) {
+			let k = hall.role == 'main' && hall.a == this.entry ? this.entrySpurs : 0, out = [];
+			for( let j=0 ; j<k ; ++j ) out.push( Math.round( D/2 + 6*j - 3*(k-1) ) );
+			return out;
 		}
 
-		// Puts b (turned c.t) at the end of a hall laid from a's spot c.sa by c.legs (stretched c.stretch),
-		// so its spot c.sb meets the last unit; and says whether it and the hall clear everything placed.
-		// Sets hall.try: the units and rectangles it would take.
+		// Puts b (turned c.t) at the end of a hall laid from a's spot c.sa by c.legs (its end pieces c.ends),
+		// so its spot c.sb is the line's last block; and says whether it and the hall clear everything
+		// placed, the line keeps clear of itself and holds its climb. Sets hall.try: its line and rectangles.
+		// A branch (c.via: off a laid hall's side, branch) starts in that hall's wall row: its first end
+		// piece opens into it, and keeps off a's walls as any hall does.
 		fits(hall,c) {
-			let a = hall.a, b = hall.b, A = a.doorAt(c.sa);
-			let units = unitsFrom( A, c.legs, c.stretch[0] ), last = units[units.length-1], g = Compass[last.dir];
+			let a = hall.a, b = hall.b, A = c.via ? c.via.A : a.doorAt(c.sa);
+			let line = lineFrom( A, c.legs ), last = line[line.length-1];
 			b.turns = c.t; b.X = 0; b.Y = 0;
 			let B0 = b.doorAt(c.sb);
 			if( B0.dir != (last.dir+2)%4 ) throw new Error( 'BluLayout: '+b.id+'\'s spot '+c.sb.id+' faces '+B0.dir+', not back along '+hall.id+' ('+last.dir+')' );
-			b.X = last.cx + g.x*(1+c.stretch[1]) - B0.x; b.Y = last.cy + g.y*(1+c.stretch[1]) - B0.y;
+			b.X = last.x - B0.x; b.Y = last.y - B0.y;
 			let mine = b.spaceRects();
 			for( let r of mine ) if( this.roomRects.clash( r, Gap ) || this.hallRects.clash( r, Gap ) ) return false;
-			let rects = unitRects( units, c.stretch, (hall.width-HallWidth) >> 1 ), n = rects.length;
-			for( let i=0 ; i<n ; ++i ) {
-				let r = rects[i];
-				// Its first unit opens into a, its last into b; no other unit comes within Gap of a room.
-				if( this.roomRects.clash( r, Gap, ownExcuse( a, i, r ) ) ) return false;
-				if( i < n-1 && nearOwn( b, r ) ) return false;
-				if( i == 0 && !offOwnRoom( r, A.dir, a.spaceRects() ) ) return false;
-				if( i == n-1 && !offOwnRoom( r, B0.dir, mine ) ) return false;
-				if( this.hallRects.clash( r, Gap ) ) return false;
+			let rects = lineRects( line, c.ends, (hall.width-HallWidth) >> 1 );
+			for( let q of rects ) {
+				let r = q.r;
+				// Its first end piece opens into a, its last into b; nothing else comes within Gap of a room.
+				if( this.roomRects.clash( r, Gap, ownExcuse( a, q.a && !c.via, r ) ) ) return false;
+				if( !q.b && nearOwn( b, r ) ) return false;
+				if( q.a && !c.via && !offOwnRoom( r, A.dir, a.spaceRects() ) ) return false;
+				if( q.b && !offOwnRoom( r, B0.dir, mine ) ) return false;
+				if( this.hallRects.clash( r, Gap, q.a && c.via ? (o) => o == c.via.hall : undefined ) ) return false;
 			}
-			hall.try = { units, rects };
-			if( !this.escapes( hall, c.sb, mine, rects ) ) return false;
-			return true;
+			if( !selfClear( line ) || !this.climbs( line, this.riseFor( hall, c ), hall ) ) return false;
+			hall.try = { line, rects: rects.map( q => q.r ) };
+			return this.keepsWayOn( hall.b, c.sb, mine, hall.try.rects );
 		}
-		// Whether b, placed as fits has it (its rectangles mine, its hall's rects), keeps a way out for
-		// the main hall it lays next: from a free spot that may take it, a way over that hall's lattice
-		// clear of everything to the open rock past all that's placed, so the spine never closes itself
-		// into a pocket (deep 6: a room whose one way on faced a room 7 blocks off; deep 11: a spine
-		// that turned round on itself, its rooms each turning its hall a quarter).
-		escapes(hall,sb,mine,rects) {
-			return this.keepsWayOn( hall.b, sb, mine, rects );
-		}
-		// Whether room (placed, or about to be: its space mine) keeps a way out for every hall still to
-		// leave it (its way on, its spurs; Ken, 5 Dec 2026: spurs "should barely have any trouble"),
-		// with rects (a hall's, a room's) placed besides: as many free spots, but skip, as there are
-		// such halls (one that may take its way on among them), each with a way over a hall's lattice
-		// clear of everything to the open rock past all that's placed. A room already placed is in
-		// roomRects: its own space is excused as a hall leaving it would be (ownExcuse).
+		// Whether room (placed, or about to be: its space mine) keeps a way out for the main hall still to
+		// leave it, with rects (a hall's, a room's) placed besides: a free spot, but skip, that may take
+		// its way on, with a way, Stride blocks a step, clear of everything to the open rock past all
+		// that's placed, so the spine never closes itself into a pocket (deep 6: a room whose one way on
+		// faced a room 7 blocks off; deep 11: a spine that turned round on itself, its rooms each turning
+		// its hall a quarter). A room already placed is in roomRects: its own space is excused as a hall
+		// leaving it would be (ownExcuse). Its spurs are laid after its way on (place).
 		keepsWayOn(room,skip,mine,rects) {
-			let leaving = this.halls.filter( h => h.a == room && !h.units && h.role == 'main' );
-			if( !leaving.length ) return true;
-			let onward = leaving.find( h => h.role == 'main' ), spurs = leaving.length - ( onward ? 1 : 0 );
-			let mainOk = onward ? this.oks( onward ).aOk : null, spurOk = (s) => s.takes != 'in';
-			let wl = Math.max( 0, ...leaving.map( h => (h.width-HallWidth) >> 1 ) ), outs = 0, mains = 0;
+			let onward = this.halls.find( h => h.a == room && !h.line && h.role == 'main' );
+			if( !onward ) return true;
+			let mainOk = this.oks( onward ).aOk, wl = (onward.width-HallWidth) >> 1;
 			let box = this.extent.slice();
 			for( let q of mine.concat(rects) ) box = [ Math.min(box[0],q[0]), Math.min(box[1],q[1]), Math.max(box[2],q[2]), Math.max(box[3],q[3]) ];
-			let clear = (cx,cy,first) => {
-				let pr = unitRect( cx, cy, 0, wl, 1 );
-				if( this.roomRects.clash( pr, Gap, ownExcuse( room, first ? 0 : 1, pr ) ) || this.hallRects.clash( pr, Gap ) || rects.some( q => gapOf( pr, q ) < Gap ) ) return false;
-				return first || !nearOwn( room, pr );
+			let clear = (cx,cy) => {
+				let pr = squareAt( cx, cy, wl );
+				if( this.roomRects.clash( pr, Gap, ownExcuse( room, false, pr ) ) || this.hallRects.clash( pr, Gap ) || rects.some( q => gapOf( pr, q ) < Gap ) ) return false;
+				return !nearOwn( room, pr );
 			};
 			let free = (s) => {
 				let D = room.doorAt(s), f = Compass[D.dir];
-				for( let r0 of [0,Porch] ) {
-					let cx = D.x + f.x*(1+r0), cy = D.y + f.y*(1+r0);
-					if( !clear( cx, cy, true ) || !this.leaves( room, D, { cx, cy, r0 }, wl, mine, rects ) ) continue;
+				for( let e0 of [ Reach, Reach+Porch ] ) {
+					if( !this.leaves( room, D, e0, wl, mine, rects ) ) continue;
+					let cx = D.x + f.x*(e0+2), cy = D.y + f.y*(e0+2);	// past its end piece, Gap from the room
+					if( !clear( cx, cy ) ) continue;
 					let seen = new Set( [ '0,0' ] ), todo = [ [0,0] ];
 					while( todo.length && seen.size < EscapeMost ) {
-						let [i,j] = todo.shift(), x = cx + U*i, y = cy + U*j;
+						let [i,j] = todo.shift(), x = cx + Stride*i, y = cy + Stride*j;
 						if( x+2 < box[0]-Gap || x-1 > box[2]+Gap || y+2 < box[1]-Gap || y-1 > box[3]+Gap ) return true;
-						let steps = i == 0 && j == 0 ? [D.dir] : [0,1,2,3];
-						for( let d of steps ) {
+						for( let d=0 ; d<4 ; ++d ) {
 							let ni = i + Compass[d].x, nj = j + Compass[d].y, k = ni+','+nj;
 							if( seen.has(k) ) continue;
 							seen.add(k);
-							if( clear( cx + U*ni, cy + U*nj, false ) ) todo.push( [ni,nj] );
+							if( clear( cx + Stride*ni, cy + Stride*nj ) ) todo.push( [ni,nj] );
 						}
 					}
 				}
 				return false;
 			};
-			// Spots side by side share their way out: one counted of each run of them on a wall (within
-			// a hall's width and Gap: crowds).
-			let counted = [];
+			// Spots side by side share their way out: one tried of each run of them on a wall.
+			let tried = [];
 			for( let s of room.spots ) {
-				if( room.used.has(s) || s == skip || !( ( mainOk && mainOk(s) ) || ( spurs && spurOk(s) ) ) ) continue;
-				if( counted.some( q => q.dir == s.dir && Math.abs( q.ix-s.ix ) + Math.abs( q.iy-s.iy ) < U + Gap ) ) continue;
-				if( !free(s) ) continue;
-				counted.push( s );
-				++outs;
-				if( mainOk && mainOk(s) ) ++mains;
-				if( outs >= leaving.length && ( !onward || mains ) ) return true;
+				if( room.used.has(s) || s == skip || !mainOk(s) ) continue;
+				if( tried.some( q => q.dir == s.dir && Math.abs( q.ix-s.ix ) + Math.abs( q.iy-s.iy ) < HallWidth + Gap ) ) continue;
+				tried.push( s );
+				if( free(s) ) return true;
 			}
 			return false;
 		}
 
-		// Whether a hall's first unit c0 (its middle, and r0 its stretch back to the doorway's row:
-		// a porch's) leaving room by doorway D clears what's placed (and rects), its stretch included,
-		// and keeps off its own room's space but its doorway (offOwnRoom; mine, room's space if not
-		// placed yet). The flood and keepsWayOn check its unit alone first; fits checks this.
-		leaves(room,D,c0,wl,mine,rects) {
-			let sr = unitRects( [ { cx: c0.cx, cy: c0.cy, dir: D.dir } ], [ c0.r0, 0 ], wl )[0];
-			if( this.hallRects.clash( sr, Gap ) || this.roomRects.clash( sr, Gap, ownExcuse( room, 0, sr ) ) ) return false;
+		// Whether a hall's first end piece (e0 blocks past doorway D's row) leaving room clears what's
+		// placed (and rects), and keeps off its own room's space but its doorway (offOwnRoom; mine, room's
+		// space if not placed yet).
+		leaves(room,D,e0,wl,mine,rects) {
+			let line = lineFrom( D, [ [ D.dir, e0 ] ] ), sr = lineRects( line, [ e0, 0 ], wl )[0].r;
+			if( this.hallRects.clash( sr, Gap ) || this.roomRects.clash( sr, Gap, ownExcuse( room, true, sr ) ) ) return false;
 			if( rects && rects.some( q => gapOf( sr, q ) < Gap ) ) return false;
 			return offOwnRoom( sr, D.dir, mine || room.spaceRects() );
 		}
@@ -757,10 +692,10 @@ Module.add('bluLayout',function() {
 						let c = { dir, sa, sb, t, score };
 						// On the spine, each room's middle kept near its line.
 						if( main && dir == this.spine ) {
-							Object.assign( c, this.legsFor( hall, c, hall.D ) );
+							Object.assign( c, { legs: [ [ dir, hall.D ] ], ends: [ Reach, Reach ] } );
 							this.fits( hall, c );
 							let P = Compass[(dir+1)%4];
-							c.score -= Math.abs( (b.X + b.BW/2 - this.spineAt.x)*P.x + (b.Y + b.BD/2 - this.spineAt.y)*P.y ) / U;
+							c.score -= Math.abs( (b.X + b.BW/2 - this.spineAt.x)*P.x + (b.Y + b.BD/2 - this.spineAt.y)*P.y ) / SpineSlack;
 						}
 						cands.push( c );
 					}
@@ -769,11 +704,11 @@ Module.add('bluLayout',function() {
 			cands.sort( (p,q) => q.score - p.score );
 			let best = null;
 			for( let c of cands ) {
-				// D blocks between the doorways' rows, long enough for its stairs (need + 2 units).
-				let need = this.stairsFor( hall, c.sa );
-				let least = ( need ? U*(need+2) - 1 : 2 ) + (hall.D+1) % U, D0 = Math.max( hall.D, least );	// its drawn blocks past whole units kept
+				// D blocks between the doorways' rows, long enough for its climb.
+				let rise = this.riseFor( hall, c ), D0 = hall.D;
+				while( !this.climbs( lineFrom( { x: 0, y: 0, dir: c.dir }, [ [ c.dir, D0 ] ] ), rise, hall ) ) ++D0;
 				for( let extra=0 ; extra<=MaxPush && !( best && extra >= best.extra ) ; ++extra ) {
-					if( this.fitsStraight( hall, c, D0+extra, need ) ) { best = { c: Object.assign( {}, c ), extra, D: D0+extra, try: hall.try }; break; }
+					if( this.fitsStraight( hall, c, D0+extra ) ) { best = { c: Object.assign( {}, c ), extra, D: D0+extra, try: hall.try }; break; }
 				}
 				if( best && best.extra == 0 ) break;
 			}
@@ -782,7 +717,7 @@ Module.add('bluLayout',function() {
 			this.take( hall, c, best.try );
 			if( best.D - best.extra > hall.D ) {
 				++this.measures.climbLonger;
-				this.feedback.push( hall.id+' is laid '+best.D+' blocks between its doorways, not '+hall.D+': its '+Math.abs( b.beat.level*3 - a.z - c.sa.height )+'-block climb needs '+this.stairsFor( hall, c.sa )+' stair unit'+(this.stairsFor( hall, c.sa ) == 1 ? '' : 's') );
+				this.feedback.push( hall.id+' is laid '+best.D+' blocks between its doorways, not '+hall.D+': its '+Math.abs( this.riseFor( hall, c ) )+'-block climb needs it' );
 			}
 			if( best.extra ) {
 				++this.measures.pushed;
@@ -797,14 +732,14 @@ Module.add('bluLayout',function() {
 		}
 		// How many of a's free spots a hall from sa would leave no room for: those beside it on its wall,
 		// whose halls would run within Gap of it (ruined 54: the middle of three spots taken, the two
-		// either side were left with no way out).
+		// either side were left with no way out), in a hall's widths.
 		crowds(a,sa) {
 			let A = a.doorAt(sa);
 			return a.spots.filter( s => {
 				if( s == sa || a.used.has(s) ) return false;
 				let B = a.doorAt(s);
-				return B.dir == A.dir && Math.abs( B.x-A.x ) + Math.abs( B.y-A.y ) < U + Gap;
-			} ).length / U;	// in doorways: a real room's spots stand every block (js/room.js, doorSpots)
+				return B.dir == A.dir && Math.abs( B.x-A.x ) + Math.abs( B.y-A.y ) < HallWidth + Gap;
+			} ).length / HallWidth;	// a real room's spots stand every block (js/room.js, doorSpots)
 		}
 		// A door's worth as the kind of door it would be (Ken, 4 Dec 2026: "door in, door out, spur
 		// door, balcony door"): where it stands (s.at: js/room.js, rateSpots) and, weighted alike
@@ -818,7 +753,7 @@ Module.add('bluLayout',function() {
 			if( kind == 'in' || kind == 'spurIn' ) purpose = s.view;
 			else {
 				let i = room.inSpot;
-				if( kind == 'out' ) purpose = s.onDais ? 0.25 : !i ? 0 : Math.max( -1, Math.min( 1, 2*Math.hypot( s.ix-i.ix, s.iy-i.iy ) / Math.hypot( room.outline.w, room.outline.d ) - 1 ) );
+				if( kind == 'out' ) purpose = s.onDais ? 0.25 : !i ? 0 : Math.max( -1, Math.min( 1, 2*Math.hypot( s.ix-i.ix, s.iy-i.iy ) / Math.hypot( room.bw, room.bd ) - 1 ) );
 				else if( kind == 'spurOut' ) purpose = s.onDais ? -0.5 : !i ? 0 : s.dir == i.dir ? -0.5 : s.dir == (i.dir+2)%4 ? 0 : 0.5;
 				else throw new Error( 'BluLayout.doorWorth: no door kind '+kind );
 			}
@@ -841,116 +776,117 @@ Module.add('bluLayout',function() {
 			let a = hall.a, b = hall.b;
 			if( !this.fits( hall, c ) ) throw new Error( 'BluLayout: hall '+hall.id+'\'s route no longer fits as it did' );
 			this.claim( b );
-			b.z = b.beat.level*3 - c.sb.height;
-			a.used.add( c.sa ); b.used.add( c.sb );
+			b.z = b.beat.feet - c.sb.height;
+			if( c.via ) { hall.via = { hall: c.via.hall, i: c.via.i, side: c.via.side }; c.via.hall.branchAt.push( hall.via ); }
+			else a.used.add( c.sa );
+			b.used.add( c.sb );
 			b.inSpot = c.sb;	// its way in, which its other doors are rated from (doorWorth)
-			hall.sa = c.sa; hall.sb = c.sb;
-			hall.units = tried.units;
-			hall.stretch = c.stretch;
+			hall.sa = c.via ? null : c.sa; hall.sb = c.sb;
+			hall.line = tried.line;
+			hall.ends = c.ends.slice();
 			tried.rects.forEach( rc => { this.hallRects.add( rc, hall ); this.grow( rc ); } );
+			// Its floor, block by block, now: a spur may branch off it (branch) at a level stretch.
+			if( !this.settle( hall ) ) throw new Error( 'BluLayout: hall '+hall.id+' was taken too short for its climb (fits checks it)' );
 		}
 
 		// Where no straight hall finds room (a room whose only way on faces into what's placed, deep 6; a
 		// spur off a crowded room, long 3), the hall finds its way round (Ken, 30 Nov 2026, of the old
-		// layout: "why won't a flood fill figure it out?"): from each free spot of a it may leave by, a
-		// flood over its own lattice of units (a turn costs 2 more, none on its first unit; every unit
-		// clear of what's placed, as fits says) up to FloodMost units, and at each unit it reaches, b
-		// fitted with a spot facing back, nearest first. Its route is the flood's way there, which
-		// must hold its stairs on its straight units and never come back beside itself.
-		flood(hall,r) {
+		// layout: "why won't a flood fill figure it out?"): from the end piece of each free spot of a it may
+		// leave by, a search over blocks (a step on a block; a turn FloodTurn more, three blocks on at once,
+		// so legs run 3 or more), every block's 3 by 3 clear of what's placed, up to FloodMost blocks; at
+		// each block reached, cheapest first, b fitted with a spot facing back. Its route must keep clear
+		// of itself and hold its climb (fits).
+		// From junctions (optional: none, from a's spots) it branches off a hall's side instead.
+		flood(hall,r,junctions) {
 			let a = hall.a, b = hall.b, main = hall.role == 'main', wl = (hall.width-HallWidth) >> 1;
 			let { aOk, bOk } = this.oks( hall );
-			let ends = [];
-			for( let sa of a.spots ) {
+			let O = 4096, W = 8192, sk = (x,y,d) => ( (x+O)*W + (y+O) )*4 + d;
+			let cost = new Map(), from = new Map(), len = new Map(), run = new Map(), root = new Map(), buckets = [];
+			let push = (st,k) => ( buckets[k] = buckets[k] || [] ).push( st );
+			let clear = (x,y) => {
+				let sq = squareAt( x, y, wl );
+				return !this.roomRects.clash( sq, Gap, ownExcuse( a, false, sq ) ) && !this.hallRects.clash( sq, Gap );
+			};
+			let roots = [];
+			for( let via of junctions || [] ) for( let e0 of [ Reach, Reach+Porch ] ) {
+				if( !this.branchLeaves( via, e0 ) ) continue;
+				let f = Compass[via.side], x = via.A.x + f.x*e0, y = via.A.y + f.y*e0, st = sk( x, y, via.side );
+				if( cost.has(st) ) continue;
+				roots.push( { sa: null, via, A: via.A, e0 } );
+				cost.set( st, e0 ); len.set( st, e0 ); run.set( st, e0 ); root.set( st, roots.length-1 ); push( st, e0 );
+			}
+			if( !junctions ) for( let sa of a.spots ) {
 				if( !aOk(sa) || a.used.has(sa) ) continue;
-				let A = a.doorAt(sa), f = Compass[A.dir], need = this.stairsFor( hall, sa );
-				for( let r0 of [0,Porch] ) {
-				let c0 = { cx: A.x + f.x*(1+r0), cy: A.y + f.y*(1+r0), r0 };
-				let clear = (cx,cy,i) => {
-					let rc = unitRect( cx, cy, 0, wl, 1 );	// its way not known yet: grown both ways
-					return !this.roomRects.clash( rc, Gap, ownExcuse( a, i, rc ) ) && !this.hallRects.clash( rc, Gap );
-				};
-				if( !clear( c0.cx, c0.cy, 0 ) || !this.leaves( a, A, c0, wl ) ) continue;
-				// Dijkstra over (unit, the way it was entered), on the lattice of the first unit.
-				let N = 2*FloodMost+1, at = (i,j) => (i+FloodMost)*N + (j+FloodMost);
-				let cost = new Float64Array( N*N*4 ).fill( Infinity ), from = new Int32Array( N*N*4 ).fill( -1 ), len = new Int16Array( N*N*4 );
-				let s0 = at(0,0)*4 + A.dir, buckets = [ [s0] ];	// a bucket queue: costs are small whole numbers
-				cost[s0] = 0; len[s0] = 1;
-				for( let k=0 ; k<buckets.length ; ++k ) for( let st of buckets[k] || [] ) {
-					if( k > cost[st] ) continue;
-					let node = st >> 2, dir = st & 3, i = Math.floor(node/N) - FloodMost, j = node % N - FloodMost;
-					ends.push( { sa, need, st, cost: k, i, j, dir, cost_: cost, from, len, N, c0 } );
-					if( len[st] >= FloodMost ) continue;
-					for( let turnBy of [0,1,3] ) {
-						if( turnBy && st == s0 ) continue;	// it leaves its spot straight
-						let nd = (dir+turnBy)%4, ni = i + Compass[nd].x, nj = j + Compass[nd].y;
-						if( Math.abs(ni) > FloodMost || Math.abs(nj) > FloodMost ) continue;
-						let ns = at(ni,nj)*4 + nd, nk = k + 1 + (turnBy ? 2 : 0);
-						if( nk >= cost[ns] ) continue;
-						if( !clear( c0.cx + U*ni, c0.cy + U*nj, len[st] ) ) continue;
-						cost[ns] = nk; from[ns] = st; len[ns] = len[st]+1;
-						( buckets[nk] = buckets[nk] || [] ).push( ns );
-					}
-				}
+				let A = a.doorAt(sa), f = Compass[A.dir];
+				for( let e0 of [ Reach, Reach+Porch ] ) {
+					if( !this.leaves( a, A, e0, wl ) ) continue;
+					let x = A.x + f.x*e0, y = A.y + f.y*e0, st = sk( x, y, A.dir );
+					if( cost.has(st) ) continue;
+					let k = e0 + ( sa.height ? 3 : 0 ) - Math.round( this.doorWorth( a, sa, main ? 'out' : 'spurOut' ) );
+					k = Math.max( 0, k );
+					roots.push( { sa, A, e0 } );
+					cost.set( st, k ); len.set( st, e0 ); run.set( st, e0 ); root.set( st, roots.length-1 ); push( st, k );
 				}
 			}
-			ends.sort( (p,q) => p.cost - q.cost );
-			for( let e of ends ) {
-				// The route there, its units' middles and ways.
-				let units = [];
-				for( let st=e.st ; st>=0 ; st=e.from[st] ) {
-					let node = st >> 2, i = Math.floor(node/e.N) - FloodMost, j = node % e.N - FloodMost;
-					units.push( { cx: e.c0.cx + U*i, cy: e.c0.cy + U*j, dir: st & 3, i, j } );
+			let fitsTried = 0;
+			for( let k=0 ; k<buckets.length ; ++k ) for( let st of buckets[k] || [] ) {
+				if( cost.get(st) < k ) continue;
+				let d = st & 3, xy = st >> 2, x = Math.floor( xy/W ) - O, y = xy % W - O;
+				// An end here: the line back to its root, and b on it.
+				if( run.get(st) >= Reach && len.get(st) >= 2*Reach ) {
+					let line = [], q = st;
+					while( q !== undefined ) { line.push( q ); q = from.get(q); }
+					line.reverse();
+					let ro = roots[ root.get(st) ], legs = [ [ ro.A.dir, ro.e0 ] ];
+					for( let m=1 ; m<line.length ; ++m ) {
+						let p0 = line[m-1] >> 2, p1 = line[m] >> 2, d1 = line[m] & 3;
+						let n = Math.abs( Math.floor(p1/W) - Math.floor(p0/W) ) + Math.abs( p1%W - p0%W );
+						if( legs[legs.length-1][0] == d1 ) legs[legs.length-1][1] += n; else legs.push( [ d1, n ] );
+					}
+					let ln = lineFrom( ro.A, legs );
+					if( legs.length > 1 && selfClear( ln ) && this.climbs( ln, this.riseFor( hall, ro ), hall ) ) {
+						let tries = [];
+						for( let t=0 ; t<4 ; ++t ) for( let sb of b.spots ) {
+							if( !bOk(sb) || turnDir(sb.dir,t) != (d+2)%4 ) continue;
+							tries.push( { sb, t, score: ( main ? this.serves( b, t, sb, this.spine ) : 0 ) + r.floatRange(0,1) + this.doorWorth( b, sb, main ? 'in' : 'spurIn' ) } );
+						}
+						tries.sort( (p,q) => q.score - p.score );
+						for( let { sb, t } of tries ) for( let e1 of [ Reach, Reach+Porch ] ) {
+							if( e1 > run.get(st) || fitsTried++ > FloodFits ) continue;
+							let c = { sa: ro.sa, via: ro.via, sb, t, legs, ends: [ ro.e0, e1 ] };
+							if( !this.fits( hall, c ) ) continue;
+							this.take( hall, c, hall.try );
+							++this.measures.turned;
+							if( ro.via ) ++this.measures.branched;
+							this.feedback.push( hall.id+' finds its way round what is placed'+( ro.via ? ', branching off '+ro.via.hall.id+' at its block '+ro.via.i : '' )+', '+ln.length+' blocks, '+legs.map( ([dd,n]) => n+' '+'NESW'[dd] ).join(', ')+': no straight hall from '+a.id+' had room for '+b.id );
+							return true;
+						}
+						if( fitsTried > FloodFits ) return false;
+					}
 				}
-				units.reverse();
-				let straight = 0;
-				for( let k=1 ; k<units.length-1 ; ++k ) if( units[k].dir == units[k+1].dir ) ++straight;
-				if( straight < e.need ) continue;
-				// Never beside itself but unit to unit along it.
-				// (A turn's units either side meet at a corner: those two may.)
-				if( units.some( (u,k) => units.some( (v,m) => { let di = Math.abs(u.i-v.i), dj = Math.abs(u.j-v.j); return ( m > k+1 && di+dj <= 1 ) || ( m > k+2 && di <= 1 && dj <= 1 ); } ) ) ) continue;
-				let legs = [];
-				for( let k=1 ; k<units.length ; ++k ) {
-					if( legs.length && legs[legs.length-1][0] == units[k].dir ) legs[legs.length-1][1]++;
-					else legs.push( [ units[k].dir, 1 ] );
-				}
-				let last = units[units.length-1];
-				let tries = [];
-				for( let t=0 ; t<4 ; ++t ) for( let sb of b.spots ) {
-					if( !bOk(sb) || turnDir(sb.dir,t) != (last.dir+2)%4 ) continue;
-					tries.push( { sb, t, score: ( main ? this.serves( b, t, sb, this.spine ) : 0 ) + r.floatRange(0,1) + this.doorWorth( b, sb, main ? 'in' : 'spurIn' ) } );
-				}
-				tries.sort( (p,q) => q.score - p.score );
-				for( let { sb, t } of tries ) for( let r1 of [0,Porch] ) {
-					let c = { sa: e.sa, sb, t, legs, stretch: [e.c0.r0,r1] };
-					if( !this.fits( hall, c ) ) continue;
-					this.take( hall, c, hall.try );
-					++this.measures.turned;
-					this.feedback.push( hall.id+' finds its way round what is placed, '+units.length+' units, '+legs.map( ([d,k]) => k+'u '+'NESW'[d] ).join(', ')+': no straight hall from '+a.id+' had room for '+b.id );
-					return true;
+				if( len.get(st) >= FloodMost ) continue;
+				// On a block, or turned and three on.
+				for( let turnBy of [0,1,3] ) {
+					let nd = (d+turnBy)%4, C = Compass[nd], n = turnBy ? 3 : 1, ok = true;
+					for( let m=1 ; m<=n && ok ; ++m ) ok = clear( x + C.x*m, y + C.y*m );
+					if( !ok ) continue;
+					let ns = sk( x + C.x*n, y + C.y*n, nd ), nk = k + n + ( turnBy ? FloodTurn : 0 );
+					if( cost.has(ns) && cost.get(ns) <= nk ) continue;
+					cost.set( ns, nk ); from.set( ns, st ); len.set( ns, len.get(st) + n ); run.set( ns, turnBy ? n : run.get(st) + n ); root.set( ns, root.get(st) );
+					push( ns, nk );
 				}
 			}
 			return false;
 		}
-		// Whether a straight hall of D blocks between its doorways' rows fits (setting c's legs and
-		// stretch): as its units fall, else with an end unit drawn out a unit's length more (a porch, at
-		// one end or both; Porch), for a spot in a notch of its room (an octagon's, beside a cell that
-		// stands out past it), whose next unit would run beside that cell. need: its stair units.
-		fitsStraight(hall,c,D,need) {
-			let base = this.legsFor( hall, c, D ), n = base.legs[0][1] + 1;
-			for( let [p0,p1] of [ [0,0], [Porch,0], [0,Porch], [Porch,Porch] ] ) {
-				let k = n - ( p0 ? 1 : 0 ) - ( p1 ? 1 : 0 );	// a porch takes a unit's blocks
-				if( k < 1 || ( need && k - 2 < need ) ) continue;
-				c.legs = [ [c.dir, k-1] ]; c.stretch = [ base.stretch[0] + p0, base.stretch[1] + p1 ];
+		// Whether a straight hall of D blocks between its doorways' rows fits (setting c's legs and ends):
+		// with end pieces of Reach, else one or both of Reach+Porch, for a spot in a notch of its room.
+		fitsStraight(hall,c,D) {
+			for( let ends of [ [Reach,Reach], [Reach+Porch,Reach], [Reach,Reach+Porch], [Reach+Porch,Reach+Porch] ] ) {
+				if( ends[0] + ends[1] > Math.max( D, 2*Reach ) ) continue;	// a short hall is one end piece
+				c.legs = [ [c.dir, D] ]; c.ends = ends;
 				if( this.fits( hall, c ) ) return true;
 			}
 			return false;
-		}
-		// A straight hall's legs and stretch for D blocks between its doorways' rows.
-		legsFor(hall,c,D) {
-			let s = straightOf( D );
-			if( !s ) throw new Error( 'BluLayout: hall '+hall.id+' of '+D+' blocks between its doorways has no unit' );
-			return { legs: [ [c.dir, s.n-1] ], stretch: s.stretch };
 		}
 
 		// ---- The negotiation (the contract, Feedback): proposal, placement in story order, settle ----
@@ -962,48 +898,48 @@ Module.add('bluLayout',function() {
 			for( let room of this.rooms ) {
 				let hall = room.inHall, s = hall ? hall.sb : null;
 				room.shift = s ? -s.height : 0;
-				room.z = room.beat.level*3 + room.shift;
+				room.z = room.beat.feet + room.shift;
 				room.answer = room.shift ? 'placed '+Math.abs(room.shift)+(room.shift < 0 ? ' lower' : ' higher') : 'at its level';
 				if( room.shift ) this.feedback.push( room.id+' is placed '+Math.abs(room.shift)+(room.shift < 0 ? ' lower' : ' higher')+' so '+hall.id+' arrives level with its '+s.kind+' '+s.id+' ('+s.height+' up): its floor at '+room.z );
 			}
-			// Settle: the halls' heights, and stairs where they differ. A hall too short for its climb
-			// (a shifted room's way out, most often) can't happen when place() laid it for its climb; if
-			// one is, it is named and build throws (b14: no rerun).
-			let short = [];
-			for( let hall of this.halls ) {
-				if( !hall.units ) throw new Error( 'BluLayout: hall '+hall.id+' was never laid (place)' );
-				let path = hall.path = hall.units.map( u => ({ cx: u.cx, cy: u.cy, dir: u.dir }) );
-				hall.turns = path.reduce( (n,p,i) => n + ( i && p.dir != path[i-1].dir ? 1 : 0 ), 0 );
-				hall.z0 = hall.a.z + hall.sa.height;
-				hall.z1 = hall.b.z + hall.sb.height;
-				let rise = hall.z1 - hall.z0;
-				let need = Math.ceil( Math.abs(rise)/StairRise );
-				// A stair unit runs straight: not a hall's first or last unit, nor a turn.
-				let can = [];
-				for( let i=1 ; i<path.length-1 ; ++i ) if( path[i].dir == path[i+1].dir ) can.push(i);
-				for( let p of path ) { p.z = hall.z0; p.stair = 0; }
-				if( need > can.length ) {
-					let shifted = hall.a.shift ? ' after '+hall.a.id+' was placed '+Math.abs(hall.a.shift)+(hall.a.shift < 0 ? ' lower' : ' higher') : '';
-					short.push( 'hall '+hall.id+' ('+hall.a.id+' → '+hall.b.id+') too short for its '+Math.abs(rise)+'-block '+(rise>0?'climb':'fall')+shifted+' ('+can.length+' stair units, needs '+need+')' );
-					continue;
-				}
-				// Stairs spread evenly along the straight units, each climbing an even share.
-				let stairs = [];
-				for( let j=0 ; j<need ; ++j ) stairs.push( can[ Math.floor( (j+0.5)*can.length/need ) ] );
-				let z = hall.z0, left = Math.abs(rise), sign = Math.sign(rise);
-				for( let i=0 ; i<path.length ; ++i ) {
-					let j = stairs.indexOf(i);
-					if( j >= 0 ) {
-						let step = Math.ceil( left/(need-j) );
-						path[i].stair = sign*step;
-						z += sign*step; left -= step;
-					}
-					path[i].z = z;
-				}
-				hall.stairs = need;
-				hall.rise = rise;
-			}
+			// Settle: each hall's floor, block by block (js/hall.js, Hall.climbOf: a step a block, with
+			// landings at its doorways). A hall too short for its climb can't happen when place() laid it
+			// for its climb; if one is, it is named and build throws (b14: no rerun).
+			let short = [], settled = new Set();
+			let order = (hall) => {	// a hall before its branches: theirs start on its floor
+				if( settled.has(hall) ) return;
+				if( hall.via ) order( hall.via.hall );
+				settled.add( hall );
+				if( !hall.line ) throw new Error( 'BluLayout: hall '+hall.id+' was never laid (place)' );
+				if( this.settle( hall ) ) return;
+				let shifted = hall.a.shift && !hall.via ? ' after '+hall.a.id+' was placed '+Math.abs(hall.a.shift)+(hall.a.shift < 0 ? ' lower' : ' higher') : '';
+				short.push( 'hall '+hall.id+' ('+hall.a.id+' → '+hall.b.id+') too short for its '+Math.abs(hall.rise)+'-block '+(hall.rise>0?'climb':'fall')+shifted+' ('+Hall.capacityOf( this.climbMask( hall, hall.line ), this.hallKind, Math.sign(hall.rise) )+' steps)' );
+			};
+			for( let hall of this.halls ) order( hall );
 			return short;
+		}
+
+		// A branch's first block, in its hall's wall row at the junction (as junctions finds it).
+		junctionAt(via) {
+			let p = via.hall.line[via.i], C = Compass[via.side];
+			return { x: p.x + C.x*2, y: p.y + C.y*2, dir: via.side };
+		}
+
+		// A hall's floor, block by block (js/hall.js, Hall.climbOf: a step a block, landings at its ends),
+		// from its start (its room's spot, or the floor of the hall it branches off) to its far room's
+		// spot: false if its line is too short for the climb. The same each time it's asked (its own rng).
+		settle(hall) {
+			let line = hall.line, turn = turnsOf( line );
+			hall.turns = turn.filter( t => t ).length;
+			hall.feet0 = hall.via ? hall.via.hall.line[hall.via.i].feet : hall.a.z + hall.sa.height;
+			hall.feet1 = hall.b.z + hall.sb.height;
+			hall.rise = hall.feet1 - hall.feet0;
+			if( !Number.isInteger( hall.feet0 ) ) throw new Error( 'BluLayout: hall '+hall.id+' starts at '+hall.feet0+', not whole blocks'+( hall.via ? ' ('+hall.via.hall.id+' unsettled at its junction)' : '' ) );
+			if( !this.climbs( line, hall.rise, hall ) ) return false;
+			let feet = Hall.climbOf( this.climbMask( hall, line ), hall.feet0, hall.feet1, this.hallKind, rngOf( this.seed, this.themeName, 'bluClimb', hall.id ), 'BluLayout: hall '+hall.id+' ('+hall.a.id+' → '+hall.b.id+')' );
+			line.forEach( (p,i) => { p.feet = feet[i]; p.rise = i ? feet[i]-feet[i-1] : 0; } );
+			hall.stairs = Math.abs( hall.rise );
+			return true;
 		}
 
 		// ---- Measures and the loud check (in blocks) ----
@@ -1016,51 +952,49 @@ Module.add('bluLayout',function() {
 			for( let i=0 ; i<rooms.length ; ++i ) for( let j=i+1 ; j<rooms.length ; ++j ) {
 				let g = Math.min( ...rooms[i].rects.map( p => Math.min( ...rooms[j].rects.map( q => gapOf(p,q) ) ) ) );
 				if( g < 0 ) problems.push( 'rooms '+rooms[i].room.id+' and '+rooms[j].room.id+' overlap' );
-				else if( g < Gap ) { ++overlaps; problems.push( 'rooms '+rooms[i].room.id+' and '+rooms[j].room.id+' are '+g+' blocks apart, under '+Gap ); }
+				else if( g < GapLeast ) { ++overlaps; problems.push( 'rooms '+rooms[i].room.id+' and '+rooms[j].room.id+' are '+g+' blocks apart, under '+GapLeast ); }
 			}
-			let halls = this.halls.map( hall => ({ hall, rects: unitRects( hall.path, hall.stretch, (hall.width-HallWidth) >> 1 ) }) );
+			let halls = this.halls.map( hall => ({ hall, rects: lineRects( hall.line, hall.ends, (hall.width-HallWidth) >> 1 ) }) );
 			for( let { hall, rects } of halls ) {
-				let n = rects.length;
-				rects.forEach( (r,i) => {
+				for( let q of rects ) {
+					let r = q.r;
 					for( let { room, rects: rr } of rooms ) {
-						if( (room == hall.a && i == 0) || (room == hall.b && i == n-1) ) {
-							if( !offOwnRoom( r, ( room == hall.a && i == 0 ? hall.a.doorAt(hall.sa) : hall.b.doorAt(hall.sb) ).dir, rr ) ) problems.push( 'hall '+hall.id+'\'s end unit '+i+' runs along room '+room.id+' past its doorway, in its wall' );
+						if( (room == hall.a && q.a && !hall.via) || (room == hall.b && q.b) ) {
+							if( !offOwnRoom( r, ( room == hall.a && q.a ? hall.a.doorAt(hall.sa) : hall.b.doorAt(hall.sb) ).dir, rr ) ) problems.push( 'hall '+hall.id+'\'s end piece (blocks '+q.i+' to '+q.j+') runs along room '+room.id+' past its doorway, in its wall' );
 							continue;
 						}
 						let own = room == hall.a || room == hall.b;	// its own room's stubs only StubWall off
-						let g = Math.min( ...room.worldRects().map( q => gapOf(r,q) ) ), gs = Math.min( Infinity, ...room.stubRects().map( q => gapOf(r,q) ) );
-						if( own ) { if( gs < StubWall ) problems.push( 'hall '+hall.id+'\'s unit '+i+' is '+gs+' blocks from its room '+room.id+'\'s stub, under '+StubWall ); }
+						let g = Math.min( ...room.worldRects().map( m => gapOf(r,m) ) ), gs = Math.min( Infinity, ...room.stubRects().map( m => gapOf(r,m) ) );
+						if( own ) { if( gs < StubWall ) problems.push( 'hall '+hall.id+'\'s blocks '+q.i+' to '+q.j+' are '+gs+' blocks from its room '+room.id+'\'s stub, under '+StubWall ); }
 						else g = Math.min( g, gs );
-						if( g < Gap ) problems.push( 'hall '+hall.id+'\'s unit '+i+' is '+g+' blocks from room '+room.id+', under '+Gap );
+						if( g < GapLeast ) problems.push( 'hall '+hall.id+'\'s blocks '+q.i+' to '+q.j+' are '+g+' blocks from room '+room.id+', under '+GapLeast );
 					}
-				} );
-				let p = hall.path;
-				for( let i=1 ; i<p.length ; ++i ) if( Math.abs( p[i].cx-p[i-1].cx ) + Math.abs( p[i].cy-p[i-1].cy ) != U ) problems.push( 'hall '+hall.id+'\'s units '+(i-1)+' and '+i+' aren\'t side by side' );
-				let A = hall.a.doorAt(hall.sa), B = hall.b.doorAt(hall.sb), first = p[0], last = p[p.length-1];
-				let fa = Compass[A.dir], fb = Compass[B.dir];
-				if( first.cx != A.x + fa.x*(1+hall.stretch[0]) || first.cy != A.y + fa.y*(1+hall.stretch[0]) || last.cx != B.x + fb.x*(1+hall.stretch[1]) || last.cy != B.y + fb.y*(1+hall.stretch[1]) ) problems.push( 'hall '+hall.id+' does not meet its spots' );
-				if( last.z != hall.z1 ) problems.push( 'hall '+hall.id+' arrives at '+last.z+', not its spot\'s '+hall.z1 );
+				}
+				let p = hall.line;
+				for( let i=1 ; i<p.length ; ++i ) if( Math.abs( p[i].x-p[i-1].x ) + Math.abs( p[i].y-p[i-1].y ) != 1 ) problems.push( 'hall '+hall.id+'\'s blocks '+(i-1)+' and '+i+' aren\'t side by side' );
+				if( !selfClear( p, GapLeast ) ) problems.push( 'hall '+hall.id+' runs within '+GapLeast+' blocks of rock of itself' );
+				let A = hall.via ? this.junctionAt( hall.via ) : hall.a.doorAt(hall.sa), B = hall.b.doorAt(hall.sb), first = p[0], last = p[p.length-1];
+				if( first.x != A.x || first.y != A.y || last.x != B.x || last.y != B.y ) problems.push( 'hall '+hall.id+' does not meet its '+( hall.via ? 'junction off '+hall.via.hall.id+' and its spot' : 'spots' ) );
+				if( first.feet != hall.feet0 || last.feet != hall.feet1 ) problems.push( 'hall '+hall.id+' runs '+first.feet+' to '+last.feet+', not its spots\' '+hall.feet0+' to '+hall.feet1 );
 				if( hall.role == 'main' && hall.sb.takes != 'in' && hall.sb.takes != 'both' ) problems.push( 'main hall '+hall.id+' arrives at '+hall.b.id+'.'+hall.sb.id+', which can\'t take it' );
 			}
+			let rectsOf = (h) => h.rects.map( q => q.r );
+			// A branch's first end piece meets its hall: that pair only is excused.
+			let rectsBy = (h,o) => h.hall.via && h.hall.via.hall == o.hall ? h.rects.filter( q => !q.a ).map( q => q.r ) : rectsOf(h);
 			for( let i=0 ; i<halls.length ; ++i ) for( let j=i+1 ; j<halls.length ; ++j ) {
-				let g = Math.min( ...halls[i].rects.map( p => Math.min( ...halls[j].rects.map( q => gapOf(p,q) ) ) ) );
-				if( g < Gap ) problems.push( 'halls '+halls[i].hall.id+' and '+halls[j].hall.id+' are '+g+' blocks apart, under '+Gap );
+				let g = Math.min( ...rectsBy( halls[i], halls[j] ).map( p => Math.min( ...rectsBy( halls[j], halls[i] ).map( q => gapOf(p,q) ) ) ) );
+				if( g < GapLeast ) problems.push( 'halls '+halls[i].hall.id+' and '+halls[j].hall.id+' are '+g+' blocks apart, under '+GapLeast );
 			}
 			for( let room of this.rooms ) {
-				for( let b of room.spots ) if( upTheWall(b) && b.height - 1 < room.lintel + LedgeOverLintel ) problems.push( room.id+'\'s '+b.kind+' '+b.id+' stands at '+b.height+', its ledge under '+LedgeOverLintel+' over its lintel at '+room.lintel );
-				for( let b of room.spots ) if( upTheWall(b) && b.height + OverLedge > room.h ) problems.push( room.id+'\'s '+b.kind+' '+b.id+' at '+b.height+' leaves under '+OverLedge+' blocks to its ceiling at '+room.h );
-				// A balcony's front edge over the room's own floor, clear of every other ledge (b24).
-				let cellSet = new Set( room.cells.map( ([x,y]) => key(x,y) ) );
-				for( let b of room.spots ) if( b.kind == 'balcony' && !room.balconyFits( b, b.inward[0], b.inward[1], cellSet ) ) problems.push( room.id+'\'s balcony '+b.id+' projects over local unit '+b.inward+', which isn\'t free floor of the room' );
-				if( room.inHall && room.z + room.inHall.sb.height != room.beat.level*3 ) problems.push( room.id+' is entered at '+(room.z+room.inHall.sb.height)+', not its story level '+room.beat.level*3 );
+				if( room.inHall && room.z + room.inHall.sb.height != room.beat.feet ) problems.push( room.id+' is entered at '+(room.z+room.inHall.sb.height)+', not its story floor '+room.beat.feet );
 			}
 			if( problems.length ) throw new Error( 'BluLayout seed '+this.seed+' '+this.themeName+' broke its check:\n  '+problems.join('\n  ') );
 			let m = this.measures;
 			m.overlaps = overlaps;
-			// Each hall's length between its rooms' walls, in blocks (its units' blocks and stretch less
-			// the two doorway rows): 0, a room opening straight into the next.
-			m.hallLengths = this.halls.map( h => U*h.path.length + h.stretch[0] + h.stretch[1] - 3 );
-			m.hallUnits = this.halls.reduce( (a,h) => a + h.path.length, 0 );
+			// Each hall's length between its rooms' walls, in blocks (its line less the two doorway rows and
+			// the block between them a hall of none has): 0, a room opening straight into the next.
+			m.hallLengths = this.halls.map( h => h.line.length - 3 );
+			m.hallBlocks = this.halls.reduce( (a,h) => a + h.line.length, 0 );
 			m.hallMax = Math.max( ...m.hallLengths );
 			m.zeroHalls = m.hallLengths.filter( n => n == 0 ).length;
 			m.wide = this.halls.filter( h => h.width > HallWidth ).length;
@@ -1069,29 +1003,28 @@ Module.add('bluLayout',function() {
 			m.heightChange = this.halls.reduce( (a,h) => a+Math.abs(h.rise), 0 );
 			m.shifts = this.rooms.filter( r => r.shift ).length;
 			m.deepest = Math.min( ...this.rooms.map( r => r.z ) );
-			m.loggiaArrivals = this.halls.filter( h => h.sb.kind == 'loggia' ).length;
-			m.balconyArrivals = this.halls.filter( h => h.sb.kind == 'balcony' ).length;
 		}
 
-		// ---- The plan from above, north up, a character every 3 blocks (a cell's or a unit's middle) ----
+		// ---- The plan from above, north up, a character every PlanScale blocks ----
 		plan() {
-			let marks = new Map(), at = (x,y) => Math.floor(x/U)+','+Math.floor(y/U);
+			let S = PlanScale, marks = new Map(), at = (x,y) => Math.floor(x/S)+','+Math.floor(y/S);
 			let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-			let put = (x,y,c) => { marks.set( at(x,y), c ); x0 = Math.min(x0,Math.floor(x/U)); y0 = Math.min(y0,Math.floor(y/U)); x1 = Math.max(x1,Math.floor(x/U)); y1 = Math.max(y1,Math.floor(y/U)); };
+			let put = (x,y,c) => { marks.set( at(x,y), c ); x0 = Math.min(x0,Math.floor(x/S)); y0 = Math.min(y0,Math.floor(y/S)); x1 = Math.max(x1,Math.floor(x/S)); y1 = Math.max(y1,Math.floor(y/S)); };
 			let fill = { entry: ':', main: '#', climax: '%', spurEnd: '=' };
-			let mid = (room,[cx,cy]) => room.blockAt( cx*U+1, cy*U+1 );
 			// A room marks each square whose middle block is its floor (its outline, in the world).
-			let middles = (room) => { let out = []; for( let [x0,y0,x1,y1] of room.worldRects() ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( ((x%U)+U)%U == 1 && ((y%U)+U)%U == 1 ) out.push( [x,y] ); return out; };
+			let middles = (room) => { let out = []; for( let [x0,y0,x1,y1] of room.worldRects() ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) if( ((x%S)+S)%S == 1 && ((y%S)+S)%S == 1 ) out.push( [x,y] ); return out; };
 			for( let room of this.rooms ) for( let b of middles(room) ) put( ...b, fill[room.beat.role] );
 			for( let hall of this.halls ) {
-				for( let p of hall.path ) {
-					// A stair points the way it climbs: up the hall's way for a climb, back for a fall.
+				for( let p of hall.line ) {
+					// A step points the way it climbs: up the hall's way for a climb, back for a fall.
 					let c = '.';
-					if( p.stair ) c = '^>v<'[ p.stair > 0 ? p.dir : (p.dir+2)%4 ];
-					put( p.cx, p.cy, c );
+					if( p.rise ) c = '^>v<'[ p.rise > 0 ? p.dir : (p.dir+2)%4 ];
+					if( c != '.' || !marks.has( at( p.x, p.y ) ) ) put( p.x, p.y, c );
 				}
-				put( ...mid( hall.a, [hall.sa.x,hall.sa.y] ), hall.sa.height ? '*' : 'o' );
-				put( ...mid( hall.b, [hall.sb.x,hall.sb.y] ), hall.sb.height ? '*' : 'o' );
+				if( hall.via ) put( hall.line[0].x, hall.line[0].y, '+' );	// a branch's junction
+				else { let D = hall.a.doorAt( hall.sa ); put( D.x, D.y, hall.sa.height ? '*' : 'o' ); }
+				let D = hall.b.doorAt( hall.sb );
+				put( D.x, D.y, hall.sb.height ? '*' : 'o' );
 			}
 			// Each room's name and its floor's height in blocks, on its middle rows where they fit.
 			for( let room of this.rooms ) {
@@ -1101,7 +1034,7 @@ Module.add('bluLayout',function() {
 					for( let i=0 ; i<text.length ; ++i ) marks.set( (x+i)+','+y, text[i] );
 					return true;
 				};
-				let cx = Math.round( (room.X + room.BW/2)/U - 1 ), cy = Math.round( (room.Y + room.BD/2)/U - 0.5 );
+				let cx = Math.round( (room.X + room.BW/2)/S - 1 ), cy = Math.round( (room.Y + room.BD/2)/S - 0.5 );
 				let z = String(room.z);
 				let placedName = false;
 				for( let dy of [0,1,-1,2,-2] ) {
@@ -1124,7 +1057,7 @@ Module.add('bluLayout',function() {
 			lines.push( this.themeName+' blu layout, seed '+this.seed+': '+this.rooms.length+' rooms, '+this.halls.length+' halls' );
 			lines.push( '' );
 			lines.push( this.plan() );
-			lines.push( '  key: : entry  # room  % climax  = spur end  . hall  ^>v< stair (climbing that way)  o floor spot  * loggia, balcony or district spot; numbers: floor height in blocks; a character every 3 blocks' );
+			lines.push( '  key: : entry  # room  % climax  = spur end  . hall  ^>v< stair (climbing that way)  + a spur branching off a hall  o doorway on the floor  * doorway up or down a district; numbers: floor height in blocks; a character every '+PlanScale+' blocks' );
 			lines.push( '' );
 			lines.push( 'offers (spots: id+height/facing, main use if not both):' );
 			for( let room of this.rooms ) lines.push( '  '+room.offerText() );
@@ -1133,43 +1066,46 @@ Module.add('bluLayout',function() {
 			lines.push( 'halls:' );
 			for( let hall of this.halls ) {
 				let end = (room,sp) => room.id+'.'+sp.id+(sp.height ? ' ('+sp.kind+' +'+sp.height+')' : '');
-				lines.push( '  '+hall.id.padEnd(4)+end(hall.a,hall.sa).padEnd(22)+'→ '+end(hall.b,hall.sb).padEnd(22)+String(hall.path.length).padStart(3)+'u (+'+(hall.stretch[0]+hall.stretch[1])+'), '+(hall.width != HallWidth ? hall.width+' wide, ' : '')+hall.turns+' turn'+(hall.turns==1?' ':'s')+', '+hall.stairs+' stair'+(hall.stairs==1?' ':'s')+', '+hall.z0+' → '+hall.z1 );
+				lines.push( '  '+hall.id.padEnd(4)+( hall.via ? 'off '+hall.via.hall.id+' at '+hall.via.i+' (by '+hall.a.id+')' : end(hall.a,hall.sa) ).padEnd(22)+'→ '+end(hall.b,hall.sb).padEnd(22)+String(hall.line.length).padStart(3)+' blocks, '+(hall.width != HallWidth ? hall.width+' wide, ' : '')+hall.turns+' turn'+(hall.turns==1?' ':'s')+', '+hall.stairs+' step'+(hall.stairs==1?' ':'s')+', '+hall.feet0+' → '+hall.feet1 );
 			}
 			lines.push( 'feedback:' );
 			if( !this.feedback.length ) lines.push( '  (none: every room at its story level)' );
 			for( let f of this.feedback ) lines.push( '  '+f );
-			lines.push( 'measures: spine '+'NESW'[this.spine]+'; overlaps '+m.overlaps+'; halls '+m.hallUnits+'u in all, longest '+m.hallMax+' blocks, lengths '+m.hallLengths.join(' ')+' blocks (likes '+this.theme.halls+'; '+m.zeroHalls+' none); laid longer for a climb '+m.climbLonger+', to clear '+m.pushed+', off the spine '+m.offSpine+', turning '+m.turned+'; wide '+m.wide+'; turns '+m.turns+'; stairs '+m.stairs+'; height change '+m.heightChange+' blocks; rooms shifted '+m.shifts+', deepest floor '+m.deepest+'; arrivals on a loggia '+m.loggiaArrivals+', on a balcony '+m.balconyArrivals );
+			lines.push( 'measures: spine '+'NESW'[this.spine]+'; overlaps '+m.overlaps+'; halls '+m.hallBlocks+' blocks in all, longest '+m.hallMax+' blocks, lengths '+m.hallLengths.join(' ')+' blocks (likes '+this.theme.halls+'; '+m.zeroHalls+' none); laid longer for a climb '+m.climbLonger+', to clear '+m.pushed+', off the spine '+m.offSpine+', turning '+m.turned+'; wide '+m.wide+'; turns '+m.turns+'; steps '+m.stairs+'; height change '+m.heightChange+' blocks; rooms shifted '+m.shifts+', deepest floor '+m.deepest );
 			return lines.join('\n');
 		}
 
 		// ---- The real dungeon: the placement as the carving reads it (BluDungeon) ----
 		asLayout() {
-			if( !this.real ) throw new Error( 'BluLayout.asLayout: laid out with stand-ins; only real rooms (options.rooms \'real\') make a dungeon' );
 			let out = new BluDungeon( this.story, LayoutPlans[this.themeName], this );
 			for( let room of this.rooms ) out.addRoom( room );
-			for( let hall of this.halls ) out.addHall( hall.id, hall.beat, hall.a, hall.sa, hall.b, hall.sb, hall.path.map( p => ({ cx: p.cx, cy: p.cy, feet: p.z }) ), hall.stretch, hall.width, hall.turns );
+			let added = new Set(), add = (hall) => {	// a hall before its branches (addHall checks the junction against it)
+				if( added.has(hall) ) return;
+				if( hall.via ) add( hall.via.hall );
+				added.add( hall );
+				out.addHall( hall.id, hall.beat, hall.a, hall.sa, hall.b, hall.sb, hall.line, hall.ends, hall.width, hall.via ? { hall: hall.via.hall.id, i: hall.via.i, side: hall.via.side } : null );
+			};
+			for( let hall of this.halls ) add( hall );
 			return out.finish();
 		}
 	}
 
 	// A dungeon laid out in blocks (u3), as the interiors (js/room.js), the dressing (js/dress.js) and
 	// the carving (js/carve.js) read it: the blu's (BluLayout.asLayout) and the pit's (js/pit.js) alike.
-	//   rooms { id → { id, beat, plan, rot, turns, z0, feet, h, rects, has, doors, blockAt } }: blockAt(lbx,lby),
+	//   rooms { id → { id, beat, plan, rot, turns, feet, top, rects, has, doors, blockAt } }: blockAt(lbx,lby),
 	//     a local block of its frame (its plan's outline, js/room.js) in the world; rot, its turns the
-	//     old way round (turnCW); feet, its floor in blocks, z0 the level (3 blocks) that's in, h levels
-	//     high; rects, its outline's rectangles of blocks in the world, has(x,y) whether a world block
+	//     old way round (turnCW); feet, its floor in blocks, top the block over its ceiling's rise; rects, its outline's rectangles of blocks in the world, has(x,y) whether a world block
 	//     column is its floor (design.md, Rooms in blocks);
 	//     doors, each { hall, dir: the world facing out, mx, my: the doorway's middle block (in the wall
-	//     row past the floor), bx, by: the same in the room's frame (js/room.js, planRoom), feet, z: its
-	//     level, height over the room's floor, lx, ly: its local cell };
-	//   halls { id → { id, beat, from, to, path, ox, oy, stretch, width, turns } }: path, its units, each
-	//     { x, y: on the hall's own lattice (units), bx, by: its 3 by 3's corner block in the world
-	//     (x*3+ox), z: its level, stair: whether its level changes there }, later its feet (blocks, as
-	//     built: js/carve.js, buildHallPiece); stretch [r0, r1], the blocks its end units reach on past
-	//     their 3 toward their rooms (the doorway's row is the first of them); width, 3 or more;
+	//     row past the floor), bx, by: the same in the room's frame (js/room.js, planRoom), feet, height
+	//     over the room's floor, lx, ly: its local cell };
+	//   halls { id → { id, beat, from, to, line, ends, width, turns } }: line, its middle block by block
+	//     from the doorway in from's wall to the one in to's, each { x, y, feet, dir: the way the line
+	//     runs into it } (the carving puts js/hall.js's in its place, with each block's rise and turn:
+	//     buildHallPiece); ends [e0, e1], the blocks of each end piece past its doorway's row; width, 3 or 5;
 	//   ends { id → { from, to } }; bounds { x0, y0, z0, w, d, h } in blocks of its open space;
-	//   spaces: every room's rectangles and hall's units as boxes of blocks, and queries on them (near,
-	//     spaceAt, hallGrid), in place of the unit grid of owners there was before u3.
+	//   spaces: every room's rectangles and hall's air as boxes of blocks, and queries on them (near,
+	//     spaceAt), in place of the unit grid of owners there was before u3.
 	class BluDungeon {
 		constructor(story,lp,source) {
 			Object.assign( this, { blu: true, story: story, plan_: lp, theme: RoomThemes[lp.rooms], rooms: {}, halls: {}, ends: {}, log: source.feedback ? source.feedback.slice() : [], backtracks: 0, ms: source.ms } );
@@ -1179,9 +1115,9 @@ Module.add('bluLayout',function() {
 		}
 		// A room placed in blocks: its offer (its plan, turns, X, Y; js/bluLayout.js) and its floor (z).
 		addRoom(offer) {
-			let level = (blocks) => Math.floor( blocks/U );
 			if( !Number.isInteger( offer.X ) || !Number.isInteger( offer.z ) ) throw new Error( 'BluDungeon: room '+offer.id+' isn\'t placed (X, Y, z)' );
-			let lr = { id: offer.id, beat: offer.beat, plan: offer.plan, rot: (4 - offer.turns) % 4, turns: offer.turns, z0: level( offer.z ), feet: offer.z, h: offer.plan.h + ( offer.z % U ? 1 : 0 ), doors: [] };
+			// feet: its floor; top: the block over its highest (its ceiling's rise), both in world blocks.
+			let lr = { id: offer.id, beat: offer.beat, plan: offer.plan, rot: (4 - offer.turns) % 4, turns: offer.turns, feet: offer.z, top: offer.z + offer.plan.high, doors: [] };
 			lr.blockAt = (lbx,lby) => offer.blockAt( lbx, lby );
 			// Its floor in the world, from its outline (design.md, Rooms in blocks): rects, has(x,y).
 			lr.rects = offer.worldRects();
@@ -1193,49 +1129,50 @@ Module.add('bluLayout',function() {
 			this.offers[offer.id] = offer;
 			return lr;
 		}
-		// A hall from room a's spot sa to room b's sb: its units' middles in the world and their floors
-		// (cx, cy, feet: blocks), its ends' stretch, its width and turns.
-		addHall(id,beat,a,sa,b,sb,units,stretch,width,turns) {
-			let level = (blocks) => Math.floor( blocks/U );
-			let ox = ( (units[0].cx-1) % U + U ) % U, oy = ( (units[0].cy-1) % U + U ) % U;
-			let path = units.map( (u,i) => {
-				let bx = u.cx-1, by = u.cy-1;
-				if( ( (bx-ox) % U + U ) % U || ( (by-oy) % U + U ) % U ) throw new Error( 'BluDungeon: hall '+id+'\'s unit '+i+' at ('+bx+','+by+') is off its lattice ('+ox+','+oy+')' );
-				return { x: (bx-ox)/U, y: (by-oy)/U, bx, by, z: level( u.feet ), stair: i > 0 && level( u.feet ) != level( units[i-1].feet ) };
+		// A hall from room a's spot sa to room b's sb: its line of blocks in the world ({ x, y, feet }), the
+		// blocks of its end pieces (ends: [e0, e1]) and its width.
+		// via (optional: none): a spur's branch off another hall's side, { hall: its id, i: its block, side },
+		// in place of a's spot sa (null): its first end opens into that hall, and a gets no door of it.
+		addHall(id,beat,a,sa,b,sb,line,ends,width,via) {
+			if( !Array.isArray(line) || line.length < 3 ) throw new Error( 'BluDungeon: hall '+id+'\'s line has '+(line && line.length)+' blocks, not 3 or more' );
+			let dirOf = (p,q) => Compass.findIndex( c => c.x == q.x-p.x && c.y == q.y-p.y );
+			let mine = line.map( (p,i) => {
+				if( !Number.isInteger(p.x) || !Number.isInteger(p.y) || !Number.isInteger(p.feet) ) throw new Error( 'BluDungeon: hall '+id+'\'s block '+i+' is at ('+p.x+','+p.y+') feet '+p.feet+', not whole blocks' );
+				let dir = i ? dirOf( line[i-1], p ) : null;
+				if( i && dir < 0 ) throw new Error( 'BluDungeon: hall '+id+'\'s blocks '+(i-1)+' and '+i+' aren\'t side by side' );
+				return { x: p.x, y: p.y, feet: p.feet, dir };
 			} );
-			for( let i=1 ; i<path.length ; ++i ) {
-				let dz = path[i].z - path[i-1].z;
-				if( Math.abs(dz) > 1 ) throw new Error( 'BluDungeon seed '+this.story.seed+': hall '+id+' changes '+dz+' levels at its unit '+i+' (a stair unit climbs StairRise blocks at most, so a level at most)' );
+			if( via ) {
+				let H = this.halls[via.hall];
+				if( !H ) throw new Error( 'BluDungeon: hall '+id+' branches off '+via.hall+', not added before it (addHall)' );
+				if( sa ) throw new Error( 'BluDungeon: hall '+id+' both branches off '+via.hall+' and leaves '+a.id+' by '+sa.id );
+				let p = H.line[via.i];
+				if( !p || line[0].feet != p.feet ) throw new Error( 'BluDungeon: hall '+id+' starts at '+line[0].feet+', not '+via.hall+'\'s floor at its block '+via.i );
 			}
-			this.halls[id] = { id, beat, from: a.id, to: b.id, path, ox, oy, stretch: stretch.slice(), width, turns };
+			mine[0].dir = via ? via.side : a.doorAt(sa).dir;
+			if( !Array.isArray(ends) || ends.length != 2 || !ends.every( e => Number.isInteger(e) && e >= Reach ) ) throw new Error( 'BluDungeon: hall '+id+'\'s ends are '+ends+', not two end pieces of '+Reach+' blocks or more' );
+			this.halls[id] = { id, beat, from: a.id, to: b.id, line: mine, ends: ends.slice(), width, turns: turnsOf( mine ).filter( t => t ).length, via: via ? Object.assign( {}, via ) : null };
 			this.ends[id] = { from: a.id, to: b.id };
-			for( let [room,s,p] of [ [a,sa,path[0]], [b,sb,path[path.length-1]] ] ) {
-				let D = room.doorAt(s), lr = this.rooms[room.id];
+			for( let [room,s,p] of via ? [ [b,sb,mine[mine.length-1]] ] : [ [a,sa,mine[0]], [b,sb,mine[mine.length-1]] ] ) {
+				let Dr = room.doorAt(s), lr = this.rooms[room.id];
 				if( !lr ) throw new Error( 'BluDungeon: hall '+id+' meets room '+room.id+', not added (addRoom)' );
-				let feet = lr.feet + s.height, z = level( feet );
-				if( p.z != z ) throw new Error( 'BluDungeon seed '+this.story.seed+': hall '+id+' meets '+room.id+' at level '+p.z+', not its spot '+s.id+'\'s level '+z+' (its feet '+feet+')' );
-				lr.doors.push( { hall: id, dir: D.dir, mx: D.x, my: D.y, z, feet, height: s.height, lx: s.x, ly: s.y, bx: s.bx, by: s.by } );
+				let feet = lr.feet + s.height;
+				if( p.feet != feet ) throw new Error( 'BluDungeon seed '+this.story.seed+': hall '+id+' meets '+room.id+' at '+p.feet+', not its spot '+s.id+'\'s '+feet );
+				lr.doors.push( { hall: id, dir: Dr.dir, mx: Dr.x, my: Dr.y, feet, height: s.height, lx: s.x, ly: s.y, bx: s.bx, by: s.by } );
 			}
 			return this.halls[id];
 		}
-		// Each room's rectangles and each hall's units as boxes of blocks [x0,y0,z0,x1,y1,z1) with their
+		// Each room's rectangles and each hall's air as boxes of blocks [x0,y0,z0,x1,y1,z1) with their
 		// owner and kind (room, hall; more from extra: a pit's shaft), filed in buckets; the bounds of
 		// the open space; then the check.
 		finish(extra) {
 			let spaces = this.spaces = [];
 			for( let id in this.rooms ) {
 				let r = this.rooms[id];
-				for( let [x0,y0,x1,y1] of r.rects ) spaces.push( { owner: id, kind: 'room', box: [ x0, y0, r.z0*U, x1, y1, (r.z0+r.h)*U ] } );
-				for( let [x0,y0,x1,y1] of r.stubRects ) spaces.push( { owner: id, kind: 'stub', box: [ x0, y0, r.z0*U, x1, y1, (r.z0+r.h)*U ] } );
+				for( let [x0,y0,x1,y1] of r.rects ) spaces.push( { owner: id, kind: 'room', box: [ x0, y0, r.feet, x1, y1, r.top ] } );
+				for( let [x0,y0,x1,y1] of r.stubRects ) spaces.push( { owner: id, kind: 'stub', box: [ x0, y0, r.feet, x1, y1, r.top ] } );
 			}
-			for( let id in this.halls ) {
-				let h = this.halls[id], path = h.path, rects = this.hallRects( h );
-				path.forEach( (p,i) => {
-					let lo = Math.min( p.z, i ? path[i-1].z : p.z ), hi = Math.max( p.z, i ? path[i-1].z : p.z );
-					if( !p.stair ) lo = hi = p.z;
-					spaces.push( { owner: id, kind: 'hall', box: [ rects[i][0], rects[i][1], lo*U, rects[i][2], rects[i][3], (hi+1)*U ], unit: i } );
-				} );
-			}
+			for( let id in this.halls ) for( let q of this.hallBoxes( this.halls[id] ) ) spaces.push( { owner: id, kind: 'hall', box: q.box, i: q.i, j: q.j } );
 			for( let s of extra || [] ) spaces.push( s );	// optional: an Organizer's own (js/pit.js)
 			this.buckets = new Map();
 			for( let s of spaces ) {
@@ -1252,27 +1189,29 @@ Module.add('bluLayout',function() {
 			this.checked = { rooms: Object.keys(this.rooms).length, halls: Object.keys(this.halls).length, spaces: spaces.length };
 			return this;
 		}
-		// A hall's units as block rectangles [x0,y0,x1,y1): its 3 by 3s, its end units on through their
-		// stretch to the doorway's row, all grown by its width's more either side.
-		hallRects(h) {
-			let path = h.path, dirOf = (i) => {
-				let p = path[i], q = path[ i ? i-1 : 1 ], C = Compass.findIndex( c => c.x*U == (i ? p.bx-q.bx : q.bx-p.bx) && c.y*U == (i ? p.by-q.by : q.by-p.by) );
-				if( C < 0 ) throw new Error( 'BluDungeon.hallRects: hall '+h.id+'\'s units '+(i ? i-1 : 0)+' and '+(i ? i : 1)+' at '+q.bx+','+q.by+' and '+p.bx+','+p.by+' aren\'t side by side' );
-				return C;
-			};
-			let into = (i,end) => {	// the way into the room at an end
-				let room = this.rooms[ end ? h.to : h.from ], door = room.doors.find( d => d.hall == h.id );
-				if( !door ) throw new Error( 'BluDungeon: hall '+h.id+' has no door in '+room.id );
-				return (door.dir+2)%4;
-			};
-			let units = path.map( (p,i) => ({ cx: p.bx+1, cy: p.by+1, dir: path.length == 1 ? (into(0,false)+2)%4 : i ? dirOf(i) : dirOf(0) }) );
-			let rects = unitRects( units, [0,0], (h.width-HallWidth) >> 1 );
-			// The stretch, by each end's door: on from the unit to the doorway's row.
-			[ [0,false], [path.length-1,true] ].forEach( ([i,end]) => {
-				let r = rects[i], C = Compass[ into(i,end) ], by = h.stretch[ end ? 1 : 0 ];
-				if( C.x > 0 ) r[2] += by; if( C.x < 0 ) r[0] -= by; if( C.y > 0 ) r[3] += by; if( C.y < 0 ) r[1] -= by;
-			} );
-			return rects;
+		// A hall's air as boxes of blocks [x0,y0,z0,x1,y1,z1), each { box, i, j, a, b }: its rectangles
+		// (lineRects), each cut where its floor changes, from its lowest floor (a step's, the lower) up a
+		// doorway's height over its highest.
+		hallBoxes(h) {
+			let out = [], line = h.line;
+			for( let q of lineRects( line, h.ends, (h.width-HallWidth) >> 1 ) ) {
+				let C = Compass[ line[q.i+1].dir ], along = C.x ? 0 : 1, sign = C.x + C.y;
+				let i0 = q.i;
+				for( let k=q.i+1 ; k<=q.j+1 ; ++k ) {
+					if( k <= q.j && line[k].feet == line[i0].feet ) continue;
+					let j0 = k-1, r = q.r.slice();
+					// Along its way, only blocks i0..j0 (the rectangle's own ends where they are its ends).
+					let lo = Math.min( line[i0].x*(1-along) + line[i0].y*along, line[j0].x*(1-along) + line[j0].y*along );
+					let hi = Math.max( line[i0].x*(1-along) + line[i0].y*along, line[j0].x*(1-along) + line[j0].y*along ) + 1;
+					let first = sign > 0 ? i0 : j0, end = sign > 0 ? j0 : i0;
+					if( first != ( sign > 0 ? q.i : q.j ) ) r[along] = lo;
+					if( end != ( sign > 0 ? q.j : q.i ) ) r[along+2] = hi;
+					let f0 = Math.min( line[i0].feet, i0 > 0 ? line[i0-1].feet : line[i0].feet ), f1 = Math.max( line[i0].feet, i0 > 0 ? line[i0-1].feet : line[i0].feet );
+					out.push( { box: [ r[0], r[1], f0, r[2], r[3], f1 + DoorHigh ], i: i0, j: j0, a: q.a && i0 == q.i, b: q.b && j0 == q.j } );
+					i0 = k;
+				}
+			}
+			return out;
 		}
 		// The first space overlapping box [x0,y0,z0,x1,y1,z1) that skip (optional) doesn't pass over, or null.
 		near(box,skip) {
@@ -1287,25 +1226,16 @@ Module.add('bluLayout',function() {
 			return null;
 		}
 		spaceAt(x,y,z) { return this.near( [ x, y, z, x+1, y+1, z+1 ] ); }
-		// The grid js/dress.js's hall forms ask of hall's neighbours, on the hall's own lattice: unit x,y
-		// at level z is someone's (a room's, a hall's, this hall's own included, or a shaft's) where any
-		// space overlaps its 3 by 3 there.
-		hallGrid(hall) {
-			if( !this.halls[hall.id] ) throw new Error( 'BluDungeon.hallGrid: '+hall.id+' isn\'t one of its halls' );
-			let h = this.halls[hall.id];
-			return { get: (x,y,z) => this.near( [ x*U+h.ox, y*U+h.oy, z*U, x*U+h.ox+U, y*U+h.oy+U, z*U+U ] ) };
-		}
 		// What the interiors and the carving count on: every beat placed; no two rooms' floors within Gap
 		// blocks of rock across at heights that overlap (a pit stacks its levels: js/pit.js); every hall's
-		// units side by side on its lattice, in no room, within Gap of no room but its own two at its
-		// heights, and through no other hall; its ends just outside a door of its rooms (the doorway's
-		// row its end unit's first, through its stretch) at that door's floor, never on a stair.
+		// blocks side by side, in no room, within Gap of no room but its own two at its heights, and
+		// through no other hall; its ends its rooms' doorways at their floors, never on a step.
 		// (tools/layout.js --test breaks a layout on purpose to show this catches each.)
 		check() {
 			let problems = [];
 			for( let beat of this.story.beats ) if( !this.rooms[beat.id] && !this.halls[beat.id] ) problems.push( beat.id+' ('+beat.kind+') has no place' );
-			// Boxes [x0,y0,z0,x1,y1,z1): a room's rectangle from its floor's level up its h levels; a hall's unit at its level (both, a stair's).
-			let rectBox = (r,[x0,y0,x1,y1]) => [ x0, y0, r.z0*U, x1, y1, (r.z0+r.h)*U ];
+			// Boxes [x0,y0,z0,x1,y1,z1) in blocks: a room's rectangle from its floor to its top; a hall's block's air.
+			let rectBox = (r,[x0,y0,x1,y1]) => [ x0, y0, r.feet, x1, y1, r.top ];
 			let across = (p,q) => gapOf( [ p[0], p[1], p[3], p[4] ], [ q[0], q[1], q[3], q[4] ] );
 			let zOver = (p,q) => p[2] < q[5] && q[2] < p[5];
 			let ids = Object.keys( this.rooms );
@@ -1313,47 +1243,56 @@ Module.add('bluLayout',function() {
 				let a = this.rooms[ids[i]], b = this.rooms[ids[j]], g = Infinity;
 				for( let p of a.rects.concat(a.stubRects) ) for( let q of b.rects.concat(b.stubRects) ) { let P = rectBox(a,p), Q = rectBox(b,q); if( zOver(P,Q) ) g = Math.min( g, across(P,Q) ); }
 				if( g < 0 ) problems.push( 'rooms '+ids[i]+' and '+ids[j]+' overlap' );
-				else if( g < Gap ) problems.push( 'rooms '+ids[i]+' and '+ids[j]+' touch, '+g+' blocks of rock between them, not '+Gap );
+				else if( g < GapLeast ) problems.push( 'rooms '+ids[i]+' and '+ids[j]+' touch, '+g+' blocks of rock between them, not '+GapLeast );
 			}
 			let hallBoxes = {};
 			for( let id in this.halls ) {
-				let hall = this.halls[id], path = hall.path;
-				let doorless = [ hall.from, hall.to ].filter( roomId => !this.rooms[roomId].doors.some( d => d.hall == id ) );
+				let hall = this.halls[id], line = hall.line, last = line.length-1;
+				let doorless = ( hall.via ? [ hall.to ] : [ hall.from, hall.to ] ).filter( roomId => !this.rooms[roomId].doors.some( d => d.hall == id ) );	// a branch has none in the room it's off
 				for( let roomId of doorless ) problems.push( 'hall '+id+' has no door in '+roomId );
 				if( doorless.length ) continue;
-				let apart = path.findIndex( (p,i) => i > 0 && Math.abs( p.bx-path[i-1].bx ) + Math.abs( p.by-path[i-1].by ) != U );
-				if( apart > 0 ) { problems.push( 'hall '+id+'\'s units '+(apart-1)+' and '+apart+' at '+path[apart-1].bx+','+path[apart-1].by+' and '+path[apart].bx+','+path[apart].by+' aren\'t side by side' ); continue; }
-				let rects = this.hallRects( hall );
-				let boxes = hallBoxes[id] = path.map( (p,i) => { let lo = p.stair ? Math.min( p.z, path[i-1].z ) : p.z, hi = p.stair ? Math.max( p.z, path[i-1].z ) : p.z; return [ rects[i][0], rects[i][1], lo*U, rects[i][2], rects[i][3], (hi+1)*U ]; } );
-				path.forEach( (p,i) => {
-					let u = [ p.bx, p.by, boxes[i][2], p.bx+U, p.by+U, boxes[i][5] ];
+				let apart = line.findIndex( (p,i) => i > 0 && Math.abs( p.x-line[i-1].x ) + Math.abs( p.y-line[i-1].y ) != 1 );
+				if( apart > 0 ) { problems.push( 'hall '+id+'\'s blocks '+(apart-1)+' and '+apart+' at '+line[apart-1].x+','+line[apart-1].y+' and '+line[apart].x+','+line[apart].y+' aren\'t side by side' ); continue; }
+				let boxes = this.hallBoxes( hall );
+				hallBoxes[id] = boxes;
+				for( let q of boxes ) {
+					let u = q.box;
 					for( let rid of ids ) {
 						let room = this.rooms[rid];
 						for( let rc of room.rects.concat( room.stubRects ) ) {
 							let C = rectBox( room, rc ), stub = !room.rects.includes( rc );
 							if( !zOver( u, C ) ) continue;
-							let g = across( u, C );
-							if( g < 0 ) { problems.push( 'hall '+id+' runs through room '+rid+' at unit '+i+' ('+p.bx+','+p.by+')' ); break; }
-							if( stub && g < StubWall ) { problems.push( 'hall '+id+' runs beside room '+rid+'\'s stub at unit '+i+' ('+p.bx+','+p.by+'), '+g+' blocks of rock between, not '+StubWall ); break; }
-							if( g < Gap && rid != hall.from && rid != hall.to ) { problems.push( 'hall '+id+' runs beside room '+rid+' at unit '+i+' ('+p.bx+','+p.by+'), '+g+' blocks of rock between, not '+Gap ); break; }
+							let g = across( u, C ), at = ' at blocks '+q.i+' to '+q.j+' ('+line[q.i].x+','+line[q.i].y+')';
+							let mine = ( rid == hall.from && q.a && !hall.via ) || ( rid == hall.to && q.b );
+							if( g < 0 ) { problems.push( 'hall '+id+' runs through room '+rid+at ); break; }
+							if( stub && g < StubWall && !mine ) { problems.push( 'hall '+id+' runs beside room '+rid+'\'s stub'+at+', '+g+' blocks of rock between, not '+StubWall ); break; }
+							if( g < GapLeast && rid != hall.from && rid != hall.to ) { problems.push( 'hall '+id+' runs beside room '+rid+at+', '+g+' blocks of rock between, not '+GapLeast ); break; }
 						}
 					}
-				} );
-				if( path[0].stair || path[path.length-1].stair ) problems.push( 'hall '+id+' meets a room on a stair' );
-				for( let [i,roomId,end] of [ [0,hall.from,0], [path.length-1,hall.to,1] ] ) {
-					let p = path[i], room = this.rooms[roomId], door = room.doors.find( d => d.hall == id ), C = Compass[door.dir], r = hall.stretch[end];
-					if( p.bx+1 != door.mx + C.x*(1+r) || p.by+1 != door.my + C.y*(1+r) || p.z != door.z ) { problems.push( 'hall '+id+'\'s end at ('+(p.bx+1)+','+(p.by+1)+', level '+p.z+') is not just outside its door into '+roomId+' at ('+door.mx+','+door.my+', level '+door.z+'), stretched '+r ); continue; }
-					if( !offOwnRoom( rects[i], door.dir, room.rects ) ) problems.push( 'hall '+id+'\'s end unit runs along room '+roomId+' past its doorway, in its wall' );
+				}
+				if( line[1].feet != line[0].feet || line[last-1].feet != line[last].feet ) problems.push( 'hall '+id+' meets a room on a step' );
+				let rects = lineRects( line, hall.ends, (hall.width-HallWidth) >> 1 );
+				if( hall.via ) {
+					let H = this.halls[hall.via.hall], p = H.line[hall.via.i];
+					for( let j=hall.via.i-2 ; j<=hall.via.i+2 ; ++j ) if( !H.line[j] || turnAt( H.line, j ) ) { problems.push( 'hall '+id+' branches off '+H.id+' at its block '+hall.via.i+', not on 5 straight blocks of it' ); break; }
+				}
+				for( let [i,roomId,end] of hall.via ? [ [last,hall.to,1] ] : [ [0,hall.from,0], [last,hall.to,1] ] ) {
+					let p = line[i], room = this.rooms[roomId], door = room.doors.find( d => d.hall == id ), C = Compass[door.dir];
+					if( p.x != door.mx || p.y != door.my || p.feet != door.feet ) { problems.push( 'hall '+id+'\'s end at ('+p.x+','+p.y+', feet '+p.feet+') is not its doorway into '+roomId+' at ('+door.mx+','+door.my+', feet '+door.feet+')' ); continue; }
+					let piece = rects[ end ? rects.length-1 : 0 ];
+					if( !offOwnRoom( piece.r, door.dir, room.rects ) ) problems.push( 'hall '+id+'\'s end piece runs along room '+roomId+' past its doorway, in its wall' );
 					// The doorway is in the wall row just past the room's floor, facing out of it.
 					if( !room.has( door.mx - C.x, door.my - C.y ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' at ('+door.mx+','+door.my+') has none of the room\'s floor inside it' );
 					else if( room.has( door.mx, door.my ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' at ('+door.mx+','+door.my+') is on its floor, not in the wall past it' );
 					else if( room.has( door.mx + C.x, door.my + C.y ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' faces into the room, not out of it' );
-					if( door.feet != room.feet + door.height || door.z != Math.floor( door.feet/U ) ) problems.push( 'hall '+id+'\'s door into '+roomId+' is at '+door.feet+' (level '+door.z+'), not its spot\'s height '+door.height+' over the room\'s floor '+room.feet );
+					if( door.feet != room.feet + door.height ) problems.push( 'hall '+id+'\'s door into '+roomId+' is at '+door.feet+', not its spot\'s height '+door.height+' over the room\'s floor '+room.feet );
 				}
 			}
 			let hids = Object.keys( hallBoxes );
 			for( let i=0 ; i<hids.length ; ++i ) for( let j=i+1 ; j<hids.length ; ++j ) {
-				let cross = hallBoxes[hids[i]].some( p => hallBoxes[hids[j]].some( q => zOver(p,q) && across(p,q) < 0 ) );
+				// A branch's first end piece opens into its hall (a gallery's widened air reaches over it): excused.
+				let of = (h,o) => this.halls[h].via && this.halls[h].via.hall == o ? hallBoxes[h].filter( q => !q.a ) : hallBoxes[h];
+				let cross = of( hids[i], hids[j] ).some( p => of( hids[j], hids[i] ).some( q => zOver(p.box,q.box) && across(p.box,q.box) < 0 ) );
 				if( cross ) problems.push( 'halls '+hids[i]+' and '+hids[j]+' cross' );
 			}
 			if( problems.length ) throw new Error( 'BluDungeon seed '+this.story.seed+' '+this.plan_.name+' is broken:\n  '+problems.join('\n  ') );
@@ -1371,7 +1310,7 @@ Module.add('bluLayout',function() {
 	// tools/layout.js all lay out through this.
 	let layDungeon = (story,planName) => {
 		if( !LayoutPlans[planName] ) throw new Error( 'layDungeon: no plan '+planName+' in LayoutPlans (js/bluLayout.js)' );
-		return new BluLayout( story.seed, planName, { rooms: 'real', story: story } ).build().asLayout();
+		return new BluLayout( story.seed, planName, { story: story } ).build().asLayout();
 	};
 
 	return {
@@ -1380,7 +1319,6 @@ Module.add('bluLayout',function() {
 		BluLayout: BluLayout,
 		BluThemes: BluThemes,
 		BluDoorHigh: DoorHigh,
-		BluUpTheWall: upTheWall,
 		BluRoomOffer: RoomOffer,	// a real room's offer, for other Organizers' layouts (js/pit.js)
 		BluDungeon: BluDungeon,		// a dungeon laid out in blocks, as the carving reads it (js/pit.js lays its own into one)
 	};

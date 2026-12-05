@@ -32,18 +32,10 @@ Module.add('overview',function() {
 		// The pit, the second Organizer (js/pit.js; design.md, The pit; Ken, 3 Dec 2026, b27, b32, b31), a real
 		// dungeon: the story's rooms laid level by level round a shaft straight down, the entry at the top and the
 		// climax at the bottom, the halls galleries round the shaft, the ways down round it or behind a room.
-		{ label: 'Pit 28: L1\'s two rooms joined by a bridge of planks across the shaft; the way down from R2 behind it, through the rock (b31); a waterfall down the shaft\'s side to a pool in its floor', query: 'frame=pit&seed=28&plan=crypt' },
-		{ label: 'Pit 1: a bridge across the shaft from the entry\'s level; the way down from L1 behind R2 through the rock, down 22; the bottom\'s gallery round the shaft\'s floor; a waterfall', query: 'frame=pit&seed=1&plan=crypt' },
-		{ label: 'Pit 9: a wide shaft, 27 across, 36 deep; both ways down run round the ring, the levels spiralling; a waterfall', query: 'frame=pit&seed=9&plan=crypt' },
-		{ label: 'Pit 5: 4 levels, 39 deep, every way down round the ring, a spiral clockwise from above; a waterfall', query: 'frame=pit&seed=5&plan=crypt' },
-		// Greyboxes of the blu's step 3 prototype (js/greybox.js over js/bluLayout.js; design.md, The room ↔ layout
-		// contract): stand-in rooms as plain boxes, their loggias, balconies and districts as ledges (a ladder up each), halls
-		// 3 wide with their stairs. The places are floor blocks, as a tap shows them. Rooms on a straight spine,
-		// wall to wall where a hall is none (Ken, 3 Dec 2026, b10, b11).
-		{ label: 'greybox: crypt 16, the straight spine: R0 to R4 in one line due west, R0 (105,24,10) to R4 (9,18,4); the spurs S0 and S1 off either side; H1 7 units, and R4 entered on its loggia 7 up (18,21,10)', query: 'frame=greybox&seed=16&plan=crypt' },
-		{ label: 'greybox: sewer 7, a long hall: H0 runs 14 units straight east from R0 (15,30,22) to R1 (57,30,19), down one stair; H3 and H4, 10 units each, further along', query: 'frame=greybox&seed=7&plan=sewer' },
-		{ label: 'greybox: crypt 23, zero-length halls, each room opening straight into the next: R1 into R2 (54,27,10), R2 into R3 (42,27,10), R3 onto R4\'s balcony 6 up, sticking out a block (24,24,10)', query: 'frame=greybox&seed=23&plan=crypt' },
-		{ label: 'greybox: crypt 8, balconies that stick out (b24): H1 arrives on R2\'s balcony 8 up, its front edge a block out over the room\'s floor (47,21,14); H2 on R3\'s, 7 up, its edge at (74,24,11); a ladder up in front of each edge', query: 'frame=greybox&seed=8&plan=crypt' },
+		{ label: 'Pit 8: the entry\'s way on, H0, crosses the shaft on a bridge of planks to R1; the way down from R2 behind it, through the rock (b31); a waterfall down the shaft\'s side to a pool in its floor', query: 'frame=pit&seed=8&plan=crypt' },
+		{ label: 'Pit 2: 4 levels; the ways down from R1 and from R2 both behind their rooms, through the rock; the bottom\'s gallery beside the shaft\'s floor; a waterfall', query: 'frame=pit&seed=2&plan=crypt' },
+		{ label: 'Pit 4: a wide shaft, 27 across, 4 levels; every way down runs round the ring, the levels spiralling anticlockwise from above; a waterfall', query: 'frame=pit&seed=4&plan=crypt' },
+		{ label: 'Pit 10: a narrow shaft, 21 across, 4 levels; every way down round the ring, galleries opening onto the shaft at each side\'s middle', query: 'frame=pit&seed=10&plan=crypt' },
 		// Real dungeons laid out by the blu (migration steps 1 and 2, 3 Dec 2026): the story's real rooms on
 		// the straight spine, each hall a piece built from its route (js/hall.js) with its add-ons.
 		{ label: 'blu: sewer 27, hall pieces with every add-on: H3 a loggia 4 up by a ladder in a slot (161,23,16) and a triplet of alcoves (150,23,12); H4 a stub through an open doorway (115,29,12) and alcoves; SH1 a balcony 4 up over the hall, by a ladder (48,30,19)', query: 'plan=sewer&seed=27&chasm=0&river=0' },
@@ -343,11 +335,11 @@ Module.add('overview',function() {
 			return w;
 		}
 
-		// Shows the spaces up to level top (from the lowest to all), rebuilding the cut-away world.
+		// Shows the spaces with floors up to top, in blocks (from the lowest to all), rebuilding the cut-away world.
 		// No button calls it since Levels − and + went (Ken, 2 Dec 2026); the console can
 		// (overview.showTo(n)).
 		showTo(top) {
-			let [lo,hi] = this.carving.levels();
+			let [lo,hi] = this.carving.floors();
 			top = Math.max( lo, Math.min( hi, top ) );
 			if( top == this.top ) return;
 			this.top = top;
@@ -365,7 +357,7 @@ Module.add('overview',function() {
 		open() {
 			if( this.on ) return;
 			if( !this.cutWorld ) {
-				this.top = this.carving.levels()[1];	// all of it, at first
+				this.top = this.carving.floors()[1];	// all of it, at first
 				this.cutWorld = this.buildCutWorld();
 				let w = this.cutWorld;
 				this.target = [ w.sx/2, w.sy/2, w.sz/2 ];
@@ -408,14 +400,14 @@ Module.add('overview',function() {
 				let beat = room.beat;
 				let at = c.worldPos( c.standIn(room) );
 				let name = beat.role=='entry' ? 'start' : beat.role=='climax' ? 'climax' : beat.role=='spurEnd' ? 'spur end' : beat.difficulty;
-				this.addLabel( id+' '+name, [ at[0]+0.5, at[1]+0.5, at[2]+3 ], 'room', room.z0 );
+				this.addLabel( id+' '+name, [ at[0]+0.5, at[1]+0.5, at[2]+3 ], 'room', room.feet );
 			}
 			// The dressing's markers (js/dress.js; js/carve.js, markers): what will act once the game
 			// has monsters, traps and loot; small, so the rooms' names stay readable.
 			let Mark = { monster: () => '☠', boss: (m) => '☠ '+m.text, loot: (m) => '◆ '+m.text, trap: (m) => '⚠ '+m.text, sleeper: () => '⚰' };
 			for( let m of c.markers() ) {
 				if( !Mark[m.kind] ) throw new Error( 'Overview: no mark for a marker of kind '+m.kind+' (js/overview.js, Mark)' );
-				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.level );
+				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.floor );
 			}
 			// The river's end, RV, and its way back, HR (js/river.js), where the walk check goes to them.
 			for( let w of ( c.river && c.river.waypoints ) || [] ) {
@@ -428,15 +420,15 @@ Module.add('overview',function() {
 				this.addLabel( '✕', [ at[0]+0.5, at[1]+0.5, at[2]+0.5 ], 'problem', Math.floor( p.at[2] / 3 ) ).el.title = p.what;
 			}
 			let p = this.player.body.pos;
-			this.you = this.addLabel( 'you', [ p.x, p.y, p.z+2 ], 'you', Math.floor( (p.z + c.grid.z0) / 3 ) );
+			this.you = this.addLabel( 'you', [ p.x, p.y, p.z+2 ], 'you', Math.floor( p.z + c.grid.z0 ) );
 			this.story = story;
 		}
-		addLabel(text,pos,kind,level) {
+		addLabel(text,pos,kind,floor) {
 			let el = document.createElement('div');
 			el.className = 'overviewLabel '+kind;
 			el.textContent = text;
 			this.labelsEl.appendChild(el);
-			let label = { el: el, pos: pos, level: level };
+			let label = { el: el, pos: pos, floor: floor };
 			this.labels.push(label);
 			return label;
 		}
@@ -453,7 +445,7 @@ Module.add('overview',function() {
 			for( let label of this.labels ) {
 				v[0] = label.pos[0]; v[1] = label.pos[1]; v[2] = label.pos[2]; v[3] = 1;
 				let out = mat4.multiplyVec4( m, v, [0,0,0,0] );
-				if( out[3] <= 0 || label.level > this.top ) { label.el.style.display = 'none'; continue; }
+				if( out[3] <= 0 || label.floor > this.top ) { label.el.style.display = 'none'; continue; }
 				label.el.style.display = 'block';
 				label.el.style.left = ( (out[0]/out[3] + 1) / 2 * w ) + 'px';
 				label.el.style.top  = ( (1 - out[1]/out[3]) / 2 * h ) + 'px';

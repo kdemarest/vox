@@ -156,7 +156,7 @@ Module.add('town',function() {
 		rng(...parts) { let r = new Random.PseudoGenerator(); r.seed( mixSeed( this.seed, 'town', ...parts ) ); return r; }
 
 		// options.lookAnyway: a failed check is kept in carving.problems, not thrown, so the game can
-		// still be played to look at it (as the greybox's and the Massive's carvings do).
+		// still be played to look at it (as the Massive's carving does).
 		build(options) {
 			let t0 = performance.now();
 			let misses = [];
@@ -1075,11 +1075,11 @@ Module.add('town',function() {
 			return { x: x, y: y, low: low, high: low - this.sun.low + this.sun.high, hours: this.sun.hours, model: this.sun.model };
 		}
 
-		// The carving the game reads, as the greybox's (js/greybox.js): sealed, walked, checked.
+		// The carving the game reads, as a dungeon's (js/carve.js): sealed, walked, checked.
 		carve(options) {
 			let c = this.carving, g = c.grid, list = this.districts, D = this.D;
 			c.seal();
-			for( let i=0 ; i<g.mat.length ; ++i ) if( isOpen( g.mat[i] ) ) { g.cut[i] = 4; g.level[i] = 0; }	// the overview cuts all over head height
+			for( let i=0 ; i<g.mat.length ; ++i ) if( isOpen( g.mat[i] ) ) { g.cut[i] = 4; g.floor[i] = 0; }	// the overview cuts all over head height
 			// Each district's middle, where one stands: a home's raised floor, a public district's
 			// ground; in the market, the aisle column nearest its middle.
 			for( let d of list ) {

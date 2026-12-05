@@ -13,13 +13,19 @@ Module.add('hall',function() {
 	// route, in the layout's frame (world blocks):
 	//   id: the hall's id (H3);
 	//   line: [ { x, y } ], its middle, block by block, side by side: line[0] the doorway's block in
-	//     the first room's wall, the last the doorway's in the second's. Its first and last three
-	//     blocks run straight out of their rooms, and it turns at a block with three or more straight
+	//     the first room's wall, the last the doorway's in the second's. Its first and last two
+	//     blocks run straight out of their rooms (turned at the second, it runs along the room's wall a
+	//     wall off it, as a hotel's corridor), and it turns at a block with three or more straight
 	//     blocks between turns (a turn is a 3 by 3 corner);
 	//   ends: two, each { into, feet, room, natural }: into, the Compass facing from the doorway into
 	//     its room (so the first runs back along line[0..1]); feet, the floor's height there in world
 	//     blocks; room, its id; natural (optional: the hall's own kind), whether the room is natural,
-	//     so its doorway is a rough opening of its rock;
+	//     so its doorway is a rough opening of its rock; junction (optional: false), true where this
+	//     end opens, 3 wide and unframed, into another hall's side (a spur branching off it: line[0] in
+	//     that hall's wall row, room that hall's id);
+	//   branches (optional: none): [ { i, side } ], where other halls branch off this one: at block i,
+	//     on side (a Compass facing across its way), its wall row's 3 blocks about i left to the branch,
+	//     and nothing of this one (a bay, a light, a niche, an add-on, a rough bulge) within 3 rows of it;
 	//   width: 3 or 5 (optional: 3), a gallery of 5 widened both ways along its straight level stretches
 	//     (design.md, Why sizes are fixed: 3 lets a body 2.8 across by);
 	//   role: 'main' or 'spur' (optional: main), for its lights and water;
@@ -43,7 +49,7 @@ Module.add('hall',function() {
 	//   dress: { lights: [ { i, side, strength, out, off } ], niches: [ { bay, side, broken, sleeper } ],
 	//     crawls: [ { rows, narrow, torch: i } ], rough: Map i → { walls: { side: offset }, ceil }, unlit };
 	//   spots: one per end: { end, room, into, i, feet, natural, rough, main, landing, door: [lx,ly,lz]
-	//     the doorway's middle at its feet, cols: its row's three local columns, frame: its lips and
+	//     the doorway's middle at its feet, cols: its row's three local columns (x or y increasing), frame: its lips and
 	//     lintel, beyond: the room's blocks past it the hall leaves void (the room's socket) };
 	//   traps: where traps can go, nothing placed: 'stair foot' (plates), 'turn' (nozzle, face), 'mid'
 	//     (button, walls), and the add-ons' 'alcove' (nozzle, face), in local blocks;
@@ -124,6 +130,7 @@ Module.add('hall',function() {
 			this.want = opts.want || {};	// optional: every add-on by its chance
 			for( let k in this.want ) if( !Wants.includes(k) || typeof this.want[k] != 'boolean' ) throw new Error( 'Hall '+id+': want.'+k+' = '+this.want[k]+'; want takes '+Wants.join(', ')+', each true or false' );
 			this.others = route.others || (() => false);	// optional: no one else near
+			this.branches = route.branches || [];	// optional: no hall branches off it
 			// The line's blocks: the way it runs into each (the first, back out of its room), and the
 			// way on out of it (the last, into its room); a turn where they differ.
 			let n = line.length, last = n-1;
@@ -136,9 +143,17 @@ Module.add('hall',function() {
 			} );
 			for( let [end,i] of [ [0,1], [1,last] ] ) if( this.line[i].dir != ( end ? route.ends[1].into : (route.ends[0].into+2)%4 ) ) throw new Error( 'Hall '+id+': its line doesn\'t leave its doorway into '+route.ends[end].room+' straight out of the room' );
 			let turns = this.line.filter( p => p.turn ).map( p => p.i );
-			for( let t of turns ) if( t < 3 || t > last-3 ) throw new Error( 'Hall '+id+': it turns at block '+t+' of '+n+', within 3 of a doorway (the first and last three blocks run straight)' );
+			for( let t of turns ) if( t < 2 || t > last-2 ) throw new Error( 'Hall '+id+': it turns at block '+t+' of '+n+', within 2 of a doorway (the first and last two blocks run straight: a turn at the second runs along the room\'s wall, a wall off it)' );
 			turns.forEach( (t,k) => { if( k && t - turns[k-1] < 3 ) throw new Error( 'Hall '+id+': its turns at blocks '+turns[k-1]+' and '+t+' are under 3 apart' ); } );
 			this.n = n; this.last = last;
+			// Its branches: each on a straight stretch, across its way; the rows near one are no stretch's (plainRow).
+			this.nearBranch = new Set();
+			for( let b of this.branches ) {
+				if( !Number.isInteger(b.i) || b.i < 2 || b.i > last-2 ) throw new Error( 'Hall '+id+': a branch at block '+b.i+', not 2 or more from its ends (of '+n+')' );
+				for( let j=b.i-2 ; j<=b.i+2 ; ++j ) if( this.line[j].turn ) throw new Error( 'Hall '+id+': a branch at block '+b.i+' is within 2 of its turn at '+j );
+				if( b.side != (this.line[b.i].dir+1)%4 && b.side != (this.line[b.i].dir+3)%4 ) throw new Error( 'Hall '+id+': a branch at block '+b.i+' leaves to '+b.side+', not across its way ('+this.line[b.i].dir+')' );
+				for( let j=b.i-3 ; j<=b.i+3 ; ++j ) this.nearBranch.add( j );
+			}
 		}
 
 		build() {
@@ -167,46 +182,80 @@ Module.add('hall',function() {
 			let l = this.line;
 			if( i < 1 || i > this.last-1 ) return false;
 			if( l[i].turn || l[i-1].turn || l[i+1].turn ) return false;
+			if( this.nearBranch.has(i) ) return false;	// a branch's junction: kept plain
 			return l[i].feet == l[i-1].feet && l[i].feet == l[i+1].feet;
 		}
 
 		// ---- The climb ----
-		// The blocks a step may be on: i is a step when its floor differs from i-1's, so neither may be
-		// a turn (a turn's 3 by 3, the rows either side of it, is level), and the doorways keep their landing.
-		// The step's own block (its STEP) is the higher of the two: i climbing (sign +1), i-1 falling.
-		stepOk(i,landing) {
-			let l = this.line, up = this.sign >= 0;
-			if( i < ( up ? 1 : 2 )+landing || i > this.last-landing-( up ? 1 : 0 ) ) return false;
-			return !l[i].turn && !l[i-1].turn;
+		// Its steps: from route.line's feet where the layout gave them (js/bluLayout.js, which plans
+		// each hall's climb as it lays it: Hall.climbOf), checked against the rules below; else its own.
+		// Sets each block's feet and rise; this.flights (steps in a row), this.stairs (steps).
+		climb() {
+			let l = this.line, ends = this.route.ends, given = this.route.line.map( p => p.feet ), dz = ends[1].feet - ends[0].feet;
+			let feet;
+			if( given.every( f => f === undefined ) ) feet = Hall.climbOf( l.map( p => p.turn ), ends[0].feet, ends[1].feet, this.kind, rng( this.seed, this.theme, 'hall', this.id, 'climb' ), 'Hall '+this.id+' ('+ends[0].room+' to '+ends[1].room+')' );
+			else {
+				// Optional: a stand-in route (tools/hall.js) has none, and the hall climbs its own way.
+				if( given.some( f => !Number.isInteger(f) ) ) throw new Error( 'Hall '+this.id+': its line gives feet at some blocks but not all' );
+				feet = given;
+				if( feet[0] != ends[0].feet || feet[this.last] != ends[1].feet ) throw new Error( 'Hall '+this.id+': its line\'s feet run '+feet[0]+' to '+feet[this.last]+', not its ends\' '+ends[0].feet+' to '+ends[1].feet );
+				let sign = Math.sign(dz);
+				for( let i=1 ; i<=this.last ; ++i ) {
+					let r = feet[i]-feet[i-1];
+					if( !r ) continue;
+					if( r != sign ) throw new Error( 'Hall '+this.id+': its line\'s feet change '+r+' at block '+i+', not a step '+(sign > 0 ? 'up' : 'down')+' toward '+ends[1].room );
+					if( !Hall.stepOk( l.map( p => p.turn ), i, LandingLeast, sign ) ) throw new Error( 'Hall '+this.id+': its line steps at block '+i+', on or beside a turn or within '+LandingLeast+' of a doorway (Hall.stepOk)' );
+				}
+			}
+			l.forEach( (p,i) => { p.feet = feet[i]; p.rise = i ? feet[i]-feet[i-1] : 0; } );
+			this.stairs = Math.abs(dz);
+			this.flights = [];
+			let run = 0;
+			for( let i=0 ; i<=this.n ; ++i ) { if( i < this.n && l[i].rise ) run++; else { if( run ) this.flights.push( run ); run = 0; } }
+		}
+		// The blocks a step may be on, of a line whose turns are turn[i]: i is a step when its floor
+		// differs from i-1's, so neither may be a turn (a turn's 3 by 3, the rows either side of it, is
+		// level), and the doorways keep their landing. The step's own block (its STEP) is the higher of
+		// the two: i climbing (sign +1), i-1 falling.
+		static stepOk(turn,i,landing,sign) {
+			let last = turn.length-1, up = sign >= 0;
+			if( i < ( up ? 1 : 2 )+landing || i > last-landing-( up ? 1 : 0 ) ) return false;
+			return !turn[i] && !turn[i-1];
 		}
 		// The runs of blocks steps may take, given the landing: [ [i, i+1, ...] ].
-		stepRuns(landing) {
+		static stepRuns(turn,landing,sign) {
 			let out = [], run = null;
-			for( let i=1 ; i<=this.last ; ++i ) {
-				if( this.stepOk( i, landing ) ) { if( !run ) out.push( run = [] ); run.push( i ); }
+			for( let i=1 ; i<turn.length ; ++i ) {
+				if( Hall.stepOk( turn, i, landing, sign ) ) { if( !run ) out.push( run = [] ); run.push( i ); }
 				else run = null;
 			}
 			return out;
 		}
 		// The most steps a run of L blocks holds in flights of R at most, gap level blocks between.
 		static holds(L,R,gap) { let k = Math.floor( (L+gap)/(R+gap) ), rem = L - k*(R+gap) + gap; return k*R + Math.max( 0, Math.min( R, rem - gap ) ); }
-		get capacity() { return this.stepRuns( LandingLeast ).reduce( (s,r) => s + Hall.holds( r.length, FlightMost, FlightGap[this.kind] ), 0 ); }
+		// The most a line (its turns) climbs or falls, as kind (worked: 3 level blocks between flights).
+		static capacityOf(turn,kind,sign) {
+			if( !FlightGap[kind] ) throw new Error( 'Hall.capacityOf: kind '+kind+', not worked or natural' );
+			return Math.min( ...[ 1, -1 ].filter( sg => !sign || sg == sign ).map( sg => Hall.stepRuns( turn, LandingLeast, sg ).reduce( (s,r) => s + Hall.holds( r.length, FlightMost, FlightGap[kind] ), 0 ) ) );
+		}
+		get capacity() { return Hall.capacityOf( this.line.map( p => p.turn ), this.kind ); }
 
-		// Its steps: as many as the climb (a block a step), in flights as short as the line allows (a
-		// natural hall's 2 at most), a landing of LandingWant at each doorway where it has room, else
-		// LandingLeast; shared among the runs by what each holds, and spread along each, the seed shifting
-		// both. Sets each block's feet and rise; this.flights (steps in a row), this.stairs (steps).
-		climb() {
-			let l = this.line, ends = this.route.ends, dz = ends[1].feet - ends[0].feet, m = Math.abs(dz), sign = this.sign = Math.sign(dz);
-			let gap = FlightGap[this.kind], rand = rng( this.seed, this.theme, 'hall', this.id, 'climb' );
+		// A line's floor, block by block (its turns turn[i]), from feet0 to feet1: a step a block, in
+		// flights as short as the line allows (a worked hall's 3 or more, a natural one's 2 or more; up to
+		// FlightMost), a landing of LandingWant at each doorway where it has room, else LandingLeast;
+		// dealt among its straight runs, spread along each, rand shifting both. A loud error, naming who,
+		// where the line is too short: the layout must lengthen it.
+		static climbOf(turn,feet0,feet1,kind,rand,who) {
+			let dz = feet1 - feet0, m = Math.abs(dz), sign = Math.sign(dz), gap = FlightGap[kind];
+			if( !gap ) throw new Error( who+': kind '+kind+', not worked or natural' );
 			let u = rand.floatRange( 0, 1 ), v = rand.floatRange( 0, 1 );
 			let at = new Set();
 			if( m ) {
 				let done = false;
 				// Dealt in whole flights first; where whole flights pack into no run, shared by each run's
 				// capacity (holds), which always fits when the total does, a run's flights however short.
-				for( let mode of [ 'deal', 'share' ] ) for( let R = Math.min( m, FlightLeast[this.kind] ) ; R <= FlightMost && !done ; ++R ) for( let landing of [ LandingWant, LandingLeast ] ) {
-					let runs = this.stepRuns( landing ), caps = runs.map( r => Hall.holds( r.length, R, gap ) ), total = caps.reduce( (a,b) => a+b, 0 );
+				for( let mode of [ 'deal', 'share' ] ) for( let R = Math.min( m, FlightLeast[kind] ) ; R <= FlightMost && !done ; ++R ) for( let landing of [ LandingWant, LandingLeast ] ) {
+					let runs = Hall.stepRuns( turn, landing, sign ), caps = runs.map( r => Hall.holds( r.length, R, gap ) ), total = caps.reduce( (a,b) => a+b, 0 );
 					if( total < m ) continue;
 					// The climb in c flights as even as R allows, each dealt to the run its share of the line's
 					// capacity falls in (the seed shifting it), or the next with room for it: so a short run
@@ -226,7 +275,7 @@ Module.add('hall',function() {
 					if( mode == 'share' ) runs.forEach( (r,k) => {
 						let q = Math.floor( (cum[k]+caps[k])*m/total + u ) - Math.floor( cum[k]*m/total + u ), n = Math.ceil( q/R );
 						for( let f=0 ; f<n ; ++f ) dealt[k].push( Math.floor( (f+1)*q/n ) - Math.floor( f*q/n ) );
-						if( n && dealt[k].reduce( (a,b) => a+b, 0 ) + (n-1)*gap > r.length ) throw new Error( 'Hall '+this.id+': '+q+' steps in flights of '+R+' don\'t fit a run of '+r.length+' (holds)' );
+						if( n && dealt[k].reduce( (a,b) => a+b, 0 ) + (n-1)*gap > r.length ) throw new Error( who+': '+q+' steps in flights of '+R+' don\'t fit a run of '+r.length+' (holds)' );
 					} );
 					runs.forEach( (r,k) => {
 						let fl = dealt[k], n = fl.length;
@@ -237,19 +286,16 @@ Module.add('hall',function() {
 							for( let q=0 ; q<size ; ++q ) at.add( r[j++] );
 						} );
 					} );
-					if( at.size != m ) throw new Error( 'Hall '+this.id+': placed '+at.size+' steps of '+m );
+					if( at.size != m ) throw new Error( who+': placed '+at.size+' steps of '+m );
 					done = true;
 					break;
 				}
-				if( !done ) throw new Error( 'Hall '+this.id+': too short to climb '+dz+' blocks from '+ends[0].room+' to '+ends[1].room+': its straight blocks hold '+this.capacity+' steps, '+FlightMost+' in a row at most, '+LandingLeast+' level at each doorway; the layout must lengthen it' );
+				if( !done ) throw new Error( who+': too short to climb '+dz+' blocks: its straight blocks hold '+Hall.capacityOf( turn, kind, sign )+' steps, '+FlightMost+' in a row at most, '+LandingLeast+' level at each doorway; the layout must lengthen it' );
 			}
-			let feet = ends[0].feet;
-			l.forEach( (p,i) => { p.rise = at.has(i) ? sign : 0; feet += p.rise; p.feet = feet; } );
-			if( feet != ends[1].feet ) throw new Error( 'Hall '+this.id+': its steps arrive at '+feet+', not '+ends[1].feet );
-			this.stairs = m;
-			this.flights = [];
-			let run = 0;
-			for( let i=0 ; i<=this.n ; ++i ) { if( i < this.n && l[i].rise ) run++; else { if( run ) this.flights.push( run ); run = 0; } }
+			let feet = [], f = feet0;
+			turn.forEach( (t,i) => { if( at.has(i) ) f += sign; feet.push( f ); } );
+			if( f != feet1 ) throw new Error( who+': its steps arrive at '+f+', not '+feet1 );
+			return feet;
 		}
 
 		// Its columns as the line alone makes them: each block's row across its way (a turn's whole 3 by 3),
@@ -426,7 +472,7 @@ Module.add('hall',function() {
 			let toward = { role: 'room', difficulty: this.route.toward || 'M' };	// optional: a middling room
 			let sleepers = this.role == 'main' ? t.sleepers[ toward.difficulty ] : t.sleepers.spurEnd;
 			if( sleepers === undefined ) throw new Error( 'DressThemes.'+name+'.sleepers has nothing for '+( this.role == 'main' ? toward.difficulty : 'spurEnd' )+' (js/dress.js)' );
-			let niched = new Set();
+			let niched = new Set(), nicheCols = [];	// nicheCols: the blocks of those chosen, [x,y]
 			this.bays.forEach( (b,k) => {
 				let f = b.form;
 				if( f.wide.length || f.pit ) return;
@@ -435,8 +481,13 @@ Module.add('hall',function() {
 					if( [prev,next].some( q => q && q.stretch == b.stretch && q.form.wide.includes(d) ) ) continue;
 					if( b.rows.some( r => litSide.has( r+'|'+d ) ) || niched.has( (k-1)+'|'+d ) ) continue;
 					if( this.taken( b.mid, d, -2, 2, 2, 4, l[b.mid].feet-1, l[b.mid].feet+3, b.rows[0], b.rows[2] ) ) continue;
+					// Nor beside another niche (pit 4, 5 Dec 2026: two in the walls either side of a turn's inside
+					// corner met diagonally).
+					let mine = [-1,0,1].map( t2 => this.at( b.mid, t2, 2, d ) );
+					if( mine.some( ([x,y]) => nicheCols.some( ([nx,ny]) => Math.abs(x-nx) <= 1 && Math.abs(y-ny) <= 1 ) ) ) continue;
 					if( !rand.chance100( t.niches.hall ) ) continue;
 					niched.add( k+'|'+d );
+					nicheCols.push( ...mine );
 					let broken = this.ruined && rand.chance100( t.broken );
 					dress.niches.push( { bay: k, side: d, broken, sleeper: !broken && rand.chance100( sleepers ) } );
 				}
@@ -1004,8 +1055,9 @@ Module.add('hall',function() {
 				let natural = e.natural === undefined ? !this.worked : !!e.natural;	// optional: the hall's own kind
 				let rough = natural || !this.worked;
 				let cols = [ -1, 0, 1 ].map( o => { let [x,y] = this.at( i, 0, o ); return [ x-a0.x, y-a0.y ]; } );
+				if( cols[0][0] + cols[0][1] > cols[2][0] + cols[2][1] ) cols.reverse();	// in increasing x or y, as the doors and decor read them (js/carve.js, hangDoors)
 				let frame = [], beyond = [];
-				for( let k=0 ; k<3 ; ++k ) for( let z=feet ; z<feet+3 ; ++z ) {
+				if( !e.junction ) for( let k=0 ; k<3 ; ++k ) for( let z=feet ; z<feet+3 ; ++z ) {
 					if( k == 1 && z < feet+2 ) continue;	// the door
 					let [lx,ly] = cols[k], lz = z - a0.z;
 					if( rough && k != 1 && z == feet+2 && hash100( lx+a0.x, ly+a0.y, z ) < 50 ) continue;
@@ -1019,8 +1071,24 @@ Module.add('hall',function() {
 					this.reserved[ (b[0]*piece.d + b[1])*piece.h + b[2] ] = 1;
 					beyond.push( b );
 				}
-				return { end, room: e.room, into: e.into, i, feet, natural, rough, main: true, door: [ cols[1][0], cols[1][1], feet - a0.z ], cols, frame, beyond };
+				return { end, room: e.room, into: e.into, i, feet, natural, rough, main: true, junction: !!e.junction, door: [ cols[1][0], cols[1][1], feet - a0.z ], cols, frame, beyond };
 			} );
+			// Where a hall branches off: its wall row's 3 blocks about the junction (2 from its middle: the
+			// rows by a junction are no stretch's, so a gallery isn't widened there), from under the lowest
+			// of their floors to over the highest's ceiling, left void for the branch (whose own end opens
+			// there at block i's floor, a step from those either side: no door, just a connection; Ken, 5
+			// Dec 2026), and whose seal closes round it (the carving's seal any gap left).
+			for( let b of this.branches ) {
+				let fs = [ -1, 0, 1 ].map( t => l[b.i+t].feet ), lo = Math.min( ...fs ), hi = Math.max( ...fs );
+				for( let t=-1 ; t<=1 ; ++t ) {
+					let [x,y] = this.at( b.i, t, 2, b.side );
+					for( let z=lo-1 ; z<=hi+4 ; ++z ) {
+						let lx = x-a0.x, ly = y-a0.y, lz = z-a0.z;
+						if( piece.get(lx,ly,lz) != Mat.VOID ) throw new Error( 'Hall '+this.id+': its branch at block '+b.i+' meets '+MatName[piece.get(lx,ly,lz)]+' at ('+bk(lx,ly,lz)+') in its wall row' );
+						this.reserved[ (lx*piece.d + ly)*piece.h + lz ] = 1;
+					}
+				}
+			}
 		}
 
 		// The seal (as sealArrays, js/carve.js): every void block touching open space, all 26 ways,
@@ -1165,29 +1233,7 @@ Module.add('hall',function() {
 		}
 	}
 
-	// A route of units on a lattice of 3 (the layout's, till H2: js/bluLayout.js) as a line of blocks: its
-	// unit middles (x*3+ox+1, y*3+oy+1), the blocks between, and each end on through its stretch to the
-	// doorway's row in its room's wall. ends: [ { into } ], stretch: [r0, r1].
-	let lineOfUnits = (units,ends,stretch,ox,oy) => {
-		let { Compass } = parts();
-		let mids = units.map( u => ({ x: u.x*3+ox+1, y: u.y*3+oy+1 }) ), out = [];
-		let C0 = Compass[ends[0].into], C1 = Compass[ends[1].into];
-		let A = { x: mids[0].x + C0.x*(1+stretch[0]), y: mids[0].y + C0.y*(1+stretch[0]) };
-		let B = { x: mids[mids.length-1].x + C1.x*(1+stretch[1]), y: mids[mids.length-1].y + C1.y*(1+stretch[1]) };
-		let walk = (p,q) => {
-			let dx = Math.sign(q.x-p.x), dy = Math.sign(q.y-p.y);
-			if( dx && dy ) throw new Error( 'lineOfUnits: ('+p.x+','+p.y+') to ('+q.x+','+q.y+') is not straight' );
-			let x = p.x, y = p.y;
-			while( x != q.x || y != q.y ) { x += dx; y += dy; out.push( { x, y } ); }
-		};
-		out.push( A );
-		for( let p of mids ) walk( out[out.length-1], p );
-		walk( out[out.length-1], B );
-		return out;
-	};
-
 	return {
 		Hall: Hall,
-		lineOfUnits: lineOfUnits,
 	};
 });

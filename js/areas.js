@@ -54,7 +54,7 @@ Module.add('areas',function() {
 	let queryOf = (s) => s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : 'seed='+s.seed+'&plan='+s.plan;
 
 	class Area {
-		// spec null: a page's own carving that is no town or dungeon (a Test Box, a greybox, the Massive).
+		// spec null: a page's own carving that is no town or dungeon (a Test Box, the Massive).
 		constructor(spec,world,carving) {
 			this.uid = ++lastUid;
 			this.spec = spec;

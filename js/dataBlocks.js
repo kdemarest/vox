@@ -57,6 +57,7 @@ let BlockDataDefaults = {
 	notable: false,			// a container (js/play.js, Containers) or a key's plinth: the chasm spares it (js/rift.js, Notable)
 	glowMask: false,		// its texture's alpha marks what glows: 255 lit as usual, 128 or less fully bright (js/render.js)
 	half: false,			// a slab: the lower half of its block, solid; one stands on it half a block up (r14; Slabs, below)
+	collideParts: false,	// a block of parts, solid, that the body meets as its parts' boxes, not its whole cell (Block.boxes)
 	wood: false,			// made mainly of wood: the incorporeal pass through it as through air (Wooden, below; js/monsters.js, ghostly)
 };
 
@@ -1015,11 +1016,19 @@ class Block {
 			}
 		}
 		this.indent = this.indent || Block.noIndent;
-		// What the body collides with (js/body.js, Body.boxFree; r14): null, the whole block, for
-		// any block not passable; or its boxes, flat, six numbers each as an indent (down, up, left,
-		// right, front, back): a slab's lower half, a stair's two halves. Every other shaped block
-		// is still solid as a whole block (a timber, a door, a column).
-		this.boxes = this.half ? Float64Array.from( this.indent ) : this.stairOf ? Float64Array.from( [].concat( ...this.parts.map( p => p.indent ) ) ) : null;
+		// What the body collides with (js/body.js, Body.boxFree; r14), and a tap hits (js/play.js,
+		// castRay): null, the whole block, for any block not passable; or its boxes, flat, six numbers
+		// each as an indent (down, up, left, right, front, back): a slab's lower half, a stair's two
+		// halves, or the parts of a block that asks for it (collideParts; Ken, 5 Dec 2026: "do it",
+		// so a low wall, a fountain's rim or a stall's counter is met as its shape). A part that
+		// tapers (top) is met as its whole box: boxes are upright and square, never slanted. Every
+		// other shaped block is still solid as a whole block (a timber, a door, a column, the obelisk).
+		if( this.collideParts ) {
+			if( !this.parts ) throw new Error( 'BlockData.'+key+' has collideParts but no parts to collide as' );
+			if( this.passable ) throw new Error( 'BlockData.'+key+' has collideParts but is passable: nothing collides with it' );
+			if( this.half || this.stairOf ) throw new Error( 'BlockData.'+key+' has collideParts, but a slab or a stair has boxes of its own' );
+		}
+		this.boxes = this.half ? Float64Array.from( this.indent ) : this.stairOf || this.collideParts ? Float64Array.from( [].concat( ...this.parts.map( p => p.indent ) ) ) : null;
 		if( this.half && ( this.indent[0] != 0 || this.indent[1] != 0.5 ) ) throw new Error( 'BlockData.'+key+' is a slab (half) but isn\'t the lower half of its block: '+JSON.stringify(this.indent) );
 		
 		this.textureStem = this.textureStem || [];

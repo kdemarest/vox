@@ -236,7 +236,7 @@ Module.add('monsters',function() {
 	let HitNear = 0.8;			// blocks from where it aimed one must still be to be hit
 	let RiseNear = 4, RiseChance = 0.1;	// a bone pile one comes within RiseNear of rises as a skeleton, that chance, once (Ken, 1 Dec 2026)
 	let PatrolReach = 30;		// blocks from its home to the bone pile whose hall it patrols, at most; farther, it wanders
-	let PatrolUnits = 3;		// hall units either side of the one nearest the bone pile its patrol spans
+	let PatrolBlocks = 9;		// hall blocks either side of the one nearest the bone pile its patrol spans
 	let PatrolPause = [ 1, 3 ];	// seconds it stands at each end
 	let AngerReach = 6;			// blocks from the bones disturbed one must get for an angered one to calm (Ken)
 	let Busy = 1.5;				// blocks within which one eating still notices one
@@ -772,10 +772,10 @@ Module.add('monsters',function() {
 			return m;
 		}
 		// A patrol route for one at grid block at: the stretch of hall nearest the bone pile nearest
-		// it (PatrolReach at most), PatrolUnits units either side of the unit nearest the pile: its
+		// it (PatrolReach at most), PatrolBlocks blocks either side of the level block nearest the pile: its
 		// two ends' places to stand, world floats. Null if no pile is near or no hall is.
 		patrolNear(at) {
-			let c = this.carving, U = CarveParts.U, pile = null, best = PatrolReach;
+			let c = this.carving, pile = null, best = PatrolReach;
 			for( let q of this.piles ) {
 				let d = hypot( q.at[0]-at[0], q.at[1]-at[1], q.at[2]-at[2] );
 				if( d < best ) { best = d; pile = q.at; }
@@ -783,17 +783,18 @@ Module.add('monsters',function() {
 			if( !pile ) return null;
 			let near = null;
 			for( let id in c.layout.halls ) {
-				let path = c.layout.halls[id].path.filter( u => !u.stair );
-				path.forEach( (u,i) => {
-					let [x,y] = c.pullAt( u.bx+1, u.by+1 );	// its middle block (js/bluLayout.js, BluDungeon), where chasm Method B moved it (js/rift.js)
-					let d = hypot( x-pile[0], y-pile[1], u.feet-pile[2] );	// its floor in blocks (js/carve.js sets feet: a blu hall's climb in blocks)
-					if( !near || d < near.d ) near = { d: d, id: id, path: path, i: i };
+				let line = c.layout.halls[id].line;	// its blocks, each its floor (js/hall.js)
+				let level = line.filter( (u,i) => !u.rise && !( line[i+1] && line[i+1].rise ) );
+				level.forEach( (u,i) => {
+					let [x,y] = c.pullAt( u.x, u.y );	// where chasm Method B moved it (js/rift.js)
+					let d = hypot( x-pile[0], y-pile[1], u.feet-pile[2] );
+					if( !near || d < near.d ) near = { d: d, id: id, line: level, i: i };
 				} );
 			}
 			if( !near ) return null;
-			let a = near.path[ max( 0, near.i-PatrolUnits ) ], b = near.path[ min( near.path.length-1, near.i+PatrolUnits ) ];
-			if( a === b ) return null;	// a hall a unit long: nowhere to go up and down
-			return [ a, b ].map( u => { let [x,y,z] = c.worldPos( c.unitStand( u, near.id ) ); return [ x+0.5, y+0.5, z ]; } );
+			let a = near.line[ max( 0, near.i-PatrolBlocks ) ], b = near.line[ min( near.line.length-1, near.i+PatrolBlocks ) ];
+			if( a === b ) return null;	// a hall a block long: nowhere to go up and down
+			return [ a, b ].map( u => { let [x,y,z] = c.worldPos( c.lineStand( u, near.id ) ); return [ x+0.5, y+0.5, z ]; } );
 		}
 		// Skeletons rise from bone piles (Ken, 1 Dec 2026: "when player gets within 4 of a bone
 		// pile, it has a 10% chance to vanish and become a skeleton"): each pile, the first time one

@@ -75,13 +75,12 @@ Module.add('roomDistricts',function() {
 	// 6. A last check walks the whole floor; an attempt that fails is redrawn, and after Attempts
 	//    failures it throws, naming the seed: never a room with an unreachable district.
 
-	let U = 3;					// blocks per unit, as in js/room.js
 	let HeadRoom = 3;			// open blocks a district keeps over its floor: a hall's height
 	let Lambda = 0.7;			// the Poisson mean of a district's step off the room's floor
 	let MaxStep = 3;			// Ken: "-3 to +3"
 	let RimmedPct = 50;			// of sunken districts, made stepped pits; the rest plain (as the old rims' 50%)
-	let MinBlocks = 2*U*U;		// a district's least size in blocks
-	let MinSide = U;			// and its least depth across the cut that made it
+	let MinBlocks = 18;			// a district's least size in blocks
+	let MinSide = 3;			// and its least depth across the cut that made it, in blocks
 	let MaxDistricts = 5;
 	let StairKinds = { perpendicular: 50, parallel: 30, face: 20 };	// Ken: "often ... meager 1x1 staircases, but sometimes across an entire face"
 	let ExtraStairPct = 25;		// of the unjoined neighbours off the tree: a second way

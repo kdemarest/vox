@@ -3,21 +3,24 @@ Module.add('pit',function() {
 	// The pit, an Organizer (design.md, Blueprint, and The pit), a real dungeon (Ken, 3 Dec 2026, b32:
 	// "make the pit a real dungeon. The story's rooms are laid level by level, the entry at the top
 	// and the climax at the bottom"): a shaft straight down through a stack of levels, the story's
-	// rooms round it, and its halls the galleries along the shaft's edge.
-	// - The shaft is a disc of units (a unit is 3 blocks), the same in every level's plan. The ring is
-	//   the loop of units round it. A hall that runs along the ring is a gallery: the shaft, cut
-	//   after (cut, below), takes the wall on its inner side, so it opens onto the shaft.
+	// rooms round it, and its halls the galleries along the shaft's edge. In blocks throughout (H4,
+	// Ken, 5 Dec 2026: "get us out of units and into blocks everywhere").
+	// - The shaft is a round square of blocks about block 0,0 (|x|³+|y|³ within its radius and a half),
+	//   the same at every level. The ring is the square loop of blocks RingOut outside its radius: a
+	//   hall that runs along it is a gallery, its inner wall in the shaft's edge, so where the shaft
+	//   reaches it (the middle of each side) the cut (below) takes that wall and it opens onto the shaft.
 	// - The story's rooms on the main path are cut into levels, in order: the entry alone or with
 	//   another at the top level, the climax at the bottom, 1 to 3 to a level, 3 to 5 levels. A spur's
-	//   end is on its room's level. A level is as high as its tallest room, with a unit of rock
-	//   (sometimes two) between it and the level over it.
-	// - Each room on the main path is placed off the ring, its way in facing the ring a little way
-	//   out from it, further round the ring than the last (all one way round, by seed). Its hall from
-	//   the last room is routed (A* on units) from a way out of that room to its way in, along the
-	//   ring where it can (a ring unit is cheaper than rock). So a level's halls are galleries round
-	//   the shaft, and the hall down to the next level runs on round the ring and down, its stairs
-	//   its own (js/hall.js, planClimb), so the way down spirals. A hall down is laid at least a
-	//   quarter of the ring round, and longer until its straight units hold its stairs.
+	//   end is on its room's level. A level is as high as its tallest room, with a slab of rock
+	//   (sometimes a thicker one) between it and the level over it.
+	// - Each room on the main path is placed off the ring, its way in facing the ring a few blocks out
+	//   from it, further round the ring than the last (all one way round, by seed). Its hall from the
+	//   last room is routed (A* on blocks: a step on, or a turn and three on, so legs run 3 or more)
+	//   from a way out of that room to its way in, along the ring where it can (a ring block is cheaper
+	//   than rock). So a level's halls are galleries round the shaft, and the hall down to the next
+	//   level runs on round the ring and down, its stairs its own (js/hall.js, climbOf), so the way
+	//   down spirals. A hall down is laid at least a quarter of the ring round, and further until its
+	//   straight blocks hold its stairs.
 	// - The way down behind a room (b31): 2 halls down in 5 leave their room by a way out facing away
 	//   from the shaft and keep off the ring down to the next level's room (layMain).
 	// - A bridge: 1 hall in 3 between two rooms of a level over the bottom crosses the shaft, straight
@@ -26,46 +29,48 @@ Module.add('pit',function() {
 	//   floor, a block at most off it, so one who falls down the shaft walks out.
 	// - A spur's end is placed out from a free way out of its room, and its hall keeps off the ring
 	//   if it can.
-	// - Everything keeps a unit of rock from everything else of a height near its own (occupancy,
-	//   clashAt): rooms from rooms, halls from halls, rooms from the ring and the shaft. So a level's
-	//   galleries may run over another's, a level apart, but never into them.
-	// - Laid out, the dungeon is an ordinary blu one (blu: true, a BluDungeon, js/bluLayout.js: pitDungeon): the
-	//   rooms are real (js/bluLayout.js, RoomOffer), the halls pieces (js/hall.js), interiors,
-	//   dressing, traps and monsters as every dungeon's. The carving calls cut() once its blocks are
-	//   carved (js/carve.js: layout.organizer), and the shaft is cut: open from the bottom level's
-	//   floor to Mouth blocks over the top level's, with a waterfall down its side to a pool in its
-	//   floor. Lights that hung on the walls it took go.
+	// - Everything keeps Gap blocks of rock from everything else of a height near its own (Occupancy):
+	//   rooms from rooms, halls from halls, rooms from the ring. A hall keeps a block (a wall) from its
+	//   own two rooms. So a level's galleries may run over another's, a level apart, but never into them.
+	// - The rooms are real rooms (js/bluLayout.js, RoomOffer), stubs and ledges and all, placed at any
+	//   block. Laid out, the dungeon is an ordinary blu one (a BluDungeon, js/bluLayout.js: pitDungeon),
+	//   the halls pieces (js/hall.js), interiors, dressing, traps and monsters as every dungeon's. The
+	//   carving calls cut() once its blocks are carved (js/carve.js: layout.organizer), and the shaft is
+	//   cut: open from the bottom level's floor to Mouth blocks over the top level's, with a waterfall
+	//   down its side to a pool in its floor. Lights that hung on the walls it took go.
 	// A try that doesn't fit is a PitMiss, and the next try rolls the pit anew.
 	//
 	//   let pit = new Pit( story, 'crypt' ).build();	// pit.layout: a Layout for Interiors
 	//   index.html?frame=pit&seed=N&plan=crypt; node tools/pit.js [seed ...] [--plan]
 	//
-	// Units: the shaft's middle is unit 0,0; the top level's floor is at unit 0 (z), the others below.
+	// Blocks: the shaft's middle is block 0,0; the top level's floor is at feet 0, the others below.
 
-	let { U, Mat, isOpen, bk, Compass } = CarveParts;
+	let { Mat, isOpen, bk, Compass } = CarveParts;
 
 	let Attempts = 40;			// layouts tried, each rolled anew, before the seed is called broken
-	// The shaft's radius in units, drawn: a unit is in it if |x|³+|y|³ <= (r+½)³, a rounded square 7 or 9
-	// units across (21 or 27 blocks), so the ring has straight sides 7 or 9 units long, where a way down's
-	// stairs go (js/hall.js: a stair never on a turn); a round one's diagonals turn at every unit.
-	let Radii = [ 3, 3, 4 ];
+	let Radii = [ 10, 10, 13 ];	// the shaft's radius in blocks: 21 or 27 across
+	let RingOut = 2;			// blocks from the shaft's radius out to the ring's line: a gallery's inner wall is the shaft's edge
 	let LevelsLeast = 3, LevelsMost = 5;
-	let BottomBay = 6;		// blocks up from the shaft's floor where it is cut to its whole units, not round (b34; cut)
+	let BottomBay = 6;			// blocks up from the shaft's floor where the whole square inside the ring is cut, not only the round (b34; cut)
 	let LevelRoomsMost = 3;		// rooms of the main path on one level, at most
-	let SlabMore = 30;			// % of levels with two units of rock over them, not one
-	let RingCost = 1, RockCost = 3, TurnCost = 1;	// a hall's route: a ring unit, any other, a turn
-	let Reach = 22;				// units out from the shaft's edge anything may lie
-	let Expand = 5000;			// A* states tried per route, at most
+	let Slab = 3, SlabThick = 6, SlabMore = 30;	// blocks from a level's top to the floor of the one over it; % of levels with the thicker
+	let RingCost = 1, RockCost = 3, TurnCost = 3;	// a hall's route: a block on the ring, any other, a turn
+	let Reach = 2;				// a hall's end piece: blocks straight out of its doorway's row (js/bluLayout.js, Reach)
+	let Far = 70;				// blocks from the shaft's middle anything may lie
+	let Expand = 40000;			// A* states tried per route, at most
 	let Greed = 2;				// the A*'s distance to go counts this much (weighted: quicker, its routes a little longer than the shortest)
 	let SpotsTried = 4;			// ways out of a room a hall is routed from, at most (the nearest its far room's way in)
 	let Mouth = 9;				// blocks the shaft is open over the top level's floor
-	let FlightMost = 5;			// stair units in a row at most (js/hall.js, FlightMost)
 	let FallStrength = 6;		// the waterfall's (js/river.js, flowDown)
 	let BridgeChance = 35;		// % of halls between two rooms of a level, over the bottom, that bridge the shaft (a first guess)
 	let BehindChance = 40;		// % of halls down that go behind their room, through the rock (b31; a first guess)
 	let RoutesPerTry = 150;		// routes one try makes at most before it is a miss (time: a route is the costly part)
-	let RoutesMost = 16;
-	let SpurPlacings = 60;		// places drawn for a spur's end, at most, each way (off the ring, then on)		// placings of a hall's far room routed to, at most, before the try is a miss
+	let RoutesMost = 16;		// placings of a hall's far room routed to, at most
+	let SpurPlacings = 60;		// places drawn for a spur's end, at most, each way (off the ring, then on)
+	let Gap = 3;				// blocks of rock across between spaces of near heights (as the blu's GapWant)
+	let HallHigh = 4;			// a hall's ceiling, blocks over its feet (its air 3 high: js/hall.js)
+	let RoomOut = [ 5, 8, 11 ];	// blocks from the ring's line out to a room's doorway (its floor Gap and more off the ring's air)
+	let Step = 3;				// blocks round the ring between placings tried
 
 	// A miss: this try's rolls don't fit; the next try rolls anew. Anything else thrown is a bug.
 	class PitMiss extends Error {}
@@ -73,10 +78,29 @@ Module.add('pit',function() {
 	let key = (x,y) => (x+2048)*4096 + (y+2048);
 	let unkey = (k) => [ Math.floor(k/4096)-2048, k % 4096 - 2048 ];
 	let mod = (a,n) => ((a % n) + n) % n;
-	let holds = (L,R) => L - Math.floor( L/(R+1) );	// as js/hall.js: stairs a straight run of L holds, R in a row
+	let cheb = (x,y) => Math.max( Math.abs(x), Math.abs(y) );
 	let flowAlong = (dx,dy,strength) => ( Math.round( Math.atan2(dy,dx) / (2*Math.PI) * 16 ) & 15 ) | (strength << 4);
 	let flowDown = (strength) => 128 | strength;
 	let shuffle = (list,r) => { let a = list.slice(); for( let i=a.length-1 ; i>0 ; --i ) { let j = r.intRange(0,i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
+	// Rectangles of blocks [x0,y0,x1,y1): the blocks of rock between two (negative where they overlap).
+	let gapOf = (a,b) => Math.max( b[0]-a[2], a[0]-b[2], b[1]-a[3], a[1]-b[3] );
+	let squareAt = (x,y) => [ x-1, y-1, x+2, y+2 ];	// a hall block's air, across its way and on along it
+	let turnAt = (line,i) => i > 0 && i < line.length-1 && line[i+1].dir != line[i].dir;
+	let turnsOf = (line) => line.map( (p,i) => turnAt( line, i ) );
+	// Whether a hall's end piece's square r, its doorway's row (on its room's side, the way out) taken off,
+	// keeps a block of rock (the room's wall) from all the room's space: only its doorway opens the room.
+	let offOwn = (r,out,rects) => {
+		let t = r.slice(), C = Compass[out];
+		if( C.x > 0 ) t[0] += 1; if( C.x < 0 ) t[2] -= 1; if( C.y > 0 ) t[1] += 1; if( C.y < 0 ) t[3] -= 1;
+		return rects.every( q => gapOf( t, q ) >= 1 );
+	};
+	// Whether a line keeps clear of itself: blocks k apart along it at least min(Gap+3, k/2) apart.
+	let selfClear = (line) => {
+		for( let i=0 ; i<line.length ; ++i ) for( let j=i+4 ; j<line.length ; ++j ) {
+			if( cheb( line[i].x-line[j].x, line[i].y-line[j].y ) < Math.min( Gap+3, Math.ceil( (j-i)/2 ) ) ) return false;
+		}
+		return true;
+	};
 
 	class Heap {
 		constructor() { this.k = []; this.v = []; }
@@ -103,21 +127,58 @@ Module.add('pit',function() {
 		}
 	}
 
+	// What the pit holds so far: rectangles of blocks across, each from block lo to block hi up
+	// (a room's floor block to its ceiling's, a hall's floor to its ceiling), filed by bucket.
+	let BucketSide = 16;
+	class Occupancy {
+		constructor() { this.buckets = new Map(); this.list = []; }
+		each(r,grow,f) {
+			for( let bx=Math.floor((r[0]-grow)/BucketSide) ; bx<=Math.floor((r[2]-1+grow)/BucketSide) ; ++bx ) for( let by=Math.floor((r[1]-grow)/BucketSide) ; by<=Math.floor((r[3]-1+grow)/BucketSide) ; ++by ) f( key(bx,by) );
+		}
+		add(r,lo,hi,who) {
+			let e = { r, lo, hi, who };
+			this.list.push( e );
+			this.each( r, 0, k => { let a = this.buckets.get(k); if( a ) a.push(e); else this.buckets.set( k, [e] ); } );
+		}
+		mark() { return this.list.length; }
+		rollBack(n) {
+			while( this.list.length > n ) {
+				let e = this.list.pop();
+				this.each( e.r, 0, k => { let a = this.buckets.get(k); if( a.pop() !== e ) throw new Error( 'Pit: Occupancy rolled back out of order' ); } );
+			}
+		}
+		// The first owner whose space comes within gapFor(owner) of r across (its rock between them less),
+		// at heights from lo to hi or a block of them, else null. gapFor: a number, or owner → blocks.
+		clash(r,lo,hi,gapFor) {
+			let found = null, gf = typeof gapFor == 'number' ? () => gapFor : gapFor;
+			this.each( r, Gap, k => {
+				if( found ) return;
+				let a = this.buckets.get(k);
+				if( a ) for( let e of a ) if( e.lo <= hi+1 && lo <= e.hi+1 && gapOf( e.r, r ) < gf( e.who ) ) { found = e.who; return; }
+			} );
+			return found;
+		}
+	}
+
 	class Pit {
 		constructor(story,themeName) {
 			if( !story || !Array.isArray(story.main) || !story.entry ) throw new Error( 'Pit: needs a built Story (js/story.js), with its main path and entry' );
 			if( !LayoutPlans[themeName] ) throw new Error( 'Pit: no theme "'+themeName+'" in LayoutPlans (js/bluLayout.js)' );
 			if( typeof BluRoomOffer === 'undefined' ) throw new Error( 'Pit: needs js/bluLayout.js loaded first (BluRoomOffer, its real rooms)' );
+			if( typeof Hall === 'undefined' ) throw new Error( 'Pit: needs js/hall.js loaded first (Hall.capacityOf, Hall.climbOf: its halls\' climbs)' );
 			this.story = story;
 			this.seed = story.seed;
 			this.themeName = themeName;
+			let t = DressThemes[ LayoutPlans[themeName].rooms ];
+			if( !t || typeof t.halls.worked != 'boolean' ) throw new Error( 'Pit: DressThemes.'+LayoutPlans[themeName].rooms+'.halls.worked is not true or false (js/dress.js)' );
+			this.hallKind = t.halls.worked ? 'worked' : 'natural';
 		}
 		rng(...parts) { let g = new Random.PseudoGenerator(); g.seed( mixSeed( this.seed, this.themeName, 'pit', ...parts ) ); return g; }
 
 		build() {
 			let t0 = Date.now(), story = this.story;
 			let doorsOf = (b) => story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
-			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.themeName, this.seed, doorsOf(b), { unitGrid: true } ) );
+			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.themeName, this.seed, doorsOf(b) ) );
 			this.byId = {};
 			for( let room of this.rooms ) this.byId[room.id] = room;
 			this.halls = story.beats.filter( b => b.kind == 'hall' ).map( beat => {
@@ -145,24 +206,23 @@ Module.add('pit',function() {
 			this.sgn = r.chance100(50) ? 1 : -1;	// the way round the ring the rooms go, and the way down spirals
 			this.shaftOf( Radii[ r.intRange( 0, Radii.length ) ] );
 			this.levelsOf( r );
-			this.occ = new Map();
-			this.undo = [];
+			this.occ = new Occupancy();
 			this.routesLeft = RoutesPerTry;
-			for( let room of this.rooms ) { room.placed = false; room.used = new Set(); room.x = 0; room.y = 0; room.turns = 0; }
-			for( let hall of this.halls ) { hall.path = null; hall.sa = hall.sb = null; hall.behind = false; hall.bridge = false; }
+			for( let room of this.rooms ) { room.placed = false; room.used = new Set(); room.X = 0; room.Y = 0; room.turns = 0; room.port = undefined; room.prefer = null; }
+			for( let hall of this.halls ) { hall.line = null; hall.ends = null; hall.sa = hall.sb = null; hall.behind = false; hall.bridge = false; }
 			this.fallOf( this.rng( 'fall', k ) );
 			this.notes = [];
 			// The entry, its way on facing the ring.
 			let entry = this.main[0], N = this.ring.length;
-			entry.port = r.intRange( 0, N );
-			let pl = null;
-			for( let s of shuffle( [1,2], r ) ) {
-				pl = this.placeOnRing( entry, entry.port, s, this.levels[0].z*U, sp => sp.takes == 'out' || sp.takes == 'both', r );
-				if( pl ) break;
+			do entry.port = r.intRange( 0, N ); while( this.ring[entry.port].corner );
+			let sp = null;
+			for( let s of shuffle( RoomOut, r ) ) {
+				sp = this.placeOnRing( entry, entry.port, s, this.levels[0].z, sp => sp.takes == 'out' || sp.takes == 'both', r );
+				if( sp ) break;
 			}
-			if( !pl ) throw new PitMiss( 'the entry '+entry.id+' has no place off the ring' );
-			this.commitRoom( entry, pl, this.levels[0].z*U );
-			entry.prefer = pl.sp;
+			if( !sp ) throw new PitMiss( 'the entry '+entry.id+' has no place off the ring' );
+			this.commitRoom( entry, this.levels[0].z );
+			entry.prefer = sp;
 			// Each main hall, then the spurs off the room it left (its ways in and out laid first, the next
 			// rooms not yet crowding it); the climax's spurs last.
 			let spursOff = (room) => { for( let hall of this.halls ) if( hall.role != 'main' && hall.a == room ) this.laySpur( hall, r ); };
@@ -173,67 +233,48 @@ Module.add('pit',function() {
 				spursOff( hall.a );
 			}
 			spursOff( this.main[ this.main.length-1 ] );
-			for( let hall of this.halls ) if( hall.role != 'main' && !hall.path ) this.laySpur( hall, r );	// a spur off a spur's end
+			for( let hall of this.halls ) if( hall.role != 'main' && !hall.line ) this.laySpur( hall, r );	// a spur off a spur's end
 			for( let room of this.rooms ) if( !room.placed ) throw new Error( 'Pit: '+room.id+' was never placed (no hall leads to it?)' );
 		}
 
-		// The shaft: a disc of units of radius rad; the ring: the units round it, in order round.
+		// The shaft (radius rad blocks) and the ring: the square loop of blocks Q = rad + RingOut from its
+		// middle, in order round, each with its way out from the shaft (out) and whether it is a corner.
 		shaftOf(rad) {
-			let lim = Math.pow( rad+0.5, 3 );
+			let Q = this.Q = rad + RingOut;
 			this.rad = rad;
-			this.shaft = new Set();
-			for( let x=-rad-1 ; x<=rad+1 ; ++x ) for( let y=-rad-1 ; y<=rad+1 ; ++y ) if( Math.pow( Math.abs(x), 3 ) + Math.pow( Math.abs(y), 3 ) <= lim ) this.shaft.add( key(x,y) );
-			let ring = [];
-			for( let x=-rad-2 ; x<=rad+2 ; ++x ) for( let y=-rad-2 ; y<=rad+2 ; ++y ) {
-				if( this.shaft.has( key(x,y) ) ) continue;
-				let by = false;
-				for( let i=-1 ; i<=1 ; ++i ) for( let j=-1 ; j<=1 ; ++j ) if( this.shaft.has( key(x+i,y+j) ) ) by = true;
-				if( by ) ring.push( { x, y, a: Math.atan2( y, x ) } );
-			}
-			ring.sort( (p,q) => p.a - q.a );
+			this.lim = Math.pow( rad+0.5, 3 );
+			let ring = [], x = Q, y = -Q;
+			for( let way of [ 0, 3, 2, 1 ] ) for( let k=0 ; k<2*Q ; ++k ) { ring.push( { x, y } ); x += Compass[way].x; y += Compass[way].y; }
 			ring.forEach( (p,i) => {
-				let q = ring[ (i+1) % ring.length ];
-				if( Math.abs(p.x-q.x) + Math.abs(p.y-q.y) != 1 ) throw new Error( 'Pit: the ring round a shaft of radius '+rad+' isn\'t a loop: ('+p.x+','+p.y+') then ('+q.x+','+q.y+')' );
-				// Its way out from the shaft: the facing most along the radius.
+				p.i = i;
+				p.corner = Math.abs(p.x) == Q && Math.abs(p.y) == Q;
 				let best = -1e9;
 				Compass.forEach( (c,d) => { let dot = c.x*p.x + c.y*p.y; if( dot > best ) { best = dot; p.out = d; } } );
-				p.i = i;
 			} );
 			this.ring = ring;
-			this.ringAt = new Map( ring.map( p => [ key(p.x,p.y), p ] ) );
+			this.onRing = new Set( ring.map( p => key(p.x,p.y) ) );
 		}
-		// Whether block x,y is the shaft's, cut open (b34, with u3: the shaft reads as round). Its units
-		// are a disc of units, which the rooms and halls are laid round; its blocks, within them, a
-		// circle about unit 0,0's middle block, reaching the middle of each axis's outermost unit's far
-		// edge (rad units and a half: 3*rad + 1.5 blocks). Where it doesn't fill a unit (the diagonals),
-		// the rest stays rock: the gallery there looks into the shaft only where the circle reaches it.
-		inShaft(x,y) {
-			if( !this.shaft.has( key( Math.floor(x/U), Math.floor(y/U) ) ) ) return false;
-			return Math.hypot( x+0.5-1.5, y+0.5-1.5 ) <= this.rad*U + 1.5;
-		}
+		// Whether block x,y is the shaft's, cut open: a round square about block 0,0.
+		inShaft(x,y) { return Math.pow( Math.abs(x), 3 ) + Math.pow( Math.abs(y), 3 ) <= this.lim; }
 
-		// The waterfall (2 pits in 3, by seed): in a shaft unit beside the ring, a column a block in from
-		// the shaft's edge, falling from a spring of two blocks in the ring's rock under the roof to a pool
-		// 2 deep in the shaft's floor (cut). No bridge crosses its unit.
+		// The waterfall (2 pits in 3, by seed): a column at the shaft's edge, falling from a spring of two
+		// blocks in the rock past it, under the roof, to a pool 2 deep in the shaft's floor (cut). No
+		// bridge crosses it.
 		fallOf(r) {
-			this.fall = null; this.fallUnit = null;
+			this.fall = null;
 			if( !r.chance100(65) ) return;
-			let edges = [];
-			for( let k of this.shaft ) {
-				let [ux,uy] = unkey(k);
-				// Its column a block in from the unit's edge: inside the round cut (inShaft), the block
-				// past it, where the spring is, not (the shaft's rock, or the ring's).
-				for( let C of Compass ) if( this.ringAt.has( key(ux+C.x,uy+C.y) ) && this.inShaft( ux*U+1+C.x, uy*U+1+C.y ) && !this.inShaft( ux*U+1+2*C.x, uy*U+1+2*C.y ) ) edges.push( { ux, uy, C } );
+			let edges = [], R = this.rad;
+			for( let x=-R ; x<=R ; ++x ) for( let y=-R ; y<=R ; ++y ) {
+				if( !this.inShaft(x,y) ) continue;
+				for( let C of Compass ) if( !this.inShaft( x+C.x, y+C.y ) && cheb( x+C.x, y+C.y ) <= this.Q-2 ) edges.push( { x, y, C } );
 			}
-			if( !edges.length ) throw new Error( 'Pit seed '+this.seed+': no place for the waterfall at the round shaft\'s edge (radius '+this.rad+')' );
+			if( !edges.length ) throw new Error( 'Pit seed '+this.seed+': no place for the waterfall at the shaft\'s edge (radius '+this.rad+')' );
 			let e = edges[ r.intRange( 0, edges.length ) ];
-			let x = e.ux*U + 1 + e.C.x, y = e.uy*U + 1 + e.C.y;
-			this.fall = { x, y, spring: [ x + e.C.x, y + e.C.y ], C: e.C };
-			this.fallUnit = key( e.ux, e.uy );
+			this.fall = { x: e.x, y: e.y, spring: [ e.x + e.C.x, e.y + e.C.y ], C: e.C };
 		}
 
 		// The main path's rooms cut into levels in order, the entry's at the top and the climax's at the
-		// bottom; a spur's end on its room's; each level's floor (z, units) under the one over it.
+		// bottom; a spur's end on its room's; each level's floor (z, blocks) under the one over it.
 		levelsOf(r) {
 			let M = this.main, n = M.length;
 			if( n < LevelsLeast+1 ) throw new Error( 'Pit: the story has '+n+' rooms on its main path; a pit needs '+(LevelsLeast+1)+' or more (two at the bottom)' );
@@ -266,83 +307,59 @@ Module.add('pit',function() {
 			}
 			for( let room of this.rooms ) if( room.pitLevel === undefined ) throw new Error( 'Pit: '+room.id+' is on no level: no hall leads to it from a room that is' );
 			this.levels.forEach( (L,k) => {
-				L.h = Math.max( 2, ...L.rooms.map( room => room.plan.h ) );
-				L.z = k == 0 ? 0 : this.levels[k-1].z - L.h - ( r.chance100(SlabMore) ? 2 : 1 );
+				L.high = Math.max( HallHigh, ...L.rooms.map( room => room.plan.high ) );
+				L.z = k == 0 ? 0 : this.levels[k-1].z - L.high - ( r.chance100(SlabMore) ? SlabThick : Slab );
 			} );
-			let last = this.levels[ this.levels.length-1 ];
-			this.bottom = last.z;					// the shaft's floor (units)
-			this.top = this.levels[0].z*U + Mouth;	// the shaft's roof (blocks): open under it
+			this.bottom = this.levels[ this.levels.length-1 ].z;	// the shaft's floor (feet)
+			this.top = this.levels[0].z + Mouth;					// the shaft's roof: open under it
 		}
 
-		// ---- Occupancy: what each unit column holds, from which unit to which ----
-		occupy(x,y,lo,hi,who) {
-			let k = key(x,y), a = this.occ.get(k);
-			if( !a ) this.occ.set( k, a = [] );
-			a.push( { lo, hi, who } );
-			this.undo.push( k );
-		}
-		rollBack(n) { while( this.undo.length > n ) this.occ.get( this.undo.pop() ).pop(); }
-		// Who holds something within a unit of x,y (across) between lo-1 and hi+1 (up), but ignore.
-		clashAt(x,y,lo,hi,ignore) {
-			for( let i=-1 ; i<=1 ; ++i ) for( let j=-1 ; j<=1 ; ++j ) {
-				let a = this.occ.get( key(x+i,y+j) );
-				if( a ) for( let e of a ) if( e.who !== ignore && e.lo <= hi+1 && lo <= e.hi+1 ) return e.who;
-			}
-			return null;
-		}
-		// Whether nothing of the shaft or the ring is within a unit of x,y.
-		offRing(x,y) {
-			for( let i=-1 ; i<=1 ; ++i ) for( let j=-1 ; j<=1 ; ++j ) {
-				let k = key(x+i,y+j);
-				if( this.shaft.has(k) || this.ringAt.has(k) ) return false;
+		// Whether space r (a room's) comes within Gap of the ring's air, or inside it.
+		nearRing(r) { let Q = this.Q; return gapOf( r, [ -Q-1, -Q-1, Q+2, Q+2 ] ) < Gap; }
+
+		// Whether room's spot sp's end piece (Reach blocks out of its doorway's row) clears what's
+		// placed, keeps off its own room but its doorway, and stays out of the ring's inside.
+		leaves(room,sp) {
+			let D = room.doorAt(sp), C = Compass[D.dir], feet = room.z + sp.height, mine = room.spaceRects();
+			for( let k=1 ; k<=Reach ; ++k ) {
+				let x = D.x + C.x*k, y = D.y + C.y*k, sq = squareAt( x, y );
+				if( cheb( x, y ) < this.Q || cheb( x, y ) > Far ) return false;
+				if( !offOwn( sq, D.dir, mine ) ) return false;
+				if( this.occ.clash( sq, feet-1, feet+HallHigh, (who) => who == room.id ? -1e9 : Gap ) ) return false;
 			}
 			return true;
 		}
-		roomSpan(room,feet) { let z0 = Math.floor(feet/U); return [ z0-1, z0 + room.plan.h - 1 ]; }
 
-		// Room placed so its spot sp (one ok says) faces into, its unit beyond at e, its floor at feet:
-		// { sp, cells } or null if nothing fits clear.
+		// Room placed so its spot sp's doorway (room.doorAt) is at block e, the way out of the room into, its
+		// floor at feet: the spot (room turned and set at X, Y, not yet committed), or null if none fits.
 		placeAt(room,e,into,feet,ok,r) {
-			let [lo,hi] = this.roomSpan( room, feet );
-			let spots = shuffle( room.spots.filter( sp => ok(sp) && !room.used.has(sp) ), r ).sort( (p,q) => (p.height ? 1 : 0) - (q.height ? 1 : 0) );
+			let lo = feet-1, hi = feet + room.plan.high;
+			let spots = room.spots.filter( sp => ok(sp) && !room.used.has(sp) ).map( sp => ({ sp, score: sp.at - ( sp.height ? 2 : 0 ) + r.floatRange( 0, 1.5 ) }) ).sort( (p,q) => q.score - p.score ).map( q => q.sp );
 			for( let sp of spots ) for( let t of shuffle( [0,1,2,3], r ) ) {
-				room.turns = t; room.x = 0; room.y = 0;
-				let A = room.spotAt( sp );
-				if( A.dir != into ) continue;
-				room.x = e.x - A.ox; room.y = e.y - A.oy;
-				let cells = room.worldCells();
-				if( !this.opens( room, sp, cells ) ) continue;
-				if( cells.every( ([x,y]) => this.offRing(x,y) && !this.clashAt( x, y, lo, hi, null ) ) ) return { sp, cells };
+				room.turns = t; room.X = 0; room.Y = 0;
+				let D = room.doorAt( sp );
+				if( D.dir != into ) continue;
+				room.X = e.x - D.x; room.Y = e.y - D.y;
+				room.z = feet;
+				if( room.spaceRects().some( q => this.nearRing(q) || cheb( q[0], q[1] ) > Far || cheb( q[2], q[3] ) > Far || this.occ.clash( q, lo, hi, Gap ) ) ) continue;
+				if( !this.leaves( room, sp ) ) continue;
+				return sp;
 			}
-			room.x = 0; room.y = 0; room.turns = 0;
 			return null;
 		}
-		// Whether a hall can reach room's spot sp as placed (cells: its world cells): a unit past the one
-		// beyond it (on, or to a side) is clear of the room by a unit. A spot in a notch of its room (an
-		// L's inner corner, a plus's) has none: every hall would brush the room's wall.
-		opens(room,sp,cells) {
-			let A = room.spotAt(sp), at = new Set( ( cells || room.worldCells() ).map( ([x,y]) => key(x,y) ) );
-			return [ A.dir, (A.dir+1)%4, (A.dir+3)%4 ].some( d => {
-				let x = A.ox+Compass[d].x, y = A.oy+Compass[d].y;
-				for( let i=-1 ; i<=1 ; ++i ) for( let j=-1 ; j<=1 ; ++j ) if( at.has( key(x+i,y+j) ) ) return false;
-				return true;
-			} );
-		}
-		// Room placed out from ring unit p, its spot's unit beyond s units out, the spot facing the ring.
+		// Room placed out from ring block p, its doorway s blocks out, facing the ring.
 		placeOnRing(room,p,s,feet,ok,r) {
 			let ru = this.ring[p], D = Compass[ru.out];
-			let e = { x: ru.x + D.x*s, y: ru.y + D.y*s };
-			if( this.shaft.has( key(e.x,e.y) ) ) return null;
-			return this.placeAt( room, e, (ru.out+2)%4, feet, ok, r );
+			if( ru.corner ) return null;
+			return this.placeAt( room, { x: ru.x + D.x*s, y: ru.y + D.y*s }, (ru.out+2)%4, feet, ok, r );
 		}
-		commitRoom(room,pl,feet) {
-			let [lo,hi] = this.roomSpan( room, feet );
+		commitRoom(room,feet) {
 			room.z = feet;
 			room.placed = true;
-			for( let [x,y] of pl.cells ) this.occupy( x, y, lo, hi, room.id );
+			for( let q of room.spaceRects() ) this.occ.add( q, feet-1, feet + room.plan.high, room.id );
 		}
 
-		// The spots of room that hall may use at its end there (as js/bluLayout.js, eligible).
+		// The spots of room that hall may use at its end there (as js/bluLayout.js, oks).
 		eligible(hall,room) {
 			let ok = hall.role == 'main'
 				? ( room == hall.a ? (s) => s.takes == 'out' || s.takes == 'both' : (s) => s.takes == 'in' || s.takes == 'both' )
@@ -350,95 +367,99 @@ Module.add('pit',function() {
 			return room.spots.filter( s => ok(s) && !room.used.has(s) );
 		}
 
-		// A* on units from a's spot sa to b's spot sb, the hall between lo and hi (units, its floors
-		// and the unit over them); noRing keeps off the ring; bridge lets it cross the shaft, straight
-		// and clear of the waterfall's unit. [ {x,y} ] or null.
-		route(a,sa,b,sb,lo,hi,noRing,bridge) {
-			let A = a.spotAt(sa), B = b.spotAt(sb);
-			let gx = B.ox, gy = B.oy, far = this.rad + 2 + Reach;
+		// A* on blocks for hall from a's spot sa to b's spot sb, its air between lo and hi: from the end of
+		// sa's end piece to the start of sb's, a step on or a turn and three on, every block's air (its 3
+		// by 3) clear of what's placed (a block, a wall, from its own two rooms; Gap from all else), on or
+		// outside the ring (noRing: off it), crossing the shaft only straight (bridge) and clear of the
+		// waterfall. Its whole line [ { x, y, dir } ], doorway to doorway, or null.
+		route(hall,sa,sb,lo,hi,noRing,bridge) {
+			let a = hall.a, b = hall.b, A = a.doorAt(sa), B = b.doorAt(sb), Q = this.Q, fall = this.fall;
 			if( --this.routesLeft < 0 ) throw new PitMiss( 'routed '+RoutesPerTry+' halls without laying the pit' );
-			if( A.ox == gx && A.oy == gy ) return null;	// a hall of none: not here
-			let ok = (x,y) => {
+			let CA = Compass[A.dir], CB = Compass[B.dir], gd = (B.dir+2)%4;
+			let sx = A.x + CA.x*Reach, sy = A.y + CA.y*Reach, gx = B.x + CB.x*Reach, gy = B.y + CB.y*Reach;
+			let gapFor = (who) => who == a.id || who == b.id ? 1 : Gap;
+			let seen = new Map();
+			// 0: no; 1: rock or the ring; 2: inside the ring, over the shaft (a bridge's only).
+			let kind = (x,y) => {
 				let k = key(x,y);
-				if( Math.abs(x) > far || Math.abs(y) > far || ( noRing && this.ringAt.has(k) ) ) return false;
-				if( this.shaft.has(k) && !( bridge && k !== this.fallUnit ) ) return false;
-				return !this.clashAt( x, y, lo, hi, x == gx && y == gy ? b.id : x == A.ox && y == A.oy ? a.id : null );
+				if( seen.has(k) ) return seen.get(k);
+				let c = cheb(x,y), v;
+				if( c > Far ) v = 0;
+				else if( c < Q ) v = bridge && !( fall && Math.abs( x-fall.x ) <= 2 && Math.abs( y-fall.y ) <= 2 ) ? 2 : 0;
+				else if( noRing && c <= Q+2 ) v = 0;
+				else v = 1;
+				if( v && this.occ.clash( squareAt(x,y), lo, hi, gapFor ) ) v = 0;
+				seen.set( k, v );
+				return v;
 			};
-			if( !ok( A.ox, A.oy ) || !ok( gx, gy ) ) return null;
+			if( !kind( sx, sy ) || !kind( gx, gy ) ) return null;
 			let heap = new Heap(), best = new Map(), from = new Map();
 			let sk = (x,y,d) => key(x,y)*4 + d;
-			let s0 = sk( A.ox, A.oy, A.dir );
+			let s0 = sk( sx, sy, A.dir ), goal = sk( gx, gy, gd );
 			best.set( s0, 0 );
-			heap.push( Greed*( Math.abs(gx-A.ox) + Math.abs(gy-A.oy) ), [ A.ox, A.oy, A.dir, 0 ] );
+			heap.push( Greed*( Math.abs(gx-sx) + Math.abs(gy-sy) ), [ sx, sy, A.dir, 0 ] );
 			let end = null;
 			for( let n=0 ; heap.size && n<Expand ; ++n ) {
-				let [x,y,d,g] = heap.pop();
-				let s = sk(x,y,d);
+				let [x,y,d,g] = heap.pop(), s = sk(x,y,d);
 				if( g > best.get(s) ) continue;
-				if( x == gx && y == gy ) { end = s; break; }
-				let inShaft = this.shaft.has( key(x,y) );
-				for( let nd=0 ; nd<4 ; ++nd ) {
-					if( nd == (d+2)%4 || ( inShaft && nd != d ) ) continue;	// a bridge runs straight
-					let nx = x + Compass[nd].x, ny = y + Compass[nd].y;
-					if( !ok( nx, ny ) ) continue;
-					let nk = key(nx,ny), ng = g + ( this.ringAt.has(nk) || this.shaft.has(nk) ? RingCost : RockCost ) + ( nd != d ? TurnCost : 0 );
-					let t = sk( nx, ny, nd );
+				if( s == goal ) { end = s; break; }
+				let over = kind(x,y) == 2;
+				for( let turnBy of [0,1,3] ) {
+					if( turnBy && over ) continue;	// a bridge runs straight
+					let nd = (d+turnBy)%4, C = Compass[nd], steps = turnBy ? 3 : 1, cost = turnBy ? TurnCost : 0, ok = true;
+					for( let m=1 ; m<=steps && ok ; ++m ) {
+						let v = kind( x+C.x*m, y+C.y*m );
+						ok = v == 1 || ( v == 2 && !turnBy );
+						cost += this.onRing.has( key( x+C.x*m, y+C.y*m ) ) ? RingCost : RockCost;
+					}
+					if( !ok ) continue;
+					let nx = x + C.x*steps, ny = y + C.y*steps, t = sk( nx, ny, nd ), ng = g + cost;
 					if( best.has(t) && best.get(t) <= ng ) continue;
 					best.set( t, ng ); from.set( t, s );
 					heap.push( ng + Greed*( Math.abs(gx-nx) + Math.abs(gy-ny) ), [ nx, ny, nd, ng ] );
 				}
 			}
 			if( end === null ) return null;
-			let path = [];
-			for( let s=end ; s !== undefined ; s = from.get(s) ) { let [x,y] = unkey( Math.floor(s/4) ); path.push( { x, y } ); }
-			path.reverse();
-			let seen = new Set( path.map( p => key(p.x,p.y) ) );
-			if( seen.size != path.length ) return null;	// it crossed itself: a hall can't
-			return path;
-		}
-
-		// The straight units of a path that a stair may take (js/hall.js, straights): never an end, never a turn.
-		straights(path) {
-			let dir = (k) => Compass.findIndex( c => c.x == path[k].x-path[k-1].x && c.y == path[k].y-path[k-1].y );
-			let out = [], run = null;
-			for( let k=1 ; k<=path.length-2 ; ++k ) {
-				if( dir(k) == dir(k+1) ) { if( !run ) out.push( run = [] ); run.push(k); }
-				else run = null;
+			let states = [];
+			for( let s=end ; s !== undefined ; s = from.get(s) ) states.push( s );
+			states.reverse();
+			let line = [ { x: A.x, y: A.y, dir: A.dir } ];
+			let walk = (x,y,dir,n) => { let C = Compass[dir]; for( let k=0 ; k<n ; ++k ) { x += C.x; y += C.y; line.push( { x, y, dir } ); } };
+			walk( A.x, A.y, A.dir, Reach );
+			for( let k=1 ; k<states.length ; ++k ) {
+				let [px,py] = unkey( Math.floor( states[k-1]/4 ) ), [x,y] = unkey( Math.floor( states[k]/4 ) ), d = states[k] & 3;
+				walk( px, py, d, Math.abs(x-px) + Math.abs(y-py) );
 			}
-			return out;
+			walk( gx, gy, gd, Reach );
+			let last = line[line.length-1];
+			if( last.x != B.x || last.y != B.y ) throw new Error( 'Pit: hall '+hall.id+'\'s route ends at ('+last.x+','+last.y+'), not its doorway into '+b.id+' at ('+B.x+','+B.y+')' );
+			if( new Set( line.map( p => key(p.x,p.y) ) ).size != line.length || !selfClear( line ) ) return null;	// it crossed or crowded itself: a hall can't
+			return line;
 		}
 
 		// The hall from a to b laid: tries a's spots, each routed to b's way in sb; the shortest whose
-		// straights hold its stairs wins. Returns true and lays it, or false.
+		// straights hold its climb wins. Returns true and lays it, or false.
 		// opts (each optional): noRing, keep off the ring; which, which of a's spots to try (all if none);
-		// must, a rule the hall's units and its climb keep; bridge, it may cross the shaft (route).
-		tryHall(hall,sb,lo,hi,opts) {
+		// must, a rule its line and its climb keep; bridge, it may cross the shaft (route).
+		tryHall(hall,sb,opts) {
 			let a = hall.a, b = hall.b, best = null, { noRing, which, must, bridge } = opts;
 			// The SpotsTried nearest the way in (the one preferred first), each routed; the shortest wins.
-			let B = b.spotAt(sb), far = (s) => { let A = a.spotAt(s); return ( s == a.prefer ? -1e6 : 0 ) + Math.abs( A.ox-B.ox ) + Math.abs( A.oy-B.oy ); };
-			let spots = this.eligible( hall, a ).filter( s => ( !which || which(s) ) && this.opens( a, s ) ).sort( (p,q) => far(p) - far(q) ).slice( 0, SpotsTried );
+			let B = b.doorAt(sb), far = (s) => { let A = a.doorAt(s); return ( s == a.prefer ? -1e6 : 0 ) + Math.abs( A.x-B.x ) + Math.abs( A.y-B.y ); };
+			let spots = this.eligible( hall, a ).filter( s => ( !which || which(s) ) && this.leaves( a, s ) ).sort( (p,q) => far(p) - far(q) ).slice( 0, SpotsTried );
 			let fb = b.z + sb.height;
 			for( let sa of spots ) {
-				let path = this.route( a, sa, b, sb, lo, hi, noRing, bridge );
-				if( !path ) continue;
-				let fa = a.z + sa.height, need = Math.ceil( Math.abs( fb-fa )/U );
-				let st = this.straights( path );
-				if( st.reduce( (sum,s) => sum + holds( s.length, FlightMost ), 0 ) < need ) continue;
-				// Its units' levels, for the layout's grid (its real stairs are the piece's): the level
-				// changes on its first straight units.
-				let za = Math.floor( fa/U ), zb = Math.floor( fb/U ), dz = zb - za;
-				let at = new Set( [].concat( ...st ).slice( 0, Math.abs(dz) ) );
-				if( at.size < Math.abs(dz) ) continue;
-				if( must && !must( path, fb-fa ) ) continue;
-				let z = za;
-				let units = path.map( (p,k) => { let stair = at.has(k); if( stair ) z += Math.sign(dz); return { x: p.x, y: p.y, z, stair }; } );
-				if( !best || units.length < best.units.length ) best = { sa, units };
+				let fa = a.z + sa.height, lo = Math.min( fa, fb ) - 1, hi = Math.max( fa, fb ) + HallHigh;
+				let line = this.route( hall, sa, sb, lo, hi, noRing, bridge );
+				if( !line ) continue;
+				if( fb != fa && Hall.capacityOf( turnsOf( line ), this.hallKind, Math.sign( fb-fa ) ) < Math.abs( fb-fa ) ) continue;
+				if( must && !must( line, fb-fa ) ) continue;
+				if( !best || line.length < best.line.length ) best = { sa, line, lo, hi };
 			}
 			if( !best ) return false;
-			hall.sa = best.sa; hall.sb = sb; hall.path = best.units;
-			hall.lo = lo; hall.hi = hi;
+			hall.sa = best.sa; hall.sb = sb; hall.line = best.line; hall.ends = [ Reach, Reach ];
+			hall.lo = best.lo; hall.hi = best.hi;
 			a.used.add( best.sa ); b.used.add( sb );
-			for( let p of best.units ) this.occupy( p.x, p.y, lo, hi, hall.id );
+			for( let p of best.line ) this.occ.add( squareAt( p.x, p.y ), best.lo, best.hi, hall.id );
 			return true;
 		}
 
@@ -448,12 +469,11 @@ Module.add('pit',function() {
 			if( !a.placed ) throw new Error( 'Pit: main hall '+hall.id+' leaves '+a.id+', not yet placed' );
 			let same = a.pitLevel == b.pitLevel;
 			if( b.pitLevel < a.pitLevel ) throw new Error( 'Pit: main hall '+hall.id+' climbs from level '+a.pitLevel+' to '+b.pitLevel );
-			let feet = this.levels[ b.pitLevel ].z*U, za = this.levels[ a.pitLevel ].z, zb = this.levels[ b.pitLevel ].z;
-			let lo = Math.min( za, zb ), hi = Math.max( za, zb ) + 1;
+			let feet = this.levels[ b.pitLevel ].z;
 			let ok = (sp) => sp.takes == 'in' || sp.takes == 'both';
 			let flat = (sp) => sp.height == 0, okFlat = (sp) => ok(sp) && flat(sp);
 			let near = (sp) => Math.abs( sp.height ) <= 1, okNear = (sp) => ok(sp) && near(sp);
-			let touches = (path) => path.some( p => Compass.some( C => this.shaft.has( key(p.x+C.x,p.y+C.y) ) ) );
+			let touches = (line) => line.some( p => Compass.some( C => this.inShaft( p.x+2*C.x, p.y+2*C.y ) ) );
 			let bottom = hall === this.bottomHall;
 			// The way down behind a room (Ken, 3 Dec 2026, b31: "a stair through the rock behind a room,
 			// down to the next level's room, so the way down leaves the shaft for a while"): in BehindChance
@@ -461,8 +481,8 @@ Module.add('pit',function() {
 			// off the ring all the way down to the next level's first room, which is placed off the ring
 			// as any. Where none fits, it goes down round the ring after all, and the text says so.
 			if( !same && r.chance100( BehindChance ) ) {
-				let away = (sp) => { let A = a.spotAt(sp); return Compass[A.dir].x*A.ox + Compass[A.dir].y*A.oy > 0; };
-				if( this.layDown( hall, r, 2, N-3, feet, lo, hi, ok, { noRing: true, which: away } ) ) { hall.behind = true; return; }
+				let away = (sp) => { let A = a.doorAt(sp); return Compass[A.dir].x*A.x + Compass[A.dir].y*A.y > 0; };
+				if( this.layDown( hall, r, 2*Step, N-3*Step, feet, ok, { noRing: true, which: away } ) ) { hall.behind = true; return; }
 				this.notes.push( hall.id+' found no way down behind '+a.id+', so goes down round the ring' );
 			}
 			// A bridge (Ken, of the greybox: the way on "must allow variety, such as bridges across the
@@ -471,67 +491,63 @@ Module.add('pit',function() {
 			// rooms' floors), clear of the waterfall; the cut floors it with planks (cut). Where none fits,
 			// it goes round.
 			if( same && b.pitLevel < this.levels.length-1 && r.chance100( BridgeChance ) ) {
-				let crosses = (path,climb) => climb == 0 && path.some( p => this.shaft.has( key(p.x,p.y) ) );
+				let crosses = (line,climb) => climb == 0 && line.some( p => this.inShaft( p.x, p.y ) );
 				let half = Math.floor( N/2 );
-				if( this.layDown( hall, r, half-3, half+3, feet, lo, hi, okFlat, { which: flat, must: crosses, bridge: true } ) ) { hall.bridge = true; return; }
+				if( this.layDown( hall, r, half-3*Step, half+3*Step, feet, okFlat, { which: flat, must: crosses, bridge: true } ) ) { hall.bridge = true; return; }
 				this.notes.push( hall.id+' found no bridge across the shaft, so goes round' );
 			}
 			// The bottom's gallery: a hall between two rooms of the bottom level runs beside the shaft's
 			// floor somewhere, its doorways a block at most off their rooms' floors, so all of it is (a
 			// hall climbs one way only), and one who falls (or jumps) down the shaft steps out.
-			let g0 = same ? 3 : Math.ceil( N/4 ), g1 = same && !bottom ? Math.floor( N/2 ) : N-3;
+			let g0 = same ? 3*Step : Math.ceil( N/4 ), g1 = same && !bottom ? Math.floor( N/2 ) : N-3*Step;
 			let opts = bottom ? { which: near, must: touches } : {};
-			if( this.layDown( hall, r, g0, g1, feet, lo, hi, bottom ? okNear : ok, opts ) ) return;
+			if( this.layDown( hall, r, g0, g1, feet, bottom ? okNear : ok, opts ) ) return;
 			throw new PitMiss( hall.id+' found no way from '+a.id+' to a place for '+b.id+( same ? '' : ', a level down' ) );
 		}
-		// Hall's far room placed off the ring g0 to g1 units on round it from the near room's, its way in
+		// Hall's far room placed off the ring g0 to g1 blocks on round it from the near room's, its way in
 		// one ok says, then the hall routed to it (tryHall, with opts' noRing, which, must and bridge);
 		// RoutesMost placings routed at most. Whether it was laid.
-		layDown(hall,r,g0,g1,feet,lo,hi,ok,opts) {
+		layDown(hall,r,g0,g1,feet,ok,opts) {
 			let a = hall.a, b = hall.b, N = this.ring.length, routes = 0;
-			for( let g=g0 ; g<=g1 && routes < RoutesMost ; ++g ) for( let s of shuffle( [1,2,3], r ) ) {
-				let p = mod( a.port + this.sgn*g, N ), mark = this.undo.length;
-				let pl = this.placeOnRing( b, p, s, feet, ok, r );
-				if( !pl ) continue;
-				this.commitRoom( b, pl, feet );
+			for( let g=g0 ; g<=g1 && routes < RoutesMost ; g += Step ) for( let s of shuffle( RoomOut, r ) ) {
+				let p = mod( a.port + this.sgn*g, N );
+				let sp = this.placeOnRing( b, p, s, feet, ok, r );
+				if( !sp ) continue;
+				let mark = this.occ.mark();
+				this.commitRoom( b, feet );
 				++routes;
-				if( this.tryHall( hall, pl.sp, lo, hi, opts ) ) { b.port = p; return true; }
-				this.rollBack( mark );
+				if( this.tryHall( hall, sp, opts ) ) { b.port = p; return true; }
+				this.occ.rollBack( mark );
 				b.placed = false;
 				if( routes >= RoutesMost ) break;
 			}
 			return false;
 		}
 
-		// A spur: its end placed out from a free way out of its room (one whose next unit is free), 1 to
-		// 6 units on and up to 3 aside, its way in facing back or aside, any way it fits; then its hall
-		// routed from the nearest free ways out. Off the ring first; the ring only if that fails.
+		// A spur: its end placed out from a free way out of its room, 6 to 20 blocks on and up to 9 aside,
+		// its way in facing back or aside, any way it fits; then its hall routed from the nearest free ways
+		// out. Off the ring first; the ring only if that fails.
 		laySpur(hall,r) {
 			let a = hall.a, b = hall.b;
 			if( !a.placed ) throw new Error( 'Pit: spur '+hall.id+' leaves '+a.id+', not yet placed' );
-			let feet = a.z, z = Math.floor( feet/U ), lo = z, hi = z+1;
+			let feet = a.z, Q = this.Q;
 			let ok = (sp) => sp.takes != 'out';
 			for( let noRing of [ true, false ] ) {
-				let free = (x,y) => !this.shaft.has( key(x,y) ) && !( noRing && this.ringAt.has( key(x,y) ) );
-				let exits = this.eligible( hall, a ).filter( sa => {
-					let A = a.spotAt(sa);
-					if( !free( A.ox, A.oy ) || this.clashAt( A.ox, A.oy, lo, hi, a.id ) ) return false;
-					return [ A.dir, (A.dir+1)%4, (A.dir+3)%4 ].some( d => { let x = A.ox+Compass[d].x, y = A.oy+Compass[d].y; return free(x,y) && !this.clashAt( x, y, lo, hi, null ); } );
-				} );
+				let exits = this.eligible( hall, a ).filter( sa => this.leaves( a, sa ) );
 				if( !exits.length ) continue;
 				let routes = 0;
 				for( let t=0 ; t<SpurPlacings && routes < RoutesMost ; ++t ) {
-					let A = a.spotAt( exits[ r.intRange( 0, exits.length ) ] ), C = Compass[A.dir], S = Compass[(A.dir+1)%4];
-					let len = r.intRange( 1, 7 ), off = t < SpurPlacings/4 ? 0 : r.intRange( -3, 4 );
-					let e = { x: A.ox + C.x*len + S.x*off, y: A.oy + C.y*len + S.y*off };
-					if( !free( e.x, e.y ) ) continue;
-					let mark = this.undo.length;
-					let pl = this.placeAt( b, e, off == 0 ? (A.dir+2)%4 : r.intRange( 0, 4 ), feet, ok, r );
-					if( !pl ) continue;
-					this.commitRoom( b, pl, feet );
+					let A = a.doorAt( exits[ r.intRange( 0, exits.length ) ] ), C = Compass[A.dir], S = Compass[(A.dir+1)%4];
+					let len = r.intRange( 6, 21 ), off = t < SpurPlacings/4 ? 0 : r.intRange( -9, 10 );
+					let e = { x: A.x + C.x*len + S.x*off, y: A.y + C.y*len + S.y*off };
+					if( cheb( e.x, e.y ) <= Q + ( noRing ? 2 : 0 ) ) continue;
+					let sp = this.placeAt( b, e, off == 0 ? (A.dir+2)%4 : r.intRange( 0, 4 ), feet, ok, r );
+					if( !sp ) continue;
+					let mark = this.occ.mark();
+					this.commitRoom( b, feet );
 					++routes;
-					if( this.tryHall( hall, pl.sp, lo, hi, { noRing, which: s => exits.includes(s) } ) ) return;
-					this.rollBack( mark );
+					if( this.tryHall( hall, sp, { noRing, which: s => exits.includes(s) } ) ) return;
+					this.occ.rollBack( mark );
 					b.placed = false;
 				}
 			}
@@ -541,53 +557,48 @@ Module.add('pit',function() {
 		// ---- The cut: the shaft into the carved blocks (js/carve.js calls it, layout.organizer) ----
 		cut(c) {
 			let g = c.grid, style = 0;	// the halls' style (Carving.styles[0])
-			let lo = this.bottom*U, top = this.top;
-			let opened = [];
-			let isShaft = (x,y) => this.inShaft(x,y);
+			let lo = this.bottom, top = this.top, Q = this.Q, inner = Q-2;	// inner: the square inside the ring's air, its walls on it
+			let opened = [], took = new Set();
 			let open = (x,y,z,m,flow) => {
-				let i = g.index(x,y,z), lv = Math.floor( z/U );
+				let i = g.index(x,y,z), floor = lo + 3*Math.floor( (z-lo)/3 );	// the overview cuts it in 3s from the floor
 				g.mat[i] = m; g.flow[i] = flow; g.style[i] = style;
-				g.cut[i] = lv*U + 2; g.level[i] = lv;
+				g.cut[i] = floor + 2; g.floor[i] = floor;
 				opened.push( x, y, z );
+				took.add( x+','+y+','+z );
 			};
 			let fallAt = this.fall;
 			if( fallAt ) for( let z=top-2 ; z<=top ; ++z ) if( isOpen( g.get( ...fallAt.spring, z ) ) ) throw new Error( 'Pit seed '+this.seed+': the waterfall\'s spring at ('+bk( ...fallAt.spring, z )+') meets '+c.whose( ...fallAt.spring, z )+', not rock under the roof' );
-			// Each bridge's floor (its hall's, as the piece laid it: js/carve.js, buildHallPiece), by shaft unit.
+			// Each bridge's floor (its hall's line, as the piece laid it: js/carve.js, buildHallPiece) by block
+			// across it, inside the ring.
 			let bridged = new Map();
-			for( let id in c.layout.halls ) for( let p of c.layout.halls[id].path ) {
-				let ux = Math.floor( p.bx/U ), uy = Math.floor( p.by/U );	// the pit's units are the world's (pitDungeon)
-				if( !this.shaft.has( key(ux,uy) ) ) continue;
-				if( p.stair ) throw new Error( 'Pit seed '+this.seed+': hall '+id+' has a stair over the shaft at unit '+ux+','+uy+'; a bridge is level' );
-				bridged.set( key(ux,uy), p.feet );
-			}
+			for( let id in c.layout.halls ) c.layout.halls[id].line.forEach( (p,i,line) => {
+				let P = Compass[ (p.dir+1)%4 ];
+				for( let o=-1 ; o<=1 ; ++o ) {
+					let x = p.x + P.x*o, y = p.y + P.y*o;
+					if( cheb( x, y ) > inner ) continue;
+					if( ( line[i-1] && line[i-1].feet != p.feet ) || ( line[i+1] && line[i+1].feet != p.feet ) ) throw new Error( 'Pit seed '+this.seed+': hall '+id+' has a step over the shaft at block '+i+' ('+p.x+','+p.y+'); a bridge is level' );
+					bridged.set( key(x,y), p.feet );
+				}
+			} );
 			let pool = new Set();
-			if( fallAt ) for( let k of this.shaft ) {
-				let [ux,uy] = unkey(k);
-				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-					let x = ux*U+i, y = uy*U+j;
-					if( this.inShaft(x,y) && Math.hypot( x-fallAt.x, y-fallAt.y ) <= 2.3 ) pool.add( key(x,y) );
+			if( fallAt ) for( let x=-inner ; x<=inner ; ++x ) for( let y=-inner ; y<=inner ; ++y ) if( this.inShaft(x,y) && Math.hypot( x-fallAt.x, y-fallAt.y ) <= 2.3 ) pool.add( key(x,y) );
+			for( let x=-inner ; x<=inner ; ++x ) for( let y=-inner ; y<=inner ; ++y ) {
+				let bf = bridged.get( key(x,y) );
+				// Round (b34): the rest of the square stays as it was, a bridge's hall in it too, but at the
+				// bottom (BottomBay blocks up from its floor): there all of it is cut, so the bottom's
+				// galleries open onto its floor all round, and one who falls walks out.
+				let round = this.inShaft(x,y);
+				for( let z=lo ; z<top ; ++z ) {
+					if( !round && z >= lo+BottomBay ) break;
+					let m = g.get(x,y,z);
+					// A bridge: planks at its hall's floor, its air kept; its walls, its ceiling and all under it go.
+					if( bf !== undefined && z == bf-1 ) { g.set( x, y, z, Mat.BRIDGE ); g.style[ g.index(x,y,z) ] = style; continue; }
+					if( bf !== undefined && z >= bf && isOpen(m) ) continue;
+					if( bf === undefined && isOpen(m) ) throw new Error( 'Pit seed '+this.seed+': the shaft at ('+bk(x,y,z)+') meets '+c.whose(x,y,z)+', open before the shaft was cut (nothing is laid inside the ring but a bridge: route)' );
+					let falls = fallAt && x == fallAt.x && y == fallAt.y;
+					open( x, y, z, falls ? Mat.WATER : Mat.OPEN, falls ? flowDown( FallStrength ) : 0 );
 				}
-			}
-			for( let k of this.shaft ) {
-				let [ux,uy] = unkey(k), bf = bridged.get(k);
-				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-					let x = ux*U+i, y = uy*U+j;
-					// Round (b34): the unit's rest stays as it was, a bridge's hall in it too, but at the
-					// bottom (BottomBay blocks up from its floor): there its whole units are cut, so the
-					// bottom's galleries open onto its floor all round, and one who falls walks out.
-					let round = this.inShaft(x,y);
-					for( let z=lo ; z<top ; ++z ) {
-						if( !round && z >= lo+BottomBay ) break;
-						let m = g.get(x,y,z);
-						// A bridge: planks at its hall's floor, its air kept; its walls, its ceiling and all under it go.
-						if( bf !== undefined && z == bf-1 ) { g.set( x, y, z, Mat.BRIDGE ); g.style[ g.index(x,y,z) ] = style; continue; }
-						if( bf !== undefined && z >= bf && isOpen(m) ) continue;
-						if( bf === undefined && isOpen(m) ) throw new Error( 'Pit seed '+this.seed+': the shaft at ('+bk(x,y,z)+') meets '+c.whose(x,y,z)+', open before the shaft was cut (nothing is laid in a shaft unit: pitDungeon)' );
-						let falls = fallAt && x == fallAt.x && y == fallAt.y;
-						open( x, y, z, falls ? Mat.WATER : Mat.OPEN, falls ? flowDown( FallStrength ) : 0 );
-					}
-					if( pool.has( key(x,y) ) ) for( let z=lo-2 ; z<lo ; ++z ) open( x, y, z, Mat.WATER, 0 );
-				}
+				if( pool.has( key(x,y) ) ) for( let z=lo-2 ; z<lo ; ++z ) open( x, y, z, Mat.WATER, 0 );
 			}
 			if( fallAt ) for( let z=top-2 ; z<top ; ++z ) open( ...fallAt.spring, z, Mat.WATER, flowAlong( -fallAt.C.x, -fallAt.C.y, FallStrength ) );
 			// The seal round it, as the chasm's (js/rift.js, finish): rock no open block touched before.
@@ -618,41 +629,42 @@ Module.add('pit',function() {
 			}
 			// A hall's niche the shaft cut into is no niche (js/monsters.js raises the dead from them).
 			let niches = c.niches.length;
-			c.niches = c.niches.filter( n => !n.blocks.some( ([x,y]) => isShaft(x,y) ) );
+			c.niches = c.niches.filter( n => !n.blocks.some( ([x,y,z]) => took.has( x+','+y+','+z ) ) );
 			this.cutDone = { blocks: opened.length/3, lightsGone, nichesGone: niches - c.niches.length, fall: fallAt ? [ fallAt.x, fallAt.y ] : null };
 			return this.cutDone;
 		}
 
 		text() {
-			let lines = [ 'pit seed '+this.seed+' '+this.themeName+' (js/pit.js): a shaft '+(2*this.rad+1)+' units across ('+(2*this.rad+1)*U+' blocks), its ring '+this.ring.length+' units, '+this.levels.length+' levels, the spiral '+( this.sgn > 0 ? 'anticlockwise' : 'clockwise' )+' from above; laid in '+this.tries+' tr'+( this.tries == 1 ? 'y' : 'ies' )+', '+this.ms+' ms' ];
-			for( let L of this.levels ) lines.push( '  L'+L.k+' floor '+L.z*U+', '+L.h*U+' high: '+L.rooms.map( room => room.id+( room.beat === this.story.entry ? ' (entry)' : '' )+( room.beat.role == 'climax' ? ' (climax)' : '' ) ).join(', ') );
+			let lines = [ 'pit seed '+this.seed+' '+this.themeName+' (js/pit.js): a shaft '+(2*this.rad+1)+' blocks across, its ring '+this.ring.length+' blocks, '+this.levels.length+' levels, the spiral '+( this.sgn > 0 ? 'anticlockwise' : 'clockwise' )+' from above; laid in '+this.tries+' tr'+( this.tries == 1 ? 'y' : 'ies' )+', '+this.ms+' ms' ];
+			for( let L of this.levels ) lines.push( '  L'+L.k+' floor '+L.z+', '+L.high+' high: '+L.rooms.map( room => room.id+( room.beat === this.story.entry ? ' (entry)' : '' )+( room.beat.role == 'climax' ? ' (climax)' : '' ) ).join(', ') );
 			for( let hall of this.halls ) {
-				let ring = hall.path.filter( p => this.ringAt.has( key(p.x,p.y) ) ).length;
+				let ring = hall.line.filter( p => this.onRing.has( key(p.x,p.y) ) ).length;
 				let dz = hall.b.z + hall.sb.height - hall.a.z - hall.sa.height;
-				lines.push( '  '+hall.id.padEnd(4)+' '+hall.a.id+' to '+hall.b.id+': '+hall.path.length+' units, '+ring+' on the ring'+( dz ? ', '+( dz < 0 ? 'down ' : 'up ' )+Math.abs(dz) : '' )+( hall.behind ? ', behind '+hall.a.id+' through the rock' : '' )+( hall.bridge ? ', across the shaft on a bridge' : '' ) );
+				lines.push( '  '+hall.id.padEnd(4)+' '+hall.a.id+' to '+hall.b.id+': '+hall.line.length+' blocks, '+ring+' on the ring'+( dz ? ', '+( dz < 0 ? 'down ' : 'up ' )+Math.abs(dz) : '' )+( hall.behind ? ', behind '+hall.a.id+' through the rock' : '' )+( hall.bridge ? ', across the shaft on a bridge' : '' ) );
 			}
 			for( let n of this.notes ) lines.push( '  '+n );
 			if( this.cutDone ) lines.push( '  the shaft cut: '+this.cutDone.blocks+' blocks, '+( this.cutDone.fall ? 'a waterfall at '+this.cutDone.fall.join(',') : 'no waterfall' )+', '+this.cutDone.lightsGone+' lights gone with its walls, '+this.cutDone.nichesGone+' niches' );
 			return lines.join('\n');
 		}
 
-		// Level k from above, in units: O the shaft, . the ring, the level's rooms by the first letter
-		// of their id (lower case for spur ends), # its halls, + a hall passing through it.
+		// Level k from above, a character a block: O the shaft, . the ring, the level's rooms by the first
+		// letter of their id (lower case for spur ends), # its halls, + a hall passing through it.
 		levelPlan(k) {
 			let L = this.levels[k], z = L.z, cells = new Map();
-			for( let room of L.rooms ) for( let [x,y] of room.worldCells() ) cells.set( key(x,y), room.beat.role == 'spur' ? room.id[0].toLowerCase() : room.id[0] );
-			for( let hall of this.halls ) for( let p of hall.path ) {
-				if( hall.lo > z || hall.hi < z ) continue;
-				cells.set( key(p.x,p.y), hall.lo == hall.hi-1 ? '#' : '+' );
+			for( let room of L.rooms ) for( let [x0,y0,x1,y1] of room.worldRects() ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) cells.set( key(x,y), room.beat.role == 'spurEnd' ? room.id[0].toLowerCase() : room.id[0] );
+			for( let hall of this.halls ) {
+				if( hall.lo > z+HallHigh || hall.hi < z ) continue;
+				let level = hall.a.pitLevel == k && hall.b.pitLevel == k;
+				for( let p of hall.line ) cells.set( key(p.x,p.y), level ? '#' : '+' );
 			}
-			let xs = [...cells.keys()].map( k => unkey(k)[0] ), ys = [...cells.keys()].map( k => unkey(k)[1] );
-			let x0 = Math.min( -this.rad-2, ...xs ), x1 = Math.max( this.rad+2, ...xs ), y0 = Math.min( -this.rad-2, ...ys ), y1 = Math.max( this.rad+2, ...ys );
-			let out = [ 'L'+k+', floor '+z*U+':' ];
+			let xs = [...cells.keys()].map( k2 => unkey(k2)[0] ), ys = [...cells.keys()].map( k2 => unkey(k2)[1] );
+			let Q = this.Q, x0 = Math.min( -Q, ...xs ), x1 = Math.max( Q, ...xs ), y0 = Math.min( -Q, ...ys ), y1 = Math.max( Q, ...ys );
+			let out = [ 'L'+k+', floor '+z+':' ];
 			for( let y=y1 ; y>=y0 ; --y ) {
 				let row = '';
 				for( let x=x0 ; x<=x1 ; ++x ) {
 					let k2 = key(x,y);
-					row += cells.get(k2) || ( this.shaft.has(k2) ? 'O' : this.ringAt.has(k2) ? '.' : ' ' );
+					row += cells.get(k2) || ( this.inShaft(x,y) ? 'O' : this.onRing.has(k2) ? '.' : ' ' );
 				}
 				out.push( row.trimEnd() );
 			}
@@ -660,27 +672,27 @@ Module.add('pit',function() {
 		}
 	}
 
-	// The pit laid out as a BluDungeon (js/bluLayout.js; in blocks since u3): a blu dungeon, its rooms
-	// real and its halls pieces. The pit lays them on its units, so each room's frame stands at its
-	// units' blocks (X, Y: x*3, y*3) and each hall on the lattice of the world's units (its units'
-	// middles x*3+1, y*3+1). Its shaft's units are spaces of their own, from its floor's level to its
-	// roof's, which nothing else may take: near every hall by it, so no hall widens or builds into it
-	// (js/hall.js). organizer, the Pit, cuts the shaft after the carving (js/carve.js).
+	// The pit laid out as a BluDungeon (js/bluLayout.js): a blu dungeon, its rooms real and its halls
+	// pieces, all in blocks. Each hall's floor climbs block by block as any hall's (js/hall.js,
+	// Hall.climbOf). The square inside the ring, the shaft and its rock, is a space of its own from below
+	// its pool to its roof, which nothing else may take (its galleries' inner walls stand on its edge, and
+	// a bridge crosses it): no hall widens or builds into it (js/hall.js). organizer, the Pit, cuts the
+	// shaft after the carving (js/carve.js).
 	let pitDungeon = (pit) => {
 		let out = new BluDungeon( pit.story, LayoutPlans[pit.themeName], pit );
 		out.organizer = pit;
 		for( let room of pit.rooms ) {
-			if( !Number.isInteger( room.x ) ) throw new Error( 'Pit: room '+room.id+' was never placed on the ring\'s units' );
-			room.X = room.x*U; room.Y = room.y*U;
+			if( !room.placed ) throw new Error( 'Pit: room '+room.id+' was never placed' );
 			out.addRoom( room );
 		}
-		for( let hall of pit.halls ) out.addHall( hall.id, hall.beat, hall.a, hall.sa, hall.b, hall.sb, hall.path.map( p => ({ cx: p.x*U+1, cy: p.y*U+1, feet: p.z*U }) ), [0,0], U, 0 );
-		let roof = Math.floor( (pit.top-1)/U ), shaft = [];
-		for( let k of pit.shaft ) {
-			let [x,y] = unkey(k);
-			shaft.push( { owner: 'the shaft', kind: 'shaft', box: [ x*U, y*U, pit.bottom*U, x*U+U, y*U+U, (roof+1)*U ] } );
+		for( let hall of pit.halls ) {
+			let line = hall.line.map( p => ({ x: p.x, y: p.y }) );
+			let feet = Hall.climbOf( turnsOf( hall.line ), hall.a.z + hall.sa.height, hall.b.z + hall.sb.height, pit.hallKind, pit.rng( 'climb', hall.id ), 'Pit seed '+pit.seed+': hall '+hall.id+' ('+hall.a.id+' to '+hall.b.id+')' );
+			line.forEach( (p,i) => { p.feet = feet[i]; } );
+			out.addHall( hall.id, hall.beat, hall.a, hall.sa, hall.b, hall.sb, line, hall.ends, 3 );
 		}
-		return out.finish( shaft );
+		let n = pit.Q-2;
+		return out.finish( [ { owner: 'the shaft', kind: 'shaft', box: [ -n, -n, pit.bottom-2, n+1, n+1, pit.top+1 ] } ] );
 	};
 
 	return {

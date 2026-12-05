@@ -122,7 +122,7 @@ Module.add('decor',function() {
 			mats: MouldingSides.map( s => 'LADDER_'+s.name ),
 			whole: true,
 			sites(c) {
-				let { Mat, MatName, U, ck } = parts(), g = c.grid, out = [];
+				let { Mat, MatName, ck } = parts(), g = c.grid, out = [];
 				let floorOf = new Uint8Array( MatName.length );	// 1: floor a ladder stands on
 				for( let m of LadderFloors ) {
 					if( Mat[m] === undefined ) throw new Error( 'Decor: the ladder\'s floor '+m+' is no material (Mat, js/carve.js)' );
@@ -193,7 +193,7 @@ Module.add('decor',function() {
 		moulding: {
 			mats: MouldingNames.concat( [ MouldingImpost ] ),
 			sites(c) {
-				let { Mat, MatName, U } = parts(), g = c.grid, out = [];
+				let { Mat, MatName } = parts(), g = c.grid, out = [];
 				let wall = new Uint8Array( MatName.length );	// 1: a material moulding runs on, 2: a pillar it wraps, looked up
 				for( let m of MouldingWalls ) {
 					if( Mat[m] === undefined ) throw new Error( 'Decor: the moulding\'s wall '+m+' is no material (Mat, js/carve.js)' );

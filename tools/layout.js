@@ -115,7 +115,7 @@ const runSeed = (name, seed) => {
 		const carving = carve(seed, shape, lp);
 		const rooms = carving.interiors;
 		const layout = rooms.layout;
-		const r = { name, seed, backtracks: layout.backtracks, homeHall: layout.halls[layout.story.home.hall.id].path.length, ms: layout.ms + rooms.ms + carving.ms, blockMs: carving.ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
+		const r = { name, seed, backtracks: layout.backtracks, homeHall: layout.halls[layout.story.home.hall.id].line.length, ms: layout.ms + rooms.ms + carving.ms, blockMs: carving.ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
 		const tally = (o, k) => { o[k] = (o[k] || 0) + 1; };
 		for (const id in layout.rooms) {
 			const room = layout.rooms[id];
@@ -212,7 +212,7 @@ else {
 				for (const k of ['heights', 'sunk', 'stairs', 'doors']) add(dist[k], r.dist[k]);
 			}
 			ms.sort((a, b) => a - b);
-			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; the way home's spur ${(homeHall / ms.length).toFixed(1)}u long on average; blocks ${Math.round(blockMs / ms.length)} ms each`);
+			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; the way home's spur ${(homeHall / ms.length).toFixed(1)} blocks long on average; blocks ${Math.round(blockMs / ms.length)} ms each`);
 			console.log(`  chasm: ${meta.chasmRooms} rooms crossed (${(meta.chasmRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), ${meta.vined} columns of vines; river: ${meta.riverRooms} rooms crossed (${(meta.riverRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), RV at its end in ${meta.rv} of ${ms.length}`);
 			console.log(`  hall pieces' add-ons: ${['alcoves', 'stub', 'loggia', 'balcony'].map((k) => `${k} ${addons[k] || 0}`).join(', ')}; traps placed: ${Object.entries(traps).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
 			{
@@ -254,24 +254,23 @@ function runBreaks(failed) {
 const room = (l, id) => l.rooms[id];
 // The layout's breaks, on the blu's layout (BluDungeon.check, js/bluLayout.js): the old grid layout's
 // six (deleted in u2, 3 Dec 2026), each made on the blu's shape of the same thing.
-const longHall = (l) => { const h = Object.values(l.halls).find((h) => h.path.length >= 3); if (!h) throw new Error('no hall of 3 units or more to break'); return h; };
+const longHall = (l) => { const h = Object.values(l.halls).find((h) => h.line.length >= 9); if (!h) throw new Error('no hall of 9 blocks or more to break'); return h; };
 const layoutBreaks = {
 	'the way home\'s spur gone': (l) => { delete l.halls[l.story.home.hall.id]; delete l.rooms[l.story.home.end.id]; },
 	'two rooms overlapping': (l) => { const r = room(l, l.story.mainRooms[1].id), e = room(l, l.story.entry.id); r.rects = e.rects.map((q) => q.slice()); r.has = e.has; r.z0 = e.z0; r.feet = e.feet; },
-	'a hall with a gap': (l) => { longHall(l).path.splice(1, 1); },
+	'a hall with a gap': (l) => { longHall(l).line.splice(4, 1); },
 	'a room at the wrong level': (l) => { const r = room(l, l.story.mainRooms[2].id); r.feet += 3; r.z0 += 1; },
 	'a hall missing its door': (l) => { room(l, l.story.mainRooms[1].id).doors = []; },
-	// The climax moved to just beside a hall's middle unit, across it, at its level (one cell of it: the
-	// blu's short halls leave no room for a whole room there that wouldn't land on another first). In
-	// blocks since u3: a 3 by 3 floor (its rects, design.md, Rooms in blocks), its middle a unit's width
-	// (3) and a block of rock across from the unit's.
+	// The climax moved to just beside a hall's middle block, across it, at its floor (a 3 by 3 floor: the
+	// blu's short halls leave no room for a whole room there that wouldn't land on another first; its
+	// rects, design.md, Rooms in blocks), its middle 4 blocks across from the hall's: a block of rock.
 	'a room moved beside a hall': (l) => {
-		const r = room(l, l.story.climax.id), h = longHall(l), k = h.path.length >> 1, p = h.path[k], q = h.path[k - 1];
-		const ax = (q.by - p.by) / 3, ay = (p.bx - q.bx) / 3;	// across the hall, a unit
-		const mx = p.bx + 1 + 4 * ax, my = p.by + 1 + 4 * ay;
+		const r = room(l, l.story.climax.id), h = longHall(l), k = h.line.length >> 1, p = h.line[k], q = h.line[k - 1];
+		const ax = q.y - p.y, ay = p.x - q.x;	// across the hall, a block
+		const mx = p.x + 4 * ax, my = p.y + 4 * ay;
 		r.rects = [[mx - 1, my - 1, mx + 2, my + 2]];
 		r.has = (x, y) => x >= mx - 1 && x < mx + 2 && y >= my - 1 && y < my + 2;
-		r.z0 = p.z; r.feet = p.z * 3;
+		r.z0 = Math.floor(p.feet / 3); r.feet = p.feet;
 	},
 };
 const interiorBreaks = {
@@ -303,7 +302,7 @@ const blockBreaks = {
 		}
 		if (!n) throw new Error('no hall pit to break');
 	},
-	'a spur walled up': (c) => { const p = c.layout.halls[c.story.beats.find((b) => b.kind === 'hall' && b.role === 'spur').id].path; const u = p[p.length >> 1]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let z = -1; z < 7; z++) if (c.grid.get(u.bx + i, u.by + j, u.feet + z) === vox.Mat.OPEN) c.grid.set(u.bx + i, u.by + j, u.feet + z, vox.Mat.WALL); },
+	'a spur walled up': (c) => { const p = c.layout.halls[c.story.beats.find((b) => b.kind === 'hall' && b.role === 'spur').id].line; const u = p[p.length >> 1]; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let z = -1; z < 7; z++) if (c.grid.get(u.x + i, u.y + j, u.feet + z) === vox.Mat.OPEN) c.grid.set(u.x + i, u.y + j, u.feet + z, vox.Mat.WALL); },
 };
 let caught = 0, breaks = 0;
 const tryBreak = (name, built, breakIt, check) => {

@@ -31,7 +31,7 @@ Module.add('river',function() {
 	//
 	//   new River( carving ).cut()	after the chasm (Rift), before the spawn and the walk check
 
-	let { U, Mat, MatName, isOpen, bk, ck, Compass } = CarveParts;
+	let { Mat, MatName, isOpen, bk, ck, Compass } = CarveParts;
 	let { atan2, cos, sin, floor, max, min, round, abs, sign, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm)
 
 	let Turn = [ 60, 90 ];			// degrees its way runs off the chasm's (Ken, 1 Dec 2026: "60 to 90 degrees offset")
@@ -45,7 +45,7 @@ Module.add('river',function() {
 	let Aside = 30;					// % of its wave's points where it turns aside into a room or hall near it (Ken: "turn aside, then when it decides it has had enough it resumes sine wave")
 	let AsideReach = 18;			// blocks off its way a room or hall it turns aside into may be, at most
 	let AsideRest = 3;				// points of its wave after turning aside before it may again
-	let FollowUnits = [ 2, 6 ];		// units of a hall it runs along, turning aside
+	let FollowStrides = [ 2, 6 ], FollowStride = 3;	// strides of a hall it runs along, turning aside, and the blocks of one
 	let Rimstone = 50;				// % of rivers that are rimstone: pools behind calcite dams (Ken, 1 Dec 2026, of O9 Well); else a stream
 	let PoolLength = [ 3, 4 ];		// blocks of a rimstone pool, straight, before its dam (Ken, 1 Dec 2026: "make three full horizontal blocks of water before the next dam")
 	let DamRun = 70;				// % of its wave's points, in rock, where a rimstone river starts a run of dams
@@ -65,6 +65,7 @@ Module.add('river',function() {
 	let Springs = { wall: 35, ceiling: 20, floor: 20, shaft: 25 };
 	let ShaftFall = [ 4, 10 ];		// blocks its spring's shaft falls
 	let EndOut = 8;					// blocks beyond the layout's outermost units its end lies: room for RV (3 units across) past them
+	let WateryRise = 6;				// blocks a watery room counts higher when the spring picks its first room
 	let VaultWide = 9;				// blocks across RV, square (u2: once 3 by 3 units)
 	let VaultShift = 3;				// blocks RV may sit off its end each way, when centred on it isn't clear
 	let VaultHigh = 6;				// blocks of RV's air, its floor up
@@ -116,6 +117,11 @@ Module.add('river',function() {
 			// A doorway's lips and lintel (js/carve.js, hallDoorways) it leaves standing, as a door
 			// (Ken, 2 Dec 2026, d1: the chasm and the river respect doorways).
 			this.frame = (i) => carving.frames[i] && KindOf[ this.g.mat[i] ] == Rock;
+			// And the floor one stands on in a doorway (ruined 9, 5 Dec 2026: a groove took the floor of a
+			// doorway two high, so one fell in, and none could jump it with no headroom): its water runs
+			// under, as under a hall's floor.
+			this.sill = new Set();
+			for( let d of carving.doorways ) for( let [x,y] of d.cols ) this.sill.add( this.g.index( x, y, d.feet-1 ) );
 		}
 
 		// Before the chasm: what the river is, its first room, and whether it leads (Ken, 1 Dec 2026:
@@ -138,7 +144,7 @@ Module.add('river',function() {
 			// outfall, 2×2: no flat stretch of wall was left for it). It may still cross the entry on its way.
 			let entry = c.story.entry ? c.story.entry.id : null;
 			if( !entry ) throw new Error( 'River: the story has no entry, the origin room (js/story.js), to keep its spring from' );
-			let ranked = this.rooms.filter( r => r.room.id != entry ).sort( (a,b) => ( b.floor + (b.watery ? 2*U : 0) ) - ( a.floor + (a.watery ? 2*U : 0) ) );
+			let ranked = this.rooms.filter( r => r.room.id != entry ).sort( (a,b) => ( b.floor + (b.watery ? WateryRise : 0) ) - ( a.floor + (a.watery ? WateryRise : 0) ) );
 			this.first = ranked[ this.rand.intRange( 0, min( 3, ranked.length ) ) ] || null;
 			this.springKind = this.pick( Springs );
 			this.leads = this.first && ( this.rand.intRange( 0, 100 ) < Leads || !chasm ) ? this.bestWay() : null;
@@ -218,7 +224,18 @@ Module.add('river',function() {
 				this.rooms.push( { room: room, cols: cols, mid: mid, floor: c.roomFeet( room ), watery: watery } );
 			}
 			this.halls = [];
-			for( let id in layout.halls ) this.halls.push( { hall: layout.halls[id], path: layout.halls[id].path } );
+			// Each hall's line (js/hall.js: its blocks, each its floor, rise and turn), and which hall's air
+			// is over each block column: the 3 by 3 round each of its blocks, with that block's floor.
+			this.held = new Map();
+			for( let id in layout.halls ) {
+				let h = { hall: layout.halls[id], line: layout.halls[id].line };
+				this.halls.push( h );
+				for( let p of h.line ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) {
+					let k = ck( p.x+dx, p.y+dy ), list = this.held.get(k);
+					if( !list ) this.held.set( k, list = [] );
+					list.push( { h, feet: p.feet } );
+				}
+			}
 			let b = layout.bounds;
 			this.box = { x0: b.x0, y0: b.y0, x1: b.x0+b.w, y1: b.y0+b.d };	// in blocks (u3)
 			this.lowest = min( ...this.rooms.map( r => r.floor ) );
@@ -239,10 +256,11 @@ Module.add('river',function() {
 			for( let a of at ) if( z >= a.feet && z <= a.top ) return a.room;
 			return null;
 		}
-		// The hall whose unit (its 3 by 3, js/bluLayout.js, BluDungeon) holds block x,y,z, within a level of its floor's.
+		// The hall whose air (the 3 by 3 round a block of its line) holds block x,y,z, from 3 under its
+		// floor there to 5 over it.
 		hallHolding(x,y,z) {
-			let uz = floor(z/U);
-			for( let h of this.halls ) if( h.path.some( p => x >= p.bx && x < p.bx+U && y >= p.by && y < p.by+U && abs(p.z-uz) <= 1 ) ) return h;
+			let list = this.held.get( ck(x,y) );
+			if( list ) for( let q of list ) if( z >= q.feet-3 && z <= q.feet+5 ) return q.h;
 			return null;
 		}
 		// The hall piece (js/hall.js) that built block x,y,z, its id, or null: its units and its
@@ -331,7 +349,6 @@ Module.add('river',function() {
 			let far = this.out(dx,dy) + EndOut;
 			this.endAt = { x: round( m.x + dx*far ), y: round( m.y + dy*far ) };
 			this.endAt.s = this.lowest - 1 - this.rand.intRange( 0, 4 );
-			this.endAt.s = U * floor( (this.endAt.s+1) / U ) - 1;	// at a level's floor, RV's (vault)
 			this.step = 0;
 			this.visited[ first.room.id ] = true;
 			let F = first.floor;
@@ -473,9 +490,9 @@ Module.add('river',function() {
 			}
 			for( let h of this.halls ) {
 				if( this.visited[ h.hall.id ] ) continue;
-				h.path.forEach( (p,i) => {
-					if( p.stair || p.feet - 1 > this.s ) return;
-					let at = { x: p.bx+1, y: p.by+1 };
+				h.line.forEach( (p,i) => {
+					if( p.rise || ( h.line[i+1] && h.line[i+1].rise ) || p.feet - 1 > this.s ) return;
+					let at = { x: p.x, y: p.y };
 					if( !ahead(at) || manhattan( here, at ) > AsideReach ) return;
 					let had = places.find( q => q.id == h.hall.id );
 					if( !had || manhattan( here, at ) < had.d ) {
@@ -517,29 +534,24 @@ Module.add('river',function() {
 				this.walkTo( to, { low: F-1 } );
 				return;
 			}
-			let path = place.hall.path, i = place.i;
+			let path = place.hall.line, i = place.i;	// its blocks (js/hall.js: 3 or more)
 			let p = path[i], q = path[ i+1 ] || path[ i-1 ];
 			if( crossing ) {
-				let hx, hy;	// along the hall; across is (-hy, hx), the side away from where it came
-				if( q ) { hx = q.x-p.x; hy = q.y-p.y; }
-				else {	// a hall of one unit (two rooms wall to wall, js/bluLayout.js): along it runs through its doors
-					let from = this.c.layout.rooms[ this.c.layout.ends[place.id].from ], d = from.doors.find( d => d.hall == place.id );
-					if( !d ) throw new Error( 'River: hall '+place.id+' has no door in '+from.id );
-					hx = Compass[d.dir].x; hy = Compass[d.dir].y;
-				}
-				let side = ( this.x - (p.bx+1) ) * -hy + ( this.y - (p.by+1) ) * hx > 0 ? -1 : 1;
-				this.walkTo( { x: p.bx+1 - hy*side*4, y: p.by+1 + hx*side*4 }, { low: F-1 } );
+				let hx = q.x-p.x, hy = q.y-p.y;	// along the hall; across is (-hy, hx), the side away from where it came
+				let side = ( this.x - p.x ) * -hy + ( this.y - p.y ) * hx > 0 ? -1 : 1;
+				this.walkTo( { x: p.x - hy*side*4, y: p.y + hx*side*4 }, { low: F-1 } );
 				return;
 			}
 			// Along it: the way that goes more along its way on, its floor not rising.
-			let level = (j,k) => min( path[j].feet, path[j-k].feet );	// a floor in blocks (a blu hall's stairs climb in blocks)
-			let ways = [ 1, -1 ].filter( k => path[i+k] && level(i+k,k) <= p.feet );
+			// A stride of FollowStride blocks at a time, its floor the lowest it passes.
+			let level = (j,k) => { let f = path[j].feet; for( let m=1 ; m<=FollowStride ; ++m ) if( path[j-k*m] ) f = min( f, path[j-k*m].feet ); return f; };
+			let ways = [ 1, -1 ].filter( k => path[i+k*FollowStride] && level(i+k*FollowStride,k) <= p.feet );
 			if( !ways.length ) return;
 			let k = ways.length == 1 ? ways[0] : ( (path[i+1].x-p.x)*ux + (path[i+1].y-p.y)*uy >= 0 ? 1 : -1 );
-			let n = this.rand.intRange( FollowUnits[0], FollowUnits[1]+1 ), side = this.rand.intRange( 0, 2 ) ? 1 : -1, went = 0;
-			for( let j=i+k ; went < n && path[j] && level(j,k) - 1 <= this.s ; j += k, went += 1 ) {
+			let n = this.rand.intRange( FollowStrides[0], FollowStrides[1]+1 ), side = this.rand.intRange( 0, 2 ) ? 1 : -1, went = 0;
+			for( let j=i+k*FollowStride ; went < n && path[j] && level(j,k) - 1 <= this.s ; j += k*FollowStride, went += 1 ) {
 				let a = path[j], b = path[j-k];
-				let at = { x: a.bx+1 - (a.y-b.y)*side, y: a.by+1 + (a.x-b.x)*side };	// beside the walkway, to one side
+				let at = { x: a.x - (a.y-b.y)*side, y: a.y + (a.x-b.x)*side };	// beside the walkway, to one side
 				if( this.walkTo( at, { low: level(j,k) - 1, side: -side } ) != 'there' ) break;
 			}
 			if( went ) this.stats.halls.push( place.id );
@@ -768,14 +780,14 @@ Module.add('river',function() {
 					if( !this.stepOf[i] ) this.opened.push( x, y, z );
 					this.stepOf[i] = this.step + 1;
 					g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
-					g.cut[i] = s+2; g.level[i] = floor( z/U );
+					g.cut[i] = s+2; g.floor[i] = z;
 				}
 				let i = g.index(x,y,s+1);
 				if( g.mat[i] == Mat.VOID || this.stepOf[i] ) {
 					if( !this.stepOf[i] ) this.opened.push( x, y, s+1 );
 					this.stepOf[i] = this.step + 1;
 					g.mat[i] = Mat.SHEET; g.flow[i] = 0; g.style[i] = 0;
-					g.cut[i] = s+2; g.level[i] = floor( (s+1)/U );
+					g.cut[i] = s+2; g.floor[i] = s+1;
 				}
 			}
 			this.air( cols, s+1, true );
@@ -867,7 +879,7 @@ Module.add('river',function() {
 		// Block x,y,z its water, flowing so, or air (air); whatever was there goes, but a door or a doorway's frame.
 		fill(x,y,z,flow,air) {
 			let g = this.g, i = g.index(x,y,z), m = g.mat[i], k = KindOf[m];
-			if( k == Door || this.frame(i) ) return;
+			if( k == Door || this.frame(i) || this.sill.has(i) ) return;
 			if( k == Air && m != Mat.OPEN || k == Prop ) this.take( x, y, z );
 			if( m == Mat.OPEN && g.cut[i] == this.chasmCut && !this.stepOf[i] && !air && this.chasmMode != 'drop' && !( flow & 128 ) ) this.troughs.push( x, y, z );
 			if( !this.stepOf[i] ) { this.opened.push( x, y, z ); if( !air ) this.stats.water += 1; }
@@ -876,7 +888,7 @@ Module.add('river',function() {
 			// The overview cuts what's beside it from a block over its surface up, to show it from
 			// above, and leaves a dam beside it whole.
 			g.cut[i] = ( this.s === null ? z : min( z, this.s ) ) + 1;
-			g.level[i] = floor( z/U );
+			g.floor[i] = z;
 			g.style[i] = 0;	// the theme's own blocks, as a hall's (Carving.styles[0])
 			g.flow[i] = air ? 0 : flow;
 		}
@@ -959,7 +971,7 @@ Module.add('river',function() {
 				if( k == Prop || ( k == Air && g.mat[i] != Mat.OPEN ) ) this.take( x, y, z );
 				if( !this.stepOf[i] && !isOpen( g.mat[i] ) ) this.opened.push( x, y, z );
 				this.stepOf[i] = this.step + 1;
-				g.mat[i] = Mat.TELEPORT; g.flow[i] = 0; g.style[i] = 0; g.cut[i] = s+1; g.level[i] = floor( z/U );
+				g.mat[i] = Mat.TELEPORT; g.flow[i] = 0; g.style[i] = 0; g.cut[i] = s+1; g.floor[i] = z;
 			}
 			this.teleport = [ x, y, s+1 ];
 			this.waypoints = [ { at: [ x, y, s+1 ], what: 'the river\'s end' } ];
@@ -1006,7 +1018,7 @@ Module.add('river',function() {
 				let i = g.index(x,y,z);
 				if( isOpen( g.mat[i] ) && this.stepOf[i] ) continue;	// its river's, kept
 				g.mat[i] = Mat.OPEN; g.flow[i] = 0;
-				g.cut[i] = rv.floorZ+2; g.level[i] = floor( rv.floorZ/U ); g.style[i] = 0;
+				g.cut[i] = rv.floorZ+2; g.floor[i] = rv.floorZ; g.style[i] = 0;
 				this.opened.push( x, y, z );
 			}
 		}

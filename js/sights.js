@@ -27,7 +27,7 @@ Module.add('sights',function() {
 	//   Sights.go( play, sight )	there, facing it; a notice says what it is
 	//   Sights.menu( menu, play )	the pack's button and its page (index.html)
 
-	let { U, Mat } = CarveParts;
+	let { Mat } = CarveParts;
 	let Most = 14;			// sights listed at most: "a dozen or so, the notable first"
 	let Eye = 1.7;			// m: one's eye over one's feet, standing (js/body.js, getEyeHeight)
 	let Reach = 14;			// blocks round a sight looked through for a place to stand
@@ -117,8 +117,8 @@ Module.add('sights',function() {
 		for( let d of c.doors ) {
 			let hole = d.blocks.find( b => c.grid.get( ...b ) == Mat.KEYHOLE );
 			if( !hole ) throw new Error( 'Sights: the locked door at the end of '+d.hall+' has no keyhole (Carving.lockDoors)' );
-			let hall = c.layout.halls[d.hall], last = hall.path[hall.path.length-1];
-			out.push( { what: 'the locked door at the end of '+d.hall, at: mid( c, hole, 0 ), dist: 3, near: mid( c, c.unitStand( last, d.hall ), 1 ) } );
+			let line = c.layout.halls[d.hall].line;	// the block before its doorway, or the nearest one stands on
+			out.push( { what: 'the locked door at the end of '+d.hall, at: mid( c, hole, 0 ), dist: 3, near: mid( c, c.lineStandNear( line, line.length-2, d.hall ), 1 ) } );
 		}
 
 		// The way home, off the climax's spur.
@@ -182,32 +182,32 @@ Module.add('sights',function() {
 	}
 
 	// A pit's (js/pit.js; design.md, The pit): its shaft from the top, its bridges, its waterfall,
-	// its floor, and its ways down behind a room. In its blocks: the shaft's middle is block 1.5,1.5.
+	// its floor, and its ways down behind a room. In its blocks: the shaft's middle is block 0,0.
 	function pitSights(c,pit) {
 		let out = [], g = c.grid, w = (x,y,z) => [ x - g.x0, y - g.y0, z - g.z0 ];
 		let top = pit.levels[0], bottom = pit.levels[ pit.levels.length-1 ];
 		if( !top || !pit.cutDone ) throw new Error( 'Sights: the pit has no levels or wasn\'t cut (Pit.cut)' );
-		let across = (2*pit.rad+1)*U;
+		let across = 2*pit.rad+1;
 		// From the top level's rim, looking down the shaft.
 		let ring = pit.ring[0];
-		out.push( { what: 'the shaft from the top, '+pit.levels.length+' levels down', at: w( 1.5, 1.5, top.z*U - 3 ), dist: across/2 + 2, near: w( ring.x*U+1.5, ring.y*U+1.5, top.z*U ) } );
+		out.push( { what: 'the shaft from the top, '+pit.levels.length+' levels down', at: w( 0.5, 0.5, top.z - 3 ), dist: across/2 + 2, near: w( ring.x+0.5, ring.y+0.5, top.z ) } );
 		for( let hall of pit.halls ) {
 			if( !hall.bridge ) continue;
-			let path = c.layout.halls[hall.id].path.filter( p => pit.inShaft( p.bx+1, p.by+1 ) );	// its middle block over the round shaft (js/pit.js, inShaft)
-			let p = path[ Math.floor( path.length/2 ) ];
-			if( !p ) throw new Error( 'Sights: the pit\'s bridge '+hall.id+' has no unit over the shaft' );
-			out.push( { what: 'the bridge across the shaft, '+hall.id+' from '+hall.a.id+' to '+hall.b.id, at: w( p.bx+1.5, p.by+1.5, p.feet ), dist: 6 } );
+			let over = c.layout.halls[hall.id].line.filter( p => pit.inShaft( p.x, p.y ) );	// its blocks over the round shaft (js/pit.js, inShaft)
+			let p = over[ Math.floor( over.length/2 ) ];
+			if( !p ) throw new Error( 'Sights: the pit\'s bridge '+hall.id+' has no block over the shaft' );
+			out.push( { what: 'the bridge across the shaft, '+hall.id+' from '+hall.a.id+' to '+hall.b.id, at: w( p.x+0.5, p.y+0.5, p.feet ), dist: 6 } );
 		}
 		if( pit.cutDone.fall ) {
 			let [x,y] = pit.cutDone.fall;
-			out.push( { what: 'the waterfall down the shaft\'s side to its pool', at: w( x+0.5, y+0.5, ( bottom.z*U + pit.top )/2 ), dist: across/2 + 2 } );
+			out.push( { what: 'the waterfall down the shaft\'s side to its pool', at: w( x+0.5, y+0.5, ( bottom.z + pit.top )/2 ), dist: across/2 + 2 } );
 		}
-		out.push( { what: 'the shaft\'s floor, at the bottom', at: w( 1.5, 1.5, pit.bottom*U + 1 ), dist: across/2 } );
+		out.push( { what: 'the shaft\'s floor, at the bottom', at: w( 0.5, 0.5, pit.bottom + 1 ), dist: across/2 } );
 		for( let hall of pit.halls ) {
 			if( !hall.behind ) continue;
-			let path = c.layout.halls[hall.id].path, p = path[ Math.floor( path.length/2 ) ];
-			if( !Number.isInteger( p.feet ) ) throw new Error( 'Sights: the pit\'s way down '+hall.id+' has a unit with no feet (Carving.buildHallPiece)' );
-			out.push( { what: 'the way down behind '+hall.a.id+', through the rock ('+hall.id+')', at: w( p.bx+1.5, p.by+1.5, p.feet + 1 ), dist: 3 } );
+			let line = c.layout.halls[hall.id].line, p = line[ Math.floor( line.length/2 ) ];
+			if( !Number.isInteger( p.feet ) ) throw new Error( 'Sights: the pit\'s way down '+hall.id+' has a block with no feet (js/bluLayout.js, BluDungeon)' );
+			out.push( { what: 'the way down behind '+hall.a.id+', through the rock ('+hall.id+')', at: w( p.x+0.5, p.y+0.5, p.feet + 1 ), dist: 3 } );
 			break;	// one
 		}
 		return out;
@@ -330,8 +330,8 @@ Module.add('sights',function() {
 				if( !id ) continue;
 				if( c.layout.rooms[id] ) out.push( { what: '★ '+text, at: mid( c, c.standIn( c.layout.rooms[id] ), 1.2 ), dist: roomDist( c, id ), label: true } );
 				else {
-					let path = c.layout.halls[id].path, p = path[ Math.floor( path.length/2 ) ];
-					out.push( { what: '★ '+text, at: mid( c, c.unitStand( p, id ), 1 ), dist: 4, label: true } );
+					let line = c.layout.halls[id].line, p = line[ Math.floor( line.length/2 ) ];
+					out.push( { what: '★ '+text, at: mid( c, c.lineStand( p, id ), 1 ), dist: 4, label: true } );
 				}
 			}
 		}
@@ -351,7 +351,7 @@ Module.add('sights',function() {
 				// sights; the prototypes' frames none but their waypoints.
 				list = c.boxCell ? []
 					: c.town ? townSights( c, c.town )
-					: c.greybox || c.blueprint ? c.waypoints.map( w => ({ what: w.what, at: mid( c, w.at, 1 ), dist: 4 }) )
+					: c.blueprint ? c.waypoints.map( w => ({ what: w.what, at: mid( c, w.at, 1 ), dist: 4 }) )
 					: dungeonSights(c);
 				kept.set( c, list );
 			}

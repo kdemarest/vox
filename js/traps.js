@@ -155,7 +155,7 @@ Module.add('traps',function() {
 		// The patches, in the carving's blocks: [{ kind, why, plates: [[x,y,z]...] }], each plate a
 		// floor block (its top flush with the floor), the middle one first.
 		sites(c,rand,taken,calm) {
-			let { U, ck, Compass } = parts(), g = c.grid, out = [];
+			let { ck, Compass } = parts(), g = c.grid, out = [];
 			let stairChance = Traps.chance( c, this.stairChance ), doorChance = Traps.chance( c, this.doorChance );
 			let patch = (why,cols,feet) => {
 				let plates = [];
@@ -396,7 +396,7 @@ Module.add('traps',function() {
 		// of one coming from the hall's start (the way the story walks it: from the room it leaves to
 		// the room it leads to; the layout's ends), facing back along the way one came.
 		sites(c,rand,taken,calm) {
-			let { U, Mat } = parts(), g = c.grid, out = [], chance = Traps.chance( c, this.chance );
+			let { Mat } = parts(), g = c.grid, out = [], chance = Traps.chance( c, this.chance );
 			// A hall piece's: its turns' and its 1-wide alcoves' back walls, checked as below.
 			let pieces = pieceSites( c, 'fireball shooter' );
 			for( let { hall, site } of pieces ) {
@@ -595,7 +595,7 @@ Module.add('traps',function() {
 		// block (one walks round it either side, or jumps it); the wall one end of the row, either.
 		// In the carving's blocks: [{ kind, why, button: [x,y,z], wall: [x,y,z] }].
 		sites(c,rand,taken,calm) {
-			let { U, Mat } = parts(), g = c.grid, out = [], chance = Traps.chance( c, this.chance );
+			let { Mat } = parts(), g = c.grid, out = [], chance = Traps.chance( c, this.chance );
 			// A hall piece's: its middle's row (one a hall at most), checked as below.
 			let pieces = pieceSites( c, 'wall spear' );
 			for( let { hall, site } of pieces ) {

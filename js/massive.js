@@ -1002,7 +1002,7 @@ Module.add('massive',function() {
 			// The overview's cut (js/overview.js): everything over the highest district's head goes.
 			let tops = Object.values( this.districts ).map( t => t.feet );
 			let cut = Math.max( ...tops ) + 4;
-			for( let k=0 ; k<mat.length ; ++k ) if( CarveParts.isOpen( mat[k] ) ) { g.cut[k] = cut; g.level[k] = 0; }
+			for( let k=0 ; k<mat.length ; ++k ) if( CarveParts.isOpen( mat[k] ) ) { g.cut[k] = cut; g.floor[k] = cut-2; }
 			// The marks, in the Massive's blocks.
 			let marks = [];
 			for( let p of this.pieces ) for( let m of p.marks ) marks.push( Object.assign( {}, m, { at: p.world( ...m.at ), piece: p } ) );

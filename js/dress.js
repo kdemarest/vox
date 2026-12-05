@@ -483,7 +483,7 @@ Module.add('dress',function() {
 		}
 
 		text() {
-			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, monsters: 0, short: 0, props: 0, arch: 0, tall: 0, wide: 0, colonnade: 0, pit: 0, rough: 0, crawls: 0, narrow: 0 };
+			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, monsters: 0, short: 0, props: 0 };	// a hall's dressing is its piece's (js/hall.js), told with the carving
 			for( let id in this.layout.rooms ) {
 				let d = this.layout.rooms[id].dress;
 				for( let l of d.loot ) l.kind == 'chest' ? n.chests++ : n.keys++;
@@ -493,18 +493,10 @@ Module.add('dress',function() {
 				n.monsters += d.monsters.length;
 				n.short += d.short;
 			}
-			for( let id in this.layout.halls ) {
-				let d = this.layout.halls[id].dress;
-				for( let x of d.niches ) { n.niches++; if( x.sleeper ) n.sleepers++; if( x.broken ) n.broken++; }
-				for( let f of d.forms ) for( let k of ['arch','tall','colonnade','pit'] ) if( f[k] ) n[k]++;
-				for( let f of d.forms ) if( f.wide.length && !f.colonnade ) n.wide++;
-				for( let f of d.forms ) if( f.rough ) n.rough++;
-				for( let c of d.crawls ) { n.crawls++; if( c.narrow ) n.narrow++; }
-			}
 			let many = (k,one,more) => k+' '+(k==1 ? one : more);
 			return 'dressing'+(this.ruined ? ' (dilapidated)' : '')+': '+many(n.chests,'chest','chests')+', '+many(n.keys,'key','keys')+' on plinths, '+n.niches+' burial niches ('+n.sleepers+' with sleepers who wake'+(n.broken ? ', '+n.broken+' broken open' : '')+')'
 				+ (n.rubble ? ', '+n.rubble+' heaps of rubble' : '')+', '+n.props+' props, '+n.monsters+' monsters'+(n.short ? ' ('+n.short+' short: no floor left)' : '')
-				+ '; halls: '+n.arch+' arches, '+n.tall+' units raised, '+n.wide+' widened, '+n.colonnade+' in colonnades, '+n.pit+' over pits'+(n.rough ? ', '+n.rough+' rough' : '')+(n.crawls ? ', '+many(n.crawls,'squeeze','squeezes')+' to crawl ('+n.narrow+' 1×1)' : '')+', in '+this.ms+' ms';
+				+ ', in '+this.ms+' ms';
 		}
 	}
 

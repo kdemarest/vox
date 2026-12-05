@@ -6,7 +6,7 @@
 <title>vox map</title>
 <!--
 The dungeon from above (design.md): its story (js/story.js) laid out by the blu (js/bluLayout.js;
-its rooms and halls on the grid of 3-block units), and each room's interior (js/room.js). One square is one unit; colour is depth,
+its rooms and halls in blocks; the grid lines every 3 blocks are a scale), and each room's interior (js/room.js); colour is depth,
 lighter is higher.
 map.html?seed=7&plan=cave opens a seed of a theme (crypt, sewer, cistern, cave, mines); the arrows step
 through seeds. With no seed, a theme at random (Ken, 30 Nov 2026); a seed with no plan is a crypt.
@@ -42,6 +42,7 @@ The old grid layout (&layout=old) was deleted on 3 Dec 2026 (u2).
 <script src="js/roomDistricts.js"></script>
 <script src="js/bluLayout.js"></script>
 <script src="js/dress.js"></script>
+<script src="js/hall.js"></script>
 </head>
 <body>
 <main>
@@ -157,7 +158,7 @@ Module.entryPoint( () => {
 		for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) blocks.push( [x,y] );
 		for( let [x,y] of blocks ) {
 			let [X,Y] = corner(x,y);
-			g.fillStyle = shade( r.z0 + floor.feet(x,y)/3, 215, 38 );
+			g.fillStyle = shade( r.feet + floor.feet(x,y), 215, 38 );
 			g.fillRect( X, Y, b+0.5, b+0.5 );
 			if( floor.stair(x,y) ) {
 				let u = floor.up(x,y);
@@ -291,10 +292,9 @@ Module.entryPoint( () => {
 		// Block (x,y) to the canvas, its top left corner: north up.
 		let sx = (x) => (x - b.x0 + pad) * q;
 		let sy = (y) => (b.y0 + b.d - 1 - y + pad) * q;
-		// Shades by level (3 blocks each): rooms' z0, halls' units' z.
-		let zLo = Math.floor( b.z0/3 ), levels = Math.ceil( (b.z0 + b.h)/3 ) - zLo;
+		// Shades by floor height in blocks: rooms', halls'.
 		let shade = (z, hue, sat) => {
-			let t = levels > 1 ? (z - zLo) / (levels - 1) : 1;
+			let t = b.h > 1 ? Math.max( 0, Math.min( 1, (z - b.z0) / (b.h - 1) ) ) : 1;
 			return 'hsl('+hue+','+sat+'%,'+Math.round(24 + 34*t)+'%)';
 		};
 
@@ -306,94 +306,35 @@ Module.entryPoint( () => {
 		for( let y=Math.ceil( (b.y0-pad)/3 )*3 ; y<=b.y0+b.d+pad ; y+=3 ) { g.moveTo(0, Math.round(sy(y-1))+0.5); g.lineTo(W, Math.round(sy(y-1))+0.5); }
 		g.stroke();
 
-		// Everything, lowest level first, so higher things lie on top.
+		// Everything, lowest first, so higher things lie on top.
 		let items = [];
-		for( let id in layout.rooms ) items.push( { z: layout.rooms[id].z0, room: layout.rooms[id] } );
+		for( let id in layout.rooms ) items.push( { z: layout.rooms[id].feet, room: layout.rooms[id] } );
 		for( let id in layout.halls ) {
-			let hall = layout.halls[id], rects = layout.hallRects( hall );	// its units' blocks, its stretch and width with them
-			hall.path.forEach( (p,i) => items.push( { z: p.z, cell: p, rect: rects[i], hall: hall, prev: hall.path[i-1], n: i } ) );
+			let hall = layout.halls[id];	// its air as boxes of blocks (js/bluLayout.js, BluDungeon.hallBoxes), and its line's steps
+			for( let q of layout.hallBoxes( hall ) ) items.push( { z: q.box[2], box: q.box, hall: hall } );
+			hall.line.forEach( (p,i) => { if( i && p.feet != hall.line[i-1].feet ) items.push( { z: Math.max( p.feet, hall.line[i-1].feet ), step: p, prev: hall.line[i-1], hall: hall } ); } );
 		}
-		items.sort( (p,q) => p.z - q.z || (p.room ? -1 : 1) );
+		items.sort( (p,q) => p.z - q.z || (p.room ? -1 : 1) || (p.step ? 1 : -1) );
 		for( let it of items ) {
 			if( it.room ) drawRoom( g, it.room, sx, sy, px, shade );
-			else {
-				let p = it.cell;
+			else if( it.box ) {
 				let home = it.hall.beat === story.home.hall;	// the spur to the way home's teleporter, in its violet
-				let R = it.rect, X0 = sx(p.bx), Y0 = sy(p.by+2);	// the unit's 3 by 3's top left
-				g.fillStyle = home ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
-				g.fillRect( sx(R[0])+1, sy(R[3]-1)+1, (R[2]-R[0])*q-2, (R[3]-R[1])*q-2 );
-				if( p.stair ) {
-					// Points uphill: along the step if it climbed, back against it if it dropped.
-					let pq = it.prev;
-					let up = p.z > pq.z ? 1 : -1;
-					let dx = (p.bx - pq.bx)/3 * up, dy = (p.by - pq.by)/3 * up;
-					let cx = X0 + px/2, cy = Y0 + px/2, s = px*0.3;
-					g.fillStyle = 'rgba(255,255,255,0.8)';
-					g.beginPath();
-					g.moveTo( cx + dx*s, cy - dy*s );
-					g.lineTo( cx - dx*s + dy*s*0.8, cy + dy*s + dx*s*0.8 );
-					g.lineTo( cx - dx*s - dy*s*0.8, cy + dy*s - dx*s*0.8 );
-					g.fill();
-				}
-				// The hall's dressing (js/dress.js): its form, lights and niches, on this unit.
-				let cx = X0 + px/2, cy = Y0 + px/2;
-				let form = it.hall.dress.forms[it.n];
-				for( let s of form.wide ) {
-					// A widening: a strip into the rock on that side; a colonnade's column in it.
-					let c = Compass[s];
-					let ex = cx + c.x*px*0.62, ey = cy - c.y*px*0.62;
-					g.fillStyle = home ? shade( p.z, 268, 52 ) : shade( p.z, 215, 10 );
-					if( c.x ) g.fillRect( ex - px*0.13, ey - px/2 + 1, px*0.26, px-2 );
-					else g.fillRect( ex - px/2 + 1, ey - px*0.13, px-2, px*0.26 );
-					if( form.colonnade ) {
-						g.fillStyle = color('--column');
-						g.beginPath();
-						g.arc( ex, ey, px*0.1, 0, 2*Math.PI );
-						g.fill();
-					}
-				}
-				if( form.pit ) {
-					g.fillStyle = color('--chasm');
-					g.fillRect( X0+px*0.15, Y0+px*0.15, px*0.7, px*0.7 );
-					let pq = it.prev, dx = (p.bx - pq.bx)/3, dy = (p.by - pq.by)/3;
-					g.strokeStyle = color('--prop');
-					g.lineWidth = Math.max( 2, px*0.14 );
-					g.beginPath();
-					g.moveTo( cx - dx*px/2, cy + dy*px/2 );
-					g.lineTo( cx + dx*px/2, cy - dy*px/2 );
-					g.stroke();
-				}
-				if( form.water == 'flooded' ) {
-					// Water across the whole unit.
-					g.fillStyle = color('--pool');
-					g.globalAlpha = 0.6;
-					g.fillRect( X0+px*0.1, Y0+px*0.1, px*0.8, px*0.8 );
-					g.globalAlpha = 1;
-				}
-				else if( form.water == 'channel' ) {
-					g.fillStyle = color('--pool');
-					g.beginPath();
-					g.arc( cx, cy, Math.max( 1.5, px*0.12 ), 0, 2*Math.PI );
-					g.fill();
-				}
-				for( let l of it.hall.dress.lights ) {
-					if( l.n != it.n ) continue;
-					let c = Compass[l.side];
-					g.fillStyle = l.out ? color('--out') : color('--light');
-					g.beginPath();
-					g.arc( cx + c.x*px/3, cy - c.y*px/3, Math.max( 1.5, px*0.04*(l.strength+1) ), 0, 2*Math.PI );
-					g.fill();
-				}
-				for( let n of it.hall.dress.niches ) {
-					if( n.n != it.n ) continue;
-					let c = Compass[n.side];
-					let ex = cx + c.x*px*0.45, ey = cy - c.y*px*0.45, along = px*0.7, thick = Math.max( 2, px*0.12 );
-					g.fillStyle = n.sleeper ? color('--sleeper') : color('--niche');
-					g.globalAlpha = n.broken ? 0.4 : 1;
-					if( c.x ) g.fillRect( ex - thick/2, ey - along/2, thick, along );
-					else g.fillRect( ex - along/2, ey - thick/2, along, thick );
-					g.globalAlpha = 1;
-				}
+				let R = it.box;
+				g.fillStyle = home ? shade( it.z, 268, 52 ) : shade( it.z, 215, 10 );
+				g.fillRect( sx(R[0])+1, sy(R[4]-1)+1, (R[3]-R[0])*q-2, (R[4]-R[1])*q-2 );
+			}
+			else {
+				// A step points uphill: along the line if it climbed, back against it if it dropped. (A
+				// hall's forms, lights and niches are its piece's, built with the carving: js/hall.js.)
+				let p = it.step, pq = it.prev, up = p.feet > pq.feet ? 1 : -1;
+				let dx = (p.x - pq.x) * up, dy = (p.y - pq.y) * up;
+				let cx = sx(p.x) + q/2, cy = sy(p.y) + q/2, s2 = Math.max( 2, q*0.4 );
+				g.fillStyle = 'rgba(255,255,255,0.8)';
+				g.beginPath();
+				g.moveTo( cx + dx*s2, cy - dy*s2 );
+				g.lineTo( cx - dx*s2 + dy*s2*0.8, cy + dy*s2 + dx*s2*0.8 );
+				g.lineTo( cx - dx*s2 - dy*s2*0.8, cy + dy*s2 - dx*s2*0.8 );
+				g.fill();
 			}
 		}
 

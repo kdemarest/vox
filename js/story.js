@@ -35,8 +35,8 @@ Module.add('story',function() {
 
 	// What a dungeon is made of. Each plan is a kind of dungeon, a theme (design.md, Themes): its
 	// rooms, halls, dressing and blocks have tables of the same name in LayoutPlans (js/bluLayout.js),
-	// RoomThemes (js/room.js), DressThemes (js/dress.js) and CarvePalettes (js/carve.js). Numbers are
-	// in levels: one level is one unit of height, 3 blocks.
+	// RoomThemes (js/room.js), DressThemes (js/dress.js) and CarvePalettes (js/carve.js). Heights are
+	// in levels, the story's steps up and down: a room's floor stands StoryLevel blocks a level (feet).
 	//
 	// purposes: what each room is for (Ken, 30 Nov 2026: the dungeons lacked variety), by its role:
 	// entry, climax, key (a spur's end holding a key), treasure (a spur's end holding treasure), home
@@ -44,6 +44,8 @@ Module.add('story',function() {
 	// below, HomePurposes), or its difficulty. Each is { purpose: weight }; the story picks one per room, not repeating one on
 	// the main path while another is left. A purpose's shapes, features and lights are in
 	// RoomThemes.<theme>.purposes, its dressing in DressThemes, its blocks in CarvePalettes.
+	let StoryLevel = 3;	// blocks between one story level's floor and the next (beat.feet)
+
 	let StoryPlans = {
 		crypt: {
 			name:			'crypt',
@@ -200,6 +202,10 @@ Module.add('story',function() {
 			}
 			beat.seed = mixSeed( this.seed, this.plan.name, beat.id );
 			beat.holds = beat.holds || [];
+			if( beat.kind == 'room' ) {
+				if( !Number.isInteger( beat.level ) ) throw new Error( 'Story: room '+beat.id+' has no level' );
+				beat.feet = beat.level * StoryLevel;	// its floor in blocks, where the layout puts it
+			}
 			this.beats.push(beat);
 			this.byId[beat.id] = beat;
 			return beat;

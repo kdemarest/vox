@@ -6,7 +6,7 @@ This file is the running log for that work: what's done, what's next, and what's
 
 Nothing here is committed until Ken says so. Checkpoint diffs are kept outside the repo, in the session's scratchpad.
 
-## Where units still are (5 Dec 2026)
+## Where units were (5 Dec 2026, before H1; all gone since H5)
 
 `U = 3` is still declared in `js/bluLayout.js`, `js/carve.js`, `js/room.js`, `js/roomDistricts.js` and `js/greybox.js` (gone from `js/dress.js`, and `js/bluHall.js` is deleted, with H1).
 
@@ -62,3 +62,31 @@ Nothing here is committed until Ken says so. Checkpoint diffs are kept outside t
   1. Route a hall as a block line directly: legs of any length, turns at any block (3 apart), rated (shorter, fewer turns, straight runs where it climbs, kept Gap from others), in place of `unitsFrom`/`flood`/`fits` on the lattice.
   2. Spurs: weigh their doors with the main path's (Ken: high-level navigation first), and let a spur leave through a stub's wall (the stub takes on the door spots it covers).
   3. Move `hall.path`'s readers (river, monsters, sights, rift, pit, `unitStand`, tools/layout.js breaks) to `hall.line`, then delete the unit path and `lineOfUnits`.
+
+### 5 Dec 2026, later: H2, the router in blocks (in progress, uncommitted)
+- **Halls are routed as block lines** (`js/bluLayout.js`): legs of any length, a turn at any block, the flood a search over blocks; every reader of the old unit path (river, monsters, sights, rift, pit, the walk, greybox, map.html) reads `hall.line`.
+- **Spurs branch off halls** (Ken: "why not branch a spur off a hall?"): a 3-wide unframed opening in a hall's side, on 5 straight blocks whose middle 3 are level (`junctions`, `branch`; `js/hall.js` `branches` and a `junction` end). A third of spurs try that before their room's walls; each tries the other next.
+- **The entry has no spurs off its walls** (Ken: "if the following room needs a key, just make a long enough hallway"): its spurs branch off its way on, which is laid 12 blocks or more (6 more for each spur past the first), level where each will branch (`restsOf`).
+- **Each room's spurs are laid right after its way on**, so they never box in the main path. The "a way out for every hall" counting, its relaxed passes and the waiting list were backed out.
+- **Stubs are occasional:** 35% of rooms get any beyond their purpose's least. **Rooms grow for their doors:** wall spots count as separate 6 blocks apart (a hall and its Gap).
+- **Tests:** `node tools/layout.js --test 10` 90 of 90; 180 layouts across every shape, 1 fails (cistern 16: a boxed room whose halls climb on every block); 152 of 478 spurs branch. Pits 6 of 6, stand-ins 50 of 50, greybox 8 of 8, every Test Box.
+
+### 5 Dec 2026, later: spacing, H3 and H4
+
+- **Spacing and doors (Ken's items 1–4):** a notch spot is only rated down (a spur may take it); a hall may turn 2 blocks from its doorway (hotel doors); Gap is wanted at 3 but 1 block (a wall) is enough (`roomy` tries 3, then 1); rooms grow again for every door a spur may want.
+- **Fixes found on the way:** a doorway's columns are ordered along its row again (doors had stopped hanging in most doorways since H1: "the chasm parted its doorway"); the river leaves a doorway's floor and runs under it (ruined 9: one fell into its groove); the chasm's cut line avoids halls where they climb; hall niches keep apart (two met across a turn's inside corner).
+- **H3 done:** no levels. Rooms carry `feet` and `top` in blocks (`z0`, `h` and doors' `z` gone); the plan's `high` replaces `plan.h`; the story gives each room `beat.feet` (`StoryLevel` 3 blocks a level); the grid's `level` is `floor` in blocks, and the overview hides by floor height; a chest's gold depth is `GoldDepth` blocks a level.
+- **H4 done:** `js/pit.js` rewritten in blocks: a round-square shaft and a square ring of blocks, real rooms with stubs and ledges placed at any block, halls routed by A* on blocks (a step, or a turn and three on), occupancy as 3D rectangles. Its own unit grid and `unitGrid` rooms are gone.
+- **Tests:** `node tools/layout.js --test 10` 90 of 90; pits 10 of 10; `tools/hall.js --test 10` 800 built; every Test Box; lint clean.
+
+### 5 Dec 2026, last: H5, the leftovers (done)
+
+Ken: "yes to all" (d1, retire the stand-ins and the greybox; d2, rewrite the pit's dropdown entries).
+- **Deleted:** the layout's stand-in rooms (`StandIn`, their footprints of cells, loggias and balconies, `upTheWall` and the ledge rules), `js/greybox.js`, `tools/greybox.js`, `?frame=greybox` and its four dropdown entries. `BluLayout` always plans real rooms; its `rooms` option is gone. `tools/blulayout.js` prints and tests real-room layouts.
+- **Room plans:** `unitGrid` and spots' unit `x`, `y` are gone (`js/room.js`); a spot is its blocks (`ix, iy`, `bx, by`).
+- **Every `U` gone:** named block constants in its place: `GridMargin` 18 and `GridMarginZ` 6 blocks, `SocketHigh` 3 (`js/carve.js`); `RiftMargin` 6 (`js/rift.js`); `WateryRise` 6 (`js/river.js`; RV's floor no longer snaps to a multiple of 3); a district's least 18 blocks and 3 deep (`js/roomDistricts.js`); the blu's text plan samples every `PlanScale` (3) blocks. `map.html` shades by floor height in blocks. Hall ends' floors are `feet0`, `feet1`.
+- **The pit's dropdown entries** describe seeds 8, 2, 4 and 10 as they now lay out.
+- **Docs:** `design.md` says the unit is retired, the greybox gone and the pit in blocks.
+- **Tests:** `node tools/layout.js --test 10` 90 of 90; `node tools/pit.js 1-10` 10 of 10; `node tools/hall.js --test 10` 800 built; `node tools/blulayout.js --test 10` 50 laid out; every Test Box; lint clean but two files untouched here (`js/KenSketchOfRoomRecipes.js`, `tools/samehash.js`, which never parsed).
+
+**The move to blocks is done.**

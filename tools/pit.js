@@ -2,7 +2,7 @@
 // Builds pits (js/pit.js, the pit Organizer; design.md, The pit) as index.html?frame=pit&seed=N
 // does: the story, the pit's layout round its shaft, the interiors, the dressing and the carving,
 // which cuts the shaft. Prints each one's levels and halls and its walk check's result; with
-// --plan, each level's plan from above, in units.
+// --plan, each level's plan from above, a character a block.
 //
 //   node tools/pit.js [seed ...] [--plan] [--theme=crypt]   seeds 1..5 by default
 //

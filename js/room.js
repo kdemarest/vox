@@ -35,7 +35,6 @@ Module.add('room',function() {
 	// door the hall crosses that band, so no niche stands within 2 blocks of a doorway's lips on its
 	// wall (doorGap).
 
-	let U = 3;	// blocks per unit of the layout's grid (js/bluLayout.js; a pit's, js/pit.js), and a story's levels
 	let Story = 3;	// blocks a story up: a terrace, a balcony's floor (the layout's levels, js/bluLayout.js)
 
 	// Directions by index: 0 north (+y), 1 east (+x), 2 south, 3 west. Left is d+3, right d+1.
@@ -361,36 +360,27 @@ Module.add('room',function() {
 
 	// Door spots, from the wall's runs: a doorway 3 wide, its middle block (bx, by) in the wall's row
 	// just past the floor, the floor's block inside it (ix, iy), along a run that holds all three:
-	// every place one fits (Ken, 4 Dec 2026: rated, "only outright denied if impossible"; rateSpots),
-	// on a unit-grid layout only the unit grid's own middles (unitGrid). Denied: a spot in a notch
-	// (its hall's 3 blocks and a block of rock either side, 3 blocks out from the wall, must be clear
-	// of the room: u3, js/bluLayout.js, a hall keeps a block of rock off its room but at its doorway),
-	// and one onto a dais with under 2 blocks of it to land on. Each keeps where it stands on its run
-	// (run, m) for its rating. x, y: the unit the inside block is in, for a unit-grid layout (js/pit.js).
-	let doorSpots = (plan,runs,unitGrid) => {
+	// every place one fits (Ken, 4 Dec 2026: rated, "only outright denied if impossible"; rateSpots). A spot in a notch (the room
+	// within 3 blocks out from the wall and 2 to either side, where its hall would run along the room's
+	// own wall) is rated down and kept off the main path (notch: Ken, 5 Dec 2026, "the notch rule could
+	// be leaner and merely marked undesirable"; js/bluLayout.js then lays a spur from it only where its
+	// hall clears the room). Denied: one onto a dais with under 2 blocks of it to land on. Each keeps where it stands on its run
+	// (run, m) for its rating.
+	let doorSpots = (plan,runs) => {
 		let o = plan.outline, spots = [];
 		let dais = new Set( (plan.dais || []).map( b => ck(...b) ) );
 		for( let r of runs ) {
 			let n = r.blocks.length, d = r.d, C = Compass[d], P = Compass[(d+1)%4];
 			if( n < 3 ) continue;
 			let m0 = 1, m1 = n-2;	// a doorway needs only its own 3 blocks of the wall
-			let ms = [];
-			if( unitGrid ) {
-				for( let m=m0 ; m<=m1 ; ++m ) {
-					let [ix,iy] = r.blocks[m], a = P.x ? ix : iy, c = C.x ? ix : iy;
-					if( ((a % U) + U) % U == 1 && ((c % U) + U) % U == ( C.x + C.y > 0 ? U-1 : 0 ) ) ms.push(m);
-				}
-			}
-			else for( let m=m0 ; m<=m1 ; ++m ) ms.push(m);
-			for( let m of ms ) {
+			for( let m=m0 ; m<=m1 ; ++m ) {
 				let [ix,iy] = r.blocks[m];
 				let notch = false;
 				for( let k=1 ; k<=3 && !notch ; ++k ) for( let j=-2 ; j<=2 && !notch ; ++j ) notch = o.has( ix + k*C.x + j*P.x, iy + k*C.y + j*P.y );
-				if( notch ) continue;
 				let onDais = dais.has( ck(ix,iy) ), land = 0;
 				while( onDais && dais.has( ck( ix-land*C.x, iy-land*C.y ) ) ) ++land;
 				if( onDais && land < 2 ) continue;	// (no dais yet is under 3 deep; one that was could grow to take it)
-				spots.push( { x: Math.floor(ix/U), y: Math.floor(iy/U), ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet, onDais: onDais, run: r, m: m } );
+				spots.push( { ix: ix, iy: iy, bx: ix+C.x, by: iy+C.y, dir: d, feet: r.feet, onDais: onDais, notch: notch, run: r, m: m } );
 			}
 		}
 		return spots;
@@ -410,7 +400,7 @@ Module.add('room',function() {
 	//     room has one (focus: 1 a dais it is defined by, 0.5 one it wants, 0 none), else the room's
 	//     length before it; +0.5 from up on a floor above the room's.
 	// Done again whenever the plan places something a door minds (finishPlan, once its dais is in).
-	let DoorWeights = { centre: 2, corner: 1.5, feature: 1.5, purpose: 1.5, stubWall: 1 };	// stubWall: off a way in's or out's worth on a wall with a stub (js/bluLayout.js, doorWorth)
+	let DoorWeights = { centre: 2, corner: 1.5, feature: 1.5, purpose: 1.5, stubWall: 1, notch: 2 };	// notch: off a spot in a notch (doorSpots)	// stubWall: off a way in's or out's worth on a wall with a stub (js/bluLayout.js, doorWorth)
 	let near01 = (gap) => gap <= 0 ? -1 : gap == 1 ? -0.5 : 0;
 	let clamp1 = (v) => Math.max( -1, Math.min( 1, v ) );
 	let rateSpots = (plan,program) => {
@@ -439,7 +429,7 @@ Module.add('room',function() {
 				for( let j=-1 ; j<=1 ; ++j ) for( let [x,y] of minded ) dist = Math.min( dist, Math.max( Math.abs(x-s.ix-j*P.x), Math.abs(y-s.iy-j*P.y) ) );
 				feature = near01( dist-1 );
 			}
-			s.at = DoorWeights.centre*centre + DoorWeights.corner*corner + DoorWeights.feature*feature;
+			s.at = DoorWeights.centre*centre + DoorWeights.corner*corner + DoorWeights.feature*feature - ( s.notch ? DoorWeights.notch : 0 );
 			let depth = 0;
 			while( o.has( s.ix-depth*C.x, s.iy-depth*C.y ) ) ++depth;
 			let ahead = clamp1( 2*depth/longest - 1 ), seen = 0;
@@ -465,7 +455,7 @@ Module.add('room',function() {
 			plan.sites.push( site( 'dais', ['focus'], dais ) );
 		}
 		plan.runs = wallRuns( plan );
-		plan.spots = doorSpots( plan, plan.runs, program.unitGrid );
+		plan.spots = doorSpots( plan, plan.runs );
 		placeStubs( plan, program );
 		rateSpots( plan, program );
 		plan.sites.forEach( (s,i) => s.id = s.type+i );
@@ -487,7 +477,6 @@ Module.add('room',function() {
 		}
 		for( let s of plan.spots ) {
 			s.ix = fx(s.ix); s.bx = fx(s.bx); s.dir = fd(s.dir);
-			s.x = Math.floor( s.ix/U );
 		}
 		if( plan.dais ) plan.dais = plan.dais.map( ([x,y]) => [fx(x),y] );
 		for( let st of plan.stubs ) {
@@ -755,10 +744,13 @@ Module.add('room',function() {
 	// A purpose's stubs (RoomThemes purposes: stubs { n: [least, most], kinds: { kind: weight } }),
 	// drawn: { n, least, kinds }, or none. It has n (Ken, 4 Dec 2026, d1: planned with the room,
 	// which grows till they fit: lacks); least is the fewest its purpose allows.
-	let stubsOf = (spec,unitGrid,rand,theme,beat) => {
-		if( !spec || unitGrid ) return { n: 0, least: 0, kinds: {} };
+	let StubChance = 35;	// % of rooms with stubs past their purpose's least (stubsOf)
+	let stubsOf = (spec,rand,theme,beat) => {
+		if( !spec ) return { n: 0, least: 0, kinds: {} };
 		if( !Array.isArray(spec.n) || !spec.kinds || !Object.keys(spec.kinds).length ) throw new Error( 'RoomThemes.'+theme.name+'.purposes.'+beat.purpose+'.stubs must be { n: [least, most], kinds: { kind: weight } } (js/room.js, stubsOf)' );
-		return { n: rand.intRange( spec.n[0], spec.n[1]+1 ), least: spec.n[0], kinds: spec.kinds };
+		// Occasional, not everywhere (Ken, 5 Dec 2026): a room has more than its purpose's least only StubChance% of the time.
+		let n = rand.chance100( StubChance ) ? rand.intRange( Math.max( 1, spec.n[0] ), spec.n[1]+1 ) : spec.n[0];
+		return { n, least: spec.n[0], kinds: spec.kinds };
 	};
 	let placeStubs = (plan,program) => {
 		plan.stubs = [];
@@ -1276,20 +1268,18 @@ Module.add('room',function() {
 	// height, sites for its defining features, and for a unit-grid layout a size of whole units.
 	let lacks = (shape,size,plan,program,doors) => {
 		if( plan.problem ) return plan.problem;
-		// Two spots 4 blocks or less apart on one wall are one: their halls (3 blocks, and a block of
-		// rock each side) can't both come.
+		// Two spots under 4 blocks apart on one wall are one: their halls (3 wide, a block of rock at least
+		// between: js/bluLayout.js, GapLeast) can't both come. A room grows till each door has its own.
 		let usable = 0;
 		let taken = [];
 		for( let s of plan.spots ) {
-			if( taken.some( t => t.dir==s.dir && Math.abs(t.ix-s.ix) + Math.abs(t.iy-s.iy) <= 4 ) ) continue;
+			if( taken.some( t => t.dir==s.dir && Math.abs(t.ix-s.ix) + Math.abs(t.iy-s.iy) < 4 ) ) continue;
 			taken.push(s);
 			++usable;
 		}
 		if( usable < doors+1 ) return 'doors';
 		if( plan.stubs.filter( st => st.form != 'ledge' ).length < program.stubs.n ) return 'stubs';	// planned with it (Ken, 4 Dec 2026, d1): it grows till they fit
 		if( shape.short(size) < program.wall ) return 'height';
-		// A unit-grid layout (js/pit.js) turns a room about its corner on the 3-block grid.
-		if( program.unitGrid && (plan.outline.w % U || plan.outline.d % U) ) return 'grid';
 		for( let f of program.defining ) {
 			let feature = RoomFeatures[f];
 			if( !feature.planned && !feature.layouts( plan, null ).some( l => l.groups.length >= feature.min ) ) return 'sites';
@@ -1321,9 +1311,7 @@ Module.add('room',function() {
 		return out;
 	};
 
-	// opts.unitGrid: for a layout on the 3-block grid (js/pit.js): whole units across and deep, door
-	// spots at units' middles.
-	let planRoom = (beat,theme,rand,doors,opts={}) => {
+	let planRoom = (beat,theme,rand,doors) => {
 		let role = roleOf(beat);
 		let roleSpec = theme.rooms[role];
 		if( !roleSpec ) {
@@ -1368,17 +1356,15 @@ Module.add('room',function() {
 				optional: spec.optional.filter( f => f != 'balcony' && !defining.includes(f) && (!spec.chance || spec.chance[f] === undefined || rand.chance100(spec.chance[f])) ),
 				// A ledge up the wall, a loggia or a balcony (placeStubs), where the role names a balcony
 				// as optional: one, if one rates well enough.
-				ledges: !opts.unitGrid && spec.optional.includes('balcony') && (!spec.chance || spec.chance.balcony === undefined || rand.chance100(spec.chance.balcony)) ? 1 : 0,	// none in a pit (js/pit.js keeps no rock round them), as stubsOf
+				ledges: spec.optional.includes('balcony') && (!spec.chance || spec.chance.balcony === undefined || rand.chance100(spec.chance.balcony)) ? 1 : 0,
 				mirror: rand.chance100(50),
 				seed: rand.intRange( 1, 1<<30 ),	// for a shape's own irregularity (a cavern's edge)
 				light: theme.purposes[beat.purpose].light || 0,	// no light named: the mood's own
 				// Natural (cave-like; Ken, 30 Nov 2026): its shape or its purpose says so; neither
 				// saying means worked, so false is the default.
 				natural: !!shape.natural || !!theme.purposes[beat.purpose].natural,
-				unitGrid: !!opts.unitGrid,
-				// Stubs (placeStubs): how many, and of what kinds; a purpose that names none has none,
-				// and a unit-grid layout (js/pit.js) none, since it places rooms by their units alone.
-				stubs: stubsOf( theme.purposes[beat.purpose].stubs, opts.unitGrid, rand, theme, beat ),
+				// Stubs (placeStubs): how many, and of what kinds; a purpose that names none has none.
+				stubs: stubsOf( theme.purposes[beat.purpose].stubs, rand, theme, beat ),
 			};
 			// Worked: made by people (Ken, 2 Dec 2026: "only worked rooms, which get a flag saying it
 			// is made by people. hallways need this too"); a hall's is hall.worked (js/dress.js,
@@ -1439,7 +1425,7 @@ Module.add('room',function() {
 			}
 			if( program.mirror ) mirrorPlan(plan);
 			let rise = program.lowVault ? LowVault.rise : Ceilings[ceiling].rise( shape.span(size) );
-			plan.h = Math.ceil( (program.wall + rise) / U );
+			plan.high = program.wall + rise;	// blocks from its floor to the top of its ceiling's rise
 			plan.rise = rise;
 			plan.size = size;
 			plan.program = program;
@@ -1449,7 +1435,7 @@ Module.add('room',function() {
 			let ow = plan.outline.w, mirrored = (x,y) => plan.outline.has(x,y) == plan.outline.has(ow-1-x,y);
 			let daisSet = plan.dais ? new Set( plan.dais.map( b => ck(...b) ) ) : null;
 			plan.axis = !!plan.dais && plan.dais.every( ([x,y]) => daisSet.has( ck(ow-1-x,y) ) ) && blocksOf( plan.outline ).every( ([x,y]) => mirrored(x,y) );
-			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.h+' level'+(plan.h==1?'':'s')
+			plan.text = beat.purpose+': '+shapeName+' '+shape.text(size)+(recipe ? ', '+recipe : '')+', '+(program.low ? 'low ' : '')+ceiling+' ceiling, walls '+program.wall+' blocks'+(rise ? ' + '+rise+' rise' : '')+', '+plan.high+' blocks high'
 				+ ( plan.stubs.length ? ', stubs: '+plan.stubs.map( st => st.kind+' '+st.w+'×'+st.l ).join(', ') : '' )
 				+ ( grew.length ? ' (grew for '+[...new Set(grew)].join(', ')+')' : '' );
 			return plan;

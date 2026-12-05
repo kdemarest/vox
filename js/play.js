@@ -59,6 +59,7 @@ Module.add('play',function() {
 	// A tap that can't do what it means (out of reach, nothing to use on) shows a red dot, as
 	// Layout's does.
 
+	let GoldDepth = 3;			// blocks deeper for each dungeon level a chest's gold counts (levelOf)
 	let Reach = 2.5;			// m from the eye to what's tapped, to take it (Layout's TAKE_REACH)
 	let ThrowReach = 10;		// m a throw carries, at most (Ken)
 	let LeapReach = 4;			// blocks along the ground a leap lands on a spot from, about a running jump (Ken, d6)
@@ -858,7 +859,8 @@ Module.add('play',function() {
 	// The first block a ray from o along unit dir d meets within max m, that one can't walk through
 	// and isn't water (taps go through water and torches), or null: { x, y, z, block, t, n }, n the
 	// face's outward normal ([0,0,1] its top), or null if o is inside it. Each block is its shape
-	// (its indent), so a tap over a chest's lid misses it. A plain door swung open (swung: passable)
+	// (its indent), so a tap over a chest's lid misses it; a block the body meets as boxes (a slab,
+	// a stair, collideParts: js/dataBlocks.js, Block.boxes) is those boxes, the nearest one hit. A plain door swung open (swung: passable)
 	// stops it too, on its leaf, so a tap there shuts it (Play.shut).
 	let SackFood = 50;	// % of sacks with food in them (Play.open)
 	let CrateFlesh = 20;	// % of crates with dead flesh in them, not gold (Ken, 1 Dec 2026: "dead flesh ... has a 20% chance to appear in crates")
@@ -877,7 +879,7 @@ Module.add('play',function() {
 		for( let n=0 ; n<4*max+8 ; ++n ) {
 			let block = world.getBlock(x,y,z);
 			if( ( !block.passable || block.swung ) && !block.isFluid ) {
-				let h = boxHit( o, d, block.indent, x, y, z );
+				let h = block.boxes ? boxesHit( o, d, block.boxes, x, y, z ) : boxHit( o, d, block.indent, x, y, z );
 				if( h && h.t <= max ) {
 					let normal = null;
 					if( h.axis >= 0 ) { normal = [0,0,0]; normal[h.axis] = -step[h.axis]; }
@@ -892,9 +894,9 @@ Module.add('play',function() {
 		return null;
 	};
 	// Where the ray meets the block at x,y,z's shape (indent: z low, z high, x low, x high, y low,
-	// y high; js/world.js): { t, axis it came in across, -1 if it starts inside }, or null.
-	let boxHit = (o,d,indent,x,y,z) => {
-		let lo = [ x+indent[2], y+indent[4], z+indent[0] ], hi = [ x+indent[3], y+indent[5], z+indent[1] ];
+	// y high; js/world.js), from k on in it: { t, axis it came in across, -1 if it starts inside }, or null.
+	let boxHit = (o,d,indent,x,y,z,k=0) => {
+		let lo = [ x+indent[k+2], y+indent[k+4], z+indent[k+0] ], hi = [ x+indent[k+3], y+indent[k+5], z+indent[k+1] ];
 		let t0 = 0, t1 = Infinity, axis = -1;
 		for( let i=0 ; i<3 ; ++i ) {
 			if( d[i] == 0 ) { if( o[i] < lo[i] || o[i] > hi[i] ) return null; continue; }
@@ -905,6 +907,16 @@ Module.add('play',function() {
 			if( t0 > t1 ) return null;
 		}
 		return { t: t0, axis: axis };
+	};
+	// The nearest of a block's boxes (Block.boxes, flat, six numbers each as an indent) the ray
+	// meets, as boxHit says it, or null.
+	let boxesHit = (o,d,boxes,x,y,z) => {
+		let best = null;
+		for( let k=0 ; k<boxes.length ; k+=6 ) {
+			let h = boxHit( o, d, boxes, x, y, z, k );
+			if( h && ( !best || h.t < best.t ) ) best = h;
+		}
+		return best;
 	};
 	let along = (o,d,t) => [ o[0]+d[0]*t, o[1]+d[1]*t, o[2]+d[2]*t ];
 
@@ -1111,7 +1123,7 @@ Module.add('play',function() {
 		// the suns moved (suns: the towns whose own was taken, and where each one put down lies).
 		toSave() {
 			let strip = (t) => t && { name: t.name, count: t.count, slot: t.slot };
-			// The area: the one played now; on a page with none (a greybox, the Massive), the one saved before.
+			// The area: the one played now; on a page with none (a Test Box, the Massive), the one saved before.
 			let area = this.areas && this.areas.current.spec ? this.areas.current.spec : this.savedArea || null;
 			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.ills, clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns };
 		}
@@ -2015,7 +2027,7 @@ Module.add('play',function() {
 		}
 		// The saved game's record of sun t put down where it lies (suns.placed: its model, its area
 		// and where), or null where the saved game can't go back to: a page's own area (a Test Box,
-		// a greybox, the Massive).
+		// the Massive).
 		placeSun(t) {
 			let spec = this.areas && this.areas.current.spec;
 			if( !spec ) return null;
@@ -2372,10 +2384,10 @@ Module.add('play',function() {
 				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
 			}
 		}
-		// The dungeon level of world height z: 1 at the entrance's level and above, one more for each
-		// level below it (Ken: a chest gives "gold equal to dungeon level").
+		// The dungeon level of world height z: 1 at the entrance's floor and above, one more for each
+		// GoldDepth blocks below it (Ken: a chest gives "gold equal to dungeon level").
 		levelOf(z) {
-			return 1 + Math.max( 0, -this.carving.levelAt(z) );
+			return 1 + Math.max( 0, -Math.floor( (z + this.carving.grid.z0) / GoldDepth ) );
 		}
 
 		// ---------- leaps ----------

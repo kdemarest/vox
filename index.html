@@ -58,7 +58,6 @@
 <script src="js/massive.js" charset="utf-8"></script>
 <script src="js/bluLayout.js" charset="utf-8"></script>
 <script src="js/hall.js" charset="utf-8"></script>
-<script src="js/greybox.js" charset="utf-8"></script>
 <script src="js/townVenues.js" charset="utf-8"></script>
 <script src="js/town.js" charset="utf-8"></script>
 <script src="js/pit.js" charset="utf-8"></script>
@@ -191,7 +190,7 @@ RoomBrush
 	// with ?maker=wright the Wright, which stays until the layers beat it.
 	let maker = new URLSearchParams(query).get('maker') || 'layers';
 	let carving = null, startYaw = Math.PI/2;	// the layers' Carving; which way the player faces
-	let areaSpec = null;	// the area it is (js/areas.js): a town or a dungeon; null, a page's own (a Test Box, a greybox, the Massive)
+	let areaSpec = null;	// the area it is (js/areas.js): a town or a dungeon; null, a page's own (a Test Box, the Massive)
 	let t0 = performance.now();
 	// ?box=<name or JSON>: a Test Box instead of a dungeon (js/box.js), to test monsters in.
 	let boxParam = new URLSearchParams(query).get('box');
@@ -200,22 +199,6 @@ RoomBrush
 		carving = TestBox.carve( world, boxSpec );
 		areaSpec = boxSpec.area || null;	// a box in an area (js/box.js): that town or dungeon
 		window.carving = carving;
-	}
-	else if( new URLSearchParams(query).get('frame') == 'greybox' ) {
-		// ?frame=greybox: the blu's step 3 prototype's layout (js/bluLayout.js) in plain blocks, to
-		// walk (js/greybox.js; design.md, The room ↔ layout contract). ?plan= its theme, a crypt if left out.
-		let params = new URLSearchParams(query);
-		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
-		let gb = new Greybox( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
-		carving = gb.carving;
-		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( gb.text()+'\n(this one again: ?frame=greybox&seed='+pseudoRandomSeed+'&plan='+planName+')' );
-		carving.toWorld( world, false );
-		let at = carving.worldPos( carving.spawn );
-		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
-		startYaw = carving.spawnYaw;
-		window.carving = carving;
-		window.greybox = gb;
 	}
 	else if( new URLSearchParams(query).get('frame') == 'town' ) {
 		// ?frame=town: the Town, stage 1 (js/town.js; design.md, Towns and Areas): its districts'
@@ -263,7 +246,7 @@ RoomBrush
 		// arranged round its Organizer (the pit has its own, above). ?plan= picks the theme's
 		// blocks (CarvePalettes, js/carve.js); a crypt if it's left out, as for a seed alone.
 		let params = new URLSearchParams(query);
-		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js), greybox (js/greybox.js) or town (js/town.js), not "'+params.get('frame')+'"' );
+		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js) or town (js/town.js), not "'+params.get('frame')+'"' );
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		let blu = new Massive( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
 		carving = blu.carving;
