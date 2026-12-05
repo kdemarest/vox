@@ -1,3 +1,8 @@
+# Ken's sketch of room recipes
+
+Ken's notes to himself: pseudo-code, never run. Moved from js/ on 5 Dec 2026, where lint tried to parse it.
+
+```
 
 
 
@@ -118,3 +123,4 @@ RPR.CellsWithKeylockDoors
 
 
 
+```

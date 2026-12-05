@@ -86,7 +86,7 @@ Ken: "yes to all" (d1, retire the stand-ins and the greybox; d2, rewrite the pit
 - **Room plans:** `unitGrid` and spots' unit `x`, `y` are gone (`js/room.js`); a spot is its blocks (`ix, iy`, `bx, by`).
 - **Every `U` gone:** named block constants in its place: `GridMargin` 18 and `GridMarginZ` 6 blocks, `SocketHigh` 3 (`js/carve.js`); `RiftMargin` 6 (`js/rift.js`); `WateryRise` 6 (`js/river.js`; RV's floor no longer snaps to a multiple of 3); a district's least 18 blocks and 3 deep (`js/roomDistricts.js`); the blu's text plan samples every `PlanScale` (3) blocks. `map.html` shades by floor height in blocks. Hall ends' floors are `feet0`, `feet1`.
 - **The pit's dropdown entries** describe seeds 8, 2, 4 and 10 as they now lay out.
-- **Docs:** `design.md` says the unit is retired, the greybox gone and the pit in blocks.
-- **Tests:** `node tools/layout.js --test 10` 90 of 90; `node tools/pit.js 1-10` 10 of 10; `node tools/hall.js --test 10` 800 built; `node tools/blulayout.js --test 10` 50 laid out; every Test Box; lint clean but two files untouched here (`js/KenSketchOfRoomRecipes.js`, `tools/samehash.js`, which never parsed).
+- **Docs:** `design.md` says the unit is retired, the greybox gone and the pit in blocks; the room ↔ layout contract is rewritten in blocks as it now stands (spots rated, ledges the room's stubs, halls lines that may turn and branch, lengths in blocks).
+- **Tests:** `node tools/layout.js --test 10` 90 of 90; `node tools/pit.js 1-10` 10 of 10; `node tools/hall.js --test 10` 800 built; `node tools/blulayout.js --test 10` 50 laid out; every Test Box; lint clean. Ken's sketch of room recipes, notes that lint tried to parse, moved to `reference/KenSketchOfRoomRecipes.md`; `tools/samehash.js` lints (its worker in a function) and hashes the grid's floor.
 
 **The move to blocks is done.**

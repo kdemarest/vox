@@ -3,7 +3,7 @@
 // move to the room plan in blocks, and every seed must build what it did before). Builds each seed of
 // each of the test's configurations (tools/layout.js --test's: five crypt shapes and the other
 // themes), chasm and river as each seed rolls them, and hashes what the game gets of it: the world's
-// blocks (material, style, flow, cut, level), the markers and key items, the spawn, the lights,
+// blocks (material, style, flow, cut, floor), the markers and key items, the spawn, the lights,
 // niches, doorways, doors, decor, waypoints and trap sites. Nothing else: no text, no break tests.
 //
 //   node tools/samehash.js save [--seeds 40] [--name base]    builds and keeps the hashes (~/.cache/vox/)
@@ -38,7 +38,8 @@ const file = path.join(os.homedir(), '.cache', 'vox', `samehash-${name}.json`);
 
 const h = (data) => crypto.createHash('sha1').update(data).digest('hex').slice(0, 16);
 
-if (!isMainThread) {
+// A worker builds and hashes the dungeons it is sent; the main thread deals them out and compares.
+const worker = () => {
 	const voxload = require('./voxload.js');
 	const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 	// The test's configurations, as tools/layout.js --test builds them (its shapes).
@@ -60,7 +61,7 @@ if (!isMainThread) {
 			const c = new vox.Carving(i).build();
 			const g = c.grid, parts = {};
 			parts.frame = h(JSON.stringify([g.x0, g.y0, g.z0, g.sx, g.sy, g.sz]));
-			for (const k of ['style', 'flow', 'cut', 'level']) parts[k] = h(Buffer.from(g[k].buffer));
+			for (const k of ['style', 'flow', 'cut', 'floor']) parts[k] = h(Buffer.from(g[k].buffer));
 			const slab = g.sy * g.sz, mat = Buffer.from(g.mat.buffer);	// the grid is x-major (BlockGrid.index)
 			const slices = [];
 			for (let x = 0; x < g.sx; x++) slices.push(h(mat.subarray(x * slab, (x + 1) * slab)));
@@ -85,83 +86,87 @@ if (!isMainThread) {
 		}
 	};
 	parentPort.on('message', (job) => parentPort.postMessage(run(job.config, job.seed)));
-	return;
-}
+};
 
-// Holds Termux's wake lock while it runs, as tools/layout.js --test does (Battery Unrestricted doesn't
-// keep the CPU awake with the screen off).
-if (process.env.TERMUX_VERSION) {
-	const { spawnSync } = require('child_process');
-	const wake = (cmd) => {
-		const r = spawnSync(cmd, [], { encoding: 'utf8' });
-		if (r.error || r.status !== 0) throw new Error(`samehash.js: ${cmd} failed (${r.error ? r.error.message : 'exit ' + r.status + ' ' + r.stderr}) (termux-tools)`);
-	};
-	wake('termux-wake-lock');
-	process.on('exit', () => wake('termux-wake-unlock'));
-}
+const main = () => {
+	// Holds Termux's wake lock while it runs, as tools/layout.js --test does (Battery Unrestricted doesn't
+	// keep the CPU awake with the screen off).
+	if (process.env.TERMUX_VERSION) {
+		const { spawnSync } = require('child_process');
+		const wake = (cmd) => {
+			const r = spawnSync(cmd, [], { encoding: 'utf8' });
+			if (r.error || r.status !== 0) throw new Error(`samehash.js: ${cmd} failed (${r.error ? r.error.message : 'exit ' + r.status + ' ' + r.stderr}) (termux-tools)`);
+		};
+		wake('termux-wake-lock');
+		process.on('exit', () => wake('termux-wake-unlock'));
+	}
 
-const t0 = Date.now();
-const configNames = () => new Promise((resolve, reject) => {
-	const w = new Worker(__filename, { argv: args, workerData: { list: true } });
-	w.once('message', (names) => { resolve(names); w.terminate(); });
-	w.once('error', reject);
-});
+	const t0 = Date.now();
+	const configNames = () => new Promise((resolve, reject) => {
+		const w = new Worker(__filename, { argv: args, workerData: { list: true } });
+		w.once('message', (names) => { resolve(names); w.terminate(); });
+		w.once('error', reject);
+	});
 
-(async () => {
-	let saved = null, count = seeds || 40;
-	if (mode === 'check') {
-		if (!fs.existsSync(file)) throw new Error(`samehash.js: no hashes saved at ${file}; run node tools/samehash.js save first`);
-		saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-		count = Math.min(seeds || 10, saved.seeds);
-	}
-	const names = saved ? saved.configs : await configNames();
-	const jobs = [];
-	for (let seed = 1; seed <= count; seed++) for (const config of names) jobs.push({ config, seed });
-	const results = {};
-	// availableParallelism, not cpus(): Android hides /proc/stat, so cpus() is empty there (tools/layout.js).
-	const n = Math.min(os.availableParallelism(), jobs.length);
-	let next = 0;
-	await Promise.all(Array.from({ length: n }, () => new Promise((resolve, reject) => {
-		const w = new Worker(__filename, { argv: args, workerData: {} });
-		const send = () => { if (next < jobs.length) w.postMessage(jobs[next++]); else { w.terminate(); resolve(); } };
-		w.on('message', (r) => { results[r.config + ' ' + r.seed] = r; send(); });
-		w.on('error', reject);
-		send();
-	})));
-	const secs = ((Date.now() - t0) / 1000).toFixed(1);
-	const cover = {};
-	let errors = 0;
-	for (const k in results) {
-		const r = results[k];
-		if (r.error) { errors++; continue; }
-		for (const c in r.cover) cover[c] = (cover[c] || 0) + r.cover[c];
-	}
-	const coverText = Object.keys(cover).sort().map((k) => `${k} ${cover[k]}`).join(', ');
-	if (mode === 'save') {
-		fs.mkdirSync(path.dirname(file), { recursive: true });
-		fs.writeFileSync(file, JSON.stringify({ seeds: count, configs: names, made: new Date().toISOString(), results }));
-		console.log(`saved ${jobs.length} dungeons (${count} seeds of ${names.join(', ')}) in ${secs} s to ${file}${errors ? `; ${errors} threw (saved as such)` : ''}`);
-		console.log(`covered: ${coverText}`);
-		return;
-	}
-	const diffs = [];
-	for (const job of jobs) {
-		const k = job.config + ' ' + job.seed, a = saved.results[k], b = results[k];
-		if (!a) throw new Error(`samehash.js: ${k} isn't among the saved (${file})`);
-		if (a.error || b.error) {
-			const said = (r) => r.error && r.error.split(' | ')[0];	// its message, not where in the code (line numbers move)
-			if (said(a) !== said(b)) diffs.push(`${k}: ${a.error ? 'threw before: ' + a.error : 'built before'}; ${b.error ? 'throws now: ' + b.error : 'builds now'}`);
-			continue;
+	(async () => {
+		let saved = null, count = seeds || 40;
+		if (mode === 'check') {
+			if (!fs.existsSync(file)) throw new Error(`samehash.js: no hashes saved at ${file}; run node tools/samehash.js save first`);
+			saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+			count = Math.min(seeds || 10, saved.seeds);
 		}
-		const what = Object.keys(a.parts).filter((p) => a.parts[p] !== b.parts[p]);
-		if (a.slices.length === b.slices.length && a.x0 === b.x0) {
-			const xs = [];
-			a.slices.forEach((s, x) => { if (s !== b.slices[x]) xs.push(a.x0 + x); });
-			if (xs.length) what.push(`blocks at x ${xs[0]}..${xs[xs.length - 1]} (${xs.length} slices)`);
-		} else what.push('blocks (the grid changed size)');
-		if (what.length) diffs.push(`${k}: ${what.join(', ')}`);
-	}
-	console.log(diffs.length ? `${diffs.length} of ${jobs.length} dungeons differ (${secs} s):\n  ${diffs.join('\n  ')}` : `identical: ${jobs.length} dungeons (${count} seeds of ${names.length} configurations) in ${secs} s`);
-	console.log(`covered: ${coverText}`);
-	if (diffs.length) process.exitCode = 1;
-})().catch((e) => { console.error(e); process.exit(1); });
+		const names = saved ? saved.configs : await configNames();
+		const jobs = [];
+		for (let seed = 1; seed <= count; seed++) for (const config of names) jobs.push({ config, seed });
+		const results = {};
+		// availableParallelism, not cpus(): Android hides /proc/stat, so cpus() is empty there (tools/layout.js).
+		const n = Math.min(os.availableParallelism(), jobs.length);
+		let next = 0;
+		await Promise.all(Array.from({ length: n }, () => new Promise((resolve, reject) => {
+			const w = new Worker(__filename, { argv: args, workerData: {} });
+			const send = () => { if (next < jobs.length) w.postMessage(jobs[next++]); else { w.terminate(); resolve(); } };
+			w.on('message', (r) => { results[r.config + ' ' + r.seed] = r; send(); });
+			w.on('error', reject);
+			send();
+		})));
+		const secs = ((Date.now() - t0) / 1000).toFixed(1);
+		const cover = {};
+		let errors = 0;
+		for (const k in results) {
+			const r = results[k];
+			if (r.error) { errors++; continue; }
+			for (const c in r.cover) cover[c] = (cover[c] || 0) + r.cover[c];
+		}
+		const coverText = Object.keys(cover).sort().map((k) => `${k} ${cover[k]}`).join(', ');
+		if (mode === 'save') {
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, JSON.stringify({ seeds: count, configs: names, made: new Date().toISOString(), results }));
+			console.log(`saved ${jobs.length} dungeons (${count} seeds of ${names.join(', ')}) in ${secs} s to ${file}${errors ? `; ${errors} threw (saved as such)` : ''}`);
+			console.log(`covered: ${coverText}`);
+			return;
+		}
+		const diffs = [];
+		for (const job of jobs) {
+			const k = job.config + ' ' + job.seed, a = saved.results[k], b = results[k];
+			if (!a) throw new Error(`samehash.js: ${k} isn't among the saved (${file})`);
+			if (a.error || b.error) {
+				const said = (r) => r.error && r.error.split(' | ')[0];	// its message, not where in the code (line numbers move)
+				if (said(a) !== said(b)) diffs.push(`${k}: ${a.error ? 'threw before: ' + a.error : 'built before'}; ${b.error ? 'throws now: ' + b.error : 'builds now'}`);
+				continue;
+			}
+			const what = Object.keys(a.parts).filter((p) => a.parts[p] !== b.parts[p]);
+			if (a.slices.length === b.slices.length && a.x0 === b.x0) {
+				const xs = [];
+				a.slices.forEach((s, x) => { if (s !== b.slices[x]) xs.push(a.x0 + x); });
+				if (xs.length) what.push(`blocks at x ${xs[0]}..${xs[xs.length - 1]} (${xs.length} slices)`);
+			} else what.push('blocks (the grid changed size)');
+			if (what.length) diffs.push(`${k}: ${what.join(', ')}`);
+		}
+		console.log(diffs.length ? `${diffs.length} of ${jobs.length} dungeons differ (${secs} s):\n  ${diffs.join('\n  ')}` : `identical: ${jobs.length} dungeons (${count} seeds of ${names.length} configurations) in ${secs} s`);
+		console.log(`covered: ${coverText}`);
+		if (diffs.length) process.exitCode = 1;
+	})().catch((e) => { console.error(e); process.exit(1); });
+};
+
+if (isMainThread) main();
+else worker();
