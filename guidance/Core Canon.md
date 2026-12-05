@@ -270,6 +270,25 @@ Community generates cultures per game. Whatever it generates must keep these:
 
 Depth is danger: deeper is darker, harsher, more of Balgur's and less of the sun's.
 
+## Towns, and what peoples know
+
+Ken, 5 Dec 2026, from community's world generation (`community/Generation.md`, which applies these when it makes a game). The first four are lore: true of the world. The last is a limit of the game that the fiction is written to fit.
+
+1. **Humans and the deep.** Before the Spearing, humans knew nothing of the deep: caves were the oozes', and the deep peoples were myth. Nearly every human culture came down after it, as refugees. A rare few human groups came down at once, or lived below in secret before it, where water kept the oozes off. They are their own faction, odd and close, at odds with the surface refugees, and few know they exist.
+   - *Why:* the deep is new to humans, so the player's people discover it as the player does.
+2. **Peoples know little of each other.** A person knows their own culture well, their neighbours by rumour and stereotype (often wrong), and far peoples barely or not at all. Traders, guides, gatekeepers and the well-travelled know more. What one culture says of another is belief, not truth.
+   - *Why:* the next town over stays a discovery, and what people get wrong is worth finding out.
+3. **Buildings outlast people.** Many buildings stand empty: left when their families died or moved on, burned, fallen in, or a gone culture's halls that newcomers squat in. The poor and the newest refugees live in makeshift shelters: lean-tos of stalk and hide, or a tarp across a cave mouth.
+   - *Why:* a generation after the Spearing, towns are still sorting out who stays and who leaves, and their ruins tell their story.
+4. **Towns differ in fortune, far more than Skyrim's.** A town is thriving, steady, struggling, failing or dying, and its beggars, orphans, empty houses, hopes and fears follow from that. Skyrim's towns were all fairly prosperous and alike: many houses, a nearly fixed share of beggars, an orphan or two.
+   - *Why, in the world:* every town lives by one or two scarce things: a sun, a spring, a vent, a brine pool, a fishery. The scarcities bite. When the sun dims or the spring sours, the town fails. A generation on, refugees still arrive and the deep powers still raid, so no fortune is safe.
+   - *Why, for play:* a town's fortune is what a player can change. A thriving town has something to lose, a failing one something to save, and no two towns feel alike.
+5. **A limit: a town has 1 to 99 residents, most about 20.** Every resident is a person the game runs, named and with a mind, and a player can't keep more than that in mind; Skyrim's largest city has about 90 named people. Filling out families may add a few. A town can be a single house. The fiction is written to fit:
+   - never "thousands of souls";
+   - a culture spread over several towns and steadings numbers a few hundred at most;
+   - a migration or a rescue is counted in tens;
+   - only the hostile powers of the far deep may hold more.
+
 ## Settled questions
 
 All answered by Ken on 5 Dec 2026:
