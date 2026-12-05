@@ -302,7 +302,7 @@ class World extends Rect3d {
 		if( block.parts ) {
 			for( let k=0 ; k<block.parts.length ; ++k ) {
 				let part = block.parts[k];
-				this.pushShape( vSolid, vTrans, x, y, z, block, mode, part.indent, part.top || null );
+				this.pushShape( vSolid, vTrans, x, y, z, block, mode, part.indent, part.top || null, part.skin || block );	// skin: a part's own textures, if it has them (Block.partsBounds)
 			}
 			return;
 		}
@@ -312,8 +312,9 @@ class World extends Rect3d {
 	// One box of the block at x,y,z: its faces each cropped from the face's texture by indent (in
 	// the block, down, up, left, right, front, back). top, or null, is [left, right, front, back]
 	// across its top: the box narrows to it, a taper (to a point, a pyramid; the obelisk's), its
-	// sides leaning in, cropped and lit as if upright.
-	pushShape( vSolid, vTrans, x, y, z, block, mode, indent, top )
+	// sides leaning in, cropped and lit as if upright. skin is what its textures are: the block's,
+	// or a part's own (js/dataBlocks.js, Block.partsBounds).
+	pushShape( vSolid, vTrans, x, y, z, block, mode, indent, top, skin = block )
 	{
 		let world = this;
 		let hasTranslucentTextures = block.hasTranslucentTextures;
@@ -333,7 +334,7 @@ class World extends Rect3d {
 		// Up
 		if ( ( block.isIndented || this.faceOpen( x,y,z+1, id ) ) && txHi > txLo && tyHi > tyLo )
 		{
-			let c = block.getTx( world, x, y, z, BlockDir.UP );
+			let c = skin.getTx( world, x, y, z, BlockDir.UP );
 
 			// A top's u runs along x and its v along y, as a full block's (render.js, FaceFrames),
 			// so u is cropped by its left/right and v by its front/back. Until 3 Dec 2026 they were
@@ -360,7 +361,7 @@ class World extends Rect3d {
 		// Down
 		if ( block.isIndented || this.faceOpen( x,y,z-1, id ) )
 		{
-			let c = block.getTx( world, x, y, z, BlockDir.DOWN );
+			let c = skin.getTx( world, x, y, z, BlockDir.DOWN );
 
 			// As the top: u along x, cropped by left/right; v along y, by front/back.
 			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is u, along x: low is left(2)
@@ -386,7 +387,7 @@ class World extends Rect3d {
 		if ( block.isIndented || this.faceOpen( x,y-1,z, id ) )
 		{
 			// c is in this order: [ xPixel/this.width, yPixel/this.height, (xPixel+width)/this.width, (yPixel+height)/this.height ]
-			let c = block.getTx( world, x, y, z, BlockDir.FRONT );
+			let c = skin.getTx( world, x, y, z, BlockDir.FRONT );
 			
 			
 
@@ -416,7 +417,7 @@ class World extends Rect3d {
 		// Back
 		if ( block.isIndented || this.faceOpen( x,y+1,z, id ) )
 		{
-			let c = block.getTx( world, x, y, z, BlockDir.BACK );
+			let c = skin.getTx( world, x, y, z, BlockDir.BACK );
 			
 
 			let c0 = c[0]+(c[2]-c[0])*indent[2];	// c[0]/c[2] is x, so low is left(2)
@@ -441,7 +442,7 @@ class World extends Rect3d {
 		// Left
 		if ( block.isIndented || this.faceOpen( x-1,y,z, id ) )
 		{
-			let c = block.getTx( world, x, y, z, BlockDir.LEFT );
+			let c = skin.getTx( world, x, y, z, BlockDir.LEFT );
 			
 
 			let c0 = c[0]+(c[2]-c[0])*indent[4];	// c[0]/c[2] is x, so low is front(4)
@@ -466,7 +467,7 @@ class World extends Rect3d {
 		// Right
 		if ( block.isIndented || this.faceOpen( x+1,y,z, id ) )
 		{
-			let c = block.getTx( world, x, y, z, BlockDir.RIGHT );
+			let c = skin.getTx( world, x, y, z, BlockDir.RIGHT );
 			
 
 			let c0 = c[0]+(c[2]-c[0])*indent[4];	// c[0]/c[2] is x, so low is front(4)

@@ -355,19 +355,24 @@ Module.add('renderer',function(){
 			this.colourAtlas = upload( colour, s3tc.COMPRESSED_RGBA_S3TC_DXT5_EXT, atlas.colour );
 			this.normalAtlas = upload( normal, rgtc.COMPRESSED_RED_GREEN_RGTC2_EXT, atlas.normal );
 			let missing = [];
-			BlockType.traverse( block => {
+			let place = skin => {
 				BlockDir.traverse( blockDir => {
-					let stem = block.textureStem[blockDir];
+					let stem = skin.textureStem[blockDir];
 					if( stem === null ) {
 						return;		// AIR and UNKNOWN: neverRender, so never drawn
 					}
 					let t = atlas.tiles[stem];
 					if( !t ) {
-						missing.push( block.id+' '+stem );
+						missing.push( skin.id+' '+stem );
 						return;
 					}
-					block.textureAtlasPixelRect[blockDir] = [ t[0]/atlas.width, t[1]/atlas.height, (t[0]+t[2])/atlas.width, (t[1]+t[3])/atlas.height ];
+					skin.textureAtlasPixelRect[blockDir] = [ t[0]/atlas.width, t[1]/atlas.height, (t[0]+t[2])/atlas.width, (t[1]+t[3])/atlas.height ];
 				});
+			};
+			// Each block, and each part with textures of its own (its skin: js/dataBlocks.js, Block.partsBounds).
+			BlockType.traverse( block => {
+				place( block );
+				if( block.parts ) for( let part of block.parts ) if( part.skin ) place( part.skin );
 			});
 			if( missing.length ) {
 				throw new Error( 'Renderer: the block atlas has no texture for '+[...new Set(missing)].join(', ')+'; draw it in tools/makeTextures.py' );

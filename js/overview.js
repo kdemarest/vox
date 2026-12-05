@@ -49,9 +49,9 @@ Module.add('overview',function() {
 		// ground in a cavern, lanes between; each kind its own floor (plaza cobbles, market sand, gardens moss, empty
 		// lot gravel), homes raised a block (shack planks, house brick, mansion polished stone), stalls a block high.
 		// Stage 2 (js/townVenues.js; Ken, 3 Dec 2026): community's venues, every building walled and roofed with a
-		// doorway 3 wide and 3 high, empty inside but for stand-ins (little diamonds) for objects not yet made.
-		// The overview labels each district by its id (P0, M0, X0, I0, s0...) and what it is and who works there,
-		// and each stand-in by what it stands for; north is +y. Every town has an inn (I0, the tavern) where the 3
+		// doorway 3 wide and 3 high, its objects inside: pieces (js/dataPieces.js: an anvil, a workbench, an easel),
+		// or stand-ins (little diamonds) for those not yet made. The overview labels each district by its id (P0, M0,
+		// X0, I0, s0...) and what it is and who works there, and each piece and stand-in by what it is; north is +y. Every town has an inn (I0, the tavern) where the 3
 		// traders lodge; a very small town (12 homes, plazas, market, inn, gardens and lots or fewer) has paths, not lanes:
 		// a block of dirt between two of moss, over bare rock (Ken, 3 Dec 2026, t37, t40).
 		{ label: 'Town 3, very small (12 districts before its venues): paths, not lanes, a block of dirt between two of moss over bare rock, from the main plaza P0 to every district and to every building\'s doorway; you arrive north of P0, the inn I0 (the tavern) west of it, the market M0 south; hunters work beyond the cave gate; its buildings the palace X0, the barracks b0, a studio o0, two armorers a0 and a1, a library l0', query: 'frame=town&seed=3&plan=crypt' },
@@ -59,7 +59,7 @@ Module.add('overview',function() {
 		{ label: 'Town 6, the inn: you arrive at the west edge by the inn I0 (the tavern, 14×14, where the 3 traders lodge), the main plaza P0 east of it, the palace X0 east of that, the market M0 south-east; an armorer a0, a library l0, a doctor m0; hunters work beyond the cave gate', query: 'frame=town&seed=6&plan=crypt' },
 		// The town's gates (js/town.js, gatesPlace; js/areas.js; Ken, 3 Dec 2026: "start the player in town. from
 		// there blue (not purple) teleporters lead to dungeons"): the home town, where a new game starts.
-		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (a forge and an anvil, as stand-ins), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
+		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil, and a forge still a stand-in), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
 		// The magic sun (js/sun.js; Ken, 3 Dec 2026, t37) on the game's clock (js/clock.js); 4 towns in 5 have one.
 		{ label: 'Town 7, the magic sun (t37): a glowing orb over the main plaza P0\'s middle, north-west of where you arrive; hoisted to the cavern\'s ceiling 06:00 to 07:00, lowered and covered 21:00 to 22:00 (night 22:00 to 06:00, the town council\'s hours), lighting the town, its monsters, things and dust by day; a game day takes 48 minutes, the time is top right (tap it)', query: 'frame=town&seed=7&plan=crypt' },
 		// The chasm and the river in the blu (u2, 3 Dec 2026; js/rift.js, Pull; js/river.js): the chasm a line across the

@@ -17,7 +17,7 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'clock.js', 'sun.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'clock.js', 'sun.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js']);
 
 const args = process.argv.slice(2);
 let plan = 'crypt', brief = false;
@@ -32,10 +32,10 @@ if (!seeds.length) seeds.push(1, 2, 3);
 
 // The key, the venues' letters from their kinds (js/townVenues.js).
 const venueKey = Object.keys(vox.TownKinds).filter(k => vox.TownKinds[k].venue || vox.TownKinds[k].place).map(k => `${vox.TownKinds[k].letter} ${vox.TownKinds[k].name}`).join(', ');
-const key = 'key: # cavern wall, . lanes and yards (a very small town\'s bare rock), = path, " its verge (grass), P plaza, M market (stalls 1: 1×2, 2: 2×3, 3: 3×5), G gardens, L empty lot, S shack 6×6, H house 12×12, X mansion 18×18 (the palace, an estate), I inn 14×14 (the tavern; the traders lodge there), ' + venueKey + ' (buildings lower case), + a doorway, % a stand-in, * brazier, @ arrival, T a gate (a blue teleporter to a dungeon)';
+const key = 'key: # cavern wall, . lanes and yards (a very small town\'s bare rock), = path, " its verge (grass), P plaza, M market (stalls 1: 1×2, 2: 2×3, 3: 3×5), G gardens, L empty lot, S shack 6×6, H house 12×12, X mansion 18×18 (the palace, an estate), I inn 14×14 (the tavern; the traders lodge there), ' + venueKey + ' (buildings lower case), + a doorway, % a stand-in, & a piece, * brazier, @ arrival, T a gate (a blue teleporter to a dungeon)';
 // Stage 2's checks (js/townVenues.js; js/town.js, venuesRoll, doorsPlan, shells): 20 residents, every
 // adult at work, the venues every town has, each building's doorway open 3 wide and 3 high under a
-// lintel with headroom inside, and each stand-in a STAND_IN block. problems: what's wrong.
+// lintel with headroom inside, each stand-in a STAND_IN block and each piece its blocks. problems: what's wrong.
 function venueCheck(town) {
     const problems = [], g = town.carving.grid, M = vox.Mat;
     const people = town.households.reduce((a, h) => a + h.people.length, 0);
@@ -58,6 +58,14 @@ function venueCheck(town) {
         for (let z = sz; z < sz + 4; z++) if (g.get(sx, sy, z) !== M.OPEN) problems.push(`inside ${d.id} at (${sx},${sy}) the headroom ends at ${z}`);
     }
     for (const s of town.standIns) if (g.get(...s.at) !== M.STAND_IN) problems.push(`${s.id}'s stand-in for the ${s.what} isn't a STAND_IN block`);
+    // Each piece (js/dataPieces.js) its blocks, each cell its own, turned the way it faces.
+    for (const s of town.pieces) {
+        const piece = vox.TownPieces[s.piece];
+        piece.cells.forEach((cell, k) => {
+            const name = cell.blocks[piece.symmetric ? 'FRONT' : s.side];
+            if (g.get(...s.cells[k]) !== M[name]) problems.push(`${s.id}'s ${s.what} at (${s.cells[k]}) isn't ${name}`);
+        });
+    }
     return problems;
 }
 // The times a town's sun is checked at, by its schedule h.
@@ -93,7 +101,7 @@ for (const seed of seeds) {
 	const sun = town.sun ? sunCheck(town) : null;
 	const venues = venueCheck(town);
 	if (c.problems || (sun && sun.problems.length) || venues.length) failed += 1;
-	const venuesBrief = venues.length ? 'venues FAILED: ' + venues.join('; ') : `${town.districts.filter(d => d.k.shell).length} buildings, ${town.standIns.length} stand-ins, ${town.venues.length} venues`;
+	const venuesBrief = venues.length ? 'venues FAILED: ' + venues.join('; ') : `${town.districts.filter(d => d.k.shell).length} buildings, ${town.pieces.length} pieces, ${town.standIns.length} stand-ins, ${town.venues.length} venues`;
 	const sunBrief = !sun ? 'no sun' : sun.problems.length ? 'sun FAILED: ' + sun.problems.join('; ') : `${town.sun.model} up to ${town.sun.high}, ${sun.night} hours of night, noon light ${sun.at.noon.under.toFixed(2)} under it, ${sun.at.noon.arrival.toFixed(2)} at the arrival`;
 	if (brief) {
 		const n = (k) => town.districts.filter(d => d.kind === k).length;
@@ -101,7 +109,7 @@ for (const seed of seeds) {
 	}
 	else {
 		const lines = !sun ? [] : ['  the sun\'s light on the floor (js/sun.js): ' + sunTimes(town.sun.hours).map(([name, hours]) => `${name} ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.round(hours % 1 * 60)).padStart(2, '0')} height ${sun.at[name].height.toFixed(2)} (z ${sun.at[name].z.toFixed(1)}), ${sun.at[name].under.toFixed(2)} under it, ${sun.at[name].arrival.toFixed(2)} at the arrival`).join('; '), '  sun check: ' + (sun.problems.length ? 'FAILED: ' + sun.problems.join('; ') : 'passed')];
-		lines.push('  venue check (stage 2): ' + (venues.length ? 'FAILED: ' + venues.join('; ') : 'passed: 20 residents, every adult at work; a palace, tavern, barracks with training grounds, well and park; every doorway open 3 wide and 3 high under a lintel, headroom of 4 inside; every stand-in a STAND_IN block'));
+		lines.push('  venue check (stage 2): ' + (venues.length ? 'FAILED: ' + venues.join('; ') : 'passed: 20 residents, every adult at work; a palace, tavern, barracks with training grounds, well and park; every doorway open 3 wide and 3 high under a lintel, headroom of 4 inside; every stand-in a STAND_IN block, every piece its blocks'));
 		console.log(town.map() + '\n' + key + '\n' + town.text() + '\n' + lines.map(l => l + '\n').join(''));
 	}
 }

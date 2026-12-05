@@ -1509,6 +1509,58 @@ Module.add('boxes',function() {
 				{ expect: 'sightsMiss.length == 0', say: 'each one seen well from where one lands (a notice names any not)' },
 			],
 		},
+		// The town's pieces (js/dataPieces.js; Ken, 5 Dec 2026: "town objects, any that seem easy"),
+		// each laid out facing the player, in two rows, and a third of some turned the other ways: shots
+		// of them from afar and near; then a wade into the fountain's basin, whose water is only seen (collide false), not met.
+		'town-pieces': {
+			size: [20,26,5], light: 13, monsters: [],
+			player: { at: [10,1], face: [10,12], pitch: -14 },
+			terrain: [].concat( ...[
+				[ 'anvil', 2, 9 ], [ 'workbench', 4, 9 ], [ 'writingDesk', 6, 9 ], [ 'jewelersBench', 8, 9 ],
+				[ 'bowRack', 10, 9 ], [ 'sickbed', 12, 9 ], [ 'easel', 14, 9 ], [ 'trainingDummy', 16, 9 ],
+				[ 'brewingVat', 2, 14 ], [ 'well', 4, 14 ], [ 'statue', 6, 14 ], [ 'altar', 9, 14 ], [ 'fountain', 14, 14 ],
+				// and some turned the other three ways, to see each cell turn with its piece
+				[ 'sickbed', 3, 19, 'BACK' ], [ 'easel', 6, 19, 'LEFT' ], [ 'anvil', 9, 19, 'RIGHT' ], [ 'writingDesk', 13, 19, 'LEFT' ], [ 'trainingDummy', 16, 19, 'RIGHT' ],
+				// and the fire: the forge, the bloomery, the glass furnace
+				[ 'forge', 5, 24 ], [ 'bloomeryFurnace', 9, 24 ], [ 'glassFurnace', 13, 24 ],
+			].map( ([key,x,y,side='FRONT']) => { let p = TownPieces[key]; return p.cells.map( cell => { let [dx,dy,dz] = pieceTurnAt( side, cell.at ); return { from: [ x+dx, y+dy, dz ], mat: cell.blocks[ p.symmetric ? 'FRONT' : side ] }; } ); } ) ),
+			// look( x, y, pitch ): the player stood at box place x,y, facing north (yaw 0), pitched so.
+			steps: [
+				{ do: 'window.look = (x,y,pitch) => { let [wx,wy] = play.carving.worldPos( [ x, y, 0 ] ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
+				{ shot: 'all' },
+				{ do: 'look( 3, 5, -20 )' },
+				{ shot: 'front-1' },
+				{ do: 'look( 7, 5, -20 )' },
+				{ shot: 'front-2' },
+				{ do: 'look( 11, 5, -20 )' },
+				{ shot: 'front-3' },
+				{ do: 'look( 15, 5, -20 )' },
+				{ shot: 'front-4' },
+				{ do: 'look( 3, 10, -12 )' },
+				{ shot: 'back-1' },
+				{ do: 'look( 7, 10, -12 )' },
+				{ shot: 'back-2' },
+				{ do: 'look( 10, 10, -12 )' },
+				{ shot: 'back-3' },
+				{ do: 'look( 14, 10, -12 )' },
+				{ shot: 'back-4' },
+				{ do: 'look( 17, 5, -20 )' },
+				{ shot: 'dummy' },
+				{ do: 'look( 5, 15, -14 )' },
+				{ shot: 'turned-1' },
+				{ do: 'look( 12, 15, -14 )' },
+				{ shot: 'turned-2' },
+				{ do: 'look( 5, 21, -12 )' },
+				{ shot: 'fire-1' },
+				{ do: 'look( 9, 21, -12 )' },
+				{ shot: 'fire-2' },
+				{ do: 'look( 13, 21, -12 )' },
+				{ shot: 'fire-3' },
+				{ do: '( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z+0.5; } )( play.carving.worldPos( [ 13, 14, 0 ] ) )' },
+				{ run: 1 },
+				{ expect: 'up(P) < 0.01 && P.onGround', say: 'in the fountain\'s basin, on its floor: its water is only seen, its rim and pedestal met' },
+			],
+		},
 	};
 
 	return {

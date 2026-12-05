@@ -79,6 +79,11 @@ Module.add('carve',function() {
 	// and a stand-in for an object not yet made (a fountain, a well, an anvil; js/dataBlocks.js,
 	// STAND_IN; js/town.js, standIns): solid, a little gem in its block
 	Mat.STAND_IN = Object.keys(Mat).length;
+	// and the town's pieces (js/dataPieces.js; js/town.js, shells: an anvil, a well, a fountain in place
+	// of their stand-ins), a block for each cell of each piece and each way it faces, each its block's
+	// own name: solid, as a stand-in was
+	if( typeof PieceBlockNames == 'undefined' ) throw new Error( 'Carve: no PieceBlockNames: load js/dataPieces.js before js/carve.js (index.html, tools/box.js, the tools\' voxload lists)' );
+	for( let name of PieceBlockNames ) Mat[name] = Object.keys(Mat).length;
 	let MatName = Object.keys(Mat);
 	let RungWay = MatName.map( name => RungMats.includes( name ) ? RungSides[ name.slice( name.indexOf('_')+1 ) ] : null );	// by material: the compass step into its wall, or null
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
@@ -204,6 +209,7 @@ Module.add('carve',function() {
 	for( let name of MouldingMats ) CommonThings[name] = name;	// the moulding's blocks, each its material's name
 	for( let name of RungMats ) CommonThings[name] = name;		// and the ladders' and vines'
 	for( let name of PortcullisMats ) CommonThings[name] = name;	// and a portcullis's
+	for( let name of PieceBlockNames ) CommonThings[name] = name;	// and the town's pieces'
 	// Doors in doorways (Ken, 3 Dec 2026: "themes can specify door frequency from 0.0 to 1.0. default
 	// is 0.5."; Carving.hangDoors): each theme's doorFrequency is the chance a doorway into a worked
 	// room gets a door, DoorFrequency where it doesn't say; its doorMix, which door, as weights adding

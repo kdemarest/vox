@@ -1,0 +1,431 @@
+Module.add('pieces',function() {
+
+	// The town's pieces (Ken, 5 Dec 2026: "town objects, any that seem easy"): the objects in its
+	// buildings and open places that were stand-ins (js/town.js, shells; TownVenues' standIns), made
+	// as blocks of parts, as the obelisk and the moulding are (js/dataBlocks.js): boxes, each with its
+	// own material (a part's own textureStem: Block.partsBounds), a taper where a box narrows upward.
+	//
+	// A piece is one or more cells, each a block. It is drawn in its own frame, facing front:
+	//   x across, 0 at its left as one faces it, 16 at its right;
+	//   y deep, 0 at its front (toward whoever faces it), 16 at its back (a wall it stands against);
+	//   z up from its floor;
+	// all in 16ths of a block (b, below). Its cells are at [x, y, z] in blocks from its anchor, the
+	// block it was a stand-in in: y -1 is the block in front of it, z 1 the one over it. Each cell
+	// is turned to each of the four ways a piece can face (Sides: FRONT faces y-, and so on), a block
+	// for each, named PIECE_<NAME>_<cell>_<SIDE>; a symmetric piece (the same from every side) has
+	// FRONT's only, named PIECE_<NAME>_<cell>.
+	//
+	// What it stands for (what): the names TownVenues gives its standIns (js/townVenues.js), and the
+	// second plaza's statue (js/town.js); each name has at most one piece. A name with none stays a
+	// stand-in: those are listed in StillStandIns, so a new stand-in's name is never quietly left out.
+	//
+	// Collision (js/body.js, Body.meets): each block solid as its whole cell, as most shaped blocks
+	// are, unless the cell says collideParts (its parts' boxes, a part with collide false only seen):
+	// a fountain's rim and pedestal are met, its water waded into.
+	//
+	// Fire (Ken, 5 Dec 2026, d1: the forge and the furnaces): a cell may give light (light, [r,g,b]
+	// 0..15, as a block's) and glow where its textures say (glowMask: a texture's alpha of 128 or
+	// less is drawn fully bright, so the embers texture's hot pixels glow and its cooled coals don't;
+	// js/render.js). Its other parts' textures are opaque, so they light as usual.
+	//
+	// The textures: our own (tools/makeTextures.py). "Wood" in Delkus's deep is mushroom stalk
+	// (guidance/Core Canon.md, "No timber below: stalk"), so the planks and posts here are stalk.
+
+	let Sides = { FRONT: { x: 0, y: -1 }, BACK: { x: 0, y: 1 }, LEFT: { x: -1, y: 0 }, RIGHT: { x: 1, y: 0 } };
+	// The side a piece faces whose front looks along the compass step x,y; a loud error for any other step.
+	let sideFacing = (x,y) => {
+		for( let side in Sides ) if( Sides[side].x === x && Sides[side].y === y ) return side;
+		throw new Error( 'Pieces: '+x+','+y+' is no compass step a piece can face (Sides, js/dataPieces.js)' );
+	};
+
+	let T = (name) => 'block/'+name+'.png';
+	let Stalk = T('oak_planks'), Log = T('oak_log'), LogTop = T('oak_log_top');
+	let Post = [ LogTop, LogTop, Log, Log, Log, Log ];		// a stalk post: end grain top and bottom
+	let Iron = T('forged_iron'), Stone = T('polished_andesite'), Dressed = T('polished_stone'), Fine = T('obelisk');
+	let Rubble = T('rough_stone'), Sack = T('sacks'), Linen = T('linen'), Blanket = T('blanket'), Water = T('cistern_water');
+	let Gem = T('diamond_block'), Ink = T('obsidian'), Roof = T('jungle_planks'), Runner = T('runner');
+	let Stave = T('barrel_side'), StaveTop = T('barrel_top');
+	let Painting = T('painting'), Embers = T('embers'), Clay = T('clay'), Brick = T('bricks'), Sooty = T('grimy_bricks');
+
+	// A part, in 16ths of the piece's frame: z0..z1 up, x0..x1 across, y0..y1 deep, its material
+	// (one texture or six), and more: top [x0, x1, y0, y1] in 16ths (a taper), collide false.
+	let b = (z0,z1,x0,x1,y0,y1,tex,more) => {
+		let part = { indent: [ z0/16, z1/16, x0/16, x1/16, y0/16, y1/16 ], textureStem: tex };
+		if( more && more.top ) part.top = more.top.map( v => v/16 );
+		if( more && more.collide === false ) part.collide = false;
+		return part;
+	};
+	// Four legs, w square, inset i from the sides and f from the front, k from the back, z0..z1.
+	let legs = (z0,z1,w,i,f,k,tex) => [ [ i, f ], [ 16-i-w, f ], [ i, 16-k-w ], [ 16-i-w, 16-k-w ] ].map( ([x,y]) => b( z0, z1, x, x+w, y, y+w, tex ) );
+	// An octagon, d across, between z0 and z1, its sides 0.4 of d long (a vat, a column).
+	let octagon = (z0,z1,d,tex,more) => {
+		let lo = 8-d/2, hi = 8+d/2, f = d*0.15, s0 = 8-d*0.3, s1 = 8+d*0.3;
+		return [ b( z0, z1, lo+f, hi-f, lo+f, hi-f, tex, more ),
+			b( z0, z1, lo, lo+f, s0, s1, tex, more ), b( z0, z1, hi-f, hi, s0, s1, tex, more ),
+			b( z0, z1, s0, s1, lo, lo+f, tex, more ), b( z0, z1, s0, s1, hi-f, hi, tex, more ) ];
+	};
+
+	let TownPieces = {
+		// A smith's anvil on a block of dressed stone, its horn to the right, a hammer left on its face.
+		anvil: {
+			what: [ 'anvil', 'armorer\'s anvil' ],
+			cells: [ { at: [0,0,0], parts: [
+				b( 0, 6, 3, 13, 4, 12, Stone ),
+				b( 6, 8, 4, 12, 5, 11, Iron, { top: [ 5, 11, 6, 10 ] } ),		// the foot, flaring
+				b( 8, 10, 6, 10, 6.5, 9.5, Iron ),								// the waist
+				b( 10, 13.5, 3.5, 12.5, 5, 11, Iron ),							// the body, its face on top
+				b( 10.5, 13, 12.5, 14.5, 6.25, 9.75, Iron, { top: [ 12.5, 14.5, 6.75, 9.25 ] } ),	// the horn
+				b( 11, 12.75, 14.5, 16, 7, 9, Iron ),
+				b( 10.5, 13.5, 1.5, 3.5, 6, 10, Iron ),							// the heel
+				b( 13.5, 15, 5, 7.5, 6, 9, Iron ),								// the hammer's head
+				b( 13.5, 14.3, 7.5, 12, 7, 8, Stalk ),							// and its handle
+			] } ],
+		},
+		// A builder's workbench of stalk: a thick top, legs, a shelf low down, a vise, a mallet and an offcut.
+		workbench: {
+			what: [ 'workbench' ],
+			cells: [ { at: [0,0,0], parts: [].concat(
+				[ b( 12, 14, 0, 16, 1, 15, Stalk ) ],
+				legs( 0, 12, 2, 1, 2, 2, Post ),
+				[ b( 3, 4.5, 1, 15, 3, 13, Stalk ),
+				b( 14, 16, 1, 4, 0.5, 3, Iron ),									// the vise's jaw
+				b( 14, 16, 9, 12, 7, 9.5, Post ),									// the mallet's head
+				b( 14.5, 15.3, 12, 15.5, 7.8, 8.7, Stalk ),
+				b( 14, 15, 3, 8, 9.5, 13.5, Stalk ) ] ) } ],						// an offcut
+		},
+		// A scribe's desk, its riser at the back, a sheet, an inkwell and quill, a candle; a stool before it.
+		writingDesk: {
+			what: [ 'writing desk' ],
+			cells: [
+				{ at: [0,0,0], parts: [].concat(
+					[ b( 11, 12.5, 0.5, 15.5, 2, 15, Stalk ) ],
+					legs( 0, 11, 1.5, 1, 2.5, 1.5, Post ),
+					[ b( 4, 11, 1, 15, 13.5, 14.5, Stalk ),							// its back panel
+					b( 12.5, 15.5, 0.5, 15.5, 13, 15, Stalk ),						// the riser
+					b( 12.5, 14, 2, 6, 10.5, 12.5, Linen ),							// rolled scrolls
+					b( 12.5, 13.5, 6.5, 10, 11, 12.5, Linen ),
+					b( 12.5, 12.8, 4, 11, 3.5, 9, Linen ),							// a sheet
+					b( 12.5, 14, 12, 13.5, 5, 6.5, Ink ),							// the inkwell
+					b( 13, 15.5, 12.6, 12.9, 5.6, 5.9, Linen ),						// its quill
+					b( 12.5, 15, 1.5, 3, 4, 5.5, Linen ) ] ) },						// a candle
+				{ at: [0,-1,0], parts: [].concat(									// the stool
+					[ b( 7, 8.5, 5, 11, 8, 14, Stalk ) ],
+					[ [5.5,8.5], [9,8.5], [5.5,12], [9,12] ].map( ([x,y]) => b( 0, 7, x, x+1.5, y, y+1.5, Post ) ) ) },
+			],
+		},
+		// A jeweler's bench: a cloth with gems on it, a little chest of drawers, a lens on its stand, tools racked at the back.
+		jewelersBench: {
+			what: [ 'jeweler\'s bench' ],
+			cells: [ { at: [0,0,0], parts: [].concat(
+				[ b( 11, 12.5, 0.5, 15.5, 2, 15, Stalk ) ],
+				legs( 0, 11, 1.5, 1, 2.5, 1.5, Post ),
+				[ b( 12.5, 12.8, 3, 11, 3, 9, Linen ),
+				b( 12.8, 13.8, 5, 6, 5, 6, Gem ), b( 12.8, 13.6, 8, 9, 6, 7, Gem ), b( 12.8, 14, 9.5, 10.5, 4, 5, Gem ),
+				b( 12.5, 14.5, 1.5, 5, 10, 13.5, Stalk ),							// a little chest of drawers
+				b( 12.5, 15.5, 12, 12.8, 11, 11.8, Iron ),							// the lens's stand
+				b( 14, 16, 10.5, 14.5, 10, 10.6, Iron ),							// its ring
+				b( 12.5, 16, 1, 15, 14, 15, Stalk ),								// the tool rack
+				b( 13.5, 15.5, 6, 6.6, 13.4, 14, Iron ), b( 13.5, 15.5, 8, 8.6, 13.4, 14, Iron ), b( 13.5, 15.5, 10, 10.6, 13.4, 14, Iron ) ] ) } ],
+		},
+		// A training dummy: a sacking man on a stalk post set in a cross of feet, arms out on a crossbar.
+		trainingDummy: {
+			what: [ 'training dummy' ],
+			cells: [
+				{ at: [0,0,0], parts: [
+					b( 0, 1.5, 2, 14, 7, 9, Post ), b( 0, 1.5, 7, 9, 2, 14, Post ),
+					b( 1.5, 16, 7, 9, 7, 9, Post ),
+					b( 11, 16, 4, 12, 5, 11, Sack ) ] },
+				{ at: [0,0,1], parts: [
+					b( 0, 7, 4, 12, 5, 11, Sack ),
+					b( 4.5, 6.5, 0.5, 15.5, 7, 9, Post ),							// the crossbar
+					b( 3.5, 7.5, 0.5, 3.5, 6, 10, Sack ), b( 3.5, 7.5, 12.5, 15.5, 6, 10, Sack ),
+					b( 7, 9, 7, 9, 7, 9, Post ),
+					b( 9, 14, 5, 11, 5, 11, Sack ) ] },								// the head
+			],
+		},
+		// A bowyer's rack against the wall: four bows standing, strung, on a shelf between two posts.
+		bowRack: {
+			what: [ 'bow rack' ],
+			cells: [ { at: [0,0,0], parts: [].concat(
+				[ b( 0, 16, 1, 2.5, 12.5, 15, Post ), b( 0, 16, 13.5, 15, 12.5, 15, Post ),
+				b( 14, 15.5, 1, 15, 12.5, 14.5, Stalk ),
+				b( 1, 2.5, 1, 15, 10, 15, Stalk ) ],
+				...[ 3.5, 6, 8.5, 11 ].map( x => [
+					b( 2.5, 6, x+0.3, x+1, 11, 12, Stalk ),							// the lower limb
+					b( 6, 9.5, x, x+1.3, 10.6, 12, Stalk ),							// the grip
+					b( 9.5, 14, x+0.3, x+1, 11, 12, Stalk ),						// the upper limb
+					b( 3, 13.5, x+0.5, x+0.8, 12.2, 12.5, Linen ) ] ) ) } ],		// the string
+		},
+		// A sickbed two blocks long, its head against the wall: stalk frame, a linen mattress and pillow, a wool blanket.
+		sickbed: {
+			what: [ 'sickbed' ],
+			cells: [
+				{ at: [0,0,0], parts: [
+					b( 0, 4, 1.5, 3, 13, 14.5, Post ), b( 0, 4, 13, 14.5, 13, 14.5, Post ),
+					b( 0, 13, 2.5, 13.5, 14.5, 16, Stalk ),							// the headboard
+					b( 0, 14.5, 1, 2.5, 14.5, 16, Post ), b( 0, 14.5, 13.5, 15, 14.5, 16, Post ),
+					b( 4, 6, 1.5, 14.5, 0, 14.5, Stalk ),
+					b( 6, 9, 2, 14, 0, 14.5, Linen ),
+					b( 9, 11, 3.5, 12.5, 10, 14, Linen ),							// the pillow
+					b( 9, 9.8, 1.8, 14.2, 0, 8, Blanket ),
+					b( 5.5, 9.8, 1.6, 2, 0, 8, Blanket ), b( 5.5, 9.8, 14, 14.4, 0, 8, Blanket ) ] },
+				{ at: [0,-1,0], parts: [
+					b( 0, 4, 1.5, 3, 1.5, 3, Post ), b( 0, 4, 13, 14.5, 1.5, 3, Post ),
+					b( 0, 9, 1, 15, 0, 1.5, Stalk ),								// the footboard
+					b( 4, 6, 1.5, 14.5, 1.5, 16, Stalk ),
+					b( 6, 9, 2, 14, 1.5, 16, Linen ),
+					b( 9, 9.8, 1.8, 14.2, 1.5, 16, Blanket ),
+					b( 5.5, 9.8, 1.6, 2, 1.5, 16, Blanket ), b( 5.5, 9.8, 14, 14.4, 1.5, 16, Blanket ),
+					b( 5.5, 9.8, 1.6, 14.4, 1.5, 1.9, Blanket ) ] },
+			],
+		},
+		// A temple's altar, three blocks across against the wall: a plinth, a stone body with carved
+		// panels, a slab over it, and a runner down its middle and over its front.
+		altar: {
+			what: [ 'altar' ],
+			cells: [ -1, 0, 1 ].map( x => {
+				let lo = x < 0 ? 1 : 0, hi = x > 0 ? 15 : 16;
+				let parts = [
+					b( 0, 2, lo, hi, 2, 16, Dressed ),
+					b( 2, 13, x < 0 ? 2 : 0, x > 0 ? 14 : 16, 3, 15, Stone ),
+					b( 13, 15, lo, hi, 2, 16, Dressed ),
+					b( 4, 11, x < 0 ? 4 : 3, x > 0 ? 12 : 13, 2.6, 3, Fine ) ];		// its panel
+				if( x == 0 ) parts.push( b( 15, 15.3, 4, 12, 2, 16, Runner ), b( 9, 15.3, 4, 12, 1.6, 2, Runner ) );
+				else parts.push( b( 15, 16, 6, 10, 7, 11, Iron ) );					// a candlestick's foot
+				return { at: [x,0,0], parts: parts };
+			} ).concat( [ -1, 1 ].map( x => ({ at: [x,0,1], parts: [
+				b( 0, 1.5, 7, 9, 8, 10, Iron ),
+				b( 1.5, 6, 7.25, 8.75, 8.25, 9.75, Linen ) ] }) ) ),					// its candle, unlit
+		},
+		// A painter's easel: three stalk legs, a tray, and a painting on it.
+		easel: {
+			what: [ 'easel' ],
+			cells: [
+				{ at: [0,0,0], parts: [
+					b( 0, 16, 2, 3.5, 5, 6.5, Post ), b( 0, 16, 12.5, 14, 5, 6.5, Post ),
+					b( 0, 16, 7.25, 8.75, 12, 13.5, Post ),
+					b( 6, 7, 2, 14, 5, 6.5, Stalk ),
+					b( 14.5, 16, 1, 15, 3, 7, Stalk ) ] },							// the tray
+				{ at: [0,0,1], parts: [
+					b( 0, 13, 2, 3.5, 5, 6.5, Post ), b( 0, 13, 12.5, 14, 5, 6.5, Post ),
+					b( 0, 10, 7.25, 8.75, 12, 13.5, Post ),
+					b( 13, 14.5, 1.5, 14.5, 5, 6.5, Stalk ),
+					b( 0.5, 12.5, 2.5, 13.5, 4, 5, [ Stalk, Stalk, Stalk, Stalk, Painting, Linen ] ) ] },	// the painting, toward the front
+			],
+		},
+		// A brewer's vat, two blocks high: an octagon of staves, iron hoops, a spigot, a lid, a paddle standing in it.
+		brewingVat: {
+			what: [ 'brewing vat' ],
+			cells: [
+				{ at: [0,0,0], parts: [].concat(
+					octagon( 0, 16, 14, Stave ),
+					octagon( 3, 4.5, 14.6, Iron ), octagon( 12, 13.5, 14.6, Iron ),
+					[ b( 3, 4.5, 7.25, 8.75, 0, 1, Iron ) ] ) },
+				{ at: [0,0,1], parts: [].concat(
+					octagon( 0, 9, 14, [ StaveTop, StaveTop, Stave, Stave, Stave, Stave ] ),
+					octagon( 4, 5.5, 14.6, Iron ),
+					octagon( 9, 10.5, 15, Iron ),
+					[ b( 9, 16, 10, 11, 6, 7, Stalk ) ] ) },
+			],
+		},
+		// A well: a ring of rough stone round dark water, capped with dressed stone; two posts, a windlass, a
+		// rope and bucket, under a little gable of stalk boards.
+		well: {
+			what: [ 'well' ],
+			cells: [
+				{ at: [0,0,0], parts: [
+					b( 0, 11, 1, 15, 1, 3.5, Rubble ), b( 0, 11, 1, 15, 12.5, 15, Rubble ),
+					b( 0, 11, 1, 3.5, 3.5, 12.5, Rubble ), b( 0, 11, 12.5, 15, 3.5, 12.5, Rubble ),
+					b( 11, 12.5, 0.5, 15.5, 0.5, 3.5, Dressed ), b( 11, 12.5, 0.5, 15.5, 12.5, 15.5, Dressed ),
+					b( 11, 12.5, 0.5, 3.5, 3.5, 12.5, Dressed ), b( 11, 12.5, 12.5, 15.5, 3.5, 12.5, Dressed ),
+					b( 0, 7, 3.5, 12.5, 3.5, 12.5, Water ),
+					b( 12.5, 16, 1, 3, 7, 9, Post ), b( 12.5, 16, 13, 15, 7, 9, Post ) ] },
+				{ at: [0,0,1], parts: [
+					b( 0, 11, 1, 3, 7, 9, Post ), b( 0, 11, 13, 15, 7, 9, Post ),
+					b( 8.5, 10, 0.5, 15.5, 7.25, 8.75, Post ),						// the windlass
+					b( 6, 10, 15.5, 16, 7.5, 8.5, Iron ),							// its crank
+					b( 3, 8.5, 7.6, 8.4, 7.6, 8.4, Sack ),							// the rope
+					b( 0.5, 3, 6.5, 9.5, 6.5, 9.5, Stave ),							// the bucket
+					b( 11, 12.5, 0, 16, 3, 13, Roof ), b( 12.5, 14, 0, 16, 5, 11, Roof ), b( 14, 15.5, 0, 16, 7, 9, Roof ) ] },
+			],
+		},
+		// One of the Twelve (guidance/Core Canon.md: humanity's first, entombed as statues): a robed
+		// figure with a staff on a pedestal of the obelisk's stone, three blocks high.
+		statue: {
+			what: [ 'statue' ],
+			cells: [
+				{ at: [0,0,0], parts: [
+					b( 0, 2, 0.5, 15.5, 0.5, 15.5, Dressed ),
+					b( 2, 3, 1.5, 14.5, 1.5, 14.5, Dressed, { top: [ 2.5, 13.5, 2.5, 13.5 ] } ),
+					b( 3, 14, 2.5, 13.5, 2.5, 13.5, Dressed ),
+					b( 14, 16, 1.5, 14.5, 1.5, 14.5, Dressed ),
+					b( 5, 11, 4.5, 11.5, 2.2, 2.5, Fine ) ] },						// its plaque
+				{ at: [0,0,1], parts: [
+					b( 0, 1.5, 3.5, 12.5, 4, 12, Fine ),							// the robe's hem
+					b( 1.5, 16, 4, 12, 4.5, 11.5, Fine, { top: [ 4.75, 11.25, 5.25, 10.75 ] } ),
+					b( 10, 16, 7, 9, 3.6, 4.6, Fine ),								// its sash, falling down the front
+					b( 0, 16, 13, 14, 7, 8, Fine ) ] },								// the staff
+				{ at: [0,0,2], parts: [
+					b( 0, 5, 4.75, 11.25, 5.25, 10.75, Fine ),
+					b( 3.5, 6, 3, 13, 5.5, 10.5, Fine ),							// the shoulders
+					b( 0, 6, 2.5, 4.5, 6.5, 9.5, Fine ),							// the left arm, down
+					b( 2, 4, 11, 13.5, 5.5, 9, Fine ), b( 3.5, 6, 11.5, 13, 6.5, 9.5, Fine ),	// the right, forward, holding the staff
+					b( 0, 12.5, 13, 14, 7, 8, Fine ),
+					b( 12, 15, 11.5, 15.5, 7, 8, Dressed ),							// a sun's disc atop it
+					b( 6, 7, 7, 9, 7, 9, Fine ),
+					b( 7, 11.5, 5.75, 10.25, 5.75, 10.25, Fine ),					// the head, under a hood
+					b( 8.5, 12, 5.25, 10.75, 6.5, 11, Fine ) ] },
+			],
+		},
+		// A fountain in a park, three blocks across: a rim of dressed stone round a shallow basin one
+		// can wade into, a pedestal in its middle and a bowl on top, the water standing in both.
+		fountain: {
+			what: [ 'fountain' ], symmetric: true,
+			cells: [].concat(
+				...[ -1, 0, 1 ].map( x => [ -1, 0, 1 ].map( y => {
+					if( x == 0 && y == 0 ) return { at: [0,0,0], collideParts: true, parts: [
+						b( 0, 4, 0, 16, 0, 16, Water, { collide: false } ),
+						b( 0, 2, 4, 12, 4, 12, Dressed ),
+						...octagon( 2, 16, 4, Fine ),
+						b( 10, 11, 5, 11, 5, 11, Fine ) ] };
+					let x0 = x < 0 ? 3 : 0, x1 = x > 0 ? 13 : 16, y0 = y < 0 ? 3 : 0, y1 = y > 0 ? 13 : 16;
+					let parts = [ b( 0, 4, x0, x1, y0, y1, Water, { collide: false } ) ];
+					if( x < 0 ) parts.push( b( 0, 6, 0, 3, 0, 16, Dressed ), b( 6, 7, 0, 3.5, 0, 16, Dressed ) );
+					if( x > 0 ) parts.push( b( 0, 6, 13, 16, 0, 16, Dressed ), b( 6, 7, 12.5, 16, 0, 16, Dressed ) );
+					if( y < 0 ) parts.push( b( 0, 6, x0, x1, 0, 3, Dressed ), b( 6, 7, x0, x1, 0, 3.5, Dressed ) );
+					if( y > 0 ) parts.push( b( 0, 6, x0, x1, 13, 16, Dressed ), b( 6, 7, x0, x1, 12.5, 16, Dressed ) );
+					return { at: [x,y,0], collideParts: true, parts: parts };
+				} ) ),
+				[ { at: [0,0,1], parts: [
+					...octagon( 0, 3, 3, Fine ),
+					b( 3, 4, 4, 12, 4, 12, Fine ),
+					b( 4, 6.5, 2, 14, 2, 3.5, Fine ), b( 4, 6.5, 2, 14, 12.5, 14, Fine ),
+					b( 4, 6.5, 2, 3.5, 3.5, 12.5, Fine ), b( 4, 6.5, 12.5, 14, 3.5, 12.5, Fine ),
+					b( 4, 5.5, 3.5, 12.5, 3.5, 12.5, Water ),
+					b( 5.5, 9, 7, 9, 7, 9, Fine ),
+					b( 9, 10.5, 6.5, 9.5, 6.5, 9.5, Fine, { top: [ 7.5, 8.5, 7.5, 8.5 ] } ) ] } ] ),
+		},
+		// A smith's forge against the wall: a brick hearth with a bed of glowing coals in a low lip, a
+		// bellows at its side, a hood leaning back over it and a chimney up to the roof; three high.
+		forge: {
+			what: [ 'forge' ],
+			cells: [
+				{ at: [0,0,0], light: [ 14, 8, 3 ], glowMask: true, parts: [
+					b( 0, 10, 1, 15, 2, 16, Brick ),
+					b( 10, 12, 1, 15, 2, 4, Sooty ), b( 10, 12, 1, 15, 14, 16, Sooty ),	// the lip round the coals
+					b( 10, 12, 1, 3, 4, 14, Sooty ), b( 10, 12, 13, 15, 4, 14, Sooty ),
+					b( 10, 11.5, 3, 13, 4, 14, Embers ),
+					b( 12, 16, 1, 3.5, 2, 4.5, Brick ), b( 12, 16, 12.5, 15, 2, 4.5, Brick ),	// the hood's posts, rising from the lip
+					b( 4, 8, 0, 1, 5, 11, Stalk ), b( 4.5, 7.5, 0, 0.6, 4, 12, Sack ) ] },	// the bellows, on its left
+				{ at: [0,0,1], parts: [
+					b( 0, 8.5, 1, 3.5, 2, 4.5, Brick ), b( 0, 8.5, 12.5, 15, 2, 4.5, Brick ),	// the hood's front posts
+					b( 0, 16, 1, 15, 14, 16, Sooty ),										// its back, against the wall
+					b( 8, 16, 1, 15, 2, 16, Sooty, { top: [ 4, 12, 8, 16 ] } ) ] },			// the hood, leaning back
+				{ at: [0,0,2], parts: [ b( 0, 16, 4, 12, 8, 16, Sooty ) ] },				// the chimney
+			],
+		},
+		// A bloomery: a squat clay shaft two high, narrowing as it rises, its tapping arch glowing at the
+		// foot of its front and its mouth glowing on top.
+		bloomeryFurnace: {
+			what: [ 'bloomery furnace' ],
+			cells: [
+				{ at: [0,0,0], light: [ 13, 7, 3 ], glowMask: true, parts: [
+					b( 0, 2, 0.5, 15.5, 0.5, 15.5, Stone ),
+					b( 2, 16, 1, 15, 1, 15, Clay, { top: [ 2, 14, 2, 14 ] } ),
+					b( 2, 6.5, 6, 10, 0.6, 1.2, Embers ),									// the tapping arch
+					b( 6.5, 7.5, 5.5, 10.5, 0.6, 1.4, Clay ) ] },
+				{ at: [0,0,1], light: [ 10, 5, 2 ], glowMask: true, parts: [
+					b( 0, 12, 2, 14, 2, 14, Clay, { top: [ 4.5, 11.5, 4.5, 11.5 ] } ),
+					b( 12, 13.5, 4.5, 11.5, 4.5, 6, Clay ), b( 12, 13.5, 4.5, 11.5, 10, 11.5, Clay ),	// its mouth's rim
+					b( 12, 13.5, 4.5, 6, 6, 10, Clay ), b( 12, 13.5, 10, 11.5, 6, 10, Clay ),
+					b( 12, 12.8, 6, 10, 6, 10, Embers ) ] },
+			],
+		},
+		// A glass furnace: a brick beehive two high, glory holes glowing on its front and sides, a
+		// little chimney at its crown.
+		glassFurnace: {
+			what: [ 'glass furnace' ],
+			cells: [
+				{ at: [0,0,0], light: [ 14, 10, 5 ], glowMask: true, parts: [
+					b( 0, 16, 0.5, 15.5, 1, 15.5, Brick ),
+					b( 0, 1.5, 0, 16, 0.5, 16, Stone ),
+					b( 6, 10, 6, 10, 0.5, 1.1, Embers ),									// the glory holes
+					b( 6, 9, 0, 0.6, 6.5, 9.5, Embers ), b( 6, 9, 15.4, 16, 6.5, 9.5, Embers ),
+					b( 10, 11, 5, 11, 0.4, 1.1, Sooty ) ] },								// soot over the front one
+				{ at: [0,0,1], parts: [
+					b( 0, 8, 0.5, 15.5, 1, 15.5, Brick, { top: [ 3, 13, 3.5, 13 ] } ),
+					b( 8, 11, 3, 13, 3.5, 13, Brick, { top: [ 6, 10, 6.5, 10 ] } ),
+					b( 11, 16, 6.5, 9.5, 7, 10, Sooty ) ] },
+			],
+		},
+	};
+	// The stand-ins with no piece yet (js/town.js leaves a STAND_IN for each): too big, alive or not yet
+	// drawn. A stand-in named in neither is an error (js/town.js, standIn), so a new one is never missed.
+	let StillStandIns = [ 'loom', 'stage', 'cave goats', 'peddler\'s wagon' ];
+
+	// Turning a part from its frame (facing FRONT) to face side: its indent, its taper, and which of
+	// its own faces' textures each of the block's faces wears (down, up, left, right, front, back).
+	let turnIndent = (side,i) =>
+		side == 'FRONT' ? i.slice() :
+		side == 'BACK' ? [ i[0], i[1], 1-i[3], 1-i[2], 1-i[5], 1-i[4] ] :
+		side == 'LEFT' ? [ i[0], i[1], i[4], i[5], 1-i[3], 1-i[2] ] :
+		[ i[0], i[1], 1-i[5], 1-i[4], i[2], i[3] ];
+	let turnTop = (side,t) => turnIndent( side, [ 0, 1 ].concat( t ) ).slice( 2 );
+	let FaceFrom = { FRONT: [0,1,2,3,4,5], BACK: [0,1,3,2,5,4], LEFT: [0,1,4,5,3,2], RIGHT: [0,1,5,4,2,3] };
+	let turnStem = (side,stem) => {
+		if( typeof stem == 'string' ) return stem;
+		let six = [0,1,2,3,4,5].map( d => stem[d] === undefined ? stem[0] : stem[d] );
+		return FaceFrom[side].map( d => six[d] );
+	};
+	// A cell's place, in blocks from its anchor, turned to face side.
+	let turnAt = (side,[x,y,z]) => side == 'FRONT' ? [x,y,z] : side == 'BACK' ? [-x,-y,z] : side == 'LEFT' ? [y,-x,z] : [-y,x,z];
+
+	// Every piece's blocks (PieceBlocks, by name, for js/dataBlocks.js) and, by what it stands for,
+	// its piece (PieceOf). Each piece's cells: { at, blocks: { side: name } }.
+	let PieceBlocks = {}, PieceOf = {};
+	for( let key in TownPieces ) {
+		let p = TownPieces[key];
+		p.key = key;
+		let NAME = key.replace( /([A-Z])/g, '_$1' ).toUpperCase();
+		if( !Array.isArray( p.what ) || !p.what.length ) throw new Error( 'TownPieces.'+key+': no what (the stand-ins it replaces)' );
+		for( let what of p.what ) {
+			if( PieceOf[what] ) throw new Error( 'TownPieces: '+key+' and '+PieceOf[what].key+' both stand for the '+what );
+			if( StillStandIns.includes( what ) ) throw new Error( 'TownPieces.'+key+' stands for the '+what+', which StillStandIns still lists' );
+			PieceOf[what] = p;
+		}
+		let seen = new Set();
+		p.cells.forEach( (cell,k) => {
+			let at = cell.at.join(',');
+			if( seen.has( at ) ) throw new Error( 'TownPieces.'+key+': two cells at '+at );
+			seen.add( at );
+			if( !cell.parts.length ) throw new Error( 'TownPieces.'+key+': cell '+at+' has no parts' );
+			cell.blocks = {};
+			for( let side of p.symmetric ? [ 'FRONT' ] : Object.keys( Sides ) ) {
+				let name = 'PIECE_'+NAME+'_'+k+( p.symmetric ? '' : '_'+side );
+				cell.blocks[side] = name;
+				let parts = cell.parts.map( q => {
+					let t = { indent: turnIndent( side, q.indent ), textureStem: turnStem( side, q.textureStem ) };
+					if( q.top ) t.top = turnTop( side, q.top );
+					if( q.collide === false ) t.collide = false;
+					return t;
+				} );
+				let first = parts[0].textureStem;
+				PieceBlocks[name] = { transparent: true, collideParts: !!cell.collideParts, parts: parts, textureStem: [ typeof first == 'string' ? first : first[0] ] };
+				if( cell.light ) PieceBlocks[name].light = cell.light;
+				if( cell.glowMask ) PieceBlocks[name].glowMask = true;
+			}
+		} );
+	}
+	let PieceBlockNames = Object.keys( PieceBlocks );
+
+	return {
+		TownPieces: TownPieces,
+		PieceOf: PieceOf,
+		PieceBlocks: PieceBlocks,
+		PieceBlockNames: PieceBlockNames,
+		PieceSides: Sides,
+		StillStandIns: StillStandIns,
+		pieceSideFacing: sideFacing,
+		pieceTurnAt: turnAt,
+	};
+});

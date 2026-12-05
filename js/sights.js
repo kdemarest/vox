@@ -217,11 +217,12 @@ Module.add('sights',function() {
 
 	function townSights(c,town) {
 		let out = [], d2w = (at,up) => mid( c, at, up );
+		let things = town.standIns.concat( town.pieces );	// what's in the buildings and places: stand-ins and pieces (js/dataPieces.js)
 		out.push( null );	// the sun's place, filled live (of)
 		let p = town.mainPlaza, g0 = town.gates[0];
 		out.push( { what: 'the '+town.gates.length+' gates to the dungeons, round '+p.id, at: d2w( g0.at, 1 ), dist: 5, away: g0.face } );
 		let district = (d,what,up) => {
-			let s = town.standIns.find( s => s.id == d.id );
+			let s = things.find( s => s.id == d.id );
 			if( s ) return { what: what, at: d2w( s.at, 0.5 ), dist: 5, near: d.door ? d2w( [ ...d.door.front[1], 0 ], 0 ) : null };
 			if( d.door ) return { what: what, at: d2w( [ ...d.door.front[1], 0 ], 1.5 ), dist: 6, away: d.door.face };
 			return { what: what, at: d2w( d.standAt, up ), dist: Math.max( 5, Math.min( 9, Math.max( d.w, d.h )*0.5 ) ) };
@@ -232,16 +233,16 @@ Module.add('sights',function() {
 		let park = town.park;
 		if( !park ) throw new Error( 'Sights: the town has no park (js/town.js, venuesRoll: every town has one)' );
 		out.push( district( park, 'the park '+park.id+' and its fountain', 1 ) );
-		// The mansions, then the buildings and places by venue, those with stand-ins first.
+		// The mansions, then the buildings and places by venue, those with things in them first.
 		let rest = town.districts.filter( d => d !== town.market && d !== town.inn && d !== park && d !== p && ( d.kind == 'mansion' || d.venue ) );
-		rest.sort( (a,b) => ( b.kind == 'mansion' ) - ( a.kind == 'mansion' ) || town.standIns.some( s => s.id == b.id ) - town.standIns.some( s => s.id == a.id ) || ( a.id < b.id ? -1 : 1 ) );
+		rest.sort( (a,b) => ( b.kind == 'mansion' ) - ( a.kind == 'mansion' ) || things.some( s => s.id == b.id ) - things.some( s => s.id == a.id ) || ( a.id < b.id ? -1 : 1 ) );
 		for( let d of rest ) {
-			let ins = town.standIns.filter( s => s.id == d.id && s.what != name(d) ).map( s => s.what );
+			let ins = things.filter( s => s.id == d.id && s.what != name(d) ).map( s => s.what );
 			let what = 'the '+name(d)+' '+d.id+( ins.length ? ': '+[ ...new Set( ins ) ].join( ', ' ) : '' );
 			out.push( district( d, what, 1 ) );
 		}
-		// The plazas' statues and the like, a stand-in in a district not yet shown.
-		for( let s of town.standIns ) {
+		// The plazas' statues and the like, a thing in a district not yet shown.
+		for( let s of things ) {
 			if( out.some( o => o && o.what.includes( ' '+s.id ) ) ) continue;
 			out.push( { what: 'the '+s.what+' in '+s.id, at: d2w( s.at, 0.5 ), dist: 5 } );
 		}

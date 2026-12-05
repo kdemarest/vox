@@ -912,16 +912,43 @@ Module.add('town',function() {
 		// The open places: a pen's fence, a block high, with its gate (doorsPlan); fields' crops in rows,
 		// an aisle between; stand-ins in the middle (a park's fountain, a well, a second plaza's statue,
 		// a peddler's wagon in a lot) or, for two, across it.
-		// this.standIns: { at, what, id }, each a STAND_IN block (js/dataBlocks.js) standing in for an
+		// Each stand-in that has a piece (js/dataPieces.js, PieceOf: an anvil, a well, a fountain; Ken,
+		// 5 Dec 2026) is that piece, its anchor where the stand-in would be and its other cells round
+		// it, facing out: a piece along a back wall toward the doorway, two in an open place toward each
+		// other, one in its middle toward the main plaza. this.pieces: { at (its anchor), what, id,
+		// piece (its key), side (the way it faces), cells (each block's place) }.
+		// The rest (StillStandIns) are still a STAND_IN block (js/dataBlocks.js) standing in for an
 		// object not yet made; its label is what (Ken, 3 Dec 2026: "a little diamond shaped cube").
+		// this.standIns: { at, what, id }.
 		shells() {
 			let D = this.D, g = this.carving.grid, list = this.districts;
 			this.standIns = [];
+			this.pieces = [];
 			this.roofUnderRock = 0;
-			let standIn = (d,x,y,z,what) => {
+			let standIn = (d,x,y,z,what,side) => {
+				let piece = PieceOf[what];
+				if( piece ) {
+					if( piece.symmetric ) side = 'FRONT';	// the same from every side: built once, its cells where FRONT has them
+					let cells = piece.cells.map( cell => {
+						let [dx,dy,dz] = pieceTurnAt( side, cell.at ), at = [ x+dx, y+dy, z+dz ];
+						if( g.get(...at) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s '+what+' (js/dataPieces.js, '+piece.key+') at ('+bk(...at)+') isn\'t in open space' );
+						return { at: at, mat: Mat[ cell.blocks[ piece.symmetric ? 'FRONT' : side ] ] };
+					} );
+					for( let c of cells ) g.set( ...c.at, c.mat );
+					this.pieces.push( { at: [x,y,z], what: what, id: d.id, piece: piece.key, side: side, cells: cells.map( c => c.at ) } );
+					return;
+				}
+				if( !StillStandIns.includes( what ) ) throw new Error( 'Town: '+d.id+'\'s '+what+' has no piece (js/dataPieces.js, TownPieces) and isn\'t in StillStandIns' );
 				if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s stand-in for the '+what+' at ('+bk(x,y,z)+') isn\'t in open space' );
 				g.set( x, y, z, Mat.STAND_IN );
 				this.standIns.push( { at: [x,y,z], what: what, id: d.id } );
+			};
+			// The side a piece in the middle of an open place faces: toward the main plaza's middle (the
+			// main plaza's own, FRONT, south).
+			let towardPlaza = (x,y) => {
+				let p = this.mainPlaza, dx = p.x + Math.floor( p.w/2 ) - x, dy = p.y + Math.floor( p.h/2 ) - y;
+				if( !dx && !dy ) return 'FRONT';
+				return Math.abs(dx) >= Math.abs(dy) ? pieceSideFacing( Math.sign(dx), 0 ) : pieceSideFacing( 0, Math.sign(dy) );
 			};
 			for( let d of list ) {
 				let sh = d.k.shell, type = d.venue ? d.venue.type : null;
@@ -953,7 +980,8 @@ Module.add('town',function() {
 					// The stand-ins along it, StandInSpacing apart, centred, clear of both ends (braziers).
 					let n = whats.length, span = StandInSpacing*(n-1) + 1, at = Math.max( 1, Math.floor( ( back.length - span )/2 ) );
 					if( n && at + span > back.length - 1 ) throw new Error( 'Town: '+d.id+'\'s back wall is '+back.length+' long inside, too short for its '+n+' stand-ins' );
-					whats.forEach( (what,k) => { let [x,y] = back[ at + k*StandInSpacing ]; standIn( d, x, y, feet, what ); } );
+					let side = pieceSideFacing( fx, fy );	// toward the doorway
+					whats.forEach( (what,k) => { let [x,y] = back[ at + k*StandInSpacing ]; standIn( d, x, y, feet, what, side ); } );
 					continue;
 				}
 				// An open place, on the ground (feet 0).
@@ -975,8 +1003,8 @@ Module.add('town',function() {
 						g.set( x, y, 0, Mat.MUSHROOM );
 					}
 				}
-				if( whats.length == 1 ) standIn( d, mx, my, 0, whats[0] );
-				else if( whats.length == 2 ) { standIn( d, d.x+2, my, 0, whats[0] ); standIn( d, d.x+d.w-3, my, 0, whats[1] ); }
+				if( whats.length == 1 ) standIn( d, mx, my, 0, whats[0], towardPlaza( mx, my ) );
+				else if( whats.length == 2 ) { standIn( d, d.x+2, my, 0, whats[0], 'RIGHT' ); standIn( d, d.x+d.w-3, my, 0, whats[1], 'LEFT' ); }
 				else if( whats.length ) throw new Error( 'Town: '+d.id+' has '+whats.length+' stand-ins; an open place has room for one or two' );
 			}
 		}
@@ -1101,8 +1129,10 @@ Module.add('town',function() {
 				this.signs.push( { x: wx+0.5, y: wy+0.5, text: d.signText } );
 			}
 			for( let s of this.standIns ) { let [wx,wy] = c.worldPos( s.at ); this.signs.push( { x: wx+0.5, y: wy+0.5, text: 'A stand-in for the '+s.what+' ('+s.id+')' } ); }
-			// The stand-ins (shells), each labelled with what it stands for.
+			for( let s of this.pieces ) { let [wx,wy] = c.worldPos( s.at ); this.signs.push( { x: wx+0.5, y: wy+0.5, text: s.what.charAt(0).toUpperCase()+s.what.slice(1)+' ('+s.id+')' } ); }
+			// The stand-ins and the pieces (shells), each labelled with what it is.
 			this.standIns.forEach( (s,k) => { c.layout.rooms['stand-in '+k] = { beat: { role: 'stand-in', difficulty: 'for the '+s.what }, z0: 0, dress: { monsters: [], loot: [] }, standAt: s.at }; } );
+			this.pieces.forEach( (s,k) => { c.layout.rooms['piece '+k] = { beat: { role: 'piece', difficulty: 'the '+s.what }, z0: 0, dress: { monsters: [], loot: [] }, standAt: s.at }; } );
 			for( let gate of this.gates ) c.layout.rooms['gate '+gate.plan] = { beat: { role: 'gate', difficulty: 'blue teleporter to the '+gate.plan }, z0: 0, dress: { monsters: [], loot: [] }, standAt: gate.front };
 			let spawn = [ this.spawnAt[0], this.spawnAt[1], 0 ];
 			Object.assign( c, {
@@ -1149,11 +1179,13 @@ Module.add('town',function() {
 
 		// The town from above, a character a column, north up: # the cavern wall, . lanes and yards
 		// (a very small town's bare rock), = a path, " its verge (grass), each district its kind's
-		// letter (Kinds), the market's stalls their size (1: 1×2, 2: 2×3, 3: 3×5), * a brazier, @ the arrival.
+		// letter (Kinds), the market's stalls their size (1: 1×2, 2: 2×3, 3: 3×5), * a brazier, @ the arrival,
+		// % a stand-in, & a piece (js/dataPieces.js).
 		map() {
 			let { W, D } = this, list = this.districts, lines = [];
 			let brazier = new Set( this.braziers.map( ([x,y]) => x*D+y ) );
 			let standIn = new Set( this.standIns.map( s => s.at[0]*D+s.at[1] ) ), door = new Set();
+			let piece = new Set( [].concat( ...this.pieces.map( s => s.cells.map( ([x,y]) => x*D+y ) ) ) );
 			for( let d of list ) if( d.door ) for( let [x,y] of d.door.cells ) door.add( x*D+y );
 			for( let y=D-1 ; y>=0 ; --y ) {
 				let row = '';
@@ -1164,6 +1196,7 @@ Module.add('town',function() {
 					else if( this.gates.some( gate => gate.at[0] == x && gate.at[1] == y ) ) row += 'T';
 					else if( brazier.has(i) ) row += '*';
 					else if( standIn.has(i) ) row += '%';
+					else if( piece.has(i) ) row += '&';
 					else if( door.has(i) ) row += '+';
 					else if( this.stallAt[i] ) row += StallKinds[ this.market.stalls[ this.stallAt[i]-1 ].kind ].letter;
 					else row += this.own[i] >= 0 ? list[ this.own[i] ].k.letter : '.="'.charAt( this.ground[i] );
@@ -1188,7 +1221,7 @@ Module.add('town',function() {
 			else lines.push( '  no magic sun (one town in '+Math.round( 100/( 100-SunShare ) )+' has none)' );
 			let buildings = list.filter( d => d.k.shell );
 			lines.push( '  venues (community\'s, js/townVenues.js): '+this.venues.map( v => v.type.id+( v.district ? ' '+v.district.id : ' (beyond the '+v.type.gate+' gate)' )+' '+v.workers.length ).join(', ')+'; the traders: '+this.traders.map( s => s.venue.id ).join(', ') );
-			lines.push( '  buildings: '+buildings.length+', each walled with a doorway '+DoorWide+' wide and '+DoorHigh+' high and roofed'+( this.roofUnderRock ? ' ('+this.roofUnderRock+' columns of roof are the cavern\'s rock)' : '' )+'; '+this.standIns.length+' stand-ins: '+this.standIns.map( s => s.id+' '+s.what ).join(', ') );
+			lines.push( '  buildings: '+buildings.length+', each walled with a doorway '+DoorWide+' wide and '+DoorHigh+' high and roofed'+( this.roofUnderRock ? ' ('+this.roofUnderRock+' columns of roof are the cavern\'s rock)' : '' )+'; '+this.pieces.length+' pieces: '+this.pieces.map( s => s.id+' '+s.what ).join(', ')+'; '+this.standIns.length+' stand-ins: '+this.standIns.map( s => s.id+' '+s.what ).join(', ') );
 			lines.push( '  households: '+this.households.map( h => h.home.id+' '+h.folk+' ('+h.people.map( p => p.job+( p.venue && p.venue.district && p.venue.district != h.home ? ' at '+p.venue.district.id : p.venue && !p.venue.district ? ' beyond the '+p.venue.type.gate+' gate' : '' ) ).join(', ')+')' ).join('; ') );
 			if( this.small ) lines.push( '  paths (a very small town: '+this.core+' homes, plazas, market, inn, gardens and lots, at most '+SmallTown+'): '+this.pathColumns+' columns of path ('+PathFloor+'), '+this.vergeColumns+' of verge ('+VergeFloor+'), the rest bare rock' );
 			for( let d of list ) {

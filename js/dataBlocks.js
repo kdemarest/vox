@@ -1028,7 +1028,11 @@ class Block {
 			if( this.passable ) throw new Error( 'BlockData.'+key+' has collideParts but is passable: nothing collides with it' );
 			if( this.half || this.stairOf ) throw new Error( 'BlockData.'+key+' has collideParts, but a slab or a stair has boxes of its own' );
 		}
-		this.boxes = this.half ? Float64Array.from( this.indent ) : this.stairOf || this.collideParts ? Float64Array.from( [].concat( ...this.parts.map( p => p.indent ) ) ) : null;
+		// Of a block that collides as its parts, a part with collide false is only seen, never met
+		// (a fountain's water: one wades into its basin).
+		let met = this.collideParts ? this.parts.filter( p => p.collide !== false ) : this.parts;
+		if( this.collideParts && !met.length ) throw new Error( 'BlockData.'+key+' has collideParts but every part has collide false' );
+		this.boxes = this.half ? Float64Array.from( this.indent ) : this.stairOf || this.collideParts ? Float64Array.from( [].concat( ...met.map( p => p.indent ) ) ) : null;
 		if( this.half && ( this.indent[0] != 0 || this.indent[1] != 0.5 ) ) throw new Error( 'BlockData.'+key+' is a slab (half) but isn\'t the lower half of its block: '+JSON.stringify(this.indent) );
 		
 		this.textureStem = this.textureStem || [];
@@ -1049,8 +1053,12 @@ class Block {
 	}
 }
 Block.noIndent = [0,1,0,1,0,1];	// down, up, left, right, front, back
-// A block of several boxes (parts: [{ indent, top }], js/world.js, pushShape): each part's indent as
-// a block's, and top, if it has one, [left, right, front, back] across its top, where it narrows to.
+// A block of several boxes (parts: [{ indent, top, textureStem, collide }], js/world.js, pushShape):
+// each part's indent as a block's, and top, if it has one, [left, right, front, back] across its top,
+// where it narrows to. A part's own textureStem, if it has one (one name, or six as a block's, a face
+// left out taking the first), is its own material, so one block can be stone and iron (Ken, 5 Dec
+// 2026: town pieces); else it wears its block's. Each is cropped to the part, as a block's is.
+// collide false: a part only seen, in a block that collides as its parts (collideParts).
 // Checked here, so a slip shows at load, not as a hole in the drawing. Returns the box round them.
 Block.partsBounds = function(key,block) {
 	let where = 'BlockData.'+key+'.parts';
@@ -1062,6 +1070,16 @@ Block.partsBounds = function(key,block) {
 		let ok = (a,n) => Array.isArray(a) && a.length == n && a.every( v => typeof v == 'number' && v >= 0 && v <= 1 );
 		if( !ok( p.indent, 6 ) ) throw new Error( where+'['+k+'].indent must be 6 numbers 0..1 (down, up, left, right, front, back), not '+JSON.stringify(p.indent) );
 		if( p.top !== undefined && !ok( p.top, 4 ) ) throw new Error( where+'['+k+'].top must be 4 numbers 0..1 (left, right, front, back), not '+JSON.stringify(p.top) );
+		if( p.collide !== undefined && ( p.collide !== false || !block.collideParts ) ) throw new Error( where+'['+k+'].collide may only be false, in a block that collides as its parts (collideParts)' );
+		if( p.textureStem !== undefined && !p.skin ) {
+			let stem = typeof p.textureStem == 'string' ? [ p.textureStem ] : p.textureStem;
+			if( !Array.isArray(stem) || !stem.length || stem.length > 6 || !stem.every( t => typeof t == 'string' ) ) throw new Error( where+'['+k+'].textureStem must be a texture\'s name or up to six (down, up, left, right, front, back), not '+JSON.stringify(p.textureStem) );
+			// Its skin: what the renderer asks for its faces' places in the atlas (Renderer.loadBlockAtlas; js/world.js, pushShape).
+			let skin = p.skin = new Block();
+			skin.id = key+'.parts['+k+']';
+			skin.textureStem = [];
+			BlockDir.traverse( d => { skin.textureStem[d] = stem[d] === undefined ? stem[0] : stem[d]; } );
+		}
 		for( let i=0 ; i<6 ; i+=2 ) { b[i] = Math.min( b[i], p.indent[i] ); b[i+1] = Math.max( b[i+1], p.indent[i+1] ); }
 		if( p.top ) for( let i=0 ; i<4 ; i+=2 ) { b[i+2] = Math.min( b[i+2], p.top[i] ); b[i+3] = Math.max( b[i+3], p.top[i+1] ); }
 	} );
@@ -1087,6 +1105,12 @@ let BlockType = new class {
 			}
 		}
 	}
+}
+
+// The town's pieces (js/dataPieces.js: an anvil, a well, a fountain...), each cell turned each way it can face.
+for( let name in PieceBlocks ) {
+	if( BlockData[name] ) throw new Error( 'BlockData.'+name+' is already a block: a town piece (js/dataPieces.js) can\'t take its name' );
+	BlockData[name] = PieceBlocks[name];
 }
 
 BlockType.initFromData(BlockData);

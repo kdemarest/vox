@@ -1232,6 +1232,112 @@ def make():
     T['teleporter_blue'] = a
     T['cistern_water'] = water('cistern_water', (22, 78, 92), 240)
 
+    # ---- the town's pieces (js/dataPieces.js; Ken, 5 Dec 2026), each cropped to its parts ----
+    # forged iron: dark and blued, mottled by the hammer, its dents sunk, worn bright in specks
+    r = rng('forged_iron')
+    a = img((70, 74, 82), height=0.55)
+    a[..., :3] *= (1 + 0.12 * smooth_noise(r, 4 * S) + 0.06 * smooth_noise(r, 2 * S))[..., None]
+    a[..., :3] += noise(r, 4)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    for _ in range(14):                                     # hammer marks: shallow round dents
+        cy, cx, rad = r.uniform(0, N), r.uniform(0, N), r.uniform(1.5, 3.0) * S / 2
+        dy = np.minimum(abs(yy - cy), N - abs(yy - cy))
+        dx = np.minimum(abs(xx - cx), N - abs(xx - cx))
+        d = np.hypot(dy, dx) / rad
+        dent = np.clip(1 - d * d, 0, 1)
+        a[..., H] -= 0.10 * dent
+        a[..., :3] *= (1 - 0.08 * dent)[..., None]
+    bright = r.random((N, N)) < 0.04
+    a[bright, :3] = a[bright, :3] * 0.4 + np.array((150, 156, 166)) * 0.6
+    T['forged_iron'] = a
+
+    # linen: off-white cloth, a fine weave in its height and a faint one in its colour
+    r = rng('linen')
+    a = img((222, 212, 188), height=0.5)
+    weave = ((yy.astype(int) + xx.astype(int)) % 2) * 2 - 1
+    a[..., :3] += (4 * weave)[..., None] + noise(r, 5)
+    a[..., :3] *= (1 + 0.05 * smooth_noise(r, 8 * S))[..., None]
+    a[..., H] += 0.04 * weave
+    T['linen'] = a
+
+    # a wool blanket: madder red, felted, a pair of cream stripes across it
+    r = rng('blanket')
+    a = speckle(r, (128, 52, 40), 8)
+    a[..., :3] *= (1 + 0.08 * smooth_noise(r, 4 * S))[..., None]
+    for y0 in (3 * S, 5 * S, 11 * S, 13 * S):
+        a[y0:y0 + S, :, :3] = a[y0:y0 + S, :, :3] * 0.3 + np.array((214, 196, 160)) * 0.7
+    a[..., H] = 0.5 + 0.05 * smooth_noise(r, 2 * S)
+    T['blanket'] = a
+
+    # a painting on the easel (js/dataPieces.js, easel): its canvas shows x 5..26 and rows 7..30 of
+    # this (the part's crop), a dark stalk frame round a cavern town under its magic sun: a dome of
+    # rock, hanging stone, roofs, and glowing mushrooms in the foreground. Outside it, bare canvas.
+    r = rng('painting')
+    a = img((214, 202, 176), height=0.45)
+    x0, x1, y0, y1 = 5, 27, 7, 31                           # the canvas's crop, columns and rows
+    inner = (slice(y0 + 1, y1 - 1), slice(x0 + 1, x1 - 1))
+    sky = np.linspace(0, 1, y1 - y0 - 2)[:, None]
+    a[inner[0], inner[1], :3] = np.array((24, 30, 46)) * (1 - sky[..., None]) + np.array((58, 66, 70)) * sky[..., None]
+    sx, sy = 16, 12                                         # the magic sun, its glow round it
+    d = np.hypot(xx - sx, yy - sy)
+    glow = np.clip(1 - d / 7, 0, 1) ** 2
+    region = np.zeros((N, N), bool)
+    region[inner] = True
+    a[region, :3] += (glow[region, None] * np.array((150, 120, 60)))
+    a[(d < 2.2) & region, :3] = (250, 232, 170)
+    a[(np.abs(xx - sx) < 0.6) & (yy < sy - 2) & region, :3] = (40, 40, 44)   # its chain to the ceiling
+    for x, h in ((7, 3), (9, 2), (12, 4), (20, 3), (23, 2), (25, 3)):     # stone hanging from the dome
+        a[y0 + 1:y0 + 1 + h, x, :3] = (20, 22, 30)
+    for xa, xb, top in ((7, 11, 22), (12, 15, 20), (18, 22, 21), (22, 26, 23)):   # roofs and walls
+        a[top:top + 2, xa:xb, :3] = (96, 52, 40)
+        a[top + 2:y1 - 3, xa + 1:xb - 1, :3] = (70, 64, 60)
+        a[top + 3, xa + 2, :3] = (230, 180, 90)            # a lit window
+    a[y1 - 3:y1 - 1, x0 + 1:x1 - 1, :3] = (40, 44, 34)    # the ground
+    for x, y in ((8, 27), (11, 28), (15, 27), (19, 28), (24, 27)):   # glowing mushrooms
+        a[y, x, :3] = (120, 230, 170)
+        a[y + 1, x, :3] = (190, 200, 180)
+    a[inner[0], inner[1], :3] += noise(r, 4)[inner[0], inner[1]]
+    a[inner[0], inner[1], H] = 0.55 + 0.05 * smooth_noise(r, 2 * S)[inner]   # brush strokes, a little proud
+    for rr in (y0, y1 - 1):
+        a[rr, x0:x1, :3] = (70, 48, 30)
+        a[rr, x0:x1, H] = 0.8
+    for cc in (x0, x1 - 1):
+        a[y0:y1, cc, :3] = (70, 48, 30)
+        a[y0:y1, cc, H] = 0.8
+    T['painting'] = a
+
+    # embers: a bed of coals, white-yellow at its hottest, orange, red, with black cooled lumps and
+    # grey ash between. Where it's hot its alpha is low (100..128), which a block with glowMask draws
+    # fully bright (js/render.js); the cooled coal and ash are opaque, lit as usual.
+    r = rng('embers')
+    a = img((40, 30, 26), height=0.5)
+    heat = 0.5 + 0.5 * (0.6 * smooth_noise(r, 4 * S) + 0.4 * smooth_noise(r, 2 * S))
+    lumps = r.random((N, N))
+    hot = np.clip((heat - 0.35) / 0.65, 0, 1)
+    colour = np.where(hot[..., None] > 0.75, np.array((255, 236, 150)),
+             np.where(hot[..., None] > 0.45, np.array((250, 150, 40)),
+             np.where(hot[..., None] > 0.2, np.array((190, 60, 20)), np.array((34, 26, 24)))))
+    a[..., :3] = colour + noise(r, 10)
+    cold = (lumps < 0.18) & (hot < 0.6)
+    a[cold, :3] = (28, 24, 22)
+    ash = (lumps > 0.93)
+    a[ash, :3] = (120, 112, 104)
+    a[..., 3] = np.where((hot > 0.2) & ~cold & ~ash, 100 + 28 * (1 - hot), 255)
+    a[..., H] = 0.45 + 0.25 * (lumps < 0.5) + 0.1 * smooth_noise(r, 2 * S)
+    T['embers'] = a
+
+    # clay: a bloomery's daub, orange-brown, smoothed by hand in streaks, cracked as it dried, and
+    # blackened toward its top (a bloomery burns hottest there)
+    r = rng('clay')
+    a = img((150, 92, 58), height=0.5)
+    a[..., :3] *= (1 + 0.1 * smooth_noise(r, 8 * S) + 0.06 * smooth_noise(r, 2 * S))[..., None]
+    a[..., :3] += noise(r, 5)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    a[..., H] += 0.05 * np.sin(2 * np.pi * (xx + 0.6 * yy) / (5 * S))   # hand-smoothed streaks
+    a = cracks(a, r, 4)
+    a[..., :3] *= np.linspace(0.75, 1.05, N)[:, None, None]             # sooty toward the top
+    T['clay'] = a
+
     return T
 
 
