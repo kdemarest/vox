@@ -40,7 +40,7 @@ const h = (data) => crypto.createHash('sha1').update(data).digest('hex').slice(0
 
 if (!isMainThread) {
 	const voxload = require('./voxload.js');
-	const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'bluHall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+	const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 	// The test's configurations, as tools/layout.js --test builds them (its shapes).
 	const crypt = vox.StoryPlans.crypt;
 	const configs = {

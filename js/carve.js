@@ -1,7 +1,7 @@
 Module.add('carve',function() {
 
 	// Blocks: the fourth layer of the dungeon generator (design.md, 4. Blocks). It turns the
-	// furnished rooms (js/room.js, Interiors) and the blu's halls (js/bluLayout.js, js/bluHall.js) into blocks:
+	// furnished rooms (js/room.js, Interiors) and the blu's halls (js/bluLayout.js, js/hall.js) into blocks:
 	//   1. open each room's cells, from its floor up to its walls and its ceiling's profile, raising
 	//      raised cells (the overlook's terrace) and their stairs; open each hall, with its stairs;
 	//   2. features as blocks: columns, pilasters, dais, balconies;
@@ -44,7 +44,7 @@ Module.add('carve',function() {
 		TELEPORT: 51,
 		// decor (js/decor.js, DecorKinds): the obelisk's three blocks, bottom to top
 		OBELISK_BASE: 52, OBELISK_MIDDLE: 53, OBELISK_TOP: 54,
-		// a torch lying on the floor at a rough cave hall's squeeze, a crawl ahead (js/dress.js, squeezeHall)
+		// a torch lying on the floor at a rough cave hall's squeeze, a crawl ahead (js/hall.js, squeezeIt)
 		FLOOR_TORCH: 55,
 		// a prop: a bench against a foyer's wall (js/dress.js, Props; Ken, 3 Dec 2026, l3: the way home's room is a foyer)
 		BENCH: 56,
@@ -545,13 +545,14 @@ Module.add('carve',function() {
 		constructor(room,w,d,h,below,style) {
 			super( room.id, w, d, h, style );
 			let n = w*d*h;
-			Object.assign( this, { room: room, M: RoomMargin, F0: below } );
+			Object.assign( this, { room: room, ox: RoomMargin, oy: RoomMargin, F0: below } );	// ox, oy: where its frame's corner block is (roomPiece moves it for stubs)
 			this.styles = new Uint8Array( n ).fill( style );
 			this.cut = new Int16Array( n );
 			this.opened = new Uint8Array( n );
 			this.reserved = new Uint8Array( n );
 			this.sockets = [];
 			this.columns = {};	// local block key (the room's frame) → { x, y, feet, top, floor, stair }, x,y,z in this grid
+			this.stubDoors = [];	// its stubs' doorway blocks, { x, y, feet, top } in this grid
 			this.niches = [];	// { blocks: [[lx,ly,lz]...], niche }
 			this.chasms = [];	// [lx, ly, bottom, top]
 			this.sealed = 0;
@@ -561,7 +562,7 @@ Module.add('carve',function() {
 			return (lx*this.d + ly)*this.h + lz;
 		}
 		// The column in this grid of the room's local block lbx,lby (its frame: blocks from its corner cell's corner).
-		block(lbx,lby) { return [ lbx+this.M, lby+this.M ]; }
+		block(lbx,lby) { return [ lbx+this.ox, lby+this.oy ]; }
 		// Open air (or water) in a void block, with its overview cut (world z).
 		open(lx,ly,lz,cut,m) {
 			let i = this.index(lx,ly,lz);
@@ -688,14 +689,14 @@ Module.add('carve',function() {
 			this.roomStyle = {};	// room id → its style (this.styles), by its purpose and natural
 			this.lights = [0,0,0,0,0];	// how many of each strength
 			this.lightsOut = 0;
-			this.floorTorches = 0;		// torches lying at squeezes (each hall piece's, js/bluHall.js)
+			this.floorTorches = 0;		// torches lying at squeezes (each hall piece's, js/hall.js)
 			this.unlit = [];			// lights with no place, and why
-			this.setPosts = [];		// [x, y, bottom, top]: a mine's timber sets' posts, for timberPosts
 			this.niches = [];		// { blocks: [[x,y,z]...], niche, room }: the niches cut (room: its room's id; none, a hall's)
 			// Each room built complete in its own grid, then composed into this one (the blu's step 1:
 			// buildRoom, RoomPiece); the halls, the doorways in the rooms' sockets, and the seal of
 			// what the rooms didn't seal follow, as before.
 			this.roomPieces = {};	// room id → its RoomPiece (roomAt)
+			this.stubDoors = {};	// room id → [{ x, y, feet, top }]: each of its stubs' doorway blocks (js/room.js, placeStubs), the space one walks through
 			this.roomsSealed = 0;
 			for( let id in this.layout.rooms ) this.buildRoom( this.layout.rooms[id] );
 			this.frames = new Uint8Array( this.grid.mat.length );	// 1: a doorway's lip or lintel (hallDoorways), by grid index
@@ -704,14 +705,14 @@ Module.add('carve',function() {
 			// 2026, h8: "only 'main' doors are trap-eligible, not doors that lead internally"). Every doorway
 			// here is one; a door inside a room or a hall piece (a stub's, a balcony stair's) is never a doorway.
 			// The halls are pieces (the blu's migration step 2; design.md, Blueprint): each built complete
-			// from its route in its own grid (js/bluHall.js: its stairs, forms, doorways, niches, lights,
+			// from its route in its own grid (js/hall.js: its stairs, forms, doorways, niches, lights,
 			// posts, seal and add-ons) and composed into this one (buildHallPiece). (The old grid layout's
 			// were carved here, framed, niched and lit after: carveHall, frameDoors, carveHallNiches and
 			// lightHall, deleted with it in u2, 3 Dec 2026.)
 			if( !this.layout.blu ) throw new Error( 'Carving: the layout isn\'t the blu\'s (layout.blu: js/bluLayout.js, asLayout; js/pit.js, PitDungeon), the only kind since u2 (3 Dec 2026)' );
-			this.hallPieces = {};	// hall id → its BluHall
+			this.hallPieces = {};	// hall id → its Hall (js/hall.js)
 			for( let id in this.layout.halls ) this.buildHallPiece( this.layout.halls[id] );
-			this.timberPosts();
+			this.posts = 0; this.postsLeft = 0;	// a mine's timber sets' posts, in the hall pieces
 			for( let id in this.hallPieces ) { let h = this.hallPieces[id]; this.posts += h.posts.length - h.postsLeft; this.postsLeft += h.postsLeft; }
 			this.seal();
 			this.sealed += this.roomsSealed;
@@ -859,13 +860,18 @@ Module.add('carve',function() {
 			// A sunken district's floor (js/roomDistricts.js), and a door on it, a block of floor under that.
 			if( plan.districts ) for( let s of plan.districts.districts ) deep = Math.max( deep, 1 - s.height );
 			let below = deep + 1;
-			let p = new RoomPiece( room, o.w + 2*M, o.d + 2*M, top - (Fw-below) + 2, below, this.roomStyleFor( plan.program ) );
+			// Its stubs (js/room.js, placeStubs) stand past its outline: the grid takes them too, with
+			// RoomMargin round them as round the room.
+			let lo = [0,0], hi = [o.w-1,o.d-1];
+			for( let st of plan.stubs ) for( let [x,y] of st.blocks ) { lo = [ Math.min(lo[0],x), Math.min(lo[1],y) ]; hi = [ Math.max(hi[0],x), Math.max(hi[1],y) ]; }
+			let p = new RoomPiece( room, hi[0]-lo[0]+1 + 2*M, hi[1]-lo[1]+1 + 2*M, top - (Fw-below) + 2, below, this.roomStyleFor( plan.program ) );
+			p.ox = M - lo[0]; p.oy = M - lo[1];
 			// Its transform: the layout's turn (the Piece's quarter turns go the other way round) and
 			// where its frame's corner block lands; checked against blockOf at the frame's far corners.
 			let [x0,y0] = this.blockOf( room, 0, 0 );
-			p.placeBy( (4 - room.rot) % 4, [M,M,0], [x0,y0,Fw-below] );
+			p.placeBy( (4 - room.rot) % 4, [p.ox,p.oy,0], [x0,y0,Fw-below] );
 			for( let [lbx,lby] of [ [o.w-1,0], [0,o.d-1], [o.w-1,o.d-1] ] ) {
-				let [x,y] = this.blockOf( room, lbx, lby ), [px,py] = p.world( lbx+M, lby+M, 0 );
+				let [x,y] = this.blockOf( room, lbx, lby ), [px,py] = p.world( ...p.block( lbx, lby ), 0 );
 				if( x != px || y != py ) throw new Error( 'Carving '+room.id+': its grid puts local block ('+ck(lbx,lby)+') at ('+ck(px,py)+'), the layout at ('+ck(x,y)+'), turned '+room.rot );
 			}
 			// A socket at each door: the doorway's row of three block columns, its middle the door's block
@@ -911,6 +917,97 @@ Module.add('carve',function() {
 				for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
 				columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + floor.base(lbx,lby), stair: stair };
 			}
+			// Its stubs (js/room.js, placeStubs): each floor at the room's floor before its doorway, open
+			// to its ceiling; its join a plain door (a tap opens it: js/play.js, Play.swingOpen) or an
+			// open doorway two high, in the wall's row. The seal walls it round.
+			for( let st of plan.stubs ) {
+				if( st.form == 'ledge' ) { this.carveLedge( room, p, st, cut ); continue; }
+				// Its ceiling st.ceil up, but never over the room's own there (a district may raise the
+				// floor before its doorway: js/roomDistricts.js).
+				let before = columns[ck(st.ix,st.iy)], feet = F0 + floor.feet( st.ix, st.iy ), top = Math.min( feet + st.ceil - 1, before.top );
+				if( top < feet + 2 ) throw new Error( 'Carving '+room.id+': its '+st.kind+' stub at ('+ck(st.ix,st.iy)+') is '+(top-feet+1)+' high under the room\'s ceiling, under 3 (js/room.js, placeStubs)' );
+				for( let [lbx,lby] of st.blocks ) {
+					let [x,y] = p.block(lbx,lby);
+					for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, Mat.FLOOR );
+					for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
+					columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: feet, stair: false, stub: st };
+				}
+				this.carveStubFront( room, p, st, feet, top, cut );
+			}
+		}
+
+		// A floor stub's front, the room's wall's row before it (js/room.js, placeStubs): wholly open
+		// (join 'open': floor and air as high as the stub's); a regular doorway (framed: a block wide,
+		// two high, its lips the palette's doorposts and its lintel its lintel in a worked room, a
+		// plain door in it if hung); or a bare doorway (bare: 1 to 3 wide, two high). The rest of its
+		// front is the seal's wall.
+		carveStubFront(room,p,st,feet,top,cut) {
+			let columns = p.columns, F0 = p.F0, C = Compass[st.d], P = Compass[(st.d+1)%4];
+			let open = new Set( st.door.map( b => ck(...b) ) );
+			let worked = !room.plan.program.natural;
+			// The way into the room as the world sees it (the room's grid is turned into the dungeon's),
+			// for a lintel's style, which runs across it.
+			let [ax,ay] = p.world( 0, 0, 0 ), [bx,by] = p.world( -C.x, -C.y, 0 ), acrossX = by != ay;
+			let styled = (x,y,z,lintel) => {
+				if( !worked ) return;
+				let i = p.index(x,y,z);
+				if( !lintel && this.doorpostStyle !== null ) p.styles[i] = this.doorpostStyle;
+				else if( lintel && this.lintelStyle !== null ) p.styles[i] = acrossX ? this.lintelStyle.x : this.lintelStyle.y;
+			};
+			for( let [lbx,lby] of st.front ) {
+				let [x,y] = p.block(lbx,lby), k = ck(lbx,lby);
+				for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, Mat.FLOOR );
+				if( st.join == 'open' ) {
+					for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
+					columns[k] = { x: x, y: y, feet: feet, top: top, floor: feet, stair: false, stub: st };
+					p.stubDoors.push( { x: x, y: y, feet: feet, top: top } );
+				}
+				else if( open.has(k) ) {
+					if( st.hung ) { p.set( x, y, feet, Mat.PLAIN_DOOR_LATCH ); p.set( x, y, feet+1, Mat.PLAIN_DOOR ); }
+					else for( let z=feet ; z<feet+2 ; ++z ) p.open( x, y, z, cut );
+					if( st.join == 'framed' ) { p.set( x, y, feet+2, Mat.WALL ); styled( x, y, feet+2, true ); }
+					p.stubDoors.push( { x: x, y: y, feet: feet, top: feet+1 } );
+				}
+				else if( st.join == 'framed' && st.door.some( ([dx,dy]) => Math.abs( (lbx-dx)*P.x + (lby-dy)*P.y ) == 1 ) ) {
+					for( let z=feet ; z<feet+2 ; ++z ) { p.set( x, y, z, Mat.WALL ); styled( x, y, z, false ); }	// its lips
+				}
+			}
+		}
+
+		// A ledge up a room's wall (js/room.js, placeStubs: a loggia or a balcony), in its own grid:
+		// its floor st.high over the room's before its ladder, 3 open over it, the wall's row its open
+		// front; a balcony's edge a block out over the room's floor (BALCONY), under it the room open
+		// as before; its ladder in a slot in the wall at one end, rungs on the slot's back from the
+		// room's floor to the ledge's (one climbs them and steps off onto the ledge beside the top).
+		carveLedge(room,p,st,cut) {
+			let columns = p.columns, F0 = p.F0, C = Compass[st.d];
+			let before = columns[ck(st.ix,st.iy)];
+			if( !before ) throw new Error( 'Carving '+room.id+': its '+st.kind+'\'s ladder has no floor before it at ('+ck(st.ix,st.iy)+') (js/room.js, placeStubs)' );
+			let feet = before.feet, bf = feet + st.high;
+			for( let [lbx,lby] of st.blocks.concat( st.edge ) ) {
+				let c = columns[ck(lbx,lby)];
+				if( c && c.top < bf+2 ) throw new Error( 'Carving '+room.id+': its '+st.kind+' '+st.high+' up has the room\'s ceiling at '+(c.top-feet)+' over it at ('+ck(lbx,lby)+'), under '+(st.high+2)+' (js/room.js, placeStubs: most)' );
+			}
+			for( let [lbx,lby] of st.blocks ) {
+				let [x,y] = p.block(lbx,lby);
+				p.set( x, y, bf-1, Mat.FLOOR );
+				for( let z=bf ; z<=bf+2 ; ++z ) p.open( x, y, z, cut );
+				columns[ck(lbx,lby)] = { x: x, y: y, feet: bf, top: bf+2, floor: bf, stair: false, stub: st };
+			}
+			for( let [lbx,lby] of st.edge ) {
+				let c = columns[ck(lbx,lby)];
+				if( !c ) throw new Error( 'Carving '+room.id+': its balcony\'s edge at ('+ck(lbx,lby)+') is over no floor of the room' );
+				if( bf-1 - c.feet < 3 ) throw new Error( 'Carving '+room.id+': its balcony\'s edge at ('+ck(lbx,lby)+') leaves '+(bf-1-c.feet)+' open under it, under 3' );
+				p.set( c.x, c.y, bf-1, Mat.BALCONY );
+			}
+			let [sx,sy] = p.block( ...st.door[0] );
+			for( let z=F0 ; z<feet ; ++z ) p.set( sx, sy, z, Mat.FLOOR );
+			for( let z=feet ; z<=bf+1 ; ++z ) p.open( sx, sy, z, cut );
+			// The rung's side as the world sees it: the room's grid is turned into the dungeon's.
+			let [ax,ay] = p.world( sx, sy, 0 ), [bx,by] = p.world( sx+C.x, sy+C.y, 0 ), side = Object.keys( RungSides ).find( k => RungSides[k].x == bx-ax && RungSides[k].y == by-ay );
+			if( !side ) throw new Error( 'Carving '+room.id+': its '+st.kind+'\'s ladder faces ('+(bx-ax)+','+(by-ay)+'), no side of RungSides' );
+			for( let z=feet ; z<bf ; ++z ) p.set( sx, sy, z, Mat['LADDER_'+side] );
+			p.stubDoors.push( { x: sx, y: sy, feet: feet, top: bf+1 } );
 		}
 
 		// A room's grid into the dungeon's, by its transform: every block it built (not VOID), its
@@ -949,6 +1046,7 @@ Module.add('carve',function() {
 				let c = p.columns[k], [x,y] = world( c.x, c.y, 0 );
 				columns[k] = { x: x, y: y, feet: c.feet+a.z, top: c.top+a.z, floor: c.floor+a.z, stair: c.stair };
 			}
+			this.stubDoors[room.id] = p.stubDoors.map( d => { let [x,y] = world( d.x, d.y, 0 ); return { x: x, y: y, feet: d.feet+a.z, top: d.top+a.z }; } );
 			for( let { blocks, niche } of p.niches ) this.niches.push( { blocks: blocks.map( b => world( ...b ) ), niche: niche, room: room.id } );
 			for( let [lx,ly,bottom,top] of p.chasms ) { let [x,y] = world( lx, ly, 0 ); this.chasms.push( [ x, y, bottom+a.z, top+a.z ] ); }
 			this.roomPieces[room.id] = p;
@@ -972,7 +1070,7 @@ Module.add('carve',function() {
 			return null;
 		}
 
-		// A blu layout's hall as a piece (js/bluHall.js; the blu's migration step 2, design.md): built
+		// A blu layout's hall as a piece (js/hall.js; the blu's migration step 2, design.md): built
 		// from its route in its own grid, then composed into the dungeon's (composeHall). The route is
 		// the layout's: its units, each end's facing into its room, its arrival there (the room's door
 		// level, in blocks) and whether the room is natural (h6); its role, the difficulty of the room
@@ -981,7 +1079,7 @@ Module.add('carve',function() {
 		// the hall's path then takes its floors: z, stair and feet (blocks), which the waypoints, the
 		// monsters' patrols and the locked doors read. Its dressing is the piece's (hall.dress).
 		buildHallPiece(hall) {
-			if( typeof BluHall === 'undefined' ) throw new Error( 'Carving: a blu layout\'s halls are pieces, and js/bluHall.js isn\'t loaded (load it after js/carve.js and js/dress.js)' );
+			if( typeof Hall === 'undefined' ) throw new Error( 'Carving: a dungeon\'s halls are pieces, and js/hall.js isn\'t loaded (load it after js/carve.js and js/dress.js)' );
 			if( typeof hall.worked != 'boolean' ) throw new Error( 'Carving: hall '+hall.id+' has no worked (js/dress.js, Dressing.hallWorked)' );
 			let ends = this.layout.ends[hall.id], path = hall.path;
 			// Since u3 a hall's units are on a lattice of its own (js/bluLayout.js, BluDungeon: its units'
@@ -993,21 +1091,14 @@ Module.add('carve',function() {
 				if( typeof room.plan.program.natural != 'boolean' ) throw new Error( 'Carving: room '+roomId+'\'s program has no natural (js/room.js)' );
 				return { into: (door.dir+2)%4, feet: this.doorFeet( room, door ), room: roomId, natural: room.plan.program.natural };
 			};
-			// Near: units of its lattice within two of its own that any room or other hall overlaps, at any height.
-			let near = new Map(), mine = (s) => s.owner == hall.id;
-			for( let p of path ) for( let i=-2 ; i<=2 ; ++i ) for( let j=-2 ; j<=2 ; ++j ) {
-				let x = p.x+i, y = p.y+j, k = x+','+y;
-				if( near.has(k) ) continue;
-				let bx = x*U + hall.ox, by = y*U + hall.oy;
-				if( this.layout.near( [ bx, by, -1e6, bx+U, by+U, 1e6 ], mine ) ) near.set( k, [ x, y ] );
-			}
 			let role = hall.beat.role, to = this.layout.rooms[ends.to].beat;
 			if( role == 'main' && !to.difficulty ) throw new Error( 'Carving: main hall '+hall.id+' leads to '+to.id+', which has no difficulty for its niches\' sleepers (js/story.js)' );
-			let route = { id: hall.id, units: path.map( p => ({ x: p.x, y: p.y }) ), ends: [ end( ends.from ), end( ends.to ) ], stretch: hall.stretch, width: hall.width, role: role, near: [ ...near.values() ] };
+			let es = [ end( ends.from ), end( ends.to ) ];
+			// Its line of blocks (js/hall.js), from the layout's units till the layout routes in blocks (Blocks.md, H2).
+			let route = { id: hall.id, line: lineOfUnits( path, es, hall.stretch, hall.ox, hall.oy ), ends: es, width: hall.width, role: role,
+				others: (box) => !!this.layout.near( box, s => s.owner == hall.id ) };
 			if( role == 'main' ) route.toward = to.difficulty;	// a spur's sleepers are the theme's spurEnd's
-			let h = new BluHall( route, { theme: this.layout.plan_.rooms, seed: this.story.seed, worked: hall.worked, ruined: this.story.plan.dilapidated } ).build();
-			// Built on the hall's lattice: placed on it in the world.
-			h.piece.at.x += hall.ox; h.piece.at.y += hall.oy;
+			let h = new Hall( route, { theme: this.layout.plan_.rooms, seed: this.story.seed, worked: hall.worked, ruined: this.story.plan.dilapidated } ).build();
 			this.hallPieces[hall.id] = h;
 			this.composeHall( hall, h );
 			this.hallDoorways( hall, h );
@@ -1019,7 +1110,16 @@ Module.add('carve',function() {
 			this.floorTorches += h.dress.crawls.length;
 			for( let why of h.unlit ) this.unlit.push( why );
 			hall.dress = h.dress;
-			h.units.forEach( (u,k) => Object.assign( path[k], { z: Math.floor( u.feet/U ), stair: u.rise != 0, feet: u.feet } ) );
+			hall.line = h.line;
+			// Its units' floors from the line's (their readers move to the line in H2): a unit's middle
+			// block's, a stair where any of its rows climbs.
+			let byXY = new Map( h.line.map( q => [ q.x+','+q.y, q ] ) );
+			path.forEach( (p,k) => {
+				let m = byXY.get( (p.x*U+hall.ox+1)+','+(p.y*U+hall.oy+1) );
+				if( !m ) throw new Error( 'Carving: '+hall.id+'\'s unit '+k+' has no block of its line at its middle' );
+				let stair = [ m.i-1, m.i, m.i+1 ].some( i => h.line[i] && h.line[i].rise ) || ( k > 0 && path[k-1].feet !== undefined && path[k-1].feet != m.feet );
+				Object.assign( p, { z: Math.floor( m.feet/U ), stair: stair, feet: m.feet } );
+			} );
 		}
 
 		// A hall piece into the dungeon's grid (as composeRoom a room's): every block it built, in the
@@ -1072,116 +1172,6 @@ Module.add('carve',function() {
 			}
 		}
 
-		// The top block open over a rough hall unit's block column (dx,dy) from its middle (js/dress.js,
-		// roughHall: rough cave halls, Ken, 2 Dec 2026), or base-1 (none open) where it's rock: past a wall, which
-		// stands a block out from the middle, or two on a widened side, and swerves a block in or out
-		// by its row; the ceiling a block up or down by its row from where it'd be (or down to 1 high,
-		// a squeeze: js/dress.js, squeezeHall). The floor is flat. A turn's two walls meet at its outer
-		// corner: a column two out from both (the corner's block) takes each wall's row at the corner,
-		// so it opens only where both bulge there (r5: "when in doubt, widen").
-		roughTop(f,base,dx,dy) {
-			let r = f.rough;
-			let row = (P) => {
-				let k = dx*P.x + dy*P.y;
-				if( k < -2 || k > 2 ) throw new Error( 'Carving: a rough hall unit\'s column ('+dx+','+dy+') from its middle is not in its rows' );
-				return Math.max( -1, Math.min( 1, k ) );	// two along: past the row's end, the corner's
-			};
-			for( let w of r.walls ) {
-				let C = Compass[w.side], out = dx*C.x + dy*C.y;
-				if( out <= 0 ) continue;
-				if( out > 1 + (f.wide.includes( w.side ) ? 1 : 0) + w.rows[ row( Compass[w.along] )+1 ] ) return base-1;
-			}
-			return base + U - 1 + (f.tall ? 1 : 0) + r.ceil[ row( Compass[r.ceilAlong] )+1 ];
-		}
-
-		// A hall unit's form (js/dress.js, formHall): widened a block to a side, behind columns in
-		// a colonnade; an arch across its middle; a pit under it, crossed by a plank bridge down its
-		// middle, with a heap of rubble at each end to climb out by; water a block deep down its
-		// middle (a channel) or across it all (flooded), in place of its floor. A rough one's walls
-		// swerve and its ceiling steps by its rows (js/dress.js, roughHall; roughTop).
-		carveHallForm(hall,n) {
-			let path = hall.path, p = path[n], f = hall.dress.forms[n];
-			let base = p.z*U, mid = [ p.x*U+1, p.y*U+1 ];
-			let top = base + U - 1 + (f.tall ? 1 : 0);
-			let dir = Compass.findIndex( c => c.x==p.x-path[n-1].x && c.y==p.y-path[n-1].y );
-			let P = Compass[dir];
-			if( f.rough && f.rough.ceilAlong != dir ) throw new Error( 'Carving: '+hall.id+' unit '+n+' is rough along '+f.rough.ceilAlong+', but runs '+dir+' (js/dress.js, roughHall)' );
-			for( let s of f.wide ) {
-				let C = Compass[s];
-				for( let k=-1 ; k<=1 ; ++k ) {
-					let x = mid[0] + C.x*2 + P.x*k, y = mid[1] + C.y*2 + P.y*k;
-					let t = f.rough ? this.roughTop( f, base, C.x*2 + P.x*k, C.y*2 + P.y*k ) : top;	// base-1: swerved back in
-					for( let z=base ; z<=t ; ++z ) this.open( x, y, z, base+2, p.z );
-					if( f.colonnade && k == 0 ) for( let z=base ; z<=top ; ++z ) this.grid.set( x, y, z, z==base || z==top ? Mat.CAPITAL : Mat.COLUMN );
-				}
-			}
-			// A rough wall swerving out a block, where it isn't widened (a widened side only swerves in);
-			// on a turn, where both its walls bulge at the corner, the corner's block too (roughTop).
-			if( f.rough ) for( let w of f.rough.walls ) for( let k=-1 ; k<=1 ; ++k ) {
-				if( w.rows[k+1] <= 0 ) continue;
-				if( f.wide.includes( w.side ) ) throw new Error( 'Carving: '+hall.id+' unit '+n+' swerves out a side already widened (js/dress.js, roughHall)' );
-				let C = Compass[w.side], A = Compass[w.along], dx = C.x*2 + A.x*k, dy = C.y*2 + A.y*k;
-				let t = this.roughTop( f, base, dx, dy );
-				for( let z=base ; z<=t ; ++z ) this.open( mid[0]+dx, mid[1]+dy, z, base+2, p.z );
-			}
-			if( f.rough && f.rough.walls.length == 2 && f.rough.walls[0].side != (f.rough.walls[1].side+2)%4 ) {
-				let [C,D] = f.rough.walls.map( w => Compass[w.side] ), dx = (C.x+D.x)*2, dy = (C.y+D.y)*2;
-				let t = this.roughTop( f, base, dx, dy );
-				for( let z=base ; z<=t ; ++z ) this.open( mid[0]+dx, mid[1]+dy, z, base+2, p.z );
-			}
-			if( f.arch ) {
-				// Across the unit's middle: a block hung from the ceiling at each side, and over the
-				// middle too when the ceiling is raised, so it reads as an arch.
-				for( let s of [ (dir+1)%4, (dir+3)%4 ] ) {
-					let C = Compass[s], out = f.wide.includes(s) ? 2 : 1;
-					for( let z=base+2 ; z<=top ; ++z ) this.grid.set( mid[0]+C.x*out, mid[1]+C.y*out, z, Mat.ARCH );
-					if( f.tall ) this.grid.set( mid[0]+C.x*(out-1), mid[1]+C.y*(out-1), top, Mat.ARCH );
-				}
-				if( f.tall ) this.grid.set( mid[0], mid[1], top, Mat.ARCH );
-				// A mine's timber set (js/dress.js, formHall, sets): the cap beam right across under the
-				// ceiling, and a post in each wall from floor to beam, set before the seal where the rock
-				// is still no one's (timberPosts).
-				if( f.set ) for( let s of [ (dir+1)%4, (dir+3)%4 ] ) {
-					let C = Compass[s], out = f.wide.includes(s) ? 2 : 1;
-					for( let k=0 ; k<out ; ++k ) this.grid.set( mid[0]+C.x*k, mid[1]+C.y*k, top, Mat.ARCH );
-					this.setPosts.push( [ mid[0]+C.x*(out+1), mid[1]+C.y*(out+1), base, top ] );
-				}
-			}
-			if( f.pit ) {
-				let first = !hall.dress.forms[n-1].pit, last = !hall.dress.forms[n+1].pit;
-				for( let i=-1 ; i<=1 ; ++i ) for( let k=-1 ; k<=1 ; ++k ) {
-					// i across the hall, k along it
-					let Q = Compass[(dir+1)%4];
-					let x = mid[0] + Q.x*i + P.x*k, y = mid[1] + Q.y*i + P.y*k;
-					this.open( x, y, base-2, base, p.z );
-					if( i == 0 ) { this.grid.set( x, y, base-1, Mat.BRIDGE ); continue; }
-					this.open( x, y, base-1, base, p.z );
-					// Rubble against each end, one block, so one who falls climbs out.
-					if( (k == -1 && first) || (k == 1 && last) ) this.grid.set( x, y, base-2, Mat.RUBBLE );
-				}
-			}
-			if( f.water == 'channel' ) {
-				let blocks = [ mid ];
-				for( let m of [n-1,n+1] ) {
-					if( !hall.dress.forms[m].water ) continue;
-					let C = Compass.findIndex( c => c.x==path[m].x-p.x && c.y==path[m].y-p.y );
-					blocks.push( [ mid[0]+Compass[C].x, mid[1]+Compass[C].y ] );
-				}
-				for( let [x,y] of blocks ) this.water( x, y, base-1, base+2, p.z );
-			}
-			else if( f.water == 'flooded' ) {
-				// The unit's whole floor, but for its row of blocks against a unit with none (a stair,
-				// a pit, the hall's end): that stays floor, a step out of the water, so the water is
-				// never two below a stair's first step. A widened side stays dry too, a ledge.
-				let dry = [n-1,n+1].filter( m => !hall.dress.forms[m].water ).map( m => Compass.find( c => c.x==path[m].x-p.x && c.y==path[m].y-p.y ) );
-				for( let i=0 ; i<U ; ++i ) for( let j=0 ; j<U ; ++j ) {
-					if( dry.some( c => (c.x && i-1 == c.x) || (c.y && j-1 == c.y) ) ) continue;
-					this.water( p.x*U+i, p.y*U+j, base-1, base+2, p.z );
-				}
-			}
-			else if( f.water ) throw new Error( 'Carving: '+hall.id+' unit '+n+' has water '+f.water+', not channel or flooded (js/dress.js, hallWater)' );
-		}
-
 		// Water in a void block (below a floor): one wades through it (isOpen).
 		water(x,y,z,cut,level) {
 			if( this.grid.get(x,y,z) != Mat.VOID ) throw new Error( 'Carving: water at ('+bk(x,y,z)+') where '+MatName[this.grid.get(x,y,z)]+' was built' );
@@ -1228,14 +1218,6 @@ Module.add('carve',function() {
 						for( let [bx,by] of s.blocks ) {
 							let c = col( bx, by );
 							p.set( c.x, c.y, c.feet-1, Mat.DAIS );
-						}
-					}
-					else if( t.feature == 'balcony' ) {
-						// A floor up the wall, under its height (s.z). Nothing climbs to it yet.
-						let floorZ = F0 + s.z - 1;
-						for( let [bx,by] of s.blocks ) {
-							let c = col( bx, by );
-							p.set( c.x, c.y, floorZ, Mat.BALCONY );
 						}
 					}
 					else if( t.feature == 'chasm' ) {
@@ -1303,21 +1285,6 @@ Module.add('carve',function() {
 		// Every void block touching open space (all 26 ways) becomes floor under it, ceiling over
 		// it, or wall beside it.
 		// One pass over the grid's arrays by index, its 26 neighbours by offset (no calls per block).
-		// A mine's timber sets' posts (carveHallForm): each a column of timber in the hall's wall, from
-		// its floor to its beam, once every space is open, so nothing opens through one. Only into
-		// rock no one has: where another space or anything built stands there, that post is left out
-		// (the set's beam still spans), and counted (postsLeft).
-		timberPosts() {
-			let g = this.grid;
-			this.posts = 0;
-			this.postsLeft = 0;
-			for( let [x,y,bottom,top] of this.setPosts ) {
-				if( ![...Array(top-bottom+1).keys()].every( k => g.get( x, y, bottom+k ) == Mat.VOID ) ) { this.postsLeft++; continue; }
-				for( let z=bottom ; z<=top ; ++z ) g.set( x, y, z, Mat.ARCH );
-				this.posts++;
-			}
-		}
-
 		// The rooms seal themselves in their own grids (RoomPiece.seal); this seals the rest: the halls,
 		// and the Massive's pieces (js/massive.js). this.sealed: the blocks it sealed.
 		seal() {
@@ -1579,13 +1546,12 @@ Module.add('carve',function() {
 				let hall = this.layout.halls[kl.hall];
 				if( !hall ) throw new Error( 'Carving: lock '+kl.id+'\'s hall '+kl.hall+' isn\'t in the layout' );
 				let end = this.layout.ends[kl.hall];
-				let last = hall.path[hall.path.length-1];
+				// Its doorway's block, the last of its line (js/hall.js: never a step, a landing past it).
+				if( !hall.line ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+' has no line (buildHallPiece sets it)' );
+				let last = hall.line[hall.line.length-1];
 				let door = this.layout.rooms[end.to].doors.find( d => d.hall == kl.hall );
 				if( !door ) throw new Error( 'Carving: lock '+kl.id+': room '+end.to+' has no door from hall '+kl.hall );
-				if( door.z != last.z ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+'\'s last unit is at level '+last.z+', not room '+end.to+'\'s door\'s '+door.z );
-				if( last.stair ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+' ends in a stair at room '+end.to+', where no door can stand' );
-				if( !Number.isInteger( last.feet ) ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+'\'s last unit has no floor (feet: buildHallPiece sets it)' );
-				if( last.feet != door.feet ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+'\'s last unit stands at '+last.feet+', not room '+end.to+'\'s door\'s '+door.feet );
+				if( last.feet != door.feet ) throw new Error( 'Carving: lock '+kl.id+': hall '+kl.hall+'\'s doorway stands at '+last.feet+', not room '+end.to+'\'s door\'s '+door.feet );
 				let blocks = [], P = Compass[(door.dir+1)%4];
 				for( let a=-1 ; a<=1 ; ++a ) {
 					// The doorway's row (in the room's wall, the hall's end unit's first row), block a across.
@@ -1905,6 +1871,19 @@ Module.add('carve',function() {
 					this.waypoints.push( col ? { at: [ col.x, col.y, col.feet ], what: id+'\'s district '+s.name+' ('+sign+')' } : { at: [ floor[0].x, floor[0].y, floor[0].feet ], what: id+'\'s district '+s.name+' ('+sign+'), with nowhere to stand on it' } );
 				}
 			}
+			// Each room's stubs (js/room.js, placeStubs): where one stands inside.
+			for( let id of Object.keys( this.layout.rooms ).sort() ) {
+				let columns = this.columns[id];
+				for( let st of this.layout.rooms[id].plan.stubs ) {
+					let col = columns[ck(...st.inner)];
+					if( !col ) throw new Error( 'Carving: '+id+'\'s '+st.kind+' stub has no block column inside it at ('+st.inner+')' );
+					// The standable block nearest its doorway's middle (a ledge's, its ladder's top): one deep
+					// in a corner may be boxed in by its props.
+					let [dx,dy] = st.door[ st.door.length >> 1 ], near = st.blocks.slice().sort( (p,q) => Math.abs(p[0]-dx)+Math.abs(p[1]-dy) - Math.abs(q[0]-dx)-Math.abs(q[1]-dy) );
+					let stand = near.map( b => columns[ck(...b)] ).find( c => this.standable( c.x, c.y, c.feet ) );
+					this.waypoints.push( stand ? { at: [ stand.x, stand.y, stand.feet ], what: id+'\'s '+st.kind+' stub' } : { at: [ col.x, col.y, col.feet ], what: id+'\'s '+st.kind+' stub, with nowhere to stand in it' } );
+				}
+			}
 			// The way home: the climax's spur room, into its teleporter, and so to the spawn.
 			if( !this.home ) throw new Error( 'Carving: no way home to walk to (homeDoor runs before findSpawn)' );
 			this.waypoints.push( { at: this.standIn( this.layout.rooms[this.home.room] ), what: this.home.room+', the way home\'s room' } );
@@ -1915,7 +1894,7 @@ Module.add('carve',function() {
 		}
 
 		// A place to stand in a hall's level unit p: its middle block, or beside it when that is a
-		// channel's water (js/dress.js, formHall), or a pit's floor below. Its feet (p.feet, blocks) are
+		// channel's water (js/hall.js), or a pit's floor below. Its feet (p.feet, blocks) are
 		// set as the hall is built: a blu hall's piece climbs in blocks, not levels (buildHallPiece).
 		unitStand(p,hallId) {
 			if( !Number.isInteger( p.feet ) ) throw new Error( 'Carving: '+hallId+'\'s unit at ('+bk(p.bx,p.by,p.z)+') has no feet: its hall isn\'t built (build)' );
@@ -2303,7 +2282,7 @@ Module.add('carve',function() {
 			// The space the layout put there (its rooms' cells and halls' units, in blocks: BluDungeon.spaceAt).
 			let sp = this.layout.spaceAt( x, y, z );
 			if( sp ) return 'in '+sp.owner;
-			// A hall piece's own blocks past its units (js/bluHall.js): a pit under its floor, a stub, an alcove.
+			// A hall piece's own blocks past its units (js/hall.js): a pit under its floor, a stub, an alcove.
 			for( let id in this.hallPieces ) {
 				let p = this.hallPieces[id].piece, a = p.at, lx = x-a.x, ly = y-a.y, lz = z-a.z;
 				if( lx >= 0 && ly >= 0 && lz >= 0 && lx < p.w && ly < p.d && lz < p.h && p.mat[ (lx*p.d + ly)*p.h + lz ] != Mat.VOID ) return 'in '+id+'\'s piece';
@@ -2315,7 +2294,7 @@ Module.add('carve',function() {
 			let meta = '\n  '+( this.rift ? this.rift.text() : 'chasm: none' )+'\n  '+( this.river ? this.river.text() : 'river: none' )+( this.leftOut ? '\n  '+this.leftOut : '' );
 			if( this.problems ) return this.problems+meta;
 			let g = this.grid, c = this.checked;
-			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorTorches ? ', '+this.floorTorches+' lying at squeezes' : '')+(this.setPosts.length ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
+			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorTorches ? ', '+this.floorTorches+' lying at squeezes' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
 				'  '+Traps.text( this.trapSites )+'\n'+
 				'  '+Decor.text( this.decor )+'\n'+
 				'  '+this.doorsText()+'\n'+

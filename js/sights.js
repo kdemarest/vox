@@ -11,7 +11,7 @@ Module.add('sights',function() {
 	// through, its line), the river's spring and its end (js/river.js: source, teleport, RV), a
 	// pit's shaft, bridges, waterfall and ways down behind (js/pit.js), the key on its plinth and the
 	// locked door (the rooms' loot, Carving.doors), the way home and the way to town (Carving.home,
-	// townDoor), a trap of each kind (Carving.trapSites), the hall pieces' add-ons (js/bluHall.js),
+	// townDoor), a trap of each kind (Carving.trapSites), the hall pieces' add-ons (js/hall.js),
 	// the rooms' pits (js/roomDistricts.js), niches whose dead rise, then the rooms by purpose; in a
 	// town, the magic sun where it hangs now, the gates, the market, the inn, the park's fountain
 	// and the buildings by venue (js/town.js, js/townVenues.js). The notable first, Most at most.
@@ -138,7 +138,7 @@ Module.add('sights',function() {
 			else throw new Error( 'Sights: a trap site of kind '+s.kind+' with no plates, nozzle or button (js/traps.js)' );
 		}
 
-		// The halls' add-ons (js/bluHall.js): one of each kind, where one stands in it, through the chasm's pull.
+		// The halls' add-ons (js/hall.js): one of each kind, where one stands in it, through the chasm's pull.
 		let addOns = { loggia: 'a loggia over', balcony: 'a balcony over', stub: 'a stub off', alcoves: 'alcoves in' };
 		let had = new Set();
 		if( !c.hallPieces ) throw new Error( 'Sights: the carving has no hall pieces (Carving.buildHallPiece)' );

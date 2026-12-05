@@ -16,7 +16,7 @@ Module.add('pit',function() {
 	//   the last room is routed (A* on units) from a way out of that room to its way in, along the
 	//   ring where it can (a ring unit is cheaper than rock). So a level's halls are galleries round
 	//   the shaft, and the hall down to the next level runs on round the ring and down, its stairs
-	//   its own (js/bluHall.js, planClimb), so the way down spirals. A hall down is laid at least a
+	//   its own (js/hall.js, planClimb), so the way down spirals. A hall down is laid at least a
 	//   quarter of the ring round, and longer until its straight units hold its stairs.
 	// - The way down behind a room (b31): 2 halls down in 5 leave their room by a way out facing away
 	//   from the shaft and keep off the ring down to the next level's room (layMain).
@@ -30,7 +30,7 @@ Module.add('pit',function() {
 	//   clashAt): rooms from rooms, halls from halls, rooms from the ring and the shaft. So a level's
 	//   galleries may run over another's, a level apart, but never into them.
 	// - Laid out, the dungeon is an ordinary blu one (blu: true, a BluDungeon, js/bluLayout.js: pitDungeon): the
-	//   rooms are real (js/bluLayout.js, RoomOffer), the halls pieces (js/bluHall.js), interiors,
+	//   rooms are real (js/bluLayout.js, RoomOffer), the halls pieces (js/hall.js), interiors,
 	//   dressing, traps and monsters as every dungeon's. The carving calls cut() once its blocks are
 	//   carved (js/carve.js: layout.organizer), and the shaft is cut: open from the bottom level's
 	//   floor to Mouth blocks over the top level's, with a waterfall down its side to a pool in its
@@ -47,7 +47,7 @@ Module.add('pit',function() {
 	let Attempts = 40;			// layouts tried, each rolled anew, before the seed is called broken
 	// The shaft's radius in units, drawn: a unit is in it if |x|³+|y|³ <= (r+½)³, a rounded square 7 or 9
 	// units across (21 or 27 blocks), so the ring has straight sides 7 or 9 units long, where a way down's
-	// stairs go (js/bluHall.js: a stair never on a turn); a round one's diagonals turn at every unit.
+	// stairs go (js/hall.js: a stair never on a turn); a round one's diagonals turn at every unit.
 	let Radii = [ 3, 3, 4 ];
 	let LevelsLeast = 3, LevelsMost = 5;
 	let BottomBay = 6;		// blocks up from the shaft's floor where it is cut to its whole units, not round (b34; cut)
@@ -59,7 +59,7 @@ Module.add('pit',function() {
 	let Greed = 2;				// the A*'s distance to go counts this much (weighted: quicker, its routes a little longer than the shortest)
 	let SpotsTried = 4;			// ways out of a room a hall is routed from, at most (the nearest its far room's way in)
 	let Mouth = 9;				// blocks the shaft is open over the top level's floor
-	let FlightMost = 5;			// stair units in a row at most (js/bluHall.js, FlightMost)
+	let FlightMost = 5;			// stair units in a row at most (js/hall.js, FlightMost)
 	let FallStrength = 6;		// the waterfall's (js/river.js, flowDown)
 	let BridgeChance = 35;		// % of halls between two rooms of a level, over the bottom, that bridge the shaft (a first guess)
 	let BehindChance = 40;		// % of halls down that go behind their room, through the rock (b31; a first guess)
@@ -73,7 +73,7 @@ Module.add('pit',function() {
 	let key = (x,y) => (x+2048)*4096 + (y+2048);
 	let unkey = (k) => [ Math.floor(k/4096)-2048, k % 4096 - 2048 ];
 	let mod = (a,n) => ((a % n) + n) % n;
-	let holds = (L,R) => L - Math.floor( L/(R+1) );	// as js/bluHall.js: stairs a straight run of L holds, R in a row
+	let holds = (L,R) => L - Math.floor( L/(R+1) );	// as js/hall.js: stairs a straight run of L holds, R in a row
 	let flowAlong = (dx,dy,strength) => ( Math.round( Math.atan2(dy,dx) / (2*Math.PI) * 16 ) & 15 ) | (strength << 4);
 	let flowDown = (strength) => 128 | strength;
 	let shuffle = (list,r) => { let a = list.slice(); for( let i=a.length-1 ; i>0 ; --i ) { let j = r.intRange(0,i+1); [a[i],a[j]] = [a[j],a[i]]; } return a; };
@@ -397,7 +397,7 @@ Module.add('pit',function() {
 			return path;
 		}
 
-		// The straight units of a path that a stair may take (js/bluHall.js, straights): never an end, never a turn.
+		// The straight units of a path that a stair may take (js/hall.js, straights): never an end, never a turn.
 		straights(path) {
 			let dir = (k) => Compass.findIndex( c => c.x == path[k].x-path[k-1].x && c.y == path[k].y-path[k-1].y );
 			let out = [], run = null;
@@ -665,7 +665,7 @@ Module.add('pit',function() {
 	// units' blocks (X, Y: x*3, y*3) and each hall on the lattice of the world's units (its units'
 	// middles x*3+1, y*3+1). Its shaft's units are spaces of their own, from its floor's level to its
 	// roof's, which nothing else may take: near every hall by it, so no hall widens or builds into it
-	// (js/bluHall.js). organizer, the Pit, cuts the shaft after the carving (js/carve.js).
+	// (js/hall.js). organizer, the Pit, cuts the shaft after the carving (js/carve.js).
 	let pitDungeon = (pit) => {
 		let out = new BluDungeon( pit.story, LayoutPlans[pit.themeName], pit );
 		out.organizer = pit;

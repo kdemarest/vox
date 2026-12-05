@@ -102,7 +102,7 @@ Module.add('traps',function() {
 		return true;
 	};
 
-	// A blu layout's halls are pieces (js/bluHall.js; js/carve.js, buildHallPiece), each offering its
+	// A blu layout's halls are pieces (js/hall.js; js/carve.js, buildHallPiece), each offering its
 	// own trap sites (its trapSites: a flight's foot, a turn, its middle, a 1-wide alcove's back wall),
 	// and the kinds take a hall's sites from there instead of reading its path. The sites of one kind,
 	// in the carving's blocks, hall by hall in the layout's order: [{ hall, site: { site, why, and its
@@ -114,8 +114,8 @@ Module.add('traps',function() {
 		for( let id in c.hallPieces ) {
 			let h = c.hallPieces[id], a = h.piece.at, W = ([x,y,z]) => [ ...c.pullAt( x+a.x, y+a.y ), z+a.z ];	// through the chasm's pull (js/rift.js, Pull)
 			for( let t of h.traps ) {
-				if( !Array.isArray( t.kinds ) ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names no kinds (js/bluHall.js, trapSites)' );
-				for( let k of t.kinds ) if( !TrapKinds[k] ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names kind "'+k+'", not one of '+Object.keys(TrapKinds).join(', ')+' (js/bluHall.js, trapSites)' );
+				if( !Array.isArray( t.kinds ) ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names no kinds (js/hall.js, trapSites)' );
+				for( let k of t.kinds ) if( !TrapKinds[k] ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names kind "'+k+'", not one of '+Object.keys(TrapKinds).join(', ')+' (js/hall.js, trapSites)' );
 				if( !t.kinds.includes( kind ) ) continue;
 				let site = { site: t.site, why: id+'\'s '+t.why };
 				if( t.plates ) site.plates = t.plates.map( W );

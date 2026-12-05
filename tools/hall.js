@@ -1,44 +1,49 @@
 #!/usr/bin/env node
-// Builds halls as pieces from stand-in routes (js/bluHall.js, the blu's step 2; design.md,
-// Blueprint) and prints each: its summary, its spots and trap sites, a plan from above, a long
-// section unrolled along its middle, and a slice through each floor's walking space.
+// Builds halls as pieces from stand-in routes (js/hall.js, halls in blocks: Blocks.md, H1) and prints
+// each: its summary, its spots and trap sites, a plan from above, a long section unrolled along its
+// middle, and a slice through each floor's walking space.
 //
-//   node tools/bluhall.js <seed> [--theme X]   X: crypt, sewer, cistern, cave, mines (default: crypt,
-//                                              and cave for the natural route)
-//   node tools/bluhall.js --test [n]           builds every route in every theme, worked and natural,
-//                                              for seeds 1..n (default 20); prints only failures
+//   node tools/hall.js <seed> [--theme X]   X: crypt, sewer, cistern, cave, mines (default: crypt,
+//                                           and cave for the natural route)
+//   node tools/hall.js --test [n]           builds every route in every theme, worked and natural,
+//                                           for seeds 1..n (default 20); prints only failures
 //
 // Exits 1 if any broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'bluHall.js']);
+const vox = voxload(['utilities.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'hall.js']);
 const { Mat, MatName, isOpen } = vox.CarveParts;
 
 const args = process.argv.slice(2);
 const themeAt = args.indexOf('--theme');
 const theme = themeAt >= 0 ? args[themeAt + 1] : null;
 const testAt = args.indexOf('--test');
-const usage = 'usage: node tools/bluhall.js <seed> [--theme X] | --test [n]';
+const usage = 'usage: node tools/hall.js <seed> [--theme X] | --test [n]';
 
-// A route from moves (N E S W, a unit each) out of unit 0,0: its ends face into the rooms, the
-// first back against the first move, the last on along the last.
+// A route from legs ('E21 N9 E6': a way and its blocks) out of block 0,0, the first room's doorway:
+// its ends face into the rooms, the first back against the first leg, the last on along the last.
 const Way = { N: 0, E: 1, S: 2, W: 3 };
 const Step = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-function route(id, moves, feet0, feet1, extra) {
-	const units = [{ x: 0, y: 0 }];
-	for (const m of moves) { const [dx, dy] = Step[Way[m]], p = units[units.length - 1]; units.push({ x: p.x + dx, y: p.y + dy }); }
-	const first = Way[moves[0]], last = Way[moves[moves.length - 1]];
-	return Object.assign({ id, units, ends: [{ into: (first + 2) % 4, feet: feet0, room: 'R1' }, { into: last, feet: feet1, room: 'R2' }] }, extra);
+function route(id, legs, feet0, feet1, extra) {
+	const line = [{ x: 0, y: 0 }], ws = [];
+	for (const leg of legs.split(' ')) {
+		const w = Way[leg[0]], n = Number(leg.slice(1)), [dx, dy] = Step[w];
+		for (let k = 0; k < n; k++) { const p = line[line.length - 1]; line.push({ x: p.x + dx, y: p.y + dy }); }
+		ws.push(w);
+	}
+	return Object.assign({ id, line, ends: [{ into: (ws[0] + 2) % 4, feet: feet0, room: 'R1' }, { into: ws[ws.length - 1], feet: feet1, room: 'R2' }] }, extra);
 }
 const Routes = [
-	{ name: 'straight', worked: true, route: route('straight', 'EEEEEEE', 0, 0) },
-	{ name: 'turning', worked: true, route: route('turning', 'EEENNNEE', 0, 0) },
-	{ name: 'climbing 7 (after a room placed 4 lower)', worked: true, route: route('climbing', 'EEEEEENNN', 0, 7) },
-	// Steep: 12 blocks in five straight units, so two stairs run in a row and a landing is 2 (h5, h8).
-	{ name: 'steep, climbing 12 in a short straight', worked: true, route: route('steep', 'EEEEEE', 0, 12) },
-	{ name: 'long natural, falling 4', worked: false, route: route('natural', 'EEEENNEEEESSEEE', 0, -4, { role: 'spur' }) },
-	// A long straight hall that insists on a loggia, a balcony, a stub and alcoves (BluHall's want):
+	{ name: 'straight', worked: true, route: route('straight', 'E22', 0, 0) },
+	{ name: 'turning', worked: true, route: route('turning', 'E10 N9 E7', 0, 0) },
+	{ name: 'turning at short legs', worked: true, route: route('jog', 'E5 N3 E4 S4 E5', 0, 0) },
+	{ name: 'climbing 7 (after a room placed 4 lower)', worked: true, route: route('climbing', 'E18 N10', 0, 7) },
+	// Steep: 12 blocks in a short straight, so the flight is long and a landing is 2 (h5, h8).
+	{ name: 'steep, climbing 12 in a short straight', worked: true, route: route('steep', 'E17', 0, 12) },
+	{ name: 'a gallery 5 wide', worked: true, route: route('gallery', 'E30', 0, 0, { width: 5 }) },
+	{ name: 'long natural, falling 4', worked: false, route: route('natural', 'E12 N6 E12 S6 E10', 0, -4, { role: 'spur' }) },
+	// A long straight hall that insists on a loggia, a balcony, a stub and alcoves (Hall's want):
 	// each kind shows on every seed, its variety by the seed.
-	{ name: 'add-ons (a loggia, a balcony, a stub, alcoves)', worked: true, route: route('addons', 'EEEEEEEEEEEEEEEEEEEEEEEEEEEEEE', 0, 0), want: { loggia: true, balcony: true, stub: true, alcoves: true } },
+	{ name: 'add-ons (a loggia, a balcony, a stub, alcoves)', worked: true, route: route('addons', 'E90', 0, 0), want: { loggia: true, balcony: true, stub: true, alcoves: true } },
 ];
 
 const Char = { VOID: ' ', OPEN: '.', FLOOR: ',', WALL: '#', CEILING: '-', STEP: '/', COLUMN: 'O', CAPITAL: 'o', WATER: '~', ARCH: 'T', BRIDGE: '=', RUBBLE: '%',
@@ -47,18 +52,18 @@ const ch = (m) => Char[MatName[m]] || '?';
 const Height = '0123456789abcdefghijklmnopqrstuvwxyz';
 
 function show(h) {
-	const p = h.piece, a = p.at, u = h.units, f = h.forms;
+	const p = h.piece, a = p.at, u = h.line, f = h.bays.map(b => b.form);
 	const count = (k) => f.filter(x => x[k] && (!Array.isArray(x[k]) || x[k].length)).length;
 	const lines = [];
-	lines.push(`${h.id} (${h.theme}, ${h.kind}): ${u.length} units, ${u[0].feet} to ${u[u.length - 1].feet} blocks in ${h.stairs} stairs [${u.filter(x => x.rise).map(x => x.rise).join(' ')}], flights ${h.flights.join(' ') || '-'}, holds up to ${h.capacity}; piece ${p.w}×${p.d}×${p.h} at (${a.x},${a.y},${a.z})`);
+	lines.push(`${h.id} (${h.theme}, ${h.kind}): ${u.length} blocks, ${u[0].feet} to ${u[u.length - 1].feet} blocks in ${h.stairs} steps, flights ${h.flights.join(' ') || '-'}, holds up to ${h.capacity}; piece ${p.w}×${p.d}×${p.h} at (${a.x},${a.y},${a.z})`);
 	const sz = h.size;
-	lines.push(`  clear width ${sz.width ? sz.width.join('..') : '-'}, height ${sz.height ? sz.height.join('..') : '-'}; forms: ${['wide', 'colonnade', 'tall', 'arch', 'set', 'pit', 'water', 'rough'].map(k => `${k} ${count(k)}`).join(', ')}`);
+	lines.push(`  clear width ${sz.width ? sz.width.join('..') : '-'}, height ${sz.height ? sz.height.join('..') : '-'}; ${h.bays.length} bays, forms: ${['wide', 'colonnade', 'tall', 'arch', 'pit'].map(k => `${k} ${count(k)}`).join(', ')}, timber sets ${h.sets.size}, water ${h.water}, rough blocks ${h.dress.rough.size}`);
 	lines.push(`  ${h.dress.lights.length} lights, ${h.niches.length} niches, ${h.dress.crawls.length} squeezes, ${h.posts.length - h.postsLeft} timber posts, ${h.sealed} sealed, ${h.walked} places walked${h.unlit.length ? '; unlit: ' + h.unlit.join('; ') : ''}`);
-	for (const ad of h.addons) lines.push(`  ${ad.kind} at unit ${ad.unit}, facing ${ad.sides.map(x => 'NESW'[x]).join(' and ')}: ${ad.what}; reach (${ad.reach})`);
-	for (const dc of h.decor) lines.push(`  decor site ${dc.site}: unit ${dc.unit} at (${dc.at}): ${dc.why}`);
+	for (const ad of h.addons) lines.push(`  ${ad.kind} at block ${ad.i}, facing ${ad.sides.map(x => 'NESW'[x]).join(' and ')}: ${ad.what}; reach (${ad.reach})`);
+	for (const dc of h.decor) lines.push(`  decor site ${dc.site}: block ${dc.i} at (${dc.at}): ${dc.why}`);
 	for (const s of h.spots) lines.push(`  spot ${s.end}: into ${s.room} facing ${'NESW'[s.into]}, feet ${s.feet}, ${s.rough ? 'rough opening' : 'doorway with lips and lintel'}${s.main ? ', main' : ''}, landing ${s.landing}, door at (${s.door}), ${s.frame.length} frame blocks`);
 	for (const t of h.traps) {
-		if (!t.plates && !t.nozzle && !t.button) throw new Error(`bluhall.js: ${h.id}'s trap site ${t.site} has no plates, nozzle or button (js/bluHall.js, trapSites)`);
+		if (!t.plates && !t.nozzle && !t.button) throw new Error(`hall.js: ${h.id}'s trap site ${t.site} has no plates, nozzle or button (js/hall.js, trapSites)`);
 		const where = t.plates ? `plates ${t.plates.map(b => '(' + b + ')').join(' ')}` : t.nozzle ? `nozzle (${t.nozzle}) facing (${t.face})` : `button (${t.button}), walls (${t.walls[0]}) or (${t.walls[1]})`;
 		lines.push(`  trap site ${t.site} [${t.kinds.join(', ')}]: ${t.why}: ${where}`);
 	}
@@ -94,13 +99,8 @@ function show(h) {
 		}
 		lines.push('    ' + row.replace(/\s+$/, ''));
 	}
-	// The long section: each unit's three blocks along its middle line, the way one walks it.
-	const cols = [];
-	u.forEach((q, k) => {
-		const din = k ? h.dirOf(k) : (h.route.ends[0].into + 2) % 4, dout = k < u.length - 1 ? h.dirOf(k + 1) : h.route.ends[1].into;
-		const mx = q.x * 3 + 1 - a.x, my = q.y * 3 + 1 - a.y, I = Step[din], O = Step[dout];
-		cols.push([mx - I[0], my - I[1]], [mx, my], [mx + O[0], my + O[1]]);
-	});
+	// The long section: the line's blocks, the way one walks it.
+	const cols = u.map((q) => [q.x - a.x, q.y - a.y]);
 	let lo = p.h, hi = 0;
 	for (const [x, y] of cols) for (let z = 0; z < p.h; z++) if (p.get(x, y, z) != Mat.VOID) { lo = Math.min(lo, z); hi = Math.max(hi, z); }
 	lines.push(`  long section along its middle, start to end (z ${hi + a.z} down to ${lo + a.z}; . air, , floor, - ceiling, # wall, / step, T arch or timber, = bridge, % rubble, ~ water, * light, ! floor torch):`);
@@ -119,7 +119,7 @@ function show(h) {
 	return lines.join('\n');
 }
 
-const build = (r, seed, th) => new vox.BluHall(r.route, { theme: th, seed, worked: r.worked, want: r.want }).build();
+const build = (r, seed, th) => new vox.Hall(r.route, { theme: th, seed, worked: r.worked, want: r.want }).build();
 
 if (testAt >= 0) {
 	const n = Number(args[testAt + 1] || 20);
@@ -127,7 +127,7 @@ if (testAt >= 0) {
 	let built = 0, broke = 0;
 	const kinds = {};	// each add-on variety, and how many built
 	const tally = (k) => { kinds[k] = (kinds[k] || 0) + 1; };
-	const landings = {}, flights = {}, doorways = {};	// each climbing hall's doorway landings (h8), each flight's stair units in a row (h5), doorways by kinds (h6)
+	const landings = {}, flights = {}, doorways = {};	// each climbing hall's doorway landings (h8), each flight's steps in a row (h5), doorways by kinds (h6)
 	const add = (o, k) => { o[k] = (o[k] || 0) + 1; };
 	for (let seed = 1; seed <= n; seed++) for (const th of Object.keys(vox.DressThemes)) for (const r of Routes) for (const worked of [true, false]) {
 		try {
@@ -150,7 +150,7 @@ if (testAt >= 0) {
 	console.log(Object.keys(kinds).sort().map(k => `  ${k}: ${kinds[k]}`).join('\n'));
 	const line = (o) => Object.keys(o).sort().map(k => `${k}: ${o[k]}`).join(', ');
 	console.log(`  landings, level blocks past a doorway before the first step, in halls that climb (h8): ${line(landings)}`);
-	console.log(`  flights, stair units in a row (h5): ${line(flights)}`);
+	console.log(`  flights, steps in a row (h5): ${line(flights)}`);
 	console.log(`  doorways (h6): ${line(doorways)}`);
 	console.log(`${built} built, ${broke} broke`);
 	process.exit(broke ? 1 : 0);

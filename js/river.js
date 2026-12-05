@@ -207,6 +207,9 @@ Module.add('river',function() {
 			for( let id in layout.rooms ) {
 				let room = layout.rooms[id], cols = Object.values( c.columns[id] );
 				for( let col of cols ) ( this.roomAt[ ck(col.x,col.y) ] = this.roomAt[ ck(col.x,col.y) ] || [] ).push( { room: room, feet: col.feet, top: col.top } );
+				// Its stubs' doorways (js/room.js, placeStubs) are its air too: where its grooves leave one
+				// high over the water, the climb out reaches them, as a hall's doorway.
+				for( let d of c.stubDoors[id] ) ( this.roomAt[ ck(d.x,d.y) ] = this.roomAt[ ck(d.x,d.y) ] || [] ).push( { room: room, feet: d.feet, top: d.top } );
 				let mx = 0, my = 0;
 				for( let col of cols ) { mx += col.x; my += col.y; }
 				mx /= cols.length; my /= cols.length;
@@ -242,7 +245,7 @@ Module.add('river',function() {
 			for( let h of this.halls ) if( h.path.some( p => x >= p.bx && x < p.bx+U && y >= p.by && y < p.by+U && abs(p.z-uz) <= 1 ) ) return h;
 			return null;
 		}
-		// The hall piece (js/bluHall.js) that built block x,y,z, its id, or null: its units and its
+		// The hall piece (js/hall.js) that built block x,y,z, its id, or null: its units and its
 		// add-ons too (a stub's door and room, an alcove, a loggia), which hallHolding's units don't
 		// cover (sewer 3: a stub's door left 2 over the river's water, its face not lined).
 		pieceHolding(x,y,z) {
@@ -930,7 +933,7 @@ Module.add('river',function() {
 			this.commit( pool, s, this.d, this.s, 1, true );
 			for( let [x,y] of pool ) for( let z=s-this.d+1 ; z<=s ; ++z ) { let i = g.index(x,y,z); if( g.mat[i] == Mat.WATER ) g.flow[i] = 0; }
 			if( this.shoreRun ) this.stats.shores += 1;
-			this.end = { x: this.x, y: this.y, s: s };
+			this.end = { x: this.x, y: this.y, s: s, pool: pool };
 			// RV round its end, if there's room for it; else just its teleporter, at its end (Ken,
 			// 1 Dec 2026: "if this happens, just put the teleporter at rivers end").
 			let rv = this.planVault();
@@ -940,9 +943,16 @@ Module.add('river',function() {
 			this.seal();
 			if( rv ) this.furnish( rv );
 		}
-		// Its teleporter over its end's pool: two blocks over its surface, one rises into it.
+		// Its teleporter over its end's pool: two blocks over its surface, one rises into it. Never
+		// in a doorway (short 4, 4 Dec 2026: it ended in a spur room's doorway and filled it): its
+		// end's column, else the pool's nearest that isn't one.
 		teleportAtEnd() {
-			let g = this.g, { x, y, s } = this.end;
+			let g = this.g, { s, pool } = this.end;
+			let doorway = new Set();
+			for( let d of this.c.doorways ) for( let [cx,cy] of d.cols ) doorway.add( ck(cx,cy) );
+			let at = pool.slice().sort( (p,q) => abs(p[0]-this.end.x)+abs(p[1]-this.end.y) - abs(q[0]-this.end.x)-abs(q[1]-this.end.y) ).find( ([px,py]) => !doorway.has( ck(px,py) ) );
+			if( !at ) throw new Error( 'River: its end\'s pool at ('+ck(this.end.x,this.end.y)+') is all doorway, nowhere for its teleporter' );
+			let [x,y] = at;
 			for( let z=s+1 ; z<=s+2 ; ++z ) {
 				let i = g.index(x,y,z), k = KindOf[ g.mat[i] ];
 				if( k == Door || k == Note ) throw new Error( 'River: its teleporter at ('+bk(x,y,z)+') would replace a '+MatName[ g.mat[i] ] );

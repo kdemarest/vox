@@ -17,7 +17,7 @@
 //   node tools/layout.js [seed ...] --chasm --river   --blocks with a chasm and a river, whatever the seed rolls
 //                                                    (--no-chasm, --no-river: without; else as the seed rolls)
 //   Every dungeon is laid out by the blu (js/bluLayout.js: the straight spine, real rooms with their
-//   districts, halls as pieces (js/bluHall.js) with their add-ons, the chasm and the river cut into its
+//   districts, halls as pieces (js/hall.js) with their add-ons, the chasm and the river cut into its
 //   blocks), the only layout since 3 Dec 2026 (u2: the old grid layout, --layout old, was deleted).
 //   node tools/layout.js --test [count]              builds count seeds (default 10, a spot test; 100 before
 //                                                    calling a step done) of each of five crypt shapes and each
@@ -32,7 +32,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'bluHall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -126,7 +126,7 @@ const runSeed = (name, seed) => {
 		}
 		// The chasm and the river (js/rift.js, js/river.js): the rooms each crosses, and the river's end.
 		r.meta = { chasmRooms: carving.rift ? carving.rift.rooms.length : 0, vined: carving.rift ? carving.rift.vined.length : 0, riverRooms: carving.river && carving.river.stats ? carving.river.stats.rooms.length : 0, rv: carving.river && carving.river.stats && carving.river.stats.rv ? 1 : 0 };
-		// The hall pieces (js/bluHall.js): their add-ons by kind, and the traps placed, by kind.
+		// The hall pieces (js/hall.js): their add-ons by kind, and the traps placed, by kind.
 		{
 			r.addons = {}; r.traps = {};
 			for (const id in carving.hallPieces) for (const a of carving.hallPieces[id].addons) tally(r.addons, a.kind);
@@ -284,7 +284,6 @@ const interiorBreaks = {
 const dressingBreaks = {
 	'a treasure with no chest': (i) => { room(i.layout, i.layout.story.climax.id).dress.loot = []; },
 	'a niche in a door': (i) => { for (const id in i.layout.rooms) { const r = i.layout.rooms[id], n = r.dress.niches[0]; if (n) { const d = r.inside.doors[0]; n.blocks = [[d.ix, d.iy]]; n.d = d.dir; return; } } throw new Error('no niche to break'); },
-	'a hall widened on a stair': (i) => { for (const id in i.layout.halls) { const h = i.layout.halls[id], n = h.path.findIndex((p) => p.stair); if (n > 0) { h.dress.forms[n].wide = [0]; return; } } throw new Error('no stair to break'); },
 };
 // Block breaks: a hole in the seal, a spur's hall walled up (a main hall would be too, but the
 // spur's room is reached only by it), and the way home's teleporter and the way to town walled up.
@@ -295,9 +294,12 @@ const blockBreaks = {
 	'a chasm one can\'t climb out of': (c) => { const g = c.grid; let n = 0; g.forEach((x, y, z, m, i) => { if (m === vox.Mat.CLIMB || m === vox.Mat.CLIMB_GLOW) { g.mat[i] = vox.Mat.WALL; n++; } }); if (!n) throw new Error('no climbable rock to break'); },
 	'a hall pit with no rubble to climb out by': (c) => {
 		let n = 0;
-		for (const id in c.layout.halls) {
-			const h = c.layout.halls[id];
-			h.dress.forms.forEach((f, k) => { if (!f.pit) return; const p = h.path[k]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let z = p.feet - 4; z < p.feet; z++) if (c.grid.get(p.bx + i, p.by + j, z) === vox.Mat.RUBBLE) { c.grid.set(p.bx + i, p.by + j, z, vox.Mat.OPEN); n++; } });
+		for (const id in c.hallPieces) {
+			const h = c.hallPieces[id];	// js/hall.js: its bays, each a pit's rows across 3
+			for (const b of h.bays) if (b.form.pit) for (const r of b.rows) for (let o = -1; o <= 1; o++) {
+				const [x, y] = h.at(r, 0, o), feet = h.line[r].feet;
+				for (let z = feet - 4; z < feet; z++) if (c.grid.get(x, y, z) === vox.Mat.RUBBLE) { c.grid.set(x, y, z, vox.Mat.OPEN); n++; }
+			}
 		}
 		if (!n) throw new Error('no hall pit to break');
 	},
@@ -324,7 +326,6 @@ const firstSeed = (what, has) => { for (const s of [7, ...Array.from({ length: 5
 const needs = {
 	'half a mirrored pair': ['pilasters', (i) => Object.values(i.layout.rooms).some((r) => r.inside.taken.some((t) => t.feature === 'pilasters'))],
 	'a niche in a door': ['a niche', (i) => Object.values(i.layout.rooms).some((r) => r.dress.niches[0] && r.inside.doors[0])],
-	'a hall widened on a stair': ['a stair', (i) => Object.values(i.layout.halls).some((h) => h.path.findIndex((p) => p.stair) > 0)],
 };
 const seedFor = (name) => needs[name] ? firstSeed(...needs[name]) : 7;
 for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dungeon(seedFor(name)), breakIt, (i) => i.check());
@@ -334,7 +335,7 @@ for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dun
 // A hall pit takes a mines seed: the blu's crypt halls are too short for one (none in 50 seeds).
 const firstWith = (what, has, meta, theme = planName) => { for (let s = 1; s <= 50; s++) { const c = carve(s, theme === planName ? storyPlan : vox.StoryPlans[theme], vox.LayoutPlans[theme], meta); if (has(c)) return c; } throw new Error(`no ${theme} seed in 1..50 has ${what} to break`); };
 const withChasm = () => firstWith('a chasm', (c) => c.chasms.length > 0, { chasm: true, river: false });
-const withPit = () => firstWith('a hall pit', (c) => Object.values(c.layout.halls).some((h) => h.dress.forms.some((f) => f.pit)), neither, 'mines');
+const withPit = () => firstWith('a hall pit', (c) => Object.values(c.hallPieces).some((h) => h.bays.some((b) => b.form.pit)), neither, 'mines');
 for (const [name, breakIt] of Object.entries(blockBreaks)) tryBreak(name, /chasm/.test(name) ? withChasm() : /pit/.test(name) ? withPit() : carve(7, storyPlan, layoutPlan, neither), breakIt, (c) => c.check());
 if (failed || caught !== breaks) process.exit(1);
 }

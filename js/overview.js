@@ -45,7 +45,7 @@ Module.add('overview',function() {
 		{ label: 'greybox: crypt 23, zero-length halls, each room opening straight into the next: R1 into R2 (54,27,10), R2 into R3 (42,27,10), R3 onto R4\'s balcony 6 up, sticking out a block (24,24,10)', query: 'frame=greybox&seed=23&plan=crypt' },
 		{ label: 'greybox: crypt 8, balconies that stick out (b24): H1 arrives on R2\'s balcony 8 up, its front edge a block out over the room\'s floor (47,21,14); H2 on R3\'s, 7 up, its edge at (74,24,11); a ladder up in front of each edge', query: 'frame=greybox&seed=8&plan=crypt' },
 		// Real dungeons laid out by the blu (migration steps 1 and 2, 3 Dec 2026): the story's real rooms on
-		// the straight spine, each hall a piece built from its route (js/bluHall.js) with its add-ons.
+		// the straight spine, each hall a piece built from its route (js/hall.js) with its add-ons.
 		{ label: 'blu: sewer 27, hall pieces with every add-on: H3 a loggia 4 up by a ladder in a slot (161,23,16) and a triplet of alcoves (150,23,12); H4 a stub through an open doorway (115,29,12) and alcoves; SH1 a balcony 4 up over the hall, by a ladder (48,30,19)', query: 'plan=sewer&seed=27&chasm=0&river=0' },
 		{ label: 'blu: mines 9, H0 off the entry has a loggia 4 up by a ladder (82,27,28) and a pair of alcoves facing across (63,27,21); H3 a stub behind a closed door, after a passage (38,103,15)', query: 'plan=mines&seed=9&chasm=0&river=0' },
 		{ label: 'blu: sewer 30, H2 has a loggia 4 up by a narrow stair, 2 wide, turning back on itself in the rock (84,62,16), and a stub through an open doorway 3 across (97,60,15); H4 a pair of alcoves facing (27,79,12)', query: 'plan=sewer&seed=30&chasm=0&river=0' },
