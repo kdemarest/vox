@@ -35,6 +35,14 @@ Module.add('overview',function() {
 		// The town's pieces (js/dataPieces.js; Ken, 5 Dec 2026: "town objects, any that seem easy").
 		{ label: 'test box: the town\'s pieces: anvil, workbench, writing desk, jeweler\'s bench, bow rack, sickbed, easel, training dummy, brewing vat, well, statue, altar, fountain; the forge, bloomery and glass furnace; the spinning wheel, the peddler\'s wagon, the stage', query: 'box=town-pieces' },
 		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil and a forge), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
+		// The oil (js/oilLights.js, Carving.layOil; Ken, 6 Dec 2026: "torches are old news ... for light it is
+		// the oil that is found everywhere"): its lights, its pools, and where the carving lays them.
+		{ label: 'test box: the oil lights: candles, made fonts small, large and dry, vents amber, pale, blue and green, a pitch vent, floor vents, a standing bowl, glowing mushrooms, lanterns and a pan hung in mid air', query: 'box=oil-lights' },
+		{ label: 'test box: the oils: pools of naphtha, water and pitch side by side, each glossy, burning naphtha and burning pitch; swim into each to see its fog', query: 'box=oil-pools' },
+		{ label: 'oil lamps on a balcony: crypt 4, R4\'s balcony, a lamp over each end of its front, seen from R4\'s floor below (125,58,21 and 129,58,21); a lantern hung over R2 the shrine (75,51,18)', query: 'plan=crypt&seed=4&chasm=0&river=0' },
+		{ label: 'green: cistern 1, a marsh-gas vent over the water (96,38,15); green gas lanterns hung in its rooms, S0 the shrine (139,22,21); green gas lamps either side of the door from H0 into R1, as the green fires flank a Valheim swamp crypt\'s gate (166,35,22 and 166,39,22)', query: 'plan=cistern&seed=1&chasm=0&river=0' },
+		{ label: 'seeps: cave 1, burning pitch in H3\'s floor (85,51,11); naphtha in H4\'s (47,48,11); a green vent over the water (154,54,12)', query: 'plan=cave&seed=1&chasm=0&river=0' },
+		{ label: 'the pit\'s shaft: crypt pit 3, a blue jet low in the shaft (60,83,15), pitch vents up it (60,82,29 and 47,64,38)', query: 'frame=pit&seed=3&plan=crypt' },
 		// Mines' timbers, round since 6 Dec 2026 (js/dataBlocks.js, MineTrunkSection; Ken: "the plus shape just isnt working").
 		{ label: 'mines: round timbers: 1, H0 a drift from R0 down a stair to R1, with six timber sets, beam and wall posts; its door to H0 with see-through timbers either side (49,24,21 and 51,24,21)', query: 'plan=mines&seed=1&chasm=0&river=0' },
 	];

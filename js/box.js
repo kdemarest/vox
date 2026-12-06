@@ -106,7 +106,7 @@ Module.add('box',function() {
 				if( t.bones ) put( t.bones, Mat.BONEPILE, 'bones' );
 				else if( t.niche ) c.niches.push( { blocks: t.niche.map( (at,k) => { let b = c.boxCell( at, 'a niche' ); g.set( ...b, k == t.niche.length-1 ? Mat.SKULL : Mat.BONES ); return b; } ), niche: {} } );
 				else if( t.crate ) c.fleshIn[ put( t.crate, Mat.CRATE, 'a crate' ) ] = !!t.flesh;
-				else if( t.torch ) put( t.torch, Mat.TORCH, 'a torch' );
+				else if( t.torch ) put( t.torch, Mat.FONT_LARGE, 'a torch' );
 				else if( t.urn ) put( t.urn, Mat.URN, 'an urn' );
 				else if( !t.item && !t.trap ) throw new Error( 'Test box '+spec.name+': a thing must be bones, niche, crate, torch, urn, item or trap, not '+JSON.stringify(t) );
 			}

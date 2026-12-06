@@ -138,6 +138,20 @@ Module.add('sights',function() {
 			else throw new Error( 'Sights: a trap site of kind '+s.kind+' with no plates, nozzle or button (js/traps.js)' );
 		}
 
+		// The oil (Carving.layOil): lamps on a balcony or a loggia, one vent of each kind, a seep.
+		if( !c.oil ) throw new Error( 'Sights: the carving has no oil (Carving.layOil)' );
+		let ledge = c.oil.lamps.find( l => /(balcony|loggia)$/.test( l[3] ) );
+		if( ledge ) out.push( { what: 'lamps on '+ledge[3]+', seen from below', at: mid( c, ledge, 0.5 ), dist: 6 } );
+		let ventWords = { VENT_BLUE: 'a blue jet', VENT_GREEN: 'a marsh-gas vent, green,', VENT_PITCH: 'a pitch vent' }, vented = new Set();
+		for( let v of c.oil.vents ) {
+			if( vented.has( v[4] ) ) continue;
+			if( !ventWords[v[4]] ) throw new Error( 'Sights: an oil vent of kind '+v[4]+', which has no words (js/sights.js, ventWords)' );
+			vented.add( v[4] );
+			out.push( { what: ventWords[v[4]]+( /^over /.test( v[3] ) ? ' ' : ' in ' )+v[3], at: mid( c, v, 0.5 ), dist: 4 } );
+		}
+		let seep = c.oil.seeps[0];
+		if( seep ) out.push( { what: 'a seep of '+( seep.lit ? 'burning ' : '' )+seep.oil+' in '+seep.hall, at: mid( c, seep.at[0], 0.9 ), dist: 4 } );
+
 		// The halls' add-ons (js/hall.js): one of each kind, where one stands in it, through the chasm's pull.
 		let addOns = { loggia: 'a loggia over', balcony: 'a balcony over', stub: 'a stub off', alcoves: 'alcoves in' };
 		let had = new Set();
@@ -258,7 +272,7 @@ Module.add('sights',function() {
 	let Features = [ 'bridge', 'waterfall', 'shaft', 'chasm', 'river', 'spring', 'RV', 'teleporter', 'way home', 'way down', 'behind', 'gate', 'sun', 'market', 'inn', 'tavern', 'park', 'fountain', 'palace', 'barracks', 'loggia', 'balcony', 'stub', 'alcoves', 'pit', 'key', 'locked door', 'trap', 'gout', 'shooter', 'spear', 'niches', 'climax' ];
 	// A label's word for a block one can check is there (labelSpot): the word nearest before its
 	// coordinates, and the block types it means; any other place is checked only for being sensible.
-	let Strict = [ [ /teleporter/i, /TELEPORTER/ ], [ /obelisks?/i, /OBELISK/ ], [ /portcullis(es)?/i, /PORTCULLIS/ ], [ /\bdoors?\b/i, /DOOR|PORTCULLIS/ ], [ /\bplates?\b/i, /PLATE/ ], [ /shooter|nozzle/i, /NOZZLE/ ], [ /spear|button/i, /SPEAR/ ], [ /\bvines?\b/i, /VINE/ ], [ /calcite/i, /CALCITE/ ], [ /timbers?/i, /TIMBER|LINTEL|POST/ ], [ /ladder/i, /LADDER/ ], [ /\bribs?\b/i, /CLIMBING/ ], [ /caryatids?/i, /CARYATID/ ], [ /\bherms?\b/i, /HERM/ ], [ /steles?/i, /STELE/ ], [ /pediment/i, /PEDIMENT/ ], [ /crepidoma/i, /CREPIDOMA/ ], [ /balustrades?/i, /BALUSTRADE/ ], [ /keystone/i, /KEYSTONE/ ], [ /coffer/i, /COFFER/ ], [ /barrel vault|dome/i, /COFFER/ ], [ /cornice/i, /CORNICE/ ], [ /architrave/i, /ARCHITRAVE/ ], [ /base course/i, /BASE_COURSE/ ], [ /half-columns?/i, /HALF_COLUMN/ ], [ /\bvases?\b/i, /VASE/ ], [ /niches with urns/i, /NICHE_URN/ ] ];
+	let Strict = [ [ /teleporter/i, /TELEPORTER/ ], [ /obelisks?/i, /OBELISK/ ], [ /portcullis(es)?/i, /PORTCULLIS/ ], [ /\bdoors?\b/i, /DOOR|PORTCULLIS/ ], [ /\bplates?\b/i, /PLATE/ ], [ /shooter|nozzle/i, /NOZZLE/ ], [ /spear|button/i, /SPEAR/ ], [ /\bvines?\b/i, /VINE/ ], [ /calcite/i, /CALCITE/ ], [ /timbers?/i, /TIMBER|LINTEL|POST/ ], [ /ladder/i, /LADDER/ ], [ /\bribs?\b/i, /CLIMBING/ ], [ /caryatids?/i, /CARYATID/ ], [ /\bherms?\b/i, /HERM/ ], [ /steles?/i, /STELE/ ], [ /pediment/i, /PEDIMENT/ ], [ /crepidoma/i, /CREPIDOMA/ ], [ /balustrades?/i, /BALUSTRADE/ ], [ /keystone/i, /KEYSTONE/ ], [ /coffer/i, /COFFER/ ], [ /barrel vault|dome/i, /COFFER/ ], [ /cornice/i, /CORNICE/ ], [ /architrave/i, /ARCHITRAVE/ ], [ /base course/i, /BASE_COURSE/ ], [ /half-columns?/i, /HALF_COLUMN/ ], [ /\bvases?\b/i, /VASE/ ], [ /niches with urns/i, /NICHE_URN/ ], [ /lamps?|lanterns?/i, /LANTERN|PAN|LAMP/ ], [ /\bvents?\b|\bjets?\b/i, /VENT/ ], [ /naphtha/i, /NAPHTHA/ ], [ /\bpitch\b/i, /PITCH/ ], [ /\bfonts?\b/i, /FONT/ ] ];
 	let ids = (text) => text.match( /\b(?:SH\d+|[A-Z]\d+|[a-z]\d)\b/g ) || [];	// R2, SH1, P0; a town's b0, s0 (not a decision's b31)
 	// A label's words, tidied into a line: no brackets, no "at" or "and" left hanging, not too long.
 	let tidy = (text) => {

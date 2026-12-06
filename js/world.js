@@ -52,7 +52,7 @@ let LightFall = Math.log(0.6);
 //   bytes  0..11  x, y, z			3 floats
 //          12..15 u, v				2 unsigned shorts, 0..1 normalized (the atlas's)
 //          16..19 r, g, b, face	4 unsigned bytes: the light 0..1 normalized; the face (0..5, +8
-//                                  glowMask, +16 water) as face/255, which the shader takes back
+//                                  glowMask, +16 water, +32 or +64 gloss) as face/255, which the shader takes back
 //          20..22 lx, ly, lz		3 signed bytes, -1..1 normalized: which way the light comes from
 //          23     (pad, for 4-byte alignment)
 let VertexBytes = 24;
@@ -118,6 +118,7 @@ class World extends Rect3d {
 		this.light = new VoxelLight( this );
 		this.quadGlow = 0;		// 8 while pushVertices lays a block whose texture says what glows (glowMask)
 		this.quadWater = 0;		// 16 while it lays water one sees into (js/render.js, its alpha by the view)
+		this.quadGloss = 0;		// 32 (the oils) or 64 (water) while it lays a block with a sheen (gloss)
 		this.flow = null;		// each cell's current (js/river.js), as its cells; a carved world's (Carving.toWorld), none in others
 		this.bars = null;		// blocks of air no body walks into (a BlockIndex: a wall spear's spears, out); a world with traps has them (js/traps.js), others none
 		this.paint = null;		// the bone-meal dust drawn on its floors (js/floorPaint.js), told of each change (setBlock); none until Play makes it
@@ -217,6 +218,9 @@ class World extends Rect3d {
 	// The lantern's own flood, as VoxelLight's: its level, most, in its cell whatever is there, and a
 	// level less each block into cells light passes, till 1 (lights nothing beyond). reach holds what's
 	// left of most in each cell of its box, x fastest, then y, then z (the shader's texture's layout).
+	// Carried down into a fluid light doesn't pass (pitch: Ken, 6 Dec 2026, "Pitch acts like a solid
+	// block for light"), it lights its own cell and no further: smothered, even where the pitch's
+	// surface is a block over it. In water and naphtha it shines as in air.
 	floodLantern()
 	{
 		let l = this.lantern, B = LanternBox, e = l.reach, q = l.queue, passes = this.light.passes, cells = this.cells;
@@ -224,6 +228,8 @@ class World extends Rect3d {
 		let head = 0, tail = 0;
 		let start = ( (l.z-l.z0)*B + (l.y-l.y0) )*B + (l.x-l.x0);
 		e[start] = l.most;
+		let inside = BlockList[ cells[ l.x*this.strideX + l.y*this.strideY + l.z ] ];
+		if( inside.isFluid && !passes[ inside.index ] ) { this.lanternVersion++; return; }
 		q[tail++] = start;
 		while( head < tail ) {
 			let c = q[head++], v = e[c];
@@ -321,15 +327,19 @@ class World extends Rect3d {
 	}
 	// Whether light passes in a straight line from the point px,py,pz to source s's cell: the
 	// flood goes round corners, but the direction a face is lit from is the lights it can see.
+	// The point's own cell never blocks: a fluid's top is drawn inside its block (0.8 up), and pitch
+	// stops light (blocksLight), yet its top sees the lights over it.
 	sees( px, py, pz, s ) {
 		let dx = s.x+0.5-px, dy = s.y+0.5-py, dz = s.z+0.5-pz;
 		let n = Math.ceil( Math.sqrt(dx*dx+dy*dy+dz*dz) / 0.4 );
+		let ox = Math.floor(px), oy = Math.floor(py), oz = Math.floor(pz);
 		for( let k=1 ; k<n ; ++k ) {
 			let t = k/n;
 			let x = Math.floor(px+dx*t), y = Math.floor(py+dy*t), z = Math.floor(pz+dz*t);
 			if( x == s.x && y == s.y && z == s.z ) {
 				return true;
 			}
+			if( x == ox && y == oy && z == oz ) continue;
 			if( this.blocksLight(x,y,z) ) {
 				return false;
 			}
@@ -338,7 +348,8 @@ class World extends Rect3d {
 	}
 	blocksLight( x, y, z ) {
 		if( !this.inside(x,y,z) ) return true;
-		return !BlockList[ this.cells[ x*this.strideX + y*this.strideY + z ] ].transparent;
+		let b = BlockList[ this.cells[ x*this.strideX + y*this.strideY + z ] ];
+		return !b.transparent || b.blocksLight;
 	}
 
 	// One vertex's colour into out[k..k+3] (r, g, b, and a brightness for choosing the diagonal).
@@ -433,7 +444,7 @@ class World extends Rect3d {
 			this.lightDirection( x,y,z, dx,dy,dz, q1, q2, q3, q4 );
 		}
 		let face = faceOf(dx,dy,dz);
-		face += this.quadGlow + this.quadWater;		// pushVertices sets them for the block, before its quads
+		face += this.quadGlow + this.quadWater + this.quadGloss;		// pushVertices sets them for the block, before its quads
 		// Drawn as triangles 0 1 2 and 2 3 0 (Mesh.quad): starting at q1 splits it along q1-q3, at
 		// q2 along q2-q4, the winding the same either way.
 		if( Math.abs(c[3]-c[11]) <= Math.abs(c[7]-c[15]) ) v.quad( q1, 0, q2, 4, q3, 8, q4, 12, c, face, L );
@@ -501,6 +512,8 @@ class World extends Rect3d {
 		// Its faces carry, with the face, whether its texture says what glows (litQuad; js/render.js).
 		this.quadGlow = block.glowMask ? 8 : 0;
 		this.quadWater = block.isFluid && block.hasTranslucentTextures ? 16 : 0;
+		if( block.gloss && block.gloss != 'strong' && block.gloss != 'subtle' ) throw new Error( 'BlockData.'+block.id+'.gloss is '+block.gloss+', not strong or subtle' );
+		this.quadGloss = block.gloss == 'strong' ? 32 : block.gloss == 'subtle' ? 64 : 0;
 
 		// A block of several boxes (its parts, js/dataBlocks.js: the obelisk's): each its own shape.
 		if( block.parts ) {

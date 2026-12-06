@@ -626,9 +626,9 @@ Module.add('massive',function() {
 				let [x,y] = any();
 				if( free(x,y) ) { stand( x, y, 5, Mat.CLIMB ); p.set( x, y, feet+5, Mat.CAPITAL ); break; }
 			}
-			// Rubble by some, and two braziers.
+			// Rubble by some, and two bowls of oil.
 			for( let n=0 ; n<8 ; ++n ) { let [x,y] = any(); if( free(x,y) ) stand( x, y, 1, Mat.RUBBLE ); }
-			for( let [x,y] of [ [cx-3,cy-2], [cx+3,cy+2] ] ) if( free(x,y) ) { stand( x, y, 1, Mat.BRAZIER ); p.set( x, y, feet+1, Mat.FLAME ); }
+			for( let [x,y] of [ [cx-3,cy-2], [cx+3,cy+2] ] ) if( free(x,y) ) { stand( x, y, 1, Mat.BOWL ); p.set( x, y, feet+1, Mat.BOWL_FLAME ); }
 			p.mark( 'waypoint', 'the hub', cx, cy, feet );
 			t.columns = columns;
 			t.ladders = laddered;
@@ -663,12 +663,12 @@ Module.add('massive',function() {
 			p.fill( c-1, v, feet, c+1, v, feet+2, Mat.DOOR );
 			p.set( c, v, feet+1, Mat.KEYHOLE );
 			p.set( c, d-2, feet, Mat.CHEST );
-			p.set( c-1, d-2, feet+1, Mat.TORCH );
+			p.set( c-1, d-2, feet+1, Mat.FONT_LARGE );
 			p.mark( 'loot', 'the vault\'s chest', c, d-2, feet );
 			let px = c-3 >= 1 ? c-4 : 1;
 			p.set( px, 2, feet, Mat.PLINTH );
 			p.mark( 'key', 'key', px, 2, feet );
-			for( let x of [ 1, w-2 ] ) { p.set( x, d-2, feet, Mat.BRAZIER ); p.set( x, d-2, feet+1, Mat.FLAME ); }
+			for( let x of [ 1, w-2 ] ) { p.set( x, d-2, feet, Mat.BOWL ); p.set( x, d-2, feet+1, Mat.BOWL_FLAME ); }
 			p.mark( 'waypoint', 'the puzzle district', c, 3, feet );
 			return p.place( t.rect.x, t.rect.y, this.F-1, t.turns );
 		}
@@ -696,7 +696,7 @@ Module.add('massive',function() {
 				for( let k=0 ; k<3 ; ++k ) p.set( x, y, feet+k, rows[k] );
 			}
 			let cx = w >> 1, cy = d >> 1;
-			for( let [x,y] of [ [1,1], [w-2,1], [1,d-2], [w-2,d-2] ] ) if( !(y == 1 && gate.some( g => Math.abs(g-x) <= 1 )) ) p.set( x, y, feet+1, Mat.TORCH );
+			for( let [x,y] of [ [1,1], [w-2,1], [1,d-2], [w-2,d-2] ] ) if( !(y == 1 && gate.some( g => Math.abs(g-x) <= 1 )) ) p.set( x, y, feet+1, Mat.FONT_LARGE );
 			let piles = 0;
 			for( let n=0 ; n<30 && piles<4 ; ++n ) {
 				let x = r.intRange( 2, w-2 ), y = r.intRange( 3, d-2 );
@@ -737,7 +737,7 @@ Module.add('massive',function() {
 					if( j == 0 ) p.set( x, y, base+rise-1, Mat.STEP );
 					if( j == 5 && i+1 < L ) p.set( x, y, base+rise, Mat.SLAB );
 				}
-				if( j == 4 ) p.set( x, t.d-1, base+rise+1, Mat.TORCH );
+				if( j == 4 ) p.set( x, t.d-1, base+rise+1, Mat.FONT_LARGE );
 				top = rise;
 			}
 			let xt = lowAt0 ? L-2 : 1;
@@ -761,7 +761,7 @@ Module.add('massive',function() {
 			p.set( c, m, 7, Mat.CAPITAL );
 			p.set( c+2, m, 3, Mat.CHEST );
 			p.mark( 'loot', 'the monument\'s chest', c+2, m, 3 );
-			for( let x of [ 1, w-2 ] ) { p.set( x, shore-1, 3, Mat.BRAZIER ); p.set( x, shore-1, 4, Mat.FLAME ); }
+			for( let x of [ 1, w-2 ] ) { p.set( x, shore-1, 3, Mat.BOWL ); p.set( x, shore-1, 4, Mat.BOWL_FLAME ); }
 			p.mark( 'waypoint', 'the shore', c-3, m, 3 );
 			return p.place( t.rect.x, t.rect.y, this.F-3, t.turns );
 		}
@@ -770,7 +770,7 @@ Module.add('massive',function() {
 		// in the hollow (or on the hub's floor), a tower to each step's feet; in the wall, two rows cut into
 		// the rock (rows 0..1, open onto the hollow; in tunnel rows 1..2, a row back from it), round a
 		// corner its two inner rings, three blocks of air over it or, where the roof goes high, up to the
-		// ceiling at the wall, a torch every seventh step. A step up is a STEP on stairs; on a ramp,
+		// ceiling at the wall, a font every seventh step. A step up is a STEP on stairs; on a ramp,
 		// which climbs a block every two (descentPath: level, up, level, up), a slab (Ken, 3 Dec 2026,
 		// r16: "but then the mid is a full block long while being half a block high, right?"; r18): half
 		// a block up onto the slab, half again onto the full block after it, so it rises evenly.
@@ -792,7 +792,7 @@ Module.add('massive',function() {
 					if( st.rise ) p.set( x, y, st.feet-base-1, t.stairs ? Mat.STEP : Mat.SLAB );
 					for( let z=st.feet ; z<top ; ++z ) p.set( x, y, z-base, Mat.OPEN );
 				}
-				if( st.enc == 'in' && !st.corner && ++k % 7 == 4 ) { let [hx,hy] = open[1]; p.set( hx+hr.x, hy+hr.y, st.feet+1-base, Mat.TORCH ); }
+				if( st.enc == 'in' && !st.corner && ++k % 7 == 4 ) { let [hx,hy] = open[1]; p.set( hx+hr.x, hy+hr.y, st.feet+1-base, Mat.FONT_LARGE ); }
 			}
 			return p;
 		}
@@ -812,8 +812,8 @@ Module.add('massive',function() {
 			let p = new Piece( 'the entry', 5, 7, 5, Rough );
 			p.fill( 0, 0, 1, 4, 1, 3, Mat.OPEN );
 			p.fill( 1, 2, 1, 3, 5, 3, Mat.OPEN );
-			p.set( 1, 4, 2, Mat.TORCH ); p.set( 3, 4, 2, Mat.TORCH );
-			p.set( 0, 1, 2, Mat.TORCH ); p.set( 4, 1, 2, Mat.TORCH );
+			p.set( 1, 4, 2, Mat.FONT_LARGE ); p.set( 3, 4, 2, Mat.FONT_LARGE );
+			p.set( 0, 1, 2, Mat.FONT_LARGE ); p.set( 4, 1, 2, Mat.FONT_LARGE );
 			p.mark( 'spawn', 'the entry', 2, 3, 1 );
 			p.set( 2, 6, 1, Mat.TELEPORT_TOWN ); p.set( 2, 6, 2, Mat.TELEPORT_TOWN );
 			p.mark( 'town', 'the entry\'s blue teleporter to town', 2, 6, 1 );
@@ -828,7 +828,7 @@ Module.add('massive',function() {
 			let p = new Piece( 'the side room', 5, 6, 5, Rough );
 			p.fill( 2, 0, 1, 2, 0, 2, Mat.OPEN );
 			p.fill( 0, 1, 1, 4, 4, 3, Mat.OPEN );
-			p.set( 0, 2, 2, Mat.TORCH );
+			p.set( 0, 2, 2, Mat.FONT_LARGE );
 			p.set( 4, 4, 1, Mat.CHEST );
 			p.set( 0, 4, 1, Mat.BONES );
 			p.mark( 'loot', 'the side room\'s chest', 4, 4, 1 );
@@ -899,7 +899,7 @@ Module.add('massive',function() {
 			let g = c.grid = new BlockGrid( -Band, -Band, F-6, W+2*Band, D+2*Band, this.Top+3-(F-6) );
 			this.owner = new Uint8Array( g.mat.length );	// by grid index: 1 + the piece's index; 0, rock no piece built
 			for( let p of this.pieces ) this.flatten( p );
-			// Built last, from what the others made: the masses widened to the wall, the pockets filled, the walls' torches.
+			// Built last, from what the others made: the masses widened to the wall, the pockets filled, the walls' fonts.
 			for( let make of [ () => this.wrapPiece(), () => this.pocketsPiece(), () => this.wallLightsPiece() ] ) this.flatten( add( make() ) );
 		}
 
@@ -961,12 +961,12 @@ Module.add('massive',function() {
 			}
 			return p;
 		}
-		// Torches on the hollow's wall, at four heights, in open columns just inside it, at least seven
+		// Oil fonts on the hollow's wall, at four heights, in open columns just inside it, at least seven
 		// blocks apart, where that column is still open air against rock (a mass against the wall
-		// there takes it: no torch is needed).
+		// there takes it: no font is needed).
 		wallLightsPiece() {
 			let { W, D, E, H, F } = this, g = this.carving.grid;
-			let p = new Piece( 'the walls\' torches', W, D, this.Top-F, Rough ).place( 0, 0, F, 0 );
+			let p = new Piece( 'the walls\' fonts', W, D, this.Top-F, Rough ).place( 0, 0, F, 0 );
 			let heights = [ F+2, H+3, Math.round( (H+E)/2 ), E-2 ], chosen = [];
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
 				let i = x*D+y;
@@ -974,7 +974,7 @@ Module.add('massive',function() {
 				chosen.push( [x,y] );
 				for( let z of heights ) {
 					if( g.get(x,y,z) != Mat.OPEN ) continue;
-					if( [ [1,0], [-1,0], [0,1], [0,-1] ].some( ([dx,dy]) => g.get(x+dx,y+dy,z) == Mat.VOID ) ) p.set( x, y, z-F, Mat.TORCH );
+					if( [ [1,0], [-1,0], [0,1], [0,-1] ].some( ([dx,dy]) => g.get(x+dx,y+dy,z) == Mat.VOID ) ) p.set( x, y, z-F, Mat.FONT_LARGE );
 				}
 			}
 			return p;
@@ -1036,6 +1036,12 @@ Module.add('massive',function() {
 			c.townDoor = { room: 'the entry', at: [tx,ty,tz], blocks: [ [tx,ty,tz], [tx,ty,tz+1] ], facing: f };
 			c.waypoints.push( { at: c.townDoor.at, what: town[0].what } );
 			this.marks = marks;
+			// A font set where no wall is beside it (a landing's, a stair's, out in the open) hangs in mid air
+			// as a lantern (js/oilLights.js; Ken, 6 Dec 2026: "just put them in mid air"); every other light
+			// on a wall has its wall (Carving.checkWallLights).
+			this.lanternsHung = 0;
+			for( let i=0 ; i<g.mat.length ; ++i ) if( g.mat[i] == Mat.FONT_LARGE && !c.wallSide( ...g.coords(i) ) ) { g.mat[i] = Mat.LANTERN_HUNG; ++this.lanternsHung; }
+			c.checkWallLights();
 			c.problems = null;
 			try { c.check(); }
 			catch( e ) {
@@ -1050,7 +1056,7 @@ Module.add('massive',function() {
 		text() {
 			let c = this.carving, g = c.grid, d = this.districts, n = this.W*this.D;
 			let counts = {};
-			for( let m of g.mat ) if( m == Mat.TORCH || m == Mat.BRAZIER ) counts[ MatName[m] ] = ( counts[ MatName[m] ] || 0 ) + 1;
+			for( let m of g.mat ) if( m == Mat.FONT_LARGE || m == Mat.BOWL || m == Mat.LANTERN_HUNG ) counts[ MatName[m] ] = ( counts[ MatName[m] ] || 0 ) + 1;
 			let side = (o) => 'SENW'[ Out.findIndex( ([nx,ny]) => nx == o[0] && ny == o[1] ) ];
 			let lines = [ 'Massive seed '+this.seed+' ('+this.plan+'): a plan of '+this.W+'×'+this.D+', the entry at '+this.E+', the hub at '+this.H+', the floor at '+this.F+'; laid out at try '+(this.misses.length+1)+( this.misses.length ? ' (missed: '+[ ...new Set( this.misses ) ].join('; ')+')' : '' ) ];
 			for( let name in d ) {
@@ -1084,7 +1090,7 @@ Module.add('massive',function() {
 						let o = this.owner[ g.index(x,y,z) ];
 						if( !o ) continue;
 						let name = this.pieces[o-1].name;
-						if( name == 'the Massive' || name == 'the walls\' torches' ) { ch = '.'; continue; }
+						if( name == 'the Massive' || name == 'the walls\' fonts' ) { ch = '.'; continue; }
 						ch = letter[name] || '?';
 						if( name == 'the water' && g.get(x,y,this.F-1) == Mat.WATER ) ch = '~';
 						break;

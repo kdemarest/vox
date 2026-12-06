@@ -12,9 +12,6 @@ Module.add('renderer',function(){
 		uniform mat4 uProjMatrix;
 		uniform mat4 uViewMatrix;
 		uniform mat4 uModelMatrix;
-		uniform vec3 uFaceT[6];		// each face's tangent frame (FaceFrames): the image's right,
-		uniform vec3 uFaceB[6];		// the image's up,
-		uniform vec3 uFaceN[6];		// and out of the face
 		attribute vec3 aPos;
 		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into, as face/255 (bytes, normalized: World's Mesh)
 		attribute vec2 aTexCoord;
@@ -27,9 +24,9 @@ Module.add('renderer',function(){
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;		// that direction in the face's frame: x right, y up, z out
-		varying float vDist;
-		varying float vGlowMask;
-		varying float vWater;		// 1 on water one sees into
+		varying vec4 vFlags;		// x 1 on a glowMask block, y 1 on water one sees into, z its sheen (1 the oils',
+									// 0.35 water's, 0 none: BlockData gloss), w its distance from the eye. In one
+									// vec4: as four floats beside the vec3s, this phone's GPU read some of them wrong.
 		varying vec3 vViewPos;		// the vertex, and its face's way out, in the eye's frame
 		varying vec3 vViewNormal;
 		varying vec3 vWorld;		// the vertex, and its face's way out, in the world: for the town's sun (js/sun.js)
@@ -40,33 +37,40 @@ Module.add('renderer',function(){
 			gl_Position = uProjMatrix * viewPos;
 			vColor = aColor;
 			vTexCoord = aTexCoord;
-			int f = int( aColor.a * 255.0 + 0.5 );
-			vWater = 0.0;
-			if ( f >= 16 ) { f -= 16; vWater = 1.0; }
-			vGlowMask = 0.0;
-			if ( f >= 8 ) { f -= 8; vGlowMask = 1.0; }
+			// The face and its flags (js/world.js, VertexBytes): the face 0..5, +8 glowMask, +16 water, +32
+			// the oils' gloss, +64 water's.
+			float fa = floor( aColor.a * 255.0 + 0.5 );
+			float gloss = fa >= 64.0 ? 0.35 : 0.0;
+			fa = mod( fa, 64.0 );
+			gloss = fa >= 32.0 ? 1.0 : gloss;
+			fa = mod( fa, 32.0 );
+			float water = fa >= 16.0 ? 1.0 : 0.0;
+			fa = mod( fa, 16.0 );
+			float glowMask = fa >= 8.0 ? 1.0 : 0.0;
+			int f = int( mod( fa, 8.0 ) + 0.5 );
+			vec3 faceT = faceFrameT( f ), faceB = faceFrameB( f ), faceN = faceFrameN( f );
 			// The lantern (design.md, "Light: the flood, the chunk queue and the lantern"): never in
 			// the baked light; its light here, as vertexColor reads the flood's, and the brighter.
 			vec3 light = aLight;
 			vec3 fromLantern = abs( aPos - uLanternMiddle );	// a vertex past its box reads none: skipped
 			if ( uLanternAt.w > 0.5 && aLantern > 0.5 && max( fromLantern.x, max( fromLantern.y, fromLantern.z ) ) < LanternB*0.5 + 1.0 ) {
 				float shade = f == 0 ? 1.0 : f == 1 ? 0.55 : f < 4 ? 0.7 : 0.8;	// vertexColor's
-				vec3 lan = lanternLight( aPos, uFaceN[f], aLantern, shade );
+				vec3 lan = lanternLight( aPos, faceN, aLantern, shade );
 				vColor.rgb = max( aColor.rgb, lan );
 				// Its relief's lean (B8): toward the lantern, by its share of the light here.
 				float lw = lan.r + lan.g + lan.b;
 				if ( lw > 0.0 ) {
 					vec3 d = uLanternMiddle - aPos;
-					vec3 toward = dot( d, uFaceN[f] ) > 0.0 ? normalize( d ) : vec3( 0.0 );
+					vec3 toward = dot( d, faceN ) > 0.0 ? normalize( d ) : vec3( 0.0 );
 					light = mix( aLight, toward, lw / ( lw + aColor.r + aColor.g + aColor.b ) );
 				}
 			}
 			vViewPos = viewPos.xyz;
-			vViewNormal = ( uViewMatrix * ( uModelMatrix * vec4( uFaceN[f], 0.0 ) ) ).xyz;
+			vViewNormal = ( uViewMatrix * ( uModelMatrix * vec4( faceN, 0.0 ) ) ).xyz;
 			vWorld = worldPos.xyz;
-			vNormal = uFaceN[f];
-			vLight = vec3( dot( light, uFaceT[f] ), dot( light, uFaceB[f] ), dot( light, uFaceN[f] ) );
-			vDist = length( viewPos.xyz );
+			vNormal = faceN;
+			vLight = vec3( dot( light, faceT ), dot( light, faceB ), dot( light, faceN ) );
+			vFlags = vec4( glowMask, water, gloss, length( viewPos.xyz ) );
 		}
 	`;
 	var blockFragmentSource = `
@@ -76,15 +80,14 @@ Module.add('renderer',function(){
 		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
 		uniform float uDarkSight;	// blocks round the eye seen in the dark (a golden owl: Renderer.darkSight), 0 none
 		uniform vec3 uFogColor;
+		uniform vec3 uEye;			// the camera, in the world: a sheen's view (Renderer.setCamera)
 		uniform vec2 uFogRange;		// fog begins at x and thickens evenly till it hides everything at y (linear)
 		uniform vec4 uWater;		// water's look (Renderer.water): clear, slant, hold, 1/(full-hold)
 		uniform vec2 uBright;		// brightness (Renderer.brightness): 1/brightness, and the light's floor
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
-		varying float vDist;
-		varying float vGlowMask;
-		varying float vWater;
+		varying vec4 vFlags;
 		varying vec3 vViewPos;
 		varying vec3 vViewNormal;
 		varying vec3 vWorld;
@@ -96,7 +99,7 @@ Module.add('renderer',function(){
 			// A block whose texture says what glows (glowMask: glowing moss): alpha 255 is lit as
 			// usual, 128 or less is fully bright, between is between; the block is opaque.
 			float glow = 0.0;
-			if ( vGlowMask > 0.5 ) {
+			if ( vFlags.x > 0.5 ) {
 				glow = clamp( ( 1.0 - color.a ) * 2.0, 0.0, 1.0 );
 				color.a = 1.0;
 			}
@@ -121,18 +124,35 @@ Module.add('renderer',function(){
 			// Water as Canopy's sea draws it (can/layout/web/surface.js, SEA_FRAGMENT; Ken, 30 Nov
 			// 2026): nearly clear looking straight down into it from close by, thicker the more
 			// slantwise one looks across it, and with distance, up to its texture's alpha.
-			if ( vWater > 0.5 ) {
+			if ( vFlags.y > 0.5 ) {
 				float straight = abs( dot( normalize( -vViewPos ), normalize( vViewNormal ) ) );
 				float slant = clamp( 1.0 - uWater.y * straight, 0.0, 1.0 );
-				float far = clamp( ( vDist - uWater.z ) * uWater.w, 0.0, 1.0 );
+				float far = clamp( ( vFlags.w - uWater.z ) * uWater.w, 0.0, 1.0 );
 				color.a *= mix( uWater.x, 1.0, clamp( slant + far, 0.0, 1.0 ) );
 			}
-			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
+			float fog = clamp( ( vFlags.w - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
 			// Seeing in the dark: light at least this, fading out to uDarkSight blocks from the eye.
-			vec3 light = uDarkSight > 0.0 ? max( vColor.rgb, vec3( 0.55 * clamp( 1.0 - vDist / uDarkSight, 0.0, 1.0 ) ) ) : vColor.rgb;
+			vec3 light = uDarkSight > 0.0 ? max( vColor.rgb, vec3( 0.55 * clamp( 1.0 - vFlags.w / uDarkSight, 0.0, 1.0 ) ) ) : vColor.rgb;
 			// A town's magic sun adds its light to the flood's (js/sun.js; none in a dungeon).
 			light += sunLight( vWorld, vNormal );
 			vec3 lit = mix( color.rgb * brighten( light, uBright ) * relief, color.rgb, glow );
+			// A sheen on a fluid's top (Ken, 6 Dec 2026: the oils "very glossy"; water too, less), in the
+			// world: its surface rippled by its texture's normals, a glint where that mirrors the light
+			// (Blinn-Phong; the light the way vLight says where it comes from one side, else from over
+			// it, as a dungeon's lights mostly are), and the light caught at a slant (Fresnel); each as
+			// bright as the light there, so a pool shines only where it's lit.
+			// On a top (vNormal up), weighed in rather than branched on.
+			float gm = vFlags.z * step( 0.5, vNormal.z );
+			vec2 rip = texture2D( uNormals, vTexCoord ).rg * 2.0 - 1.0;
+			vec3 N = normalize( vec3( rip.x, -rip.y, 1.2 ) );	// a top's frame: x right, y back (FaceFrames' 0: B is y-)
+			vec3 V = normalize( uEye - vWorld );
+			vec3 one = side > 0.001 ? vec3( vLight.x, -vLight.y, vLight.z ) / side : vec3( 0.0, 0.0, 1.0 );
+			vec3 L = normalize( mix( vec3( 0.0, 0.0, 1.0 ), one, min( side, 1.0 ) ) );
+			float h = max( dot( N, normalize( L + V ) ), 0.0 );
+			float glint = 0.2 * pow( h, 8.0 ) + 1.2 * pow( h, 100.0 );	// a broad shine and hot sparks in it
+			float graze = pow( 1.0 - max( V.z, 0.0 ), 4.0 );
+			lit += gm * brighten( light, uBright ) * ( glint + 0.5 * graze );
+			color.a = max( color.a, gm * min( 1.0, glint ) );
 			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
 		}
 	`;
@@ -199,11 +219,25 @@ Module.add('renderer',function(){
 	// right. T is the way its texture's u grows (the image's right), B the image's up (v shrinks:
 	// the atlas's v=0 is an image's top row), N out of the face; js/world.js, pushVertices, lays
 	// the u and v of each face this way.
+	// The frames are written into the shader as constants (faceFrameT, B, N: a face's index to its
+	// vector), not sent as uniform arrays indexed by the face: on this phone's GPU (Ocular's WebView,
+	// 6 Dec 2026), uFaceN[f] read nothing for a face whose index came out of its flags, so the oils'
+	// sheen never showed, nor, it seems, those faces' relief.
+	function FaceFrameSource() {
+		let fn = (name,v) => {
+			let vec = (k) => 'vec3( '+v.slice( 3*k, 3*k+3 ).map( n => n.toFixed(1) ).join(', ')+' )';
+			let body = vec(5);
+			for( let k=4 ; k>=0 ; --k ) body = 'f == '+k+' ? '+vec(k)+' : '+body;
+			return '\n\t\tvec3 faceFrame'+name+'( int f ) { return '+body+'; }';
+		};
+		return fn( 'T', FaceFrames.T ) + fn( 'B', FaceFrames.B ) + fn( 'N', FaceFrames.N ) + '\n';
+	}
 	let FaceFrames = {
 		T: [  1,0,0,   1,0,0,   1,0,0,  -1,0,0,   0,-1,0,  0,1,0 ],
 		B: [  0,-1,0,  0,-1,0,  0,0,1,   0,0,1,   0,0,1,   0,0,1 ],
 		N: [  0,0,1,   0,0,-1,  0,-1,0,  0,1,0,  -1,0,0,   1,0,0 ],
 	};
+	blockVertexSource = blockVertexSource.replace( 'void main() {', FaceFrameSource() + '\t\tvoid main() {' );
 	function pushQuad( v, p1, p2, p3, p4 )
 	{
 		v.push( p1[0], p1[1], p1[2], p1[3], p1[4], p1[5], p1[6], p1[7], p1[8] );
@@ -325,7 +359,12 @@ Module.add('renderer',function(){
 			// water's: blue, hiding everything at far, 8 blocks unless the settings say (Ken, 1 Dec
 			// 2026: "when in water lets fog blue at about 8 blocks distance, settable in settings").
 			this.waterFog = { color: [ 0.07, 0.20, 0.34 ], near: 0, far: 8 };
-			this.underwater = false;
+			// And in oil (Ken, 6 Dec 2026): naphtha's motor-oil amber at 3 blocks, pitch's black at 1,
+			// each set in the settings. A fluid block names its fog (BlockData fog); water's is waterFog.
+			this.fluidFogs = { water: this.waterFog,
+				naphtha: { color: [ 0.42, 0.24, 0.05 ], near: 0, far: 3 },
+				pitch: { color: [ 0.03, 0.025, 0.02 ], near: 0, far: 1 } };
+			this.underwater = null;	// the fluid block the eye is in, or null (set each frame by the game: index.html)
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
@@ -335,6 +374,7 @@ Module.add('renderer',function(){
 			this.uLanternAt	= gl.getUniformLocation( program, "uLanternAt" );
 			this.uLanternLight	= gl.getUniformLocation( program, "uLanternLight" );
 			this.uLanternMiddle	= gl.getUniformLocation( program, "uLanternMiddle" );
+			this.uEye	= gl.getUniformLocation( program, "uEye" );
 			// The lantern's flood, as a texture (World.floodLantern's reach, a byte a cell), sent when
 			// the world's lanternVersion moves on (lanternTexture).
 			this.lanternTex = gl.createTexture();
@@ -378,9 +418,6 @@ Module.add('renderer',function(){
 			// straight down (clear), how fast a slant thickens it (slant: 1 is thick at grazing, more
 			// sooner), and the distance in blocks it starts thickening at (hold) and is thick by (full).
 			this.water = { clear: 0.45, slant: 1.3, hold: 2, full: 10 };	// clear: 0.25 looked too clear (Ken, 30 Nov 2026)
-			for( let k of ['T','B','N'] ) {
-				gl.uniform3fv( gl.getUniformLocation( program, "uFace"+k ), FaceFrames[k] );
-			}
 			// How much the textures' relief shows (1: all the normal maps give; 0 turns it off, to compare).
 			// Half (Ken, 2 Dec 2026: "all normal maps seem about twice as strong as they should be"),
 			// till the settings say (js/settings.js, Relief: 0 to 2).
@@ -919,9 +956,12 @@ Module.add('renderer',function(){
 			mat4.perspective( fov, gl.viewportWidth / gl.viewportHeight, min, max, this.projMatrix );
 		}
 
-		// The fog to draw with now: the water's with the eye under water, else the usual.
+		// The fog to draw with now: the fluid's with the eye in one (water's, naphtha's, pitch's), else the usual.
 		fogNow() {
-			return this.underwater ? this.waterFog : this.fog;
+			if( !this.underwater ) return this.fog;
+			let name = this.underwater.fog || 'water', f = this.fluidFogs[name];	// a fluid that names none is water (BlockData fog)
+			if( !f ) throw new Error( 'Renderer.fogNow: '+this.underwater.id+'\'s fog is '+name+', none of Renderer.fluidFogs ('+Object.keys(this.fluidFogs).join(', ')+')' );
+			return f;
 		}
 
 		// setCamera( pos, ang )
@@ -951,6 +991,8 @@ Module.add('renderer',function(){
 		lanternTexture()
 		{
 			let gl = this.gl, w = this.world, l = w && w.lantern;
+			if( !this.camPos ) throw new Error( 'Renderer.lanternTexture: no camera: setCamera before draw' );
+			gl.uniform3f( this.uEye, this.camPos[0], this.camPos[1], this.camPos[2] );	// the sheen's (block shader), with the lantern's each frame
 			gl.activeTexture( gl.TEXTURE2 );
 			gl.bindTexture( gl.TEXTURE_2D, this.lanternTex );
 			if( !l ) { gl.uniform4f( this.uLanternAt, 0, 0, 0, 0 ); return; }

@@ -45,7 +45,7 @@ Module.add('pit',function() {
 	//
 	// Blocks: the shaft's middle is block 0,0; the top level's floor is at feet 0, the others below.
 
-	let { Mat, isOpen, bk, Compass } = CarveParts;
+	let { Mat, OilMats, WallLightOf, isOpen, bk, Compass } = CarveParts;
 
 	let Attempts = 40;			// layouts tried, each rolled anew, before the seed is called broken
 	let Radii = [ 10, 10, 13 ];	// the shaft's radius in blocks: 21 or 27 across
@@ -616,7 +616,7 @@ Module.add('pit',function() {
 				}
 			}
 			// Lights that hung on a wall the shaft took, or stood on a floor it took, go.
-			let hangs = new Set( [ Mat.TORCH, Mat.SCONCE ] ), stands = new Set( [ Mat.CANDLE, Mat.BRAZIER, Mat.FLOOR_TORCH, Mat.SPENT, Mat.FLAME ] );
+			let hangs = { has: (m) => WallLightOf[m] === 1 }, stands = new Set( [ Mat.CANDLE, Mat.CANDLE_SPENT, Mat.BOWL, Mat.BOWL_DRY, Mat.FLOOR_VENT, Mat.FLOOR_VENT_BLUE, Mat.FLOOR_VENT_GREEN, Mat.BOWL_FLAME ] );
 			let solid = (x,y,z) => !isOpen( g.get(x,y,z) );
 			let lightsGone = 0;
 			for( let k=0 ; k<opened.length ; k+=3 ) {
@@ -630,7 +630,7 @@ Module.add('pit',function() {
 			// A hall's niche the shaft cut into is no niche (js/monsters.js raises the dead from them).
 			let niches = c.niches.length;
 			c.niches = c.niches.filter( n => !n.blocks.some( ([x,y,z]) => took.has( x+','+y+','+z ) ) );
-			this.cutDone = { blocks: opened.length/3, lightsGone, nichesGone: niches - c.niches.length, fall: fallAt ? [ fallAt.x, fallAt.y ] : null };
+			this.cutDone = { shaft: opened, blocks: opened.length/3, lightsGone, nichesGone: niches - c.niches.length, fall: fallAt ? [ fallAt.x, fallAt.y ] : null };
 			return this.cutDone;
 		}
 

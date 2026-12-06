@@ -66,6 +66,29 @@ Module.add('pieces',function() {
 			b( z0, z1, s0, s1, lo, lo+f, tex, more ), b( z0, z1, s0, s1, hi-f, hi, tex, more ) ];
 	};
 
+	// A pixel circle's boxes (the classical columns, js/classical.js; as the mine's timbers, js/dataBlocks.js, MineTrunkSection): d across (even,
+	// in 16ths), z0..z1 up, its middle at cx, cy; each row of it a strip across x, rows of one width one
+	// box. y0..y1 clip it (an engaged column's back goes into the wall): optional, none clipped.
+	let round = (d,z0,z1,tex,cx=8,cy=8,y0=-Infinity,y1=Infinity) => {
+		if( d % 2 || d <= 0 ) throw new Error( 'Pieces: a round '+d+' across, not an even number of 16ths' );
+		let r = d/2, w = [];
+		for( let k=0 ; k<r ; ++k ) w.push( Math.round( Math.sqrt( r*r - (k+0.5)*(k+0.5) ) ) );
+		let out = [], clip = (lo,hi,half) => {
+			lo = Math.max( lo, y0 ); hi = Math.min( hi, y1 );
+			if( hi > lo ) out.push( b( z0, z1, cx-half, cx+half, lo, hi, tex ) );
+		};
+		for( let k0=0 ; k0<r ; ) {
+			let k1 = k0;
+			while( k1 < r && w[k1] == w[k0] ) ++k1;
+			if( w[k0] > 0 ) {
+				if( k0 == 0 ) clip( cy-k1, cy+k1, w[0] );
+				else { clip( cy+k0, cy+k1, w[k0] ); clip( cy-k1, cy-k0, w[k0] ); }
+			}
+			k0 = k1;
+		}
+		return out;
+	};
+
 	// A wheel standing in the x-z plane (a spinning wheel's, a wagon's), its middle at x cx, z cz, r
 	// across to its rim's outside, the rim t thick, y0..y1 deep: an octagon of rim (each slanted side
 	// steps of t square along its middle line), two spokes crossed and a hub.
@@ -486,6 +509,13 @@ Module.add('pieces',function() {
 		let six = [0,1,2,3,4,5].map( d => stem[d] === undefined ? stem[0] : stem[d] );
 		return FaceFrom[side].map( d => six[d] );
 	};
+	// A drawn flame (js/oilLights.js): its root (at, a point in 16ths of the piece's frame) and the way
+	// it burns (dir, a vector), turned to face side as the parts are; its size and colour as they are.
+	let turnPoint = (side,[x,y,z]) => side == 'FRONT' ? [x,y,z] : side == 'BACK' ? [16-x,16-y,z] : side == 'LEFT' ? [y,16-x,z] : [16-y,x,z];
+	let turnFlame = (side,f) => {
+		for( let k of [ 'at', 'dir', 'long', 'wide', 'hue' ] ) if( f[k] === undefined ) throw new Error( 'Pieces: a flame has no '+k+' (js/oilLights.js says what a flame is): '+JSON.stringify(f) );
+		return Object.assign( {}, f, { at: turnPoint( side, f.at ), dir: turnAt( side, f.dir ) } );
+	};
 	// A cell's place, in blocks from its anchor, turned to face side.
 	let turnAt = (side,[x,y,z]) => side == 'FRONT' ? [x,y,z] : side == 'BACK' ? [-x,-y,z] : side == 'LEFT' ? [y,-x,z] : [-y,x,z];
 
@@ -527,6 +557,7 @@ Module.add('pieces',function() {
 				if( cell.passable ) def.passable = true;
 				if( cell.light ) def.light = cell.light;
 				if( cell.glowMask ) def.glowMask = true;
+				if( cell.flames ) def.flames = cell.flames.map( f => turnFlame( side, f ) );	// its drawn flames (js/oilLights.js; js/flame.js, OilFlames)
 				if( cell.climbable ) def.climbable = true;	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
 				let shape = JSON.stringify( def );
 				let name = PieceBlockByShape.get( shape );
@@ -562,7 +593,7 @@ Module.add('pieces',function() {
 		PieceOpenNames: PieceOpenNames,
 		PieceSides: Sides,
 		buildPiece: buildPiece,
-		pieceParts: { b: b, T: T, legs: legs, octagon: octagon, wheel: wheel, Fine: Fine, Dressed: Dressed, Stone: Stone, Linen: Linen, Embers: Embers, Iron: Iron },
+		pieceParts: { b: b, T: T, round: round, legs: legs, octagon: octagon, wheel: wheel, Fine: Fine, Dressed: Dressed, Stone: Stone, Linen: Linen, Embers: Embers, Iron: Iron },
 		StillStandIns: StillStandIns,
 		pieceSideFacing: sideFacing,
 		pieceTurnAt: turnAt,

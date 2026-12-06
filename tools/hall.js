@@ -10,7 +10,7 @@
 //
 // Exits 1 if any broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'hall.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'hall.js']);
 const { Mat, MatName, isOpen } = vox.CarveParts;
 
 const args = process.argv.slice(2);
@@ -47,7 +47,7 @@ const Routes = [
 ];
 
 const Char = { VOID: ' ', OPEN: '.', FLOOR: ',', WALL: '#', CEILING: '-', STEP: '/', COLUMN: 'O', CAPITAL: 'o', WATER: '~', ARCH: 'T', BRIDGE: '=', RUBBLE: '%',
-	SLAB: '_', BONES: 'b', SKULL: 'b', SHROUD: 'b', CANDLE: '*', SCONCE: '*', TORCH: '*', BRAZIER: '*', FLAME: '*', SPENT: '+', COLD: '+', FLOOR_TORCH: '!' };
+	SLAB: '_', BONES: 'b', SKULL: 'b', SHROUD: 'b', CANDLE: '*', FONT_SMALL: '*', FONT_LARGE: '*', BOWL: '*', BOWL_FLAME: '*', CANDLE_SPENT: '+', FONT_DRY: '+', BOWL_DRY: '+', FLOOR_VENT: '!' };
 const ch = (m) => Char[MatName[m]] || '?';
 const Height = '0123456789abcdefghijklmnopqrstuvwxyz';
 

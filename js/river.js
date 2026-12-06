@@ -31,7 +31,7 @@ Module.add('river',function() {
 	//
 	//   new River( carving ).cut()	after the chasm (Rift), before the spawn and the walk check
 
-	let { Mat, MatName, isOpen, bk, ck, Compass } = CarveParts;
+	let { Mat, MatName, OilMats, OilFluidMats, isOpen, bk, ck, Compass } = CarveParts;
 	let { atan2, cos, sin, floor, max, min, round, abs, sign, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm)
 
 	let Turn = [ 60, 90 ];			// degrees its way runs off the chasm's (Ken, 1 Dec 2026: "60 to 90 degrees offset")
@@ -87,11 +87,12 @@ Module.add('river',function() {
 	let Rock = 1, Air = 2, Prop = 3, Note = 4, Door = 5, Wet = 6;
 	let KindOf = new Uint8Array( MatName.length );
 	for( let m of [ 'VOID', 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH', 'BRIDGE', 'RUNNER', 'CLIMB', 'CLIMB_GLOW', 'BONEWALL', 'SKULLBAND', 'SKULLS' ] ) KindOf[ Mat[m] ] = Rock;
-	for( let m of [ 'OPEN', 'CANDLE', 'SCONCE', 'TORCH', 'FLOOR_TORCH', 'FLAME', 'SPENT' ] ) KindOf[ Mat[m] ] = Air;
-	for( let m of [ 'COLD', 'BRAZIER', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'RACK', 'BED', 'TABLE', 'BENCH', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
+	for( let m of [ 'OPEN', 'CANDLE', 'FONT_SMALL', 'FONT_LARGE', 'FLOOR_VENT', 'BOWL_FLAME', 'FONT_DRY' ].concat( OilMats ) ) KindOf[ Mat[m] ] = Air;	// the oil lights in open air (js/oilLights.js)
+	for( let m of [ 'BOWL_DRY', 'BOWL', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'RACK', 'BED', 'TABLE', 'BENCH', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
 	for( let m of [ 'CHEST', 'PLINTH', 'BARREL', 'CRATE', 'SACK', 'URN' ] ) KindOf[ Mat[m] ] = Note;	// Rift.notable's (js/rift.js)
 	for( let m of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH', 'PORTCULLIS_X', 'PORTCULLIS_TEETH_X', 'PORTCULLIS_Y', 'PORTCULLIS_TEETH_Y' ] ) KindOf[ Mat[m] ] = Door;
 	KindOf[ Mat.WATER ] = Wet;
+	for( let m of OilFluidMats ) KindOf[ Mat[m] ] = Wet;	// the oils (js/oilLights.js, OilKinds): laid after the river, never met, but named
 	KindOf[ Mat.CALCITE ] = Rock;
 	KindOf[ Mat.SLAB ] = Rock;	// a slab (r14), as the step it halves
 	KindOf[ Mat.SHEET ] = Air;
@@ -103,7 +104,7 @@ Module.add('river',function() {
 	MatName.forEach( (name,m) => { if( name.startsWith( 'MOULDING_' ) ) KindOf[m] = Air; } );	// the moulding (decor, after the river too): passable, as air
 	MatName.forEach( (name,m) => { if( name.startsWith( 'LADDER_' ) || name.startsWith( 'VINE_' ) ) KindOf[m] = Air; } );	// ladders and vines (the chasm's vines come after the river, js/rift.js, Pull.vines): passable, as air
 	MatName.forEach( (name,m) => { if( !KindOf[m] ) throw new Error( 'River: no kind for the material '+name+' (js/river.js, KindOf)' ); } );
-	let Lights = [ Mat.CANDLE, Mat.SCONCE, Mat.TORCH, Mat.FLOOR_TORCH, Mat.BRAZIER, Mat.FLAME, Mat.SPENT, Mat.COLD ];
+	let Lights = [ Mat.CANDLE, Mat.FONT_SMALL, Mat.FONT_LARGE, Mat.FLOOR_VENT, Mat.BOWL, Mat.BOWL_FLAME, Mat.FONT_DRY, Mat.BOWL_DRY ].concat( OilMats.map( n => Mat[n] ) );
 
 	let manhattan = (a,b) => abs(a.x-b.x) + abs(a.y-b.y);
 	// Whether material m stopped one, as Carving.solid has it (js/carve.js, SolidOf): what isn't open,
@@ -841,7 +842,7 @@ Module.add('river',function() {
 				let k = this.kind(x,y,s+1);
 				if( k == Prop ) {
 					this.take( x, y, s+1 );
-					if( g.get(x,y,s+2) == Mat.FLAME ) g.set( x, y, s+2, Mat.OPEN );
+					if( g.get(x,y,s+2) == Mat.BOWL_FLAME ) g.set( x, y, s+2, Mat.OPEN );
 				}
 				else if( k == Note ) {
 					let i = g.index(x,y,s+1), bed = g.index(x,y,s-d+1);
@@ -873,7 +874,7 @@ Module.add('river',function() {
 		}
 		take(x,y,z) {
 			let g = this.g, m = g.get(x,y,z);
-			if( Lights.includes(m) ) { if( m != Mat.FLAME ) this.stats.lightsLost += 1; }
+			if( Lights.includes(m) ) { if( m != Mat.BOWL_FLAME ) this.stats.lightsLost += 1; }
 			else this.stats.propsTaken += 1;
 			g.set( x, y, z, Mat.OPEN );
 		}
@@ -1051,7 +1052,7 @@ Module.add('river',function() {
 			let lit = 0;
 			for( let [x,y] of [ [ rv.mid[0], rv.y0 ], [ rv.mid[0], rv.y1 ], [ rv.x0, rv.mid[1] ], [ rv.x1, rv.mid[1] ] ] ) {	// the middle of each wall
 				if( lit == 2 || g.get( x, y, floorZ+2 ) != Mat.OPEN ) continue;
-				g.set( x, y, floorZ+2, Mat.TORCH );
+				g.set( x, y, floorZ+2, Mat.FONT_LARGE );
 				lit += 1;
 			}
 			// Its waypoint: beside its chest.

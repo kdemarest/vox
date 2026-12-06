@@ -236,6 +236,8 @@ Community generates cultures per game. Whatever it generates must keep these:
   - A plank of stalk is still a plank. Say "stalk" where one would say "wood".
   - True timber is rare and precious, from the frozen surface (dead forests, ancient roots grown deep) and rare lit groves.
 - **Oil is the fuel.** It is as common below as water. Fire is used, but oil is what burns.
+- **Two oils pool below: Naphtha and Pitch** (Ken, 6 Dec 2026). Naphtha is thin, motor-oil amber and partly clear; one swims in it as in water, and seeing through it ends a few blocks in. Pitch is the same but black and thick; one sees almost nothing in it, and no light passes through it. Both shine glossy. Either burns in a pool with a steady flame: Naphtha as bright as a torch and richer orange, Pitch about half as bright and paler. They pool in floors and weep from cracks; the gas off them burns at vents, amber mostly, blue where it is thin and under pressure from deep down, green where it is marsh gas over water.
+- **Candles are beeswax** (Ken, 6 Dec 2026). Dark-adapted, blue-striped bees live below, and their wax makes candles; a candle is still a thing worth having where oil is everywhere.
 - **Salt is money** (Ken, p4 and d5).
   - Everyone takes salt, and the sim counts salt: what a player finds and pays is salt.
   - Each culture names its own measure, and may coin it (the dwarves' salt coins).

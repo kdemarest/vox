@@ -17,7 +17,7 @@
 //     dungeon rolls them as the game does.
 'use strict';
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 
 const args = process.argv.slice(2);
 let plans = ['crypt', 'cistern', 'sewer', 'cave', 'mines'], seeds = 12, from = 1, where = null, plain = false;

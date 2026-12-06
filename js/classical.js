@@ -36,32 +36,10 @@ Module.add('classical',function() {
 	// be without it, and the seeds' other random draws are untouched (each kind draws from its own:
 	// story.rng with the kind's name).
 
-	let { b, T, Fine, Dressed, Linen, Embers, Iron } = pieceParts;
+	let { b, T, round, Fine, Dressed, Linen, Embers, Iron } = pieceParts;
 	let Fluted = T('fluted'), FriezeDoric = T('frieze_doric'), Meander = T('meander'), EggDart = T('egg_dart');
 	let Stele = T('stele'), Urn = T('urn'), Clay = T('clay');
 
-	// A pixel circle's boxes (as the mine's timbers, js/dataBlocks.js, MineTrunkSection): d across (even,
-	// in 16ths), z0..z1 up, its middle at cx, cy; each row of it a strip across x, rows of one width one
-	// box. y0..y1 clip it (an engaged column's back goes into the wall): optional, none clipped.
-	let round = (d,z0,z1,tex,cx=8,cy=8,y0=-Infinity,y1=Infinity) => {
-		if( d % 2 || d <= 0 ) throw new Error( 'Classical: a round '+d+' across, not an even number of 16ths' );
-		let r = d/2, w = [];
-		for( let k=0 ; k<r ; ++k ) w.push( Math.round( Math.sqrt( r*r - (k+0.5)*(k+0.5) ) ) );
-		let out = [], clip = (lo,hi,half) => {
-			lo = Math.max( lo, y0 ); hi = Math.min( hi, y1 );
-			if( hi > lo ) out.push( b( z0, z1, cx-half, cx+half, lo, hi, tex ) );
-		};
-		for( let k0=0 ; k0<r ; ) {
-			let k1 = k0;
-			while( k1 < r && w[k1] == w[k0] ) ++k1;
-			if( w[k0] > 0 ) {
-				if( k0 == 0 ) clip( cy-k1, cy+k1, w[0] );
-				else { clip( cy+k0, cy+k1, w[k0] ); clip( cy-k1, cy-k0, w[k0] ); }
-			}
-			k0 = k1;
-		}
-		return out;
-	};
 
 	// A band along a wall (a cornice, an architrave, a base course; the crepidoma's steps, the dais its
 	// wall): layers, each { z: [z0,z1], d: out from the wall, tex, and optional teeth: [period, offset,

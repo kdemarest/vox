@@ -1739,6 +1739,106 @@ Module.add('boxes',function() {
 		],
 	};
 
+	// The oil lights (js/oilLights.js; Ken, 6 Dec 2026: "torches are old news ... for light it is the oil
+	// that is found everywhere"), in a dark box: along a wall, a block up as a room hangs them, each role
+	// a crypt's palette fills (a small and a large font, a dry one, vents amber, blue and green, each
+	// turned by toWorld to face out from the wall), then the other themes' (the cistern's green gas lamp,
+	// the mine's lantern on its bracket) and each vent's way (45 degrees up, straight out); round a pillar,
+	// a font on each of its four sides, each turned to its own; on the floor, candles lit and burnt down,
+	// a bowl of oil burning and a dry one, floor vents amber, blue and green, the glowing mushrooms; and
+	// hung three blocks up in mid air, a lantern, a pan of oil and the cistern's green lantern. Checks
+	// each wall light faces out from its wall, the flames are all drawn, and each light lights round it;
+	// then one walks under the lantern hung in mid air.
+	let OilAt = { FONT_SMALL: [2,7,1], FONT_LARGE: [4,7,1], FONT_DRY: [6,7,1], VENT_AMBER: [8,7,1], VENT_BLUE: [10,7,1], VENT_GREEN: [12,7,1] };
+	let OilFaces = { LEFT: [15,4,1], RIGHT: [17,4,1], FRONT: [16,3,1], BACK: [16,5,1] };	// round the pillar at 16,4
+	TestBoxes['oil-lights'] = {
+		size: [22,12,5], light: 2, monsters: [],
+		player: { at: [10,1], face: [10,6], pitch: -8 },
+		terrain: [].concat(
+			[ { from: [1,8,0], to: [20,8,4], mat: 'WALL' }, { from: [16,4,0], to: [16,4,4], mat: 'WALL' } ],
+			Object.keys( OilAt ).map( m => ( { from: OilAt[m], mat: m } ) ),
+			[ [ 'gasLampGreen', 14 ], [ 'oilLanternWall', 15 ], [ 'ventAmberOut', 17 ], [ 'ventPaleUp', 18 ], [ 'ventBlueOut', 19 ], [ 'ventPitch', 20 ] ].map( ([key,x]) => ( { from: [x,7,1], mat: OilPieces[key].cells[0].blocks.FRONT } ) ),
+			Object.keys( OilFaces ).map( side => ( { from: OilFaces[side], mat: 'FONT_SMALL' } ) ),
+			[ [ 'CANDLE', 2 ], [ 'CANDLE_SPENT', 3 ], [ 'BOWL', 5 ], [ 'BOWL_DRY', 7 ], [ 'FLOOR_VENT', 9 ], [ 'FLOOR_VENT_BLUE', 10 ], [ 'FLOOR_VENT_GREEN', 11 ], [ 'MUSHROOM', 13 ] ].map( ([m,x]) => ( { from: [x,5,0], mat: m } ) ),
+			[ { from: [5,5,1], mat: 'BOWL_FLAME' }, { from: [12,5,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT } ],
+			[ { from: [4,3,3], mat: 'LANTERN_HUNG' }, { from: [8,3,3], mat: 'PAN_HUNG' }, { from: [12,3,3], mat: OilPieces.gasLanternGreen.cells[0].blocks.FRONT } ],
+		),
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.look = (x,y,pitch) => { let [wx,wy] = at( x, y, 0 ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
+			{ do: 'window.oilAt = '+JSON.stringify( OilAt )+', window.oilFaces = '+JSON.stringify( OilFaces ) },
+			{ expect: 'blockAt( ...oilAt.FONT_SMALL ) == OilBlocks.OIL_FONT_SMALL.FRONT && blockAt( ...oilAt.FONT_LARGE ) == OilBlocks.OIL_FONT_LARGE.FRONT && blockAt( ...oilAt.FONT_DRY ) == OilBlocks.OIL_FONT_DRY.FRONT', say: 'the crypt\'s fonts along the wall (y+ of them), each its family\'s block facing front, away from the wall' },
+			{ expect: '[ \'VENT_AMBER_UP\', \'VENT_PALE_UP\', \'VENT_AMBER_OUT\' ].some( f => blockAt( ...oilAt.VENT_AMBER ) == OilBlocks[f].FRONT ) && blockAt( ...oilAt.VENT_GREEN ) == OilBlocks.VENT_GREEN_UP.FRONT', say: 'a vent role is one of its mix (VentAmber), facing front' },
+			{ expect: 'Object.keys( oilFaces ).every( side => blockAt( ...oilFaces[side] ) == OilBlocks.OIL_FONT_SMALL[side] )', say: 'round the pillar, each font is turned to face out from it: its back to the pillar (Carving.wallSide)' },
+			{ expect: 'blockAt( 2, 5, 0 ) == OilBlocks.CANDLES.FRONT && blockAt( 5, 5, 0 ) == OilBlocks.OIL_BOWL.FRONT && blockAt( 5, 5, 1 ) == \'AIR\' && blockAt( 4, 3, 3 ) == OilBlocks.OIL_LANTERN.FRONT && blockAt( 13, 5, 0 ) == OilBlocks.GLOW_CLUSTER.FRONT', say: 'candles, a bowl with open air over it for its flame, a lantern hung, the glowing mushrooms' },
+			{ expect: 'play.world.levelAt( 0, ...at( 4, 6, 1 ) ) >= 11 && play.world.levelAt( 1, ...at( 10, 6, 1 ) ) <= play.world.levelAt( 2, ...at( 10, 6, 1 ) ) && play.world.levelAt( 1, ...at( 12, 6, 1 ) ) > play.world.levelAt( 0, ...at( 12, 6, 1 ) )', say: 'the large font lights the block before it warmly, the blue vent blue, the green one green' },
+			{ shot: 'all' },
+			{ expect: 'play.world.oilFlames.flames == 26', say: 'every flame drawn: 3 candles, 2 fonts, 7 vents on the wall (the pitch vent\'s too), the gas lamp, 4 round the pillar, 3 floor vents, the bowl\'s 3 and the pan\'s 3, and none of the dry ones' },
+			{ do: 'look( 4, 4, -10 )' }, { shot: 'fonts' },
+			{ do: 'look( 11, 4, -6 )' }, { shot: 'vents' },
+			{ do: 'look( 17, 4, -6 )' }, { shot: 'others' },
+			{ do: 'look( 20, 5, -12 )' }, { shot: 'pitch-vent' },
+			{ do: 'look( 16, 1, 0 )' }, { shot: 'pillar' },
+			{ do: 'look( 6, 2, -20 )' }, { shot: 'floor-1' },
+			{ do: 'look( 11, 2, -20 )' }, { shot: 'floor-2' },
+			{ do: 'look( 8, 0, 18 )' }, { shot: 'hung' },
+			// under the lantern hung in mid air: it's passable, and three blocks up, over one's head
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.PI/2; P.pitch = 0; P.forward = 1; } )( at( 2, 3, 0 ) )' },
+			{ until: 'P.pos.x > at( 6, 3, 0 )[0] + 0.5', max: 3 },
+			{ do: 'P.forward = 0' },
+			{ expect: 'P.pos.z < at( 2, 3, 0 )[2] + 0.1', say: 'walked under the hung lantern, on the floor all the way' },
+		],
+	};
+
+	// The oils as matter (Ken, 6 Dec 2026: "a block of oil is much like a block of water - one can swim
+	// in it, but its fog hues motor oil amber, at its own 3 block configurable fog distance. this is
+	// Naphtha. also there is dark black oil ... a configurable fog distance of 1 block, called Pitch ...
+	// Pitch acts like a solid block for light and shadows. both have a very glossy surface look.
+	// Naphtha burns full torch bright ... Pitch half as bright"): a naphtha pool two deep (x 2..5), a
+	// water one (x 7..8) for its sheen, a pitch pool two deep (x 10..13), a lantern hung over each oil;
+	// along y 8 a strip of burning naphtha and one of burning pitch, a block deep.
+	TestBoxes['oil-pools'] = {
+		size: [16,10,5], light: 1, monsters: [],
+		player: { at: [8,0], face: [8,5], pitch: -18 },
+		terrain: [
+			{ from: [2,2,-2], to: [5,6,-1], mat: 'NAPHTHA' },
+			{ from: [7,2,-1], to: [8,6,-1], mat: 'WATER' },
+			{ from: [10,2,-2], to: [13,6,-1], mat: 'PITCH' },
+			{ from: [2,8,-1], to: [5,8,-1], mat: 'NAPHTHA_BURNING' },
+			{ from: [10,8,-1], to: [13,8,-1], mat: 'PITCH_BURNING' },
+			{ from: [3,4,3], mat: 'LANTERN_HUNG' }, { from: [11,4,3], mat: 'LANTERN_HUNG' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.look = (x,y,pitch) => { let [wx,wy] = at( x, y, 0 ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
+			{ expect: 'blockAt( 3, 4, -2 ) == \'NAPHTHA\' && blockAt( 11, 4, -1 ) == \'PITCH\' && blockAt( 3, 8, -1 ) == \'NAPHTHA_BURNING\' && blockAt( 11, 8, -1 ) == \'PITCH_BURNING\'', say: 'the pools and the burning strips laid' },
+			{ expect: 'play.world.light.passes[ BlockType.NAPHTHA.index ] == 1 && play.world.light.passes[ BlockType.PITCH.index ] == 0 && play.world.blocksLight( ...at( 11, 4, -1 ) ) && !play.world.blocksLight( ...at( 3, 4, -1 ) )', say: 'light passes through naphtha, not through pitch (blocksLight)' },
+			{ expect: 'play.world.levelAt( 0, ...at( 3, 4, -2 ) ) > 0 && play.world.levelAt( 0, ...at( 11, 4, -2 ) ) <= 1 && play.world.levelAt( 0, ...at( 11, 4, -1 ) ) <= 1', say: 'the lantern over the naphtha lights its pool to the bottom; over the pitch, the pitch stays dark (the box\'s own 1)' },
+			{ expect: 'play.world.levelAt( 0, ...at( 3, 8, 0 ) ) >= 13 && play.world.levelAt( 0, ...at( 11, 8, 0 ) ) <= 9 && play.world.levelAt( 0, ...at( 11, 8, 0 ) ) >= 6', say: 'burning naphtha lights the air over it as a torch does, burning pitch about half that' },
+			{ shot: 'pools' },
+			{ expect: 'play.world.oilFlames.flames == 40', say: 'a sheet of five flames over each burning block, eight blocks' },
+			{ do: 'look( 3, 0, -40 )' }, { shot: 'naphtha' },
+			{ do: 'look( 7, 0, -40 )' }, { shot: 'water' },
+			{ do: 'look( 11, 0, -40 )' }, { shot: 'pitch' },
+			{ do: 'look( 4, 5, -25 )' }, { shot: 'burning-naphtha' },
+			{ do: 'look( 11, 5, -25 )' }, { shot: 'burning-pitch' },
+			// into each pool: one swims in it as in water, and sees its own fog
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.PI/2; P.pitch = 0; } )( at( 2, 3, -2 ) )' },
+			{ run: 0.3 },
+			{ shot: 'in-naphtha' },
+			{ expect: 'P.inFluid && render.underwater === BlockType.NAPHTHA && render.fogNow() === render.fluidFogs.naphtha && render.fogNow().far == 3', say: 'in the naphtha: swimming, its amber fog at 3 blocks (the frame just drawn set it: index.html, drawGame)' },
+			{ do: 'P.y0 = P.pos.x, P.forward = 1' }, { run: 0.5 }, { do: 'P.forward = 0' },
+			{ expect: 'P.pos.x - P.y0 > 0.5', say: 'one swims through it' },
+			// the lantern carried into each (World.floodLantern): it shines in naphtha, smothered in pitch
+			{ do: 'play.lantern.lit = true' }, { run: 0.1 },
+			{ expect: 'play.world.lantern && play.world.lantern.reach.filter( e => e > 0 ).length > 20', say: 'the lantern lit in the naphtha shines through it' },
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.PI/2; P.pitch = 0; } )( at( 10, 3, -2 ) )' },
+			{ run: 0.3 },
+			{ shot: 'in-pitch' },
+			{ expect: 'P.inFluid && render.underwater === BlockType.PITCH && render.fogNow() === render.fluidFogs.pitch && render.fogNow().far == 1', say: 'in the pitch: its black fog at a block' },
+			{ expect: 'play.world.getBlock( ...play.lanternCell ) === BlockType.PITCH && play.world.lantern.reach.filter( e => e > 0 ).length == 1', say: 'the lantern carried down into the pitch lights only its own block: smothered' },
+			{ do: 'play.lantern.lit = false' }, { run: 0.1 },
+		],
+	};
+
 	return {
 		TestBoxes: TestBoxes,
 	};

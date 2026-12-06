@@ -43,6 +43,10 @@ let BlockDataDefaults = {
 	textureStem: null,		// Array from 0 to 5 this is the image file for the face down, up, left, right, front, back
 	isSelfLit: false,		// Does it glow, all by itself?
 	light: null,			// [r,g,b], each 0..15: the light it gives off (js/voxelLight.js)
+	blocksLight: false,		// a see-through block light doesn't pass (pitch: js/voxelLight.js, World.blocksLight)
+	gloss: null,			// 'strong' (the oils) or 'subtle' (water): a sheen on its top (js/world.js, js/render.js)
+	fog: null,				// a fluid's fog with the eye in it (Renderer.fluidFogs); none: water's
+	flames: null,			// flames drawn over it (js/flame.js, OilFlames): an oil light's, burning oil's
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
 	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
 	climbIn: null,			// a ladder or vine, passable: the compass step into the wall it's on, {x,y}; one in it climbs that wall (js/body.js, onWall)
@@ -103,61 +107,9 @@ BlockData.TORCH = {
 	textureStem: ['block/torch.png'],
 };
 
-// A torch lying on the floor, flush with it, at a rough cave hall's squeeze: a crawl ahead (js/dress.js,
-// squeezeHall; Ken, 2 Dec 2026: "it needs a torch laying on the ground flush with the floor"). A torch's
-// light, and no collision. The block is a sixteenth high on the floor, and its top shows the whole torch
-// lying along y, its flame toward y's low side (front): a top face's texture columns run along x and its
-// rows along y, the image's top row at the front, as a full block's (js/world.js, pushShape), so it crops
-// the flame's columns 6..10 and the torch's rows 1..16. (Until 3 Dec 2026 its box ran along x, counting
-// on pushShape's crossed top crop, which drew it squashed into the box's 4/16 across y and stretched
-// along x; with the crop fixed, a torch along x would need its texture turned.)
-BlockData.FLOOR_TORCH = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 15, 13, 10 ],	// as TORCH
-	indent: [ 0/16, 1/16, 6/16, 10/16, 1/16, 16/16 ],
-	textureStem: ['block/torch.png'],
-};
-
-// Dungeon lights by strength (js/room.js, Light; js/carve.js, LightMat): a candle on the floor,
-// a sconce or a torch on the wall, a brazier on the floor with its flame above it. The candle and
-// sconce reuse the torch's shape (a texture is cropped to the shape, so a smaller one loses its
-// flame) and give less light.
-BlockData.CANDLE = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 9, 7, 4 ],
-	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
-	textureStem: ['block/torch.png'],
-};
-
-BlockData.SCONCE = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 12, 10, 7 ],
-	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
-	textureStem: ['block/torch.png'],
-};
-
-BlockData.BRAZIER = {
-	transparent: true,
-	isSelfLit: true,
-	light: [ 15, 14, 11 ],
-	indent: [ 0/16, 16/16, 3/16, 13/16, 3/16, 13/16 ],	// full height, so its flame sits on it
-	textureStem: ['block/obsidian.png','block/lava.png','block/obsidian.png','block/obsidian.png','block/obsidian.png','block/obsidian.png'],
-};
-
-BlockData.FLAME = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 15, 13, 9 ],
-	indent: [ 0/16, 9/16, 4/16, 12/16, 4/16, 12/16 ],
-	textureStem: ['block/lava.png'],
-};
+// The dungeon's and the town's lights are oil lights (js/oilLights.js; Ken, 6 Dec 2026: "torches are
+// old news"): pieces, their flames drawn (js/flame.js, OilFlames). The torch stays for the Wright's
+// rooms (js/dataWright.js) and as a block a box sets by hand; the torch one carries is a thing (js/play.js).
 
 // A fire gout's pressure plate (js/traps.js; Ken, 2 Dec 2026: "step on the block, it descends an
 // eighth with a 'Click!'"): a floor block, its top flush with the floor, of smooth stone that marks
@@ -210,18 +162,7 @@ BlockData.GOUT_LIGHT = {
 
 // A dilapidated dungeon's lights gone out (js/carve.js, light): a torch's bare stick, charred at
 // the top, and a brazier with only ash in it.
-BlockData.SPENT_TORCH = {
-	transparent: true,
-	passable: true,
-	indent: [ 0/16, 10/16, 7/16, 9/16, 7/16, 9/16 ],	// the stick's rows of the texture, 6..16
-	textureStem: ['block/spent_torch.png'],
-};
 
-BlockData.COLD_BRAZIER = {
-	transparent: true,
-	indent: [ 0/16, 16/16, 3/16, 13/16, 3/16, 13/16 ],
-	textureStem: ['block/obsidian.png','block/ash.png','block/obsidian.png','block/obsidian.png','block/obsidian.png','block/obsidian.png'],
-};
 
 // Dressing (js/dress.js; js/carve.js, dressRoom and fillNiches): loot, the dead in their niches,
 // and rubble. Each texture is cropped to its shape, so a low block shows its texture's bottom rows.
@@ -353,24 +294,7 @@ BlockData.WHEEL = {
 	textureStem: ['block/iron_plate.png','block/iron_plate.png','block/wheel.png','block/wheel.png','block/wheel.png','block/wheel.png'],
 };
 
-// A cave's glowing mushrooms: a small one on the floor in place of a candle, which one walks
-// through like one; a cluster against the wall (a prop), which one doesn't.
-BlockData.GLOWSHROOM = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 4, 8, 11 ],
-	indent: [ 0/16, 8/16, 4/16, 12/16, 4/16, 12/16 ],
-	textureStem: ['block/mushrooms.png'],
-};
-
-BlockData.MUSHROOMS = {
-	transparent: true,
-	isSelfLit: true,
-	light: [ 3, 7, 10 ],
-	indent: [ 0/16, 12/16, 1/16, 15/16, 1/16, 15/16 ],
-	textureStem: ['block/mushrooms.png'],
-};
+// A cave's glowing mushrooms are pieces now, among the oil lights (js/oilLights.js: glowshroom, glowCluster).
 
 BlockData.STALAGMITE = {
 	transparent: true,
@@ -704,39 +628,12 @@ BlockData.MOSSY_ROCK = {
 	textureStem: ['block/mossy_rock.png'],
 };
 
-// The themes' lights: a sewer's lantern in place of a sconce; a cistern's green lamp and candle.
-BlockData.LANTERN = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 12, 10, 6 ],
-	indent: [ 3/16, 11/16, 5/16, 11/16, 5/16, 11/16 ],
-	textureStem: ['block/lantern.png'],
-};
-
-BlockData.GREEN_LAMP = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 6, 12, 8 ],
-	indent: [ 3/16, 11/16, 5/16, 11/16, 5/16, 11/16 ],
-	textureStem: ['block/green_lamp.png'],
-};
-
-BlockData.GREEN_CANDLE = {
-	transparent: true,
-	isSelfLit: true,
-	passable: true,
-	light: [ 3, 8, 5 ],
-	indent: [ 0/16, 15/16, 7/16, 9/16, 7/16, 9/16 ],
-	textureStem: ['block/green_candle.png'],
-};
-
 // Water one wades through (js/carve.js: a pool, a hall's channel): a sewer's foul, a cistern's clear.
 BlockData.SEWER_WATER = {
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
+	gloss: 'subtle',	// a sheen, less than the oils' (Ken, 6 Dec 2026, d1)
 	textureStem: ['block/sewer_water.png'],
 };
 
@@ -744,6 +641,7 @@ BlockData.CISTERN_WATER = {
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
+	gloss: 'subtle',	// a sheen, less than the oils' (Ken, 6 Dec 2026, d1)
 	textureStem: ['block/cistern_water.png'],
 };
 
@@ -765,6 +663,35 @@ BlockData.BOOKCASE = {
 	light: [ 2, 2, 2 ],
 	textureStem: ['block/bookshelf.png'],
 };
+
+// The oils (Ken, 6 Dec 2026: "a block of oil is much like a block of water - one can swim in it"):
+// naphtha, motor-oil amber, its fog 3 blocks under it; pitch, black, its fog a block, and solid to
+// light and shadow, as rock is (blocksLight; js/voxelLight.js). Both swum as water is (isFluid), both
+// very glossy (gloss: js/world.js, js/render.js), and the fog each draws with the eye in it is its own
+// (fog: Renderer.fluidFogs, its distance set in the settings). And each burning (Vox assumes a pool of
+// oil burns on, steadily): a sheet of low flames over its top (flames: js/flame.js, OilFlames) and its
+// light: naphtha's a torch's, a richer orange; pitch's half that, paler.
+let oilFlames = (hue,long) => [ { at: [ 8, 8, 12.8 ], dir: [0,0,1], long: long, wide: 0.22, hue: hue },
+	{ at: [ 4, 4.5, 12.8 ], dir: [0,0,1], long: long*0.6, wide: 0.13, hue: hue }, { at: [ 12, 4, 12.8 ], dir: [0,0,1], long: long*0.7, wide: 0.13, hue: hue },
+	{ at: [ 4.5, 12, 12.8 ], dir: [0,0,1], long: long*0.65, wide: 0.13, hue: hue }, { at: [ 11.5, 11.5, 12.8 ], dir: [0,0,1], long: long*0.55, wide: 0.13, hue: hue } ];
+BlockData.NAPHTHA = {
+	transparent: true,
+	hasTranslucentTextures: true,
+	isFluid: true,
+	fog: 'naphtha',
+	gloss: 'strong',
+	textureStem: ['block/naphtha.png'],
+};
+BlockData.NAPHTHA_BURNING = Object.assign( {}, BlockData.NAPHTHA, { light: [ 15, 11, 5 ], flames: oilFlames( 'amber', 0.75 ) } );
+BlockData.PITCH = {
+	transparent: true,	// drawn as water is, its top a block's 0.8 (World.pushVertices); light it stops (blocksLight)
+	blocksLight: true,
+	isFluid: true,
+	fog: 'pitch',
+	gloss: 'strong',
+	textureStem: ['block/pitch.png'],
+};
+BlockData.PITCH_BURNING = Object.assign( {}, BlockData.PITCH, { light: [ 8, 7, 5 ], flames: oilFlames( 'pale', 0.5 ) } );
 
 BlockData.LAVA = {
 	spawnable: false,
@@ -954,6 +881,7 @@ BlockData.WATER = {
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
+	gloss: 'subtle',	// a sheen, less than the oils' (Ken, 6 Dec 2026, d1)
 	textureStem: ['block/waterBoldBlue.png'],
 };
 

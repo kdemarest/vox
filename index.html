@@ -18,6 +18,7 @@
 <script src="js/dataSeedTile.js" charset="utf-8"></script>
 <script src="js/dataPieces.js" type="text/javascript"></script>
 <script src="js/classical.js" type="text/javascript"></script>
+<script src="js/oilLights.js" type="text/javascript"></script>
 <script src="js/dataBlocks.js" type="text/javascript"></script>
 <script src="js/dataSeed.js" charset="utf-8"></script>
 <script src="js/map2d.js" charset="utf-8"></script>
@@ -484,7 +485,7 @@ RoomBrush
 			eye.y += traps.eyeShake * Math.sin( Math.PI - player.body.yaw );
 		}
 		let ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
-		render.underwater = !(overview && overview.on) && world.getBlock(ex,ey,ez).isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 );
+		{ let at = world.getBlock(ex,ey,ez); render.underwater = !(overview && overview.on) && at.isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 ) ? at : null; }	// the fluid the eye is in: its fog (Renderer.fogNow)
 		render.setCamera( eye.toArray(), player.body.angles );
 		render.draw();
 		if( play ) play.throwShots();	// right after the frame draws, while the canvas still holds it (js/play.js)

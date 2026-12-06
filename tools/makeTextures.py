@@ -593,19 +593,6 @@ def make():
     a[2 * S:4 * S, 7 * S:9 * S, :3] = (255, 240, 150)
     T['torch'] = a
 
-    # spent torch: the stick alone, charred at the top (SPENT_TORCH shows rows 6..16 of 16)
-    r = rng('spent_torch')
-    a = img((0, 0, 0), 0)
-    a[6 * S:N, 7 * S:9 * S, :3] = (100, 74, 42)
-    a[6 * S:9 * S, 7 * S:9 * S, :3] = (38, 32, 28)
-    a[6 * S:N, 7 * S:9 * S, 3] = 255
-    a[..., :3] += noise(r, 5)
-    T['spent_torch'] = a
-
-    # ash: a cold brazier's top
-    r = rng('ash')
-    T['ash'] = speckle(r, (96, 92, 88), 14, dark=0.25, dark_by=0.5)
-
     # cracked cobblestone: a dilapidated floor
     r = rng('cracked_cobblestone')
     T['cracked_cobblestone'] = cracks(cells(r, (116, 116, 114), (58, 58, 56), roughness=1.3), r, n=4)
@@ -1269,42 +1256,8 @@ def make():
     a[..., H] = 0.7
     T['wheel'] = a
 
-    # glowing mushrooms: pale stalks and blue-green caps on transparent
-    r = rng('mushrooms')
-    a = img((0, 0, 0), 0)
-    for cx, top, w in ((3, 7, 2), (8, 3, 3), (12, 9, 2)):
-        a[(top + 2) * S:N, cx * S:(cx + 1) * S, :3] = (200, 205, 190)
-        a[(top + 2) * S:N, cx * S:(cx + 1) * S, 3] = 255
-        a[top * S:(top + 2) * S, (cx - w) * S:(cx + w + 1) * S, :3] = (90, 210, 230)
-        a[top * S:(top + 1) * S, (cx - w + 1) * S:(cx + w) * S, :3] = (170, 245, 250)
-        a[top * S:(top + 2) * S, (cx - w) * S:(cx + w + 1) * S, 3] = 255
-    a[..., H] = 0.6
-    T['mushrooms'] = a
-
-    # a sewer's lantern: an iron cage round a warm flame; a cistern's lamp, green
-    def lamp(flame, core):
-        a = img((0, 0, 0), 0)
-        a[3 * S:13 * S, 4 * S:12 * S, :3] = flame
-        a[5 * S:11 * S, 6 * S:10 * S, :3] = core
-        a[3 * S:13 * S, 4 * S:12 * S, 3] = 255
-        iron = (50, 50, 54)
-        for y in (3, 6, 9, 12):                             # the cage's top, bottom and bands
-            a[y * S:(y + 1) * S, 4 * S:12 * S, :3] = iron
-        for x in (4, 11):
-            a[3 * S:13 * S, x * S:(x + 1) * S, :3] = iron
-        a[..., H] = 0.6
-        return a
-    T['lantern'] = lamp((240, 170, 70), (255, 235, 160))
-    T['green_lamp'] = lamp((80, 200, 120), (190, 255, 210))
-
-    # a green candle: the torch's shape with a green flame
-    a = img((0, 0, 0), 0)
-    a[4 * S:N, 7 * S:9 * S, :3] = (190, 196, 170)
-    a[4 * S:N, 7 * S:9 * S, 3] = 255
-    a[1 * S:5 * S, 6 * S:10 * S, :3] = (70, 210, 110)
-    a[1 * S:5 * S, 6 * S:10 * S, 3] = 255
-    a[2 * S:4 * S, 7 * S:9 * S, :3] = (190, 255, 200)
-    T['green_candle'] = a
+    # (the glowing mushrooms, the lanterns, the green lamp and candle, the spent torch and a cold brazier's
+    # ash were drawn here till the oil lights, 6 Dec 2026: js/oilLights.js, and their textures below)
 
     # water: a sewer's murky brown-green, a cistern's dark clear teal, with soft ripples. Its alpha
     # is how thick it looks across it or from afar; looking straight down into it from close by,
@@ -1319,6 +1272,15 @@ def make():
         return a
 
     T['sewer_water'] = water('sewer_water', (70, 82, 44), 250)
+    # the oils (js/dataBlocks.js, NAPHTHA and PITCH; Ken, 6 Dec 2026): naphtha motor-oil amber, half
+    # see-through, swirled; pitch black, a faint brown in its swirls, opaque. Both very glossy (the
+    # renderer's sheen: js/render.js, gloss), so their own colour stays dark.
+    a = water('naphtha', (150, 86, 18), 210)
+    a[..., :3] += 24 * np.clip(smooth_noise(rng('naphtha_swirl'), 2 * S), 0, 1)[..., None]
+    T['naphtha'] = a
+    a = water('pitch', (13, 10, 8), 255)
+    a[..., :3] += 10 * np.clip(smooth_noise(rng('pitch_swirl'), 4 * S), 0, 1)[..., None] * np.array((1.0, 0.7, 0.4))
+    T['pitch'] = a
     # the thin sheet of water over a rimstone dam's top (js/river.js): pale, bright, mostly clear
     a = water('water_sheet', (150, 196, 206), 120)
     a[..., :3] += 30 * np.clip(smooth_noise(rng('water_sheet_glint'), 2 * S), 0, 1)[..., None]
@@ -1477,6 +1439,93 @@ def make():
         a[13 * S - 1, x, :3] *= 0.6
     a[..., H] = 0.5 + 0.03 * weave
     T['canvas'] = a
+
+    # ---- the oil lights (js/oilLights.js; Ken, 6 Dec 2026: "for light it is the oil that is found everywhere") ----
+    # brass: a font's cup, a gas lamp's plate: warm and worn bright, tarnished brown in its hollows,
+    # here and there the green of verdigris
+    r = rng('brass')
+    a = img((178, 134, 62), height=0.55)
+    t = smooth_noise(r, 4 * S)
+    a[..., :3] *= (1 + 0.16 * t + 0.06 * smooth_noise(r, 2 * S))[..., None]
+    a[..., :3] += noise(r, 5)
+    a[..., H] += 0.06 * t
+    tarnish = smooth_noise(r, 8 * S) < -0.35
+    a[tarnish, :3] = a[tarnish, :3] * 0.7 + np.array((60, 40, 20)) * 0.3
+    green = (smooth_noise(r, 2 * S) > 0.62) & (t < 0)
+    a[green, :3] = (86, 146, 112)
+    a[green, H] += 0.04
+    bright = r.random((N, N)) < 0.05
+    a[bright, :3] = a[bright, :3] * 0.4 + np.array((250, 220, 150)) * 0.6
+    T['brass'] = a
+
+    # beeswax: honey-cream, the bees' (Ken: dark adapted, blue striped bees), its drips running down
+    # in streaks a little proud
+    r = rng('wax')
+    a = img((230, 206, 146), height=0.5)
+    drip = smooth_noise(r, S)
+    streak = np.repeat(r.uniform(-1, 1, (1, N)), N, axis=0) * np.linspace(1, 0.3, N)[:, None]
+    a[..., :3] *= (1 + 0.06 * streak + 0.03 * drip)[..., None]
+    a[..., :3] += noise(r, 3)
+    a[..., H] += 0.06 * np.clip(streak, 0, 1)
+    T['wax'] = a
+
+    # oil: dark amber-black, swirled, a dull sheen in streaks (its gloss is Phase 1's: design.md)
+    r = rng('oil')
+    a = img((34, 22, 10), height=0.5)
+    sw = smooth_noise(r, 4 * S) + 0.5 * smooth_noise(r, 2 * S)
+    a[..., :3] += (np.clip(sw, 0, 1)[..., None] * np.array((60, 40, 18)))
+    a[..., :3] += noise(r, 2)
+    T['oil'] = a
+
+    # a vent's crack: near black, rough, a faint warm rim
+    r = rng('vent_crack')
+    a = img((16, 12, 10), height=0.3)
+    a[..., :3] += noise(r, 4) + (np.clip(smooth_noise(r, S), 0.4, 1) - 0.4)[..., None] * np.array((80, 40, 10))
+    a[..., H] += 0.08 * smooth_noise(r, S)
+    T['vent_crack'] = a
+
+    # scorch: soot round a vent, on a font's dried cup: brown-black, blotchy
+    r = rng('scorch')
+    a = img((40, 33, 28), height=0.5)
+    a[..., :3] *= (1 + 0.3 * smooth_noise(r, 2 * S) + 0.15 * smooth_noise(r, S))[..., None]
+    a[..., :3] += noise(r, 4)
+    T['scorch'] = a
+
+    # a glowing mushroom's cap: bioluminescent teal, its gills and spots glowing (alpha 90..128,
+    # drawn fully bright by glowMask), its skin between dark and lit as usual
+    r = rng('glowcap')
+    a = img((40, 110, 130), height=0.55)
+    glow = smooth_noise(r, 2 * S) + 0.6 * smooth_noise(r, S) > -0.2
+    a[glow, :3] = (90, 222, 232)
+    spots = r.random((N, N)) < 0.08
+    a[spots, :3] = (190, 252, 250)
+    a[..., 3] = np.where(glow | spots, 96 + 30 * r.random((N, N)), 255)
+    a[..., :3] += noise(r, 4)
+    T['glowcap'] = a
+
+    # a mushroom's stem: pale cream, fibrous along its length
+    r = rng('mushroom_stem')
+    a = img((204, 204, 186), height=0.5)
+    fibre = np.repeat(r.uniform(-1, 1, (1, N)), N, axis=0)
+    a[..., :3] *= (1 + 0.06 * fibre)[..., None]
+    a[..., :3] += noise(r, 4)
+    a[..., H] += 0.04 * fibre
+    T['mushroom_stem'] = a
+
+    # a lantern's panes: lit from within, warm amber brightest at the middle, a little smoke at the
+    # top; all glowing (alpha 100..128, glowMask), so the flame behind the glass is seen as its light
+    def lantern_glass(name, warm, core):
+        r = rng(name)
+        a = img(warm, height=0.5)
+        yy, xx = np.mgrid[0:N, 0:N] + 0.5
+        mid = np.clip(1 - np.hypot((xx - N / 2) / (N / 2), (yy - N * 0.55) / (N / 2)), 0, 1)
+        a[..., :3] = np.array(warm) * (1 - mid[..., None]) + np.array(core) * mid[..., None]
+        a[..., :3] *= np.linspace(0.75, 1.0, N)[:, None, None]       # smoked toward the top
+        a[..., :3] += noise(r, 6)
+        a[..., 3] = 100 + 28 * (1 - mid)
+        return a
+    T['lantern_glass'] = lantern_glass('lantern_glass', (230, 140, 50), (255, 232, 160))
+    T['lantern_glass_green'] = lantern_glass('lantern_glass_green', (50, 170, 90), (190, 255, 200))
 
     return T
 

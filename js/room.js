@@ -104,8 +104,9 @@ Module.add('room',function() {
 	// optional feature is wanted at all (100 if not named).
 	// low, by role: the % of the theme's rooms of that role that are low (LowWall, above), by the
 	// room's seed. A role not named has none: the entry is low already, a great hall (H) never.
-	// How strong a light is (design.md, 5. Dressing): a candle on the floor, a sconce or a torch on
-	// the wall, a brazier standing on the floor. js/carve.js makes each its block.
+	// How strong a light is (design.md, 5. Dressing): candles on the floor, a small or a large oil
+	// font on the wall, a bowl of oil standing on the floor (js/oilLights.js). js/carve.js makes each
+	// its block, the theme's palette says which (a cave's glowing mushrooms and vents, a cistern's gas lamps).
 	let Light = { faint: 1, dim: 2, lit: 3, blaze: 4 };
 	let LightName = [ null, 'faint', 'dim', 'lit', 'blaze' ];
 	// A theme's mood (Ken, 29 Nov 2026: does the theme talk about bright and gloomy?) sets how
@@ -126,7 +127,7 @@ Module.add('room',function() {
 	let RoomThemes = {
 		crypt: {
 			name: 'crypt',
-			// Gloomy: candles in the corners, braziers at the focus, the way on lit by sconces.
+			// Gloomy: candles in the corners, bowls of oil at the focus, the way on lit by small fonts.
 			// hallEvery: a light every so many units of hall, by its role; spurs are dimmer.
 			// out: in a dilapidated dungeon, % of lights gone out: plain ones, and those with a purpose
 			// (the way on, the focus).
@@ -1830,7 +1831,7 @@ Module.add('room',function() {
 			let base = LightMoods[lighting.mood];
 			if( !base ) throw new Error( 'RoomThemes.'+this.layout.theme.name+'.lighting.mood is '+lighting.mood+', not one of '+Object.keys(LightMoods).join(', ') );
 			if( room.beat.role == 'spurEnd' ) base = Math.max( Light.faint, base-1 );	// spurs are dimmer
-			base = Math.max( Light.faint, Math.min( Light.lit, base + plan.program.light ) );	// a guardroom's torches
+			base = Math.max( Light.faint, Math.min( Light.lit, base + plan.program.light ) );	// a guardroom's lights
 			// No light stands in a chasm, a pool, on a stair or on what blocks the floor (a column).
 			let sunk = (x,y) => ['chasm','pool'].includes( inside.roles[rk(x,y,0)] ) || floor.flat(x,y) === null || inside.blocked[ck(x,y)] && inside.roles[rk(x,y,0)] != 'dais';
 			let story = this.layout.story;
@@ -1870,7 +1871,7 @@ Module.add('room',function() {
 					add( at[0], at[1], strength, why );
 				}
 			}
-			// The focus: braziers at the front corners of the dais, or a stronger light in the far
+			// The focus: bowls of oil at the front corners of the dais, or a stronger light in the far
 			// corners of a room without one.
 			let dais = inside.taken.find( t => t.feature == 'dais' );
 			if( dais ) {
@@ -1941,12 +1942,12 @@ Module.add('room',function() {
 				for( let f of plan.program.defining ) {
 					if( !inside.taken.some( t => t.feature == f ) ) problems.push( id+': lacks its defining '+f );
 				}
-				// Lights: inside the room, a brazier only on the dais (it stands in the way).
+				// Lights: inside the room, a bowl only on the dais (it stands in the way).
 				if( !inside.lights ) problems.push( id+': has no lights decided' );
 				for( let l of inside.lights || [] ) {
 					if( !o.has(l.bx,l.by) ) problems.push( id+': a light ('+l.why+') at block ('+l.bx+','+l.by+') is outside the room' );
 					if( !LightName[l.strength] ) problems.push( id+': a light ('+l.why+') has strength '+l.strength );
-					if( l.strength == Light.blaze && inside.roles[rk(l.bx,l.by,0)] != 'dais' ) problems.push( id+': a brazier off the dais at ('+ck(l.bx,l.by)+')' );
+					if( l.strength == Light.blaze && inside.roles[rk(l.bx,l.by,0)] != 'dais' ) problems.push( id+': a bowl of oil off the dais at ('+ck(l.bx,l.by)+')' );
 				}
 			}
 			if( problems.length ) {

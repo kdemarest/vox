@@ -8,7 +8,7 @@
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'pit.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'pit.js']);
 
 const args = process.argv.slice(2);
 const showPlan = args.includes('--plan');
@@ -31,6 +31,7 @@ for (const seed of seeds) {
 	}
 	catch (e) { failed += 1; console.log(`Pit seed ${seed}: BROKE: ${e.stack}`); continue; }
 	console.log(pit.text());
+	console.log(`  ${carving.oilText()}`);
 	console.log(`  carved in ${carving.ms} ms; walk check: ${carving.problems ? 'FAILED: ' + carving.problems : 'passed'}`);
 	if (showPlan) { console.log(key); for (let k = 0; k < pit.levels.length; k++) console.log(pit.levelPlan(k)); }
 	if (carving.problems) failed += 1;

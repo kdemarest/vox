@@ -9,6 +9,8 @@ Module.add('settings',function() {
 		brightness: { label: 'Brightness', min: 1, max: 4, step: 0.1, places: 1 },	// Renderer.brightness: 1 as the flood lights it
 		fog:        { label: 'Fog (blocks)', min: 5, max: 80, step: 1, places: 0 },	// Renderer.fog.far: where the fog hides everything
 		waterFog:   { label: 'Water fog (blocks)', min: 2, max: 40, step: 1, places: 0 },	// Renderer.waterFog.far: the same, under water
+		naphthaFog: { label: 'Naphtha fog (blocks)', min: 1, max: 12, step: 0.5, places: 1 },	// Renderer.fluidFogs.naphtha.far: in naphtha (Ken, 6 Dec 2026: 3)
+		pitchFog:   { label: 'Pitch fog (blocks)', min: 0.5, max: 6, step: 0.5, places: 1 },	// Renderer.fluidFogs.pitch.far: in pitch (Ken: 1)
 		relief:     { label: 'Relief', min: 0, max: 2, step: 0.05, places: 2 },	// Renderer.relief: how much the normal maps show (Ken, 2 Dec 2026: "make a Settings slider, and I can mess with it")
 	};
 	// Settings of a few values, each a dropdown: the values' names, as stored, and what each shows.
@@ -30,7 +32,7 @@ Module.add('settings',function() {
 			if( !body ) throw new Error( 'Settings: needs the player\'s body, which Climb sets (index.html)' );
 			this.render = render;
 			this.body = body;
-			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far, relief: render.relief };	// the defaults: the renderer's own
+			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far, naphthaFog: render.fluidFogs.naphtha.far, pitchFog: render.fluidFogs.pitch.far, relief: render.relief };	// the defaults: the renderer's own
 			this.values.climb = 'push';	// not the body's own (by look, which a monster's keeps): Ken tests by push first
 			this.values.climbStart = 'tap';	// not the body's own either (the old way, which a monster's keeps)
 			this.load();
@@ -58,6 +60,8 @@ Module.add('settings',function() {
 			this.render.brightness = this.values.brightness;
 			this.render.fog.far = this.values.fog;
 			this.render.waterFog.far = this.values.waterFog;
+			this.render.fluidFogs.naphtha.far = this.values.naphthaFog;
+			this.render.fluidFogs.pitch.far = this.values.pitchFog;
 			this.render.relief = this.values.relief;
 			this.body.climbByPush = this.values.climb == 'push';
 			this.body.climbByTap = this.values.climbStart == 'tap';

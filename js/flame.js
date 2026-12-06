@@ -197,6 +197,184 @@ Module.add('flame',function() {
 		}
 	}
 
+	// The oil lights' flames (js/oilLights.js; Ken, 6 Dec 2026: "with a vibe much like the flame of a
+	// stove"): every block in the world whose type has flames (a piece's, turned with it) is a light,
+	// so the flood's sources (js/voxelLight.js) list them all; each of their flames is three quads
+	// crossed on its axis, any way the axis points (up from a font, 45 degrees out of a wall's vent,
+	// straight out), all in one buffer, drawn in one call. The buffer is made again only when the
+	// sources change (a block set or the world lit again): a flame costs no chunk rebuilds, and its
+	// light, in the flood, never changes. The fragment shader is the gout's, steadier: a teardrop,
+	// narrow at its root, widest a third up, a point at its tip; a bright inner cone low down, blue at
+	// its root as a real flame's is; its colours by its hue: amber, pale yellow, blue, marsh-gas green.
+	// A still flame (a candle's) doesn't move. Added to what's behind, hiding nothing.
+	let OilQuads = 3, OilFloats = 14;	// a vertex: root (3), axis (3), side (3), u v (2), hue seed still (3)
+	let OilHues = { amber: 0, pale: 1, blue: 2, green: 3 };
+	let OilSideOver = 1.25;		// a quad's half width over the flame's (wide): the teardrop's widest is inside its quad
+	let oilVertex = `
+		uniform mat4 uProjMatrix;
+		uniform mat4 uViewMatrix;
+		uniform float uTime;
+		attribute vec3 aRoot;
+		attribute vec3 aAxis;	// root to tip
+		attribute vec3 aSide;	// the axis to the quad's side
+		attribute vec2 aUV;		// across 0..1, up 0..1
+		attribute vec3 aLook;	// hue (OilHues), seed, still (1) or not (0)
+		varying vec2 vUV;
+		varying float vSeed;
+		varying float vHue;
+		varying float vStill;
+		varying float vDist;
+		void main() {
+			float moves = 1.0 - aLook.z;
+			float t = uTime * moves;
+			// Its height breathes a little, each flame its own way.
+			float breathe = 1.0 + ( 0.07 * sin( t * 9.0 + aLook.y * 5.0 ) + 0.04 * sin( t * 23.0 + aLook.y * 11.0 ) ) * moves;
+			vec3 p = aRoot + aSide * ( aUV.x * 2.0 - 1.0 ) + aAxis * ( aUV.y * breathe );
+			vec4 viewPos = uViewMatrix * vec4( p, 1.0 );
+			gl_Position = uProjMatrix * viewPos;
+			vDist = length( viewPos.xyz );
+			vUV = aUV;
+			vSeed = aLook.y;
+			vHue = aLook.x;
+			vStill = aLook.z;
+		}
+	`;
+	let oilFragment = `
+		precision highp float;
+		uniform vec3 uFogColor;
+		uniform vec2 uFogRange;
+		uniform float uTime;
+		varying vec2 vUV;
+		varying float vSeed;
+		varying float vHue;
+		varying float vStill;
+		varying float vDist;
+		float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+		float noise( vec2 p ) {
+			vec2 i = floor( p ), f = fract( p );
+			f = f*f*( 3.0 - 2.0*f );
+			return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+		}
+		void main() {
+			float v = vUV.y;
+			float moves = 1.0 - vStill;
+			float t = uTime * moves;
+			vec2 q = vec2( vUV.x * 2.5 + vSeed, v * 2.2 );
+			float n = 0.6 * noise( q - vec2( 0.0, t * 2.6 ) ) + 0.4 * noise( q * 2.3 - vec2( 0.0, t * 5.0 ) );
+			n = mix( 0.5, n, 0.35 + 0.65 * moves );		// a still flame's edge only a little ragged
+			// The teardrop: narrow at its root, widest a third up, to a point at its tip.
+			float w = mix( 0.35, 1.0, smoothstep( 0.0, 0.3, v ) ) * ( 1.0 - pow( v, 1.6 ) );
+			float x = abs( vUV.x - 0.5 ) * 2.0 + ( n - 0.5 ) * 0.3 * v;
+			float heat = ( 1.0 - x / max( w, 0.001 ) ) * ( 1.1 - 0.7 * v ) + ( n - 0.5 ) * 0.35;
+			if( heat <= 0.0 ) discard;
+			heat = clamp( heat, 0.0, 1.0 );
+			// The inner cone: low and narrow, brightest.
+			float inner = clamp( 1.0 - x / ( 0.45 * max( w, 0.001 ) ), 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.12, 0.5, v ) );
+			vec3 edge, mid, core, root;
+			if( vHue < 0.5 ) { edge = vec3( 0.85, 0.26, 0.03 ); mid = vec3( 1.0, 0.56, 0.13 ); core = vec3( 1.0, 0.88, 0.58 ); root = vec3( 0.35, 0.45, 1.0 ); }
+			else if( vHue < 1.5 ) { edge = vec3( 0.9, 0.5, 0.12 ); mid = vec3( 1.0, 0.84, 0.42 ); core = vec3( 1.0, 0.97, 0.86 ); root = vec3( 0.45, 0.6, 1.0 ); }
+			else if( vHue < 2.5 ) { edge = vec3( 0.04, 0.1, 0.55 ); mid = vec3( 0.16, 0.4, 1.0 ); core = vec3( 0.7, 0.88, 1.0 ); root = vec3( 0.5, 0.95, 1.0 ); }
+			else { edge = vec3( 0.03, 0.32, 0.07 ); mid = vec3( 0.22, 0.82, 0.28 ); core = vec3( 0.78, 1.0, 0.68 ); root = vec3( 0.6, 1.0, 0.85 ); }
+			vec3 c = mix( edge, mid, smoothstep( 0.0, 0.45, heat ) );
+			c = mix( c, core, smoothstep( 0.5, 0.95, heat ) );
+			c = mix( c, root, inner * ( 1.0 - smoothstep( 0.0, 0.25, v ) ) * 0.6 );	// blue at the root, inside
+			c += core * inner * 0.35;
+			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
+			gl_FragColor = vec4( c * 0.75 * smoothstep( 0.0, 0.35, heat ) * ( 1.0 - fog ), 1.0 );
+		}
+	`;
+
+	class OilFlames {
+		constructor(gl,world) {
+			this.gl = gl;
+			this.world = world;
+			this.shaders = new ShaderSet().fetch( oilVertex, gl.VERTEX_SHADER ).fetch( oilFragment, gl.FRAGMENT_SHADER ).link();
+			let p = this.shaders.program;
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uTime', 'uFogColor', 'uFogRange' ] ) this[u] = gl.getUniformLocation( p, u );
+			for( let a of [ 'aRoot', 'aAxis', 'aSide', 'aUV', 'aLook' ] ) {
+				this[a] = gl.getAttribLocation( p, a );
+				if( this[a] < 0 ) throw new Error( 'OilFlames: the shader has no attribute '+a );
+			}
+			this.buffer = gl.createBuffer();
+			this.sources = null;	// the flood's sources the buffer was made from
+			this.vertices = 0;
+			this.flames = 0;
+		}
+		// Every flame of every block that has flames, from the flood's sources (each light-giving block).
+		build() {
+			let w = this.world, sources = w.light.sources, list = [];
+			for( let i=0 ; i<sources.length ; ++i ) {
+				let s = sources[i], block = BlockList[ w.cells[s.i] ];
+				if( block.flames ) list.push( s, block );
+			}
+			let n = 0;
+			for( let k=1 ; k<list.length ; k+=2 ) n += list[k].flames.length;
+			let d = new Float32Array( n * OilQuads * 6 * OilFloats ), j = 0;
+			for( let k=0 ; k<list.length ; k+=2 ) {
+				let s = list[k], flames = list[k+1].flames;
+				for( let f of flames ) {
+					let hue = OilHues[f.hue];
+					if( hue === undefined ) throw new Error( 'OilFlames: a flame of '+list[k+1].id+' has hue '+f.hue+', not one of '+Object.keys(OilHues).join(', ') );
+					let [dx,dy,dz] = f.dir, len = Math.hypot( dx, dy, dz );
+					if( !( len > 0 ) ) throw new Error( 'OilFlames: a flame of '+list[k+1].id+' burns no way (dir '+f.dir+')' );
+					dx /= len; dy /= len; dz /= len;
+					// Two sides square to the axis: across the axis from whichever world axis it's least along.
+					let [ax,ay,az] = Math.abs(dz) < 0.9 ? [0,0,1] : [1,0,0];
+					let e1x = dy*az - dz*ay, e1y = dz*ax - dx*az, e1z = dx*ay - dy*ax, l1 = Math.hypot( e1x, e1y, e1z );
+					e1x /= l1; e1y /= l1; e1z /= l1;
+					let e2x = dy*e1z - dz*e1y, e2y = dz*e1x - dx*e1z, e2z = dx*e1y - dy*e1x;
+					let rx = s.x + f.at[0]/16, ry = s.y + f.at[1]/16, rz = s.z + f.at[2]/16;
+					let seed = ( ( s.x*73 + s.y*151 + s.z*37 + f.at[0]*7 ) % 97 ) / 9.7;
+					let still = f.still ? 1 : 0, half = f.wide * OilSideOver;
+					for( let q=0 ; q<OilQuads ; ++q ) {
+						let a = q*Math.PI/OilQuads, c = Math.cos(a)*half, sn = Math.sin(a)*half;
+						let sx = e1x*c + e2x*sn, sy = e1y*c + e2y*sn, sz = e1z*c + e2z*sn;
+						for( let [u,v] of [ [0,0], [1,0], [1,1], [0,0], [1,1], [0,1] ] ) {
+							d[j++] = rx; d[j++] = ry; d[j++] = rz;
+							d[j++] = dx*f.long; d[j++] = dy*f.long; d[j++] = dz*f.long;
+							d[j++] = sx; d[j++] = sy; d[j++] = sz;
+							d[j++] = u; d[j++] = v;
+							d[j++] = hue; d[j++] = seed + q*1.7; d[j++] = still;
+						}
+					}
+				}
+			}
+			let gl = this.gl;
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.bufferData( gl.ARRAY_BUFFER, d, gl.STATIC_DRAW );
+			this.vertices = j / OilFloats;
+			this.flames = n;
+			this.sources = sources;
+		}
+		draw(render,t) {
+			if( this.sources !== this.world.light.sources ) this.build();
+			if( !this.vertices ) return;
+			let gl = this.gl;
+			gl.useProgram( this.shaders.program );
+			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
+			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
+			let fog = render.fogNow();
+			gl.uniform3fv( this.uFogColor, fog.color );
+			gl.uniform2f( this.uFogRange, fog.near, fog.far );
+			gl.uniform1f( this.uTime, t % 1000 );
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			let at = 0;
+			for( let [a,n] of [ [ this.aRoot, 3 ], [ this.aAxis, 3 ], [ this.aSide, 3 ], [ this.aUV, 2 ], [ this.aLook, 3 ] ] ) {
+				gl.enableVertexAttribArray( a );
+				gl.vertexAttribPointer( a, n, gl.FLOAT, false, OilFloats*4, at*4 );
+				at += n;
+			}
+			gl.blendFunc( gl.ONE, gl.ONE );
+			gl.depthMask( false );
+			gl.disable( gl.CULL_FACE );
+			gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			gl.enable( gl.CULL_FACE );
+			gl.depthMask( true );
+			gl.blendFunc( gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA );	// as the renderer's (js/render.js, draw)
+			for( let a of [ this.aRoot, this.aAxis, this.aSide, this.aUV, this.aLook ] ) gl.disableVertexAttribArray( a );
+		}
+	}
+
 	class FlameDraw {
 		constructor(render,world,traps) {
 			if( !render || !world || !traps ) throw new Error( 'FlameDraw: needs the renderer, the world and the traps' );
@@ -220,12 +398,14 @@ Module.add('flame',function() {
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.bufferData( gl.ARRAY_BUFFER, d, gl.STATIC_DRAW );
 			this.spears = new SpearDraw( gl );
+			this.oil = world.oilFlames = new OilFlames( gl, world );	// the oil lights' flames (js/oilLights.js); a Test Box reads world.oilFlames
 			render.drawGlows = (r) => { if( r.world === this.world ) this.draw( r ); };
 		}
 
 		draw(render) {
 			let lit = this.traps.lit, balls = this.traps.balls, gl = this.gl, t = performance.now()/1000;
 			this.spears.draw( render, this.world, this.traps.spears, t );	// solid, so first, writing depth
+			this.oil.draw( render, t );
 			if( !lit.length && !this.traps.flying ) return;	// nothing burning, nothing in flight
 			gl.useProgram( this.shaders.program );
 			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
@@ -271,5 +451,6 @@ Module.add('flame',function() {
 
 	return {
 		FlameDraw: FlameDraw,
+		OilFlames: OilFlames,
 	};
 });

@@ -16,9 +16,13 @@ Module.add('carve',function() {
 	// Coordinates are world blocks, as the layout's (js/bluLayout.js, BluDungeon): a space's feet at z
 	// stand on the block at z-1.
 
-	let Mat = { VOID: 0, OPEN: 1, FLOOR: 2, WALL: 3, CEILING: 4, STEP: 5, COLUMN: 6, CAPITAL: 7, DAIS: 8, BALCONY: 9, CANDLE: 10, SCONCE: 11, TORCH: 12, BRAZIER: 13, FLAME: 14,
-		// a light gone out: a torch's stick, a brazier with no fire
-		SPENT: 15, COLD: 16,
+	let Mat = { VOID: 0, OPEN: 1, FLOOR: 2, WALL: 3, CEILING: 4, STEP: 5, COLUMN: 6, CAPITAL: 7, DAIS: 8, BALCONY: 9, CANDLE: 10,
+		// the oil lights (js/oilLights.js; Ken, 6 Dec 2026), by role, each theme's palette naming the
+		// light that fills it: a font on a wall, small and large; a standing bowl, its flame drawn over
+		// it in the block above (BOWL_FLAME, kept open air for it)
+		FONT_SMALL: 11, FONT_LARGE: 12, BOWL: 13, BOWL_FLAME: 14,
+		// a light gone out: a font gone dry, a bowl with no fire
+		FONT_DRY: 15, BOWL_DRY: 16,
 		// dressing (js/dress.js): loot, burial niches' remains, rubble
 		CHEST: 17, PLINTH: 18, BONES: 19, SHROUD: 20, RUBBLE: 21, SKULL: 22,
 		// water (a pool, a hall's channel), a hall's arches and its pit's bridge, a shrine's runner
@@ -42,8 +46,8 @@ Module.add('carve',function() {
 		TELEPORT: 51,
 		// decor (js/decor.js, DecorKinds): the obelisk's three blocks, bottom to top
 		OBELISK_BASE: 52, OBELISK_MIDDLE: 53, OBELISK_TOP: 54,
-		// a torch lying on the floor at a rough cave hall's squeeze, a crawl ahead (js/hall.js, squeezeIt)
-		FLOOR_TORCH: 55,
+		// a vent burning in the floor at a rough cave hall's squeeze, a crawl ahead (js/hall.js, squeezeIt)
+		FLOOR_VENT: 55,
 		// a prop: a bench against a foyer's wall (js/dress.js, Props; Ken, 3 Dec 2026, l3: the way home's room is a foyer)
 		BENCH: 56,
 		// a plain door, unlocked, two high (js/dataBlocks.js, PLAIN_DOOR; Ken, 3 Dec 2026, h11): its
@@ -79,6 +83,15 @@ Module.add('carve',function() {
 	// and a stand-in for an object not yet made (a fountain, a well, an anvil; js/dataBlocks.js,
 	// STAND_IN; js/town.js, standIns): solid, a little gem in its block
 	Mat.STAND_IN = Object.keys(Mat).length;
+	// and the oil lights' other roles (js/oilLights.js): candles gone out; a lantern and a pan of oil
+	// hung in mid air; natural vents in a wall, by what burns (amber, blue, marsh-gas green), and in a
+	// floor, blue and green (FLOOR_VENT is amber). All passable, open to the walk check (OpenOf).
+	let OilMats = [ 'CANDLE_SPENT', 'LANTERN_HUNG', 'PAN_HUNG', 'VENT_AMBER', 'VENT_BLUE', 'VENT_GREEN', 'FLOOR_VENT_BLUE', 'FLOOR_VENT_GREEN', 'VENT_PITCH' ];
+	for( let name of OilMats ) Mat[name] = Object.keys(Mat).length;
+	// and the oils (js/dataBlocks.js, NAPHTHA and PITCH; Ken, 6 Dec 2026): pools one swims in as in
+	// water, still or burning (the oil dress lays them: js/oilLights.js, OilKinds)
+	let OilFluidMats = [ 'NAPHTHA', 'NAPHTHA_BURNING', 'PITCH', 'PITCH_BURNING' ];
+	for( let name of OilFluidMats ) Mat[name] = Object.keys(Mat).length;
 	// and the town's pieces (js/dataPieces.js; js/town.js, shells: an anvil, a well, a fountain in place
 	// of their stand-ins), a block for each cell of each piece and each way it faces, each its block's
 	// own name: solid, as a stand-in was
@@ -86,6 +99,12 @@ Module.add('carve',function() {
 	for( let name of PieceBlockNames ) Mat[name] = Object.keys(Mat).length;
 	let MatName = Object.keys(Mat);
 	if( MatName.length > 65536 ) throw new Error( 'Carve: '+MatName.length+' materials, more than a grid\'s Uint16Array (BlockGrid.mat) holds' );
+	// The lights that hang on a wall (toWorld turns each to face out from its wall: wallSide).
+	// What one swims in (Carving.steps, swim): water, and the oils.
+	let FluidOf = new Uint8Array( MatName.length );
+	for( let name of [ 'WATER' ].concat( OilFluidMats ) ) FluidOf[ Mat[name] ] = 1;
+	let WallLightOf = new Uint8Array( MatName.length );
+	for( let name of [ 'FONT_SMALL', 'FONT_LARGE', 'FONT_DRY', 'VENT_AMBER', 'VENT_BLUE', 'VENT_GREEN', 'VENT_PITCH' ] ) WallLightOf[ Mat[name] ] = 1;
 	let RungWay = MatName.map( name => RungMats.includes( name ) ? RungSides[ name.slice( name.indexOf('_')+1 ) ] : null );	// by material: the compass step into its wall, or null
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
 	// Units of rock round the layout's open units, every side: room for the river to run outside
@@ -95,8 +114,8 @@ Module.add('carve',function() {
 	let GridMargin = 18;	// blocks of rock round the layout, either side: the river runs out past it to RV (js/river.js)
 	let GridMarginZ = 6;	// and over and under it (and the chasm's more, Rift.margin): the river only ever falls, and its
 						// spring's shaft and RV stand within that; fewer blocks, faster (Ken, 1 Dec 2026: "just speed up the blocks")
-	// Open: air one moves through. A candle, sconce or torch stands in open air and doesn't stop
-	// anyone; a brazier does, though its flame doesn't. Water one wades through, as the game's
+	// Open: air one moves through. A candle, a font, a vent or a hung lantern is in open air and doesn't stop
+	// anyone; a standing bowl does, though its flame doesn't. Water one wades through, as the game's
 	// body does (js/body.js: a fluid is no wall).
 	// A locked door is open to the walk check (check, steps): the story puts its key before it, and
 	// in play a key opens it (js/play.js, Play.unlock). So is a plain door: one can always open it
@@ -104,7 +123,7 @@ Module.add('carve',function() {
 	// mistake one for air (lockDoors, after the dressing).
 	// A table by material, looked up: the walk check and the seals ask it millions of times.
 	let OpenOf = new Uint8Array( MatName.length );
-	for( let m of [ Mat.OPEN, Mat.CANDLE, Mat.SCONCE, Mat.TORCH, Mat.FLOOR_TORCH, Mat.FLAME, Mat.SPENT, Mat.WATER, Mat.DOOR, Mat.KEYHOLE, Mat.PLAIN_DOOR, Mat.PLAIN_DOOR_LATCH, Mat.SHEET, Mat.TELEPORT, Mat.TELEPORT_TOWN ] ) OpenOf[m] = 1;
+	for( let m of [ Mat.OPEN, Mat.CANDLE, ...OilMats.map( n => Mat[n] ), ...OilFluidMats.map( n => Mat[n] ), Mat.FONT_SMALL, Mat.FONT_LARGE, Mat.FLOOR_VENT, Mat.BOWL_FLAME, Mat.FONT_DRY, Mat.WATER, Mat.DOOR, Mat.KEYHOLE, Mat.PLAIN_DOOR, Mat.PLAIN_DOOR_LATCH, Mat.SHEET, Mat.TELEPORT, Mat.TELEPORT_TOWN ] ) OpenOf[m] = 1;
 	let MouldingOf = new Uint8Array( MatName.length );	// 1: a moulding's block, looked up (cutAway asks it per block)
 	for( let name of MouldingMats ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// moulding has no collision (passable): air to the walk check
 	for( let name of RungMats ) OpenOf[ Mat[name] ] = 1;	// so have ladders and vines: open space, climbed (stepsFrom)
@@ -117,6 +136,15 @@ Module.add('carve',function() {
 	let SolidOf = new Uint8Array( MatName.length );
 	MatName.forEach( (name,m) => { SolidOf[m] = OpenOf[m] ? 0 : 1; } );
 	for( let m of [ Mat.CHEST, Mat.BARREL, Mat.CRATE, Mat.SACK ] ) SolidOf[m] = 0;
+	// What a light on a wall may hang on (Carving.wallSide), best first: 1 the structure or rock (the
+	// void past what's carved), 2 anything else solid (a classical band in a wall's place, a prop), 3 nothing.
+	let StructurePartsAll = [ 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH', 'SLAB' ];
+	let WallTier = new Uint8Array( MatName.length ).fill( 3 );
+	MatName.forEach( (name,m) => { if( SolidOf[m] ) WallTier[m] = 2; } );
+	for( let name of StructurePartsAll.concat( [ 'VOID', 'BONEWALL', 'SKULLBAND', 'SKULLS', 'CLIMB', 'CLIMB_GLOW', 'CALCITE', 'ORE' ] ) ) {
+		if( Mat[name] === undefined ) throw new Error( 'Carve: WallTier names '+name+', no material (Mat)' );
+		WallTier[ Mat[name] ] = 1;
+	}
 	// What is solid only in its lower half (Carving.half): a slab. Solid too (SolidOf), so a check
 	// that doesn't count halves takes it for a whole block.
 	let HalfOf = new Uint8Array( MatName.length );
@@ -132,9 +160,9 @@ Module.add('carve',function() {
 	// block above the floor or stands on the floor.
 	let LightMat = [ null,
 		{ mat: Mat.CANDLE,  hangs: false },	// faint
-		{ mat: Mat.SCONCE,  hangs: true },	// dim
-		{ mat: Mat.TORCH,   hangs: true },	// lit
-		{ mat: Mat.BRAZIER, hangs: false },	// blaze
+		{ mat: Mat.FONT_SMALL,  hangs: true },	// dim
+		{ mat: Mat.FONT_LARGE,   hangs: true },	// lit
+		{ mat: Mat.BOWL, hangs: false },	// blaze
 	];
 
 	// Each theme's blocks (js/dataBlocks.js) for each part the carving writes (Mat), as rules (Ken,
@@ -156,6 +184,10 @@ Module.add('carve',function() {
 	// things: the theme's lights, water and the like over CommonThings, which rules may still change.
 	let StructureParts = [ 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH' ];
 	let RuleKeys = [ 'part', 'place', 'natural', 'purpose', 'dilapidated', 'block' ];
+	// A natural amber vent: mostly 45 degrees up out of its wall, some pale (hotter), some straight out.
+	let VentAmber = { VENT_AMBER_UP: 60, VENT_PALE_UP: 25, VENT_AMBER_OUT: 15 };
+	// A natural room's lights, in any theme: vents in its rock, not fonts (Ken, 6 Dec 2026).
+	let NaturalLights = [ { natural: true, part: [ 'FONT_SMALL', 'FONT_LARGE' ], block: VentAmber }, { natural: true, part: 'FONT_DRY', block: 'VENT_DRY' } ];
 	// What most themes share: lights, loot, the dead, and the props.
 	let CommonThings = {
 		CLIMB:		'CLIMBING_STONE',
@@ -174,14 +206,28 @@ Module.add('carve',function() {
 		BONEWALL:	'BONE_WALL',
 		SKULLBAND:	'SKULL_BAND',
 		SKULLS:		'SKULL_WALL',
-		CANDLE:		'CANDLE',
-		SCONCE:		'SCONCE',
-		TORCH:		'TORCH',
-		FLOOR_TORCH:	'FLOOR_TORCH',
-		BRAZIER:	'BRAZIER',
-		FLAME:		'FLAME',
-		SPENT:		'SPENT_TORCH',
-		COLD:		'COLD_BRAZIER',
+		// the oil lights (js/oilLights.js, OilBlocks: a piece's family, turned to its wall by toWorld)
+		CANDLE:		'CANDLES',
+		CANDLE_SPENT:	'CANDLES_SPENT',
+		FONT_SMALL:	'OIL_FONT_SMALL',
+		FONT_LARGE:	'OIL_FONT_LARGE',
+		FONT_DRY:	'OIL_FONT_DRY',
+		BOWL:		'OIL_BOWL',
+		BOWL_FLAME:	'AIR',		// the bowl's flame is drawn (js/flame.js), the block over it kept clear for it
+		BOWL_DRY:	'OIL_BOWL_DRY',
+		LANTERN_HUNG:	'OIL_LANTERN',
+		PAN_HUNG:	'OIL_PAN',
+		VENT_AMBER:	VentAmber,
+		VENT_BLUE:	{ VENT_BLUE_UP: 60, VENT_BLUE_OUT: 40 },
+		VENT_GREEN:	'VENT_GREEN_UP',
+		VENT_PITCH:	'VENT_PITCH',
+		FLOOR_VENT:	'FLOOR_VENT_AMBER',
+		FLOOR_VENT_BLUE:	'FLOOR_VENT_BLUE',
+		FLOOR_VENT_GREEN:	'FLOOR_VENT_GREEN',
+		NAPHTHA:	'NAPHTHA',
+		NAPHTHA_BURNING:	'NAPHTHA_BURNING',
+		PITCH:		'PITCH',
+		PITCH_BURNING:	'PITCH_BURNING',
 		CHEST:		'CHEST',
 		PLINTH:		'PLINTH',
 		BONES:		'BONES',
@@ -204,7 +250,7 @@ Module.add('carve',function() {
 		BONEPILE:	'BONE_PILE',
 		NEST:		'NEST',
 		WHEEL:		'WHEEL',
-		MUSHROOM:	'MUSHROOMS',
+		MUSHROOM:	'GLOW_CLUSTER',	// js/oilLights.js
 		STALAGMITE:	'STALAGMITE',
 		ORE:		{ IRON: 60, GOLD: 40 },
 		STAND_IN:	'STAND_IN',
@@ -236,6 +282,7 @@ Module.add('carve',function() {
 				{ part: 'ARCH', block: 'STONE_BRICKS' },
 				{ natural: true, block: 'ROUGH_STONE' },
 				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				...NaturalLights,
 				{ dilapidated: true, part: 'WALL', block: { STONE_BRICKS: 45, CRACKED_STONE_BRICKS: 35, MOSSY_STONE_BRICKS: 20 } },
 				{ dilapidated: true, part: 'CEILING', block: { STONE_BRICKS: 55, CRACKED_STONE_BRICKS: 45 } },
 				{ dilapidated: true, part: ['FLOOR','STEP'], block: { COBBLESTONE: 55, CRACKED_COBBLESTONE: 45 } },
@@ -252,7 +299,7 @@ Module.add('carve',function() {
 		sewer: {
 			classical: false,
 			doorFrequency: 0.4, doorMix: { plain: 30, portcullis: 70 },	// mostly grates, as across a culvert
-			things: { SCONCE: 'LANTERN', TORCH: 'LANTERN', WATER: 'SEWER_WATER', RUNNER: 'PLANK' },
+			things: { WATER: 'SEWER_WATER', RUNNER: 'PLANK' },
 			blocks: [
 				{ block: 'GRIMY_BRICKS' },
 				{ part: 'WALL', block: { GRIMY_BRICKS: 75, SLIMY_BRICKS: 25 } },
@@ -263,6 +310,7 @@ Module.add('carve',function() {
 				// Ken's example: a sewer's natural rooms (none yet) are dug from rock, floored with dirt.
 				{ natural: true, block: 'ROUGH_STONE' },
 				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				...NaturalLights,
 				{ dilapidated: true, part: ['FLOOR','WALL','CEILING'], block: { GRIMY_BRICKS: 50, SLIMY_BRICKS: 50 } },
 				{ purpose: ['rat nest','lair'], part: 'FLOOR', block: 'DIRT' },
 				{ purpose: ['smugglers\' den','storeroom'], part: ['FLOOR','STEP'], block: 'PLANK' },
@@ -272,7 +320,7 @@ Module.add('carve',function() {
 		cistern: {
 			classical: true,
 			doorFrequency: 0.6, doorMix: { plain: 50, portcullis: 50 },	// works kept shut: sluice gates and keepers' doors
-			things: { CANDLE: 'GREEN_CANDLE', SCONCE: 'GREEN_LAMP', TORCH: 'GREEN_LAMP', WATER: 'CISTERN_WATER' },
+			things: { FONT_SMALL: 'GAS_LAMP_GREEN', FONT_LARGE: 'GAS_LAMP_GREEN', BOWL: 'OIL_BOWL_GREEN', LANTERN_HUNG: 'GAS_LANTERN_GREEN', WATER: 'CISTERN_WATER' },	// gas lamps fed from the marsh gas (Valheim's green fires at a swamp crypt)
 			blocks: [
 				{ block: 'CISTERN_STONE' },
 				{ part: 'FLOOR', block: { CISTERN_STONE: 70, ALGAE_STONE: 30 } },
@@ -281,6 +329,7 @@ Module.add('carve',function() {
 				{ part: 'COLUMN', block: 'CISTERN_COLUMN' },
 				{ natural: true, block: 'ROUGH_STONE' },
 				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				...NaturalLights,
 				{ dilapidated: true, part: 'FLOOR', block: { CISTERN_STONE: 55, ALGAE_STONE: 45 } },
 				{ dilapidated: true, part: ['WALL','CEILING'], block: { CISTERN_STONE: 50, ALGAE_STONE: 50 } },
 				{ purpose: 'pump room', part: ['FLOOR','STEP'], block: 'PLANK' },
@@ -294,7 +343,7 @@ Module.add('carve',function() {
 		cave: {
 			classical: false,
 			doorFrequency: 0.3, doorMix: { plain: 100, portcullis: 0 },	// few, and only goblins' plank doors: no ironwork
-			things: { CANDLE: 'GLOWSHROOM', RUNNER: 'DIRT' },
+			things: { CANDLE: 'GLOWSHROOM', FONT_SMALL: VentAmber, FONT_LARGE: VentAmber, FONT_DRY: 'VENT_DRY', BOWL: 'FLOOR_VENT_AMBER', RUNNER: 'DIRT' },	// natural: vents, not fonts
 			blocks: [
 				{ block: 'ROUGH_STONE' },
 				{ part: 'FLOOR', block: 'DIRT' },
@@ -320,7 +369,7 @@ Module.add('carve',function() {
 		mines: {
 			classical: false,
 			doorMix: { plain: 85, portcullis: 15 },	// plank doors under the timber lintels, now and then a gate
-			things: { SCONCE: 'LANTERN', TORCH: 'LANTERN', RUNNER: 'PLANK' },
+			things: { FONT_SMALL: 'OIL_LANTERN_WALL', FONT_LARGE: 'OIL_LANTERN_WALL', RUNNER: 'PLANK' },	// lanterns on brackets
 			blocks: [
 				{ block: 'ROUGH_STONE' },
 				{ part: 'FLOOR', block: 'DIRT' },
@@ -330,6 +379,7 @@ Module.add('carve',function() {
 				{ place: 'lintel x', part: 'WALL', block: 'MINE_LINTEL_X' },
 				{ place: 'lintel y', part: 'WALL', block: 'MINE_LINTEL_Y' },
 				{ natural: true, part: 'FLOOR', block: 'DIRT' },
+				...NaturalLights,
 				{ dilapidated: true, part: 'FLOOR', block: 'GRAVEL' },
 				{ purpose: ['tool store','miners\' bunks','winch room'], part: ['FLOOR','STEP'], block: 'PLANK' },
 				// Ore in the rock: iron and gold are stone with flecks (tools/makeTextures.py, ore).
@@ -385,6 +435,31 @@ Module.add('carve',function() {
 	// How far along a stair (0, 1, 2) a block at (i,j) in its unit is, climbing toward dir.
 	let along = (i,j,dir) => dir==0 ? j : dir==1 ? i : dir==2 ? 2-j : 2-i;
 	// A position's hash, 0..99, for picking among a palette's mix.
+	// The oil (Carving.layOil): pitch vents, OilVents[0] to OilVents[1] where there's room, none
+	// within OilVentApart blocks of another; a seep in OilSeepPct in 100 halls, none within OilSeepEnd
+	// of its ends, OilSeepPitchPct of them pitch, OilSeepLitPct burning. First guesses (Ken: "just a
+	// few", "rare", "sometimes lit, but also sometimes not").
+	let OilVents = [ 2, 3 ], OilVentApart = 10;
+	let OilSeepPct = 12, OilSeepEnd = 3, OilSeepPitchPct = 45, OilSeepLitPct = 50;
+	// Blue jets (Ken, 6 Dec 2026, d3: "blue now in the pit and chasms"), OilBlue[0] to OilBlue[1] in the
+	// chasm's and the shaft's walls; green marsh-gas vents, OilGreen of them over the water in a cave,
+	// a sewer or a cistern (a cistern's where its walls cracked).
+	let OilBlue = [ 1, 2 ], OilGreen = [ 2, 3 ];
+	// Lamps hung in mid air (Ken: "just put them in mid air"): LampHigh blocks over a room's floor, as a
+	// town's (js/town.js), or as near as its ceiling lets, never under LampLow; one for each LampEvery of
+	// its floor's blocks, LampApart from each other at least, the first over its middle. In the rooms
+	// people kept (HungIn): a crypt's shrines, the mines' working rooms, the sewer's inhabited bits, and
+	// every worked room of a cistern (its green gas lanterns, hung from its vaults). And a pair on each
+	// balcony and loggia (Ken: "think 1800s opera house"; "i actually want them in the balcony space, so
+	// the player can see the light from below and know to go explore there"): over its front row's two
+	// ends, in the top of its space (a ledge is 3 open over its floor).
+	let LampHigh = 3, LampLow = 2, LampEvery = 60, LampApart = 7;
+	let HungIn = {
+		crypt: [ 'shrine' ],
+		mines: [ 'gallery', 'ore face', 'winch room', 'deep working', 'tool store', 'miners\' bunks' ],
+		sewer: [ 'smugglers\' den', 'storeroom', 'sluice' ],
+		cistern: 'worked',
+	};
 	let hash100 = (x,y,z) => {
 		let h = Math.imul( x, 73856093 ) ^ Math.imul( y, 19349663 ) ^ Math.imul( z, 83492791 );
 		h = Math.imul( h ^ (h >>> 13), 0x5bd1e995 );
@@ -708,7 +783,7 @@ Module.add('carve',function() {
 			this.roomStyle = {};	// room id → its style (this.styles), by its purpose and natural
 			this.lights = [0,0,0,0,0];	// how many of each strength
 			this.lightsOut = 0;
-			this.floorTorches = 0;		// torches lying at squeezes (each hall piece's, js/hall.js)
+			this.floorVents = 0;		// vents burning in the floor at squeezes (each hall piece's, js/hall.js)
 			this.unlit = [];			// lights with no place, and why
 			this.niches = [];		// { blocks: [[x,y,z]...], niche, room }: the niches cut (room: its room's id; none, a hall's)
 			// Each room built complete in its own grid, then composed into this one (the blu's step 1:
@@ -779,6 +854,12 @@ Module.add('carve',function() {
 			// An Organizer the layout was laid round (the pit, js/pit.js: layout.organizer) cuts its own into the
 			// finished blocks here, as the chasm and the river do; none for an ordinary dungeon (optional).
 			this.organized = this.layout.organizer ? this.layout.organizer.cut( this ) : null;
+			// A light on a wall the river, the chasm or the Organizer cut away goes with its wall, as the
+			// pit's shaft takes them (js/pit.js, cut): counted, in the carving's text.
+			this.lightsCutAway = this.dropLightsCutAway();
+			// The oil (layOil): pitch vents in the chasm's and the shaft's walls, and over a sewer's water,
+			// and now and then a seep of naphtha or pitch in a hall's floor; after the cuts, so none cuts them.
+			this.oil = this.layOil();
 			// The way home's teleporter, in a faux doorway (homeDoor): after the chasm and the river,
 			// so neither cuts or moves it, and before the decor, which so keeps off it.
 			this.homeDoor();
@@ -825,6 +906,7 @@ Module.add('carve',function() {
 					}
 				}
 			}
+			this.checkWallLights();
 			this.ms = Date.now() - t0;
 			return this;
 		}
@@ -1078,7 +1160,7 @@ Module.add('carve',function() {
 			let columns = this.columns[room.id] = {};
 			for( let k in p.columns ) {
 				let c = p.columns[k], [x,y] = world( c.x, c.y, 0 );
-				columns[k] = { x: x, y: y, feet: c.feet+a.z, top: c.top+a.z, floor: c.floor+a.z, stair: c.stair };
+				columns[k] = { x: x, y: y, feet: c.feet+a.z, top: c.top+a.z, floor: c.floor+a.z, stair: c.stair, stub: c.stub };	// stub: the room's stub it's in (placeStubs), else undefined
 			}
 			this.stubDoors[room.id] = p.stubDoors.map( d => { let [x,y] = world( d.x, d.y, 0 ); return { x: x, y: y, feet: d.feet+a.z, top: d.top+a.z }; } );
 			for( let { blocks, niche } of p.niches ) this.niches.push( { blocks: blocks.map( b => world( ...b ) ), niche: niche, room: room.id } );
@@ -1140,12 +1222,12 @@ Module.add('carve',function() {
 			this.hallPieces[hall.id] = h;
 			this.composeHall( hall, h );
 			this.hallDoorways( hall, h );
-			// What the carving keeps of it, as it keeps a carved hall's: its niches (filled), lights and squeezes' torches.
+			// What the carving keeps of it, as it keeps a carved hall's: its niches (filled), lights and squeezes' vents.
 			let a = h.piece.at, W = ([lx,ly,lz]) => [ lx+a.x, ly+a.y, lz+a.z ];
 			for( let { blocks, niche } of h.niches ) this.niches.push( { blocks: blocks.map( W ), niche: niche, filled: true } );
 			h.lit.lights.forEach( (k,i) => { this.lights[i] += k; } );
 			this.lightsOut += h.lit.lightsOut;
-			this.floorTorches += h.dress.crawls.length;
+			this.floorVents += h.dress.crawls.length;
 			for( let why of h.unlit ) this.unlit.push( why );
 			hall.dress = h.dress;
 			hall.line = h.line;
@@ -1411,15 +1493,15 @@ Module.add('carve',function() {
 			if( g.get(x,y,z) != Mat.OPEN ) return false;
 			if( !kind.hangs && g.get(x,y,z-1) == Mat.WATER ) return false;	// a candle doesn't stand on water
 			if( out ) {
-				// Gone out (a dilapidated dungeon): a torch's bare stick, a brazier with no fire.
-				g.set( x, y, z, kind.mat == Mat.BRAZIER ? Mat.COLD : Mat.SPENT );
+				// Gone out (a dilapidated dungeon): a font gone dry, a bowl with no fire, candles burnt down.
+				g.set( x, y, z, kind.mat == Mat.BOWL ? Mat.BOWL_DRY : kind.hangs ? Mat.FONT_DRY : Mat.CANDLE_SPENT );
 				this.lightsOut += 1;
 				return true;
 			}
 			g.set( x, y, z, kind.mat );
-			if( kind.mat == Mat.BRAZIER ) {
-				if( g.get(x,y,z+1) != Mat.OPEN ) throw new Error( 'Carving: no open air over the brazier at ('+bk(x,y,z)+') for its flame' );
-				g.set( x, y, z+1, Mat.FLAME );
+			if( kind.mat == Mat.BOWL ) {
+				if( g.get(x,y,z+1) != Mat.OPEN ) throw new Error( 'Carving: no open air over the bowl at ('+bk(x,y,z)+') for its flame' );
+				g.set( x, y, z+1, Mat.BOWL_FLAME );
 			}
 			this.lights[strength] += 1;
 			return true;
@@ -1632,7 +1714,7 @@ Module.add('carve',function() {
 				if( L[0]+rx != M[0] || L[1]+ry != M[1] || M[0]+rx != R[0] || M[1]+ry != R[1] ) { skip( 'the chasm parted its doorway' ); continue; }
 				let [x,y] = M, z = d.feet, lo = g.get(x,y,z), hi = g.get(x,y,z+1);
 				if( lo == Mat.DOOR || lo == Mat.KEYHOLE ) { skip( 'locked' ); continue; }
-				if( lo == Mat.WATER || lo == Mat.SHEET ) { skip( 'water in it' ); continue; }
+				if( FluidOf[lo] || lo == Mat.SHEET ) { skip( 'water in it' ); continue; }
 				if( lo != Mat.OPEN || hi != Mat.OPEN ) throw new Error( 'Carving: the doorway from '+d.hall+' into '+d.room+' at ('+bk(x,y,z)+') holds '+MatName[lo]+' and '+MatName[hi]+' over it, not open air for its door (hangDoors)' );
 				if( !hangs ) { skip( 'no door, by the theme\'s frequency' ); continue; }
 				let kind = kindRoll < mix.plain ? 'plain' : 'portcullis';
@@ -1732,7 +1814,7 @@ Module.add('carve',function() {
 			// Before its lips, anything open (a light hung on a lip stays on it); before it, o.clears says.
 			let lipClears = (m) => isOpen(m) || HomeClears[m] === 1;
 			let clears = o.clears || lipClears;
-			let floored = (x,y,z,ok) => ok( g.get(x,y,z) ) && ok( g.get(x,y,z+1) ) && solid(x,y,z-1) && g.get(x,y,z-1) != Mat.WATER;
+			let floored = (x,y,z,ok) => ok( g.get(x,y,z) ) && ok( g.get(x,y,z+1) ) && solid(x,y,z-1) && !FluidOf[ g.get(x,y,z-1) ];
 			let props = (x,y,z) => (isOpen( g.get(x,y,z) ) ? 0 : 1) + (isOpen( g.get(x,y,z+1) ) ? 0 : 1);
 			let best = null;
 			for( let key of Object.keys( columns ).sort() ) {
@@ -1764,6 +1846,11 @@ Module.add('carve',function() {
 				if( !isOpen( g.mat[f] ) ) g.mat[f] = Mat.OPEN;	// the prop before it gives way (HomeClears)
 				g.mat[i] = mat; g.flow[i] = 0; g.cut[i] = g.cut[f]; g.floor[i] = g.floor[f];
 				blocks.push( [ best.x, best.y, best.z+dz ] );
+			}
+			// A light hung on the wall it was cut into goes with that wall (wallSide: none left beside it).
+			for( let dz=0 ; dz<2 ; ++dz ) {
+				let f = g.index( best.front[0], best.front[1], best.z+dz );
+				if( WallLightOf[ g.mat[f] ] && !this.wallSide( best.front[0], best.front[1], best.z+dz ) ) { g.mat[f] = Mat.OPEN; this.lightsCutAway += 1; }
 			}
 			// Its rock sealed, as seal() would: the void round it becomes wall, of its style.
 			for( let [x,y,z] of blocks ) {
@@ -1982,10 +2069,10 @@ Module.add('carve',function() {
 			let m = this.grid.get(x,y,z);
 			if( m == Mat.TELEPORT ) { out.push( this.spawn[0], this.spawn[1], this.spawn[2] ); return 1; }
 			if( m == Mat.TELEPORT_TOWN ) return 0;	// the way to town (cutTownDoor): out of the dungeon, no step within it
-			if( m == Mat.WATER ) this.swim(x,y,z,out); else this.stepsFrom(x,y,z,out);
+			if( FluidOf[m] ) this.swim(x,y,z,out); else this.stepsFrom(x,y,z,out);
 			return out.length/3;
 		}
-		// In water (js/river.js): one sinks; rises but where it falls (a shaft, a waterfall: one can't
+		// In water (js/river.js), or oil (FluidOf): one sinks; rises but where it falls (a shaft, a waterfall: one can't
 		// swim up them); swims any way, its current only adding to one's own (Ken, 1 Dec 2026: "up
 		// river swimming is perhaps 66% of regular swim speed"); and climbs out onto a place to stand
 		// at one's level or a block up. Room for one's body, a block, all the way: it crawls through
@@ -2002,14 +2089,14 @@ Module.add('carve',function() {
 				let nx = x+c.x, ny = y+c.y;
 				if( this.rests(nx,ny,z+1) && !this.solid(x,y,z+1) ) { out.push( nx, ny, z+1 ); continue; }
 				if( this.solid(nx,ny,z) ) continue;
-				if( g.get(nx,ny,z) == Mat.WATER ) {
+				if( FluidOf[ g.get(nx,ny,z) ] ) {
 					if( !this.breathless( nx, ny, z, flow, c ) ) out.push( nx, ny, z );
 					continue;
 				}
 				// Out of the water into air: one stands there, or drops.
 				for( let nz=z ; nz>=g.z0 ; --nz ) {
 					if( this.solid(nx,ny,nz) ) break;
-					if( this.rests(nx,ny,nz) || g.get(nx,ny,nz) == Mat.WATER ) { out.push( nx, ny, nz ); break; }
+					if( this.rests(nx,ny,nz) || FluidOf[ g.get(nx,ny,nz) ] ) { out.push( nx, ny, nz ); break; }
 				}
 			}
 		}
@@ -2032,7 +2119,7 @@ Module.add('carve',function() {
 			let depth = this.airDepth && this.airDepth.length == n ? this.airDepth.fill(0) : ( this.airDepth = new Uint8Array(n) );
 			let count = 0;
 			for( let i=0 ; i<n ; ++i ) {
-				if( g.mat[i] != Mat.WATER ) continue;
+				if( !FluidOf[ g.mat[i] ] ) continue;
 				if( i % sz == sz-1 || SolidOf[ g.mat[i+1] ] ) { depth[i] = 255; count += 1; }
 			}
 			if( !count ) return;
@@ -2323,8 +2410,9 @@ Module.add('carve',function() {
 			let meta = '\n  '+( this.rift ? this.rift.text() : 'chasm: none' )+'\n  '+( this.river ? this.river.text() : 'river: none' )+( this.leftOut ? '\n  '+this.leftOut : '' );
 			if( this.problems ) return this.problems+meta;
 			let g = this.grid, c = this.checked;
-			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorTorches ? ', '+this.floorTorches+' lying at squeezes' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
+			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorVents ? ', '+this.floorVents+' vents at squeezes' : '')+(this.lightsCutAway ? ', '+this.lightsCutAway+' gone with their walls' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
 				'  '+Traps.text( this.trapSites )+'\n'+
+				'  '+this.oilText()+'\n'+
 				'  '+Decor.text( this.decor )+'\n'+
 				'  '+Decor.text( this.classical, 'classical' )+'\n'+
 				'  '+this.doorsText()+'\n'+
@@ -2416,6 +2504,262 @@ Module.add('carve',function() {
 		// Writes the blocks into the game's World (js/world.js), the grid's corner at world 0,0,0;
 		// with cut, the overview's cut-away copy, showing no space whose floor is above top (blocks) if it's given.
 		// Each material's block comes from the palette.
+		// The side a light on a wall at grid block x,y,z faces (js/dataPieces.js, Sides: FRONT faces y-),
+		// its back to its wall: of the four blocks beside it, the structure or rock first (WallTier), else
+		// anything solid; among the best, the first round from a side picked by its place, so a corner's
+		// light hangs on either of its walls. Null with nothing beside it to hang on.
+		wallSide(x,y,z) {
+			let g = this.grid, start = hash100(x,y,z) % 4, best = null, tier = 3;
+			for( let k=0 ; k<4 ; ++k ) {
+				let C = Compass[(start+k)%4], t = WallTier[ g.get( x+C.x, y+C.y, z ) ];
+				if( t < tier ) { tier = t; best = C; }
+			}
+			return best ? pieceSideFacing( -best.x, -best.y ) : null;
+		}
+		// Each light on a wall with no wall left beside it (wallSide) goes: its wall was cut away (the
+		// river's, the chasm's, an Organizer's cut). How many went.
+		dropLightsCutAway() {
+			let g = this.grid, mat = g.mat, gone = 0;
+			for( let i=0 ; i<mat.length ; ++i ) {
+				if( !WallLightOf[mat[i]] ) continue;
+				let [x,y,z] = g.coords(i);
+				if( !this.wallSide(x,y,z) ) { mat[i] = Mat.OPEN; ++gone; }
+			}
+			return gone;
+		}
+		// The oil (Ken, 6 Dec 2026): "sewer, pit and chasm get just a few Pitch vents. Halls get a rare
+		// Pitch or Naphtha instrusion, sometimes lit, but also sometimes not."
+		// - Pitch vents (VENT_PITCH, a wall light): in the chasm's gap (js/rift.js, its open blocks:
+		//   Rift.opened), the pit's shaft (js/pit.js, cut: its shaft) and just over a sewer's water, each
+		//   in an open block with rock or the structure beside it (WallTier 1 or 2), OilVentApart from
+		//   any other, OilVents of them where there's room.
+		// - A seep in a hall (OilSeepPct of halls, Hall.cols): 1 to 4 blocks of its floor, beside its
+		//   wall, gone to a pool a block deep (one wades it, as the room's pools: Carving.swim) of naphtha
+		//   or pitch (OilSeepPitchPct), burning or not (OilSeepLitPct). Never on a stair or a doorway,
+		//   nor within OilSeepEnd blocks of the hall's ends; level with the blocks round it.
+		// - Blue jets (VENT_BLUE) in the chasm's and the shaft's walls as the pitch vents are, OilBlue of
+		//   them; green marsh-gas vents (VENT_GREEN) just over the water in a cave, a sewer or a cistern.
+		// - Lamps hung in mid air (LANTERN_HUNG; the theme's palette says which: a cistern's are green):
+		//   on each balcony and loggia, a pair; and in the rooms people kept (HungIn).
+		// { vents: [ [x,y,z,where,mat] ], seeps: [ { hall, oil, lit, at: [[x,y,z]] } ], lamps: [ [x,y,z,where] ] }
+		layOil() {
+			let g = this.grid, mat = g.mat, out = { vents: [], seeps: [], lamps: [] };
+			let theme = this.layout.plan_.rooms;
+			let ventable = (x,y,z) => g.has(x,y,z) && mat[ g.index(x,y,z) ] == Mat.OPEN && !this.frames[ g.index(x,y,z) ] && Compass.some( C => WallTier[ g.get( x+C.x, y+C.y, z ) ] <= 2 );
+			let vents = (where,cands,n,rand,m) => {
+				for( let k=cands.length-1 ; k>0 ; --k ) { let j = rand.intRange( 0, k+1 ), t = cands[k]; cands[k] = cands[j]; cands[j] = t; }
+				let laid = 0;
+				for( let [x,y,z] of cands ) {
+					if( laid >= n ) break;
+					if( mat[ g.index(x,y,z) ] != Mat.OPEN ) continue;	// one laid there already, from a list made before it
+					if( out.vents.some( v => Math.max( Math.abs(v[0]-x), Math.abs(v[1]-y), Math.abs(v[2]-z) ) < OilVentApart ) ) continue;
+					g.set( x, y, z, m );
+					out.vents.push( [ x, y, z, where, MatName[m] ] );
+					++laid;
+				}
+			};
+			let walls = (test) => {	// the open blocks test(i) picks out, against a wall: [x,y,z] each
+				let cands = [];
+				for( let i=0 ; i<mat.length ; ++i ) if( test(i) ) { let [x,y,z] = g.coords(i); if( ventable(x,y,z) ) cands.push( [x,y,z] ); }
+				return cands;
+			};
+			if( this.rift ) {
+				let rand = this.story.rng( 'oil', 'chasm' );
+				let cands = walls( i => g.cut[i] == Rift.opened && mat[i] == Mat.OPEN );
+				vents( 'the chasm', cands, rand.intRange( OilVents[0], OilVents[1]+1 ), rand, Mat.VENT_PITCH );
+				vents( 'the chasm', cands, rand.intRange( OilBlue[0], OilBlue[1]+1 ), rand, Mat.VENT_BLUE );
+			}
+			if( this.organized && this.organized.shaft ) {
+				let rand = this.story.rng( 'oil', 'shaft' ), s = this.organized.shaft, cands = [];
+				for( let k=0 ; k<s.length ; k+=3 ) if( ventable( s[k], s[k+1], s[k+2] ) ) cands.push( [ s[k], s[k+1], s[k+2] ] );
+				vents( 'the shaft', cands, rand.intRange( OilVents[0]+1, OilVents[1]+2 ), rand, Mat.VENT_PITCH );
+				vents( 'the shaft', cands, rand.intRange( OilBlue[0], OilBlue[1]+1 ), rand, Mat.VENT_BLUE );
+			}
+			if( theme == 'sewer' || theme == 'cave' || theme == 'cistern' ) {
+				let rand = this.story.rng( 'oil', 'water' ), sz = g.sz;
+				let cands = walls( i => mat[i] == Mat.OPEN && i % sz > 0 && mat[i-1] == Mat.WATER );
+				if( theme == 'sewer' ) vents( 'over the water', cands, rand.intRange( OilVents[0], OilVents[1]+1 ), rand, Mat.VENT_PITCH );
+				vents( 'over the water', cands, rand.intRange( OilGreen[0], OilGreen[1]+1 ), rand, Mat.VENT_GREEN );
+			}
+			// The seeps.
+			for( let id of Object.keys( this.layout.halls ).sort() ) {
+				let rand = this.story.rng( 'oil', 'seep', id );
+				if( !rand.chance100( OilSeepPct ) ) continue;
+				let h = this.hallPieces[id];
+				if( !h || !h.cols || !h.line ) throw new Error( 'Carving.layOil: hall '+id+' has no piece with its columns and line (buildHallPiece; js/hall.js)' );
+				let n = h.line.length, cols = new Map();
+				for( let q of h.cols.values() ) cols.set( q.x+','+q.y, q );
+				let level = (q) => {
+					if( q.i < OilSeepEnd || q.i >= n-OilSeepEnd ) return false;
+					for( let j=q.i-1 ; j<=q.i+1 ; ++j ) if( h.line[j] && h.line[j].rise ) return false;
+					let f = q.feet;
+					if( g.get( q.x, q.y, f-1 ) != Mat.FLOOR || !SolidOf[ g.get( q.x, q.y, f-2 ) ] || FluidOf[ g.get( q.x, q.y, f-2 ) ] ) return false;
+					if( g.get( q.x, q.y, f ) != Mat.OPEN || g.get( q.x, q.y, f+1 ) != Mat.OPEN || this.frames[ g.index( q.x, q.y, f ) ] ) return false;
+					return Compass.every( C => { let o = cols.get( (q.x+C.x)+','+(q.y+C.y) ); return !o || o.feet == f; } );
+				};
+				let starts = [ ...cols.values() ].filter( q => level(q) && Compass.some( C => !cols.has( (q.x+C.x)+','+(q.y+C.y) ) && WallTier[ g.get( q.x+C.x, q.y+C.y, q.feet ) ] <= 2 ) );
+				if( !starts.length ) continue;
+				let first = starts[ rand.intRange( 0, starts.length ) ], at = [ first ], want = rand.intRange( 1, 5 );
+				while( at.length < want ) {
+					let next = [];
+					for( let q of at ) for( let C of Compass ) {
+						let o = cols.get( (q.x+C.x)+','+(q.y+C.y) );
+						if( o && o.feet == first.feet && !at.includes(o) && !next.includes(o) && level(o) ) next.push(o);
+					}
+					if( !next.length ) break;
+					at.push( next[ rand.intRange( 0, next.length ) ] );
+				}
+				let pitch = rand.chance100( OilSeepPitchPct ), lit = rand.chance100( OilSeepLitPct );
+				let m = Mat[ ( pitch ? 'PITCH' : 'NAPHTHA' )+( lit ? '_BURNING' : '' ) ];
+				// Its rock sealed round it, as the chasm's and the shaft's are: the floor's block was solid,
+				// so the rock beside and under it may be none yet.
+				for( let q of at ) {
+					let z = q.feet-1, style = g.style[ g.index( q.x, q.y, z ) ];
+					g.set( q.x, q.y, z, m );
+					for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+						let x = q.x+dx, y = q.y+dy, zz = z+dz;
+						if( !g.has(x,y,zz) ) throw new Error( 'Carving.layOil: hall '+id+'\'s seep at ('+bk(q.x,q.y,z)+') is at the grid\'s edge' );
+						let j = g.index(x,y,zz);
+						if( mat[j] != Mat.VOID ) continue;
+						mat[j] = isOpen( g.get(x,y,zz+1) ) ? Mat.FLOOR : Mat.WALL;
+						g.style[j] = style;
+					}
+				}
+				out.seeps.push( { hall: id, oil: pitch ? 'pitch' : 'naphtha', lit: lit, at: at.map( q => [ q.x, q.y, q.feet-1 ] ) } );
+			}
+			this.hangLedgeLamps( out );
+			this.hangRoomLamps( out, theme );
+			if( theme == 'cistern' ) this.hangDoorLamps( out );
+			return out;
+		}
+		// A cistern's gas lamps flanking its doorways (Ken, 6 Dec 2026: Valheim's sunken crypts, green
+		// fires either side of the gate; its palette makes FONT_LARGE its green gas lamp): on the main
+		// path, into a worked room, a lamp on the room's wall either side, a block up, one block out
+		// past the block an obelisk stands in (Decor's obelisk), so both may stand. A side with no wall
+		// behind it, no floor under it or something there already goes without.
+		hangDoorLamps(out) {
+			let g = this.grid;
+			for( let d of this.doorways ) {
+				if( !this.story.main.some( b => b.id == d.hall ) ) continue;
+				let room = this.layout.rooms[d.room];
+				if( !room ) throw new Error( 'Carving.hangDoorLamps: the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t' );
+				if( !room.plan.program.worked ) continue;
+				if( d.blocks.some( ([x,y,z]) => !this.frames[ g.index(x,y,z) ] ) ) continue;	// the chasm took its doorway (js/rift.js, Pull.unframe)
+				let [sx,sy] = d.into, rx = Math.abs(sy), ry = Math.abs(sx), [L,M,R] = d.cols;
+				if( L[0]+rx != M[0] || L[1]+ry != M[1] || M[0]+rx != R[0] || M[1]+ry != R[1] ) continue;	// the chasm parted it
+				for( let [wx,wy] of [ [ L[0]-rx, L[1]-ry ], [ R[0]+rx, R[1]+ry ] ] ) {
+					let x = wx+sx, y = wy+sy, z = d.feet+1;
+					if( WallTier[ g.get( wx, wy, z ) ] != 1 || !SolidOf[ g.get( x, y, d.feet-1 ) ] || g.get( x, y, d.feet ) != Mat.OPEN ) continue;
+					if( !g.has(x,y,z) || g.get(x,y,z) != Mat.OPEN || this.frames[ g.index(x,y,z) ] ) continue;
+					g.set( x, y, z, Mat.FONT_LARGE );
+					out.lamps.push( [ x, y, z, 'beside the door from '+d.hall+' into '+d.room ] );
+				}
+			}
+		}
+		// A lamp in open air at x,y,z, nothing there yet and no doorway's frame: hung (LANTERN_HUNG).
+		hangLamp(out,x,y,z,where) {
+			let g = this.grid;
+			if( !g.has(x,y,z) || g.get(x,y,z) != Mat.OPEN || this.frames[ g.index(x,y,z) ] ) return false;
+			g.set( x, y, z, Mat.LANTERN_HUNG );
+			out.lamps.push( [ x, y, z, where ] );
+			return true;
+		}
+		// A pair of lamps on each balcony and loggia, a room's (js/room.js, placeStubs: its columns'
+		// stub, form 'ledge'; carveLedge) and a hall's (js/hall.js, ledgeAt: its add-on's front), over
+		// the two ends of its front row, in the top of its space (its floor's block, 2 up).
+		hangLedgeLamps(out) {
+			let g = this.grid;
+			let pair = (front,where) => {
+				if( !front.length ) throw new Error( 'Carving.hangLedgeLamps: '+where+' has no front row' );
+				front.sort( (a,b) => a[0]-b[0] || a[1]-b[1] );
+				let ends = front.length > 1 ? [ front[0], front[front.length-1] ] : [ front[0] ];
+				for( let [x,y,bf] of ends ) this.hangLamp( out, x, y, bf+2, where );
+			};
+			for( let id of Object.keys( this.layout.rooms ).sort() ) {
+				let cols = this.columns[id], ledges = new Map();
+				if( !cols ) throw new Error( 'Carving.hangLedgeLamps: room '+id+' has no block columns (carveRoom)' );
+				for( let col of Object.values( cols ) ) if( col.stub && col.stub.form == 'ledge' ) {
+					if( !ledges.has( col.stub ) ) ledges.set( col.stub, [] );
+					ledges.get( col.stub ).push( col );
+				}
+				for( let [st,on] of ledges ) {
+					let bf = on[0].feet, front;
+					if( st.kind == 'balcony' ) front = st.edge.map( ([lbx,lby]) => {
+						let c = cols[ck(lbx,lby)];
+						if( !c ) throw new Error( 'Carving.hangLedgeLamps: '+id+'\'s balcony\'s edge at ('+ck(lbx,lby)+') has no block column' );
+						return [ c.x, c.y, bf ];
+					} );
+					else if( st.kind == 'loggia' ) front = on.filter( c => Compass.some( C => g.get( c.x+C.x, c.y+C.y, bf-1 ) == Mat.OPEN && g.get( c.x+C.x, c.y+C.y, bf-2 ) == Mat.OPEN ) ).map( c => [ c.x, c.y, bf ] );
+					else throw new Error( 'Carving.hangLedgeLamps: '+id+' has a ledge of kind '+st.kind+', not a balcony or a loggia (js/room.js, placeStubs)' );
+					pair( front, id+'\'s '+st.kind );
+				}
+			}
+			for( let id of Object.keys( this.hallPieces ).sort() ) {
+				let h = this.hallPieces[id], a = h.piece.at;
+				for( let ad of h.addons ) {
+					if( ad.kind != 'balcony' && ad.kind != 'loggia' ) continue;
+					if( !ad.front ) throw new Error( 'Carving.hangLedgeLamps: '+id+'\'s '+ad.kind+' has no front (js/hall.js, ledgeAt)' );
+					pair( ad.front.map( ([x,y,z]) => [ ...this.pullAt( x+a.x, y+a.y ), z+a.z ] ), id+'\'s '+ad.kind );
+				}
+			}
+		}
+		// Lamps hung in the rooms people kept (HungIn, by theme): over the floor, LampHigh up or as
+		// near as the room's ceiling lets (LampLow at least), never over a stair, a ledge or a gap; the
+		// first nearest the room's middle, then each the farthest from those hung, LampApart at least.
+		hangRoomLamps(out,theme) {
+			let g = this.grid, kept = HungIn[theme];
+			if( !kept ) return;
+			for( let id of Object.keys( this.layout.rooms ).sort() ) {
+				let program = this.layout.rooms[id].plan.program;
+				if( kept == 'worked' ? program.natural : !kept.includes( program.purpose ) ) continue;
+				let cands = [];
+				for( let col of Object.values( this.columns[id] ) ) {
+					if( col.stair || col.stub ) continue;
+					let under = g.get( col.x, col.y, col.feet-1 );
+					if( !SolidOf[under] && !FluidOf[under] ) continue;
+					let z = Math.min( col.feet+LampHigh, col.top ), clear = true;
+					if( z < col.feet+LampLow ) continue;
+					for( let k=col.feet ; k<=z && clear ; ++k ) clear = g.get( col.x, col.y, k ) == Mat.OPEN && !this.frames[ g.index( col.x, col.y, k ) ];
+					if( clear ) cands.push( [ col.x, col.y, z ] );
+				}
+				if( !cands.length ) continue;
+				let n = Math.max( 1, Math.round( cands.length / LampEvery ) );
+				let mx = cands.reduce( (s,c) => s+c[0], 0 )/cands.length, my = cands.reduce( (s,c) => s+c[1], 0 )/cands.length;
+				let d2 = (a,x,y) => (a[0]-x)*(a[0]-x) + (a[1]-y)*(a[1]-y);
+				let hung = [ cands.reduce( (best,c) => d2( c, mx, my ) < d2( best, mx, my ) ? c : best ) ];
+				while( hung.length < n ) {
+					let far = null, farD = LampApart*LampApart;
+					for( let c of cands ) { let d = Math.min( ...hung.map( h => d2( c, h[0], h[1] ) ) ); if( d >= farD ) { far = c; farD = d; } }
+					if( !far ) break;
+					hung.push( far );
+				}
+				for( let [x,y,z] of hung ) this.hangLamp( out, x, y, z, id+', the '+program.purpose );
+			}
+		}
+		oilText() {
+			let o = this.oil;
+			if( !o ) return 'oil: none laid (a carving build() didn\'t make)';
+			let by = {}, kind = { VENT_PITCH: 'pitch', VENT_BLUE: 'blue', VENT_GREEN: 'green' };
+			for( let v of o.vents ) { let k = kind[v[4]]+' '+v[3]; by[k] = ( by[k] || 0 ) + 1; }
+			let vents = Object.keys(by).map( w => by[w]+' '+w ).join(', ');
+			let seeps = o.seeps.map( s => s.hall+' '+s.at.length+' of '+( s.lit ? 'burning ' : '' )+s.oil ).join(', ');
+			let lampsBy = {};
+			for( let l of o.lamps ) { let k = /balcony$/.test( l[3] ) ? 'on balconies' : /loggia$/.test( l[3] ) ? 'in loggias' : /^beside the door/.test( l[3] ) ? 'by doors' : 'in rooms'; lampsBy[k] = ( lampsBy[k] || 0 ) + 1; }
+			let lamps = Object.keys(lampsBy).sort().map( k => lampsBy[k]+' '+k ).join(', ');
+			return 'oil: '+( vents ? 'vents '+vents : 'no vents' )+'; '+( seeps ? 'seeps '+seeps : 'no seeps' )+'; '+( lamps ? 'lamps hung '+lamps : 'no lamps hung' );
+		}
+		// Every light that hangs on a wall has one beside it (wallSide), or a loud error naming them:
+		// the carving's last word (build), so a light is never left hanging on nothing.
+		checkWallLights() {
+			let g = this.grid, mat = g.mat, bad = [];
+			for( let i=0 ; i<mat.length ; ++i ) {
+				if( !WallLightOf[mat[i]] ) continue;
+				let [x,y,z] = g.coords(i);
+				if( !this.wallSide(x,y,z) ) bad.push( MatName[mat[i]]+' at ('+bk(x,y,z)+')' );
+			}
+			if( bad.length ) throw new Error( 'Carving: '+bad.length+' light'+( bad.length > 1 ? 's hang' : ' hangs' )+' on a wall with no wall beside '+( bad.length > 1 ? 'them' : 'it' )+': '+bad.slice( 0, 6 ).join(', ')+( bad.length > 6 ? '...' : '' ) );
+		}
+
 		toWorld(world,cut,top) {
 			let g = this.grid;
 			let types = this.styles.map( palette => MatName.map( name => {
@@ -2426,12 +2770,17 @@ Module.add('carve',function() {
 				let out = [];
 				let sum = 0;
 				for( let id in mix ) {
-					if( !BlockType[id] ) throw new Error( 'CarvePalettes: '+id+' (for '+name+') is not a block type (js/dataBlocks.js)' );
+					// An oil light's family (js/oilLights.js, OilBlocks): its block for each way it faces.
+					let family = OilBlocks[id];
+					if( family && BlockType[id] ) throw new Error( 'CarvePalettes: '+id+' is both a block type and an oil light\'s family (js/oilLights.js, OilBlocks)' );
+					if( !family && !BlockType[id] ) throw new Error( 'CarvePalettes: '+id+' (for '+name+') is not a block type (js/dataBlocks.js) or an oil light (js/oilLights.js, OilBlocks)' );
+					if( family && !family.symmetric && !WallLightOf[Mat[name]] ) throw new Error( 'CarvePalettes: '+id+' (for '+name+') hangs on a wall, but '+name+' isn\'t a light on a wall (WallLightOf)' );
 					sum += mix[id];
-					out.push( [BlockType[id], sum] );
+					out.push( [ family ? { family: id, symmetric: family.symmetric, sides: { FRONT: BlockType[family.FRONT], BACK: BlockType[family.BACK], LEFT: BlockType[family.LEFT], RIGHT: BlockType[family.RIGHT] } } : BlockType[id], sum ] );
 				}
 				if( sum != 100 ) throw new Error( 'CarvePalettes: the mix for '+name+' adds up to '+sum+', not 100' );
-				for( let [b] of out ) {
+				for( let [f] of out ) {
+					let b = f.sides ? f.sides.FRONT : f;
 					if( !!b.notable != Rift.notable.includes( Mat[name] ) ) throw new Error( 'CarvePalettes: '+b.id+' (for '+name+') '+(b.notable ? 'is' : 'isn\'t')+' notable (js/dataBlocks.js) but '+name+' '+(b.notable ? 'isn\'t' : 'is')+' among the chasm\'s Notables (js/rift.js)' );
 				}
 				return out;
@@ -2447,6 +2796,11 @@ Module.add('carve',function() {
 				if( mix.length > 1 ) {
 					let h = hash100(x,y,z);
 					block = mix.find( ([b,upTo]) => h < upTo )[0];
+				}
+				if( block.sides ) {	// an oil light: the block of it that faces out from its wall
+					let side = block.symmetric ? 'FRONT' : this.wallSide(x,y,z);
+					if( !side ) throw new Error( 'Carving.toWorld: the '+MatName[m]+' at ('+bk(x,y,z)+') hangs on a wall, but none is beside it' );
+					block = block.sides[side];
 				}
 				if( m == Mat.STEP ) {	// a stair's step drawn as one, by its way up (stepFacing)
 					let way = this.stepFacing(x,y,z);
@@ -2476,7 +2830,7 @@ Module.add('carve',function() {
 	return {
 		Mat: Mat,
 		// What the chasm's cut shares (js/rift.js).
-		CarveParts: { Mat: Mat, MatName: MatName, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece },
+		CarveParts: { Mat: Mat, MatName: MatName, OilMats: OilMats, OilFluidMats: OilFluidMats, FluidOf: FluidOf, WallLightOf: WallLightOf, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece },
 		CarvePalettes: CarvePalettes,
 		BlockGrid: BlockGrid,
 		Carving: Carving,

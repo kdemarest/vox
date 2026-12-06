@@ -1121,6 +1121,41 @@ A log of the discussion, and what we believe about each design, so that if a bel
 
 **Trim, obelisks, pieces: the faces that aren't whole blocks.** Ken: "we now have all sorts of non aligned, not perfect block faces for trim and obelisks and more. can this work for them?" Yes, and exactly: a block of parts (the classical pieces, the town pieces, obelisks, moulding, ladders, a slab) is lit flat, every face by its own cell's light (World.vertexColor, LIT_FLAT), one cell, so the brighter of the two lights there is just what the flood would give. A tapered face (an obelisk's top) is lit the same. Each vertex says which cell it reads: a whole block's face the up-to-four cells it averaged, a part's its own cell (the vertex at a part's far edge, x+1 say, still its cell's), in the vertex's spare byte. Only B8, the relief's lean, applies to them.
 
+## Oil: the lights, and the oil itself (Ken, 6 Dec 2026)
+
+Ken: "torches are old news. wood is rare ... for light it is the oil that is found everywhere." The two high torches are gone; every light is oil, a candle or a glowing mushroom.
+
+**The lights (js/oilLights.js; built).** Each is a piece of parts (js/dataPieces.js), turned four ways, with its flames (`flames`: drawn by js/flame.js, OilFlames, three crossed quads each, amber, pale, blue or green).
+- Made fonts, small and large, and a dry one: a backplate on the wall, an arm, a brass cup. Ken: "a little font ... occupies roughly one or two cubes in a rubiks cube shape, in air adjacent to a wall, and rotated to touch its adjacent wall." The Rubik's cube is only a measure: "27 sub cubes of a game block, just for spatial reference". The small font is about one sub-cube (a third of a block), the large about two.
+- Natural vents: a crack on the wall's face, scorched round, its jet at 45 degrees up or straight out; amber, pale, blue (thin, high pressure: the pit and chasms now, gnomes' burners later), green (marsh gas). Floor vents burn straight up. A pitch vent weeps pitch down the wall and burns pale, half as bright.
+- Candles of beeswax, three on a puddle of wax, their flames still. Ken: "dark adapted, blue striped bees will exist."
+- Glowing mushrooms, a small cluster one walks through and a big one.
+- Hung lanterns and pans of oil three blocks up, in mid air (towns: pans in plazas and markets, lanterns elsewhere). Bowls of oil on a stand.
+- A theme's palette picks the family for each light role (js/carve.js, CommonThings and the palettes): the cistern's are green gas lamps (Valheim's sunken crypts' green torches), the cave's are vents and mushrooms, the mines' lanterns on brackets. A wall light faces away from its wall (Carving.wallSide); one whose wall a cut took goes (dropLightsCutAway, cutRecess); checkWallLights is the carving's last word.
+
+**The oil itself (js/dataBlocks.js; built).** Ken: "a block of oil is much like a block of water - one can swim in it."
+- NAPHTHA: motor-oil amber, half see-through, its fog 3 blocks (the settings: Naphtha fog). PITCH: black, its fog a block (Pitch fog), and stops light as rock does (`blocksLight`: VoxelLight's passes, World.blocksLight), though drawn as a fluid.
+- Both swim as water does (`isFluid`; the walk check's FluidOf), and both are very glossy; water has a subtler sheen (d1). The sheen (the block shader): the surface rippled by its texture's normals, a glint where that mirrors the light, and a Fresnel rise at a slant, each as bright as the light there.
+- Burning: NAPHTHA_BURNING as bright as a torch, a richer orange; PITCH_BURNING half that, paler; a sheet of five low flames over each block. No burning damage yet.
+- Where (Carving.layOil): 2 to 3 pitch vents in the chasm's gap, 3 to 4 in the pit's shaft, 2 to 3 just over a sewer's water, 10 blocks apart; a seep in 12 halls in 100, 1 to 4 blocks of the floor beside a wall gone to oil a block deep, pitch 45 in 100, burning half the time. The carving's text says what it laid. Test Boxes oil-lights and oil-pools.
+
+**Found on the way: the face frames.** The block shader read each face's frame from uniform arrays indexed by the face (uFaceN[f]). On this phone's GPU, once the face came out of more flags (the gloss's), that read gave nothing, so the sheen never showed. The frames are now constants written into the shader (FaceFrameSource), the same numbers.
+- B10. That the relief was right before on this phone for faces with no flags. Ken saw it ("twice as strong", 2 Dec), so it was; faces with water's or glow's flags may have had none, which the constants fixed.
+
+**Placed (Carving.layOil; built).**
+- Blue jets, 1 or 2 in the chasm's gap and the pit's shaft, beside the pitch vents (Ken, d3: "blue now in the pit and chasms, gnomes later").
+- Green marsh-gas vents, 2 or 3 just over the water in a cave, a sewer or a cistern (a cistern's are where its walls cracked).
+- Lamps on balconies and loggias. Ken: "think 1800s opera house", then "i actually want them in the balcony space, so the player can see the light from below and know to go explore there." So a pair of hung lanterns over the two ends of each ledge's front row, a room's (its columns' stub, form ledge) and a hall's (its add-on's front, js/hall.js), in the top of its space, two over its floor. The theme's palette picks the lantern, so a cistern's are green.
+- Lanterns hung in the rooms people kept (HungIn): a crypt's shrines; the mines' galleries, ore faces, winch rooms, deep workings, tool stores and bunks; the sewer's smugglers' dens, storerooms and sluices; every worked room of a cistern (its green gas lanterns, from its vaults). Three over the floor, or as high as the ceiling lets but at least two; one for each 60 floor blocks, 7 apart, the first over the middle.
+- A cistern's green gas lamps either side of each doorway on the main path into a worked room (the plan's Valheim gate), on the room's wall a block up, one block out past where Decor's obelisk stands, so both stand.
+- Places to see names a ledge's lamps, one vent of each kind and a seep; their words (lamps, vents, jets, naphtha, pitch, fonts) are checked in the dropdown's labels.
+- Found on the way: a room's columns as the carving keeps them (Carving.columns) had lost their stub, so the classical dress never saw a ledge's floor or skipped a stub. They keep it now; the classical dress now rails loggias' floors and keeps its statue niches, steles and vases out of stubs, as it was written to.
+
+**The lantern in the oils (World.floodLantern; built).** It shines in water and naphtha as in air. Carried down into pitch it lights only its own block, smothered, even where the pitch's surface is a block above (light passes out of a block into the air beside it, so without this it shone up out of the pool). Test Box oil-pools checks both.
+- Beside a town's sun: at noon the lantern changes the view by 0.24% RMS (the sun outshines it); at night, with the sun dark and low, it lights round one as anywhere. No errors either way.
+
+**Not yet:** burning oil hurting one (Ken: later); the bees themselves (Ken: "make the actual bees later").
+
 ## Decisions recorded (Ken, 3 Dec 2026, in Decisions.md)
 
 - **Town:**

@@ -28,8 +28,8 @@ Module.add('town',function() {
 	// - the space between footprints is lanes and yards: dirt; in a very small town (SmallTown),
 	//   bare rock crossed by paths, each a block of dirt between two of moss (paths()). Each kind has its own floor: the
 	//   public ones (plaza, market, gardens, lot) flush with the lanes, the homes raised a block (a
-	//   step up), the market's stalls a block high in the stall's own block. Braziers at district
-	//   corners and torches on the cavern wall light it; and most towns (SunShare) have a magic sun
+	//   step up), the market's stalls a block high in the stall's own block. Lamps hung over district
+	//   corners and oil fonts on the cavern wall light it; and most towns (SunShare) have a magic sun
 	//   over the main plaza's middle, hoisted to the ceiling by day and lowered and covered by night
 	//   on the game's clock (sunSite; js/sun.js, js/clock.js);
 	// - the checks: from the arrival, walking the lanes and the public districts (never through a
@@ -99,6 +99,7 @@ Module.add('town',function() {
 	let HoldFront = 3;		// blocks of lane kept before each doorway, out from it, as the wall is pulled in (hug)
 	let SignNear = 2;			// blocks from a doorway's or a stand-in's middle: its notice says what it is (signNear)
 	let StandInSpacing = 2;		// along a building's back wall, StandInSpacing-1 blocks between one thing's end and the next's start
+	let LampHigh = 3;			// blocks from a floor up to a hung lamp (lights; Ken, 6 Dec 2026: "3 blocks up is better")
 	// The market's stalls (design.md): w×d blocks, a block high, each its own top.
 	let StallKinds = {
 		small: { w: 1, d: 2, letter: '1', top: 'PLANK',         name: 'small seller' },
@@ -907,7 +908,7 @@ Module.add('town',function() {
 		// across and DoorHigh up, a lintel over it; a roof over that, stepping in a block each layer
 		// from the eaves, up to RoofSteps, then flat. Inside it is empty but for its venue's stand-ins
 		// in a row along the back wall (d.back, the row of floor against the wall facing the doorway;
-		// lights puts a brazier at its end). Where the cavern's ceiling comes lower than a wall or roof,
+		// lights hangs a lamp over its ends). Where the cavern's ceiling comes lower than a wall or roof,
 		// the rock is the roof; headroom inside under Headroom is an error.
 		// The open places: a pen's fence, a block high, with its gate (doorsPlan); fields' crops in rows,
 		// an aisle between; stand-ins in the middle (a park's fountain, a well, a second plaza's statue,
@@ -978,7 +979,7 @@ Module.add('town',function() {
 					if( fy ) { let y = fy > 0 ? d.y+1 : d.y+d.h-2; for( let x=d.x+1 ; x<d.x+d.w-1 ; ++x ) back.push( [x,y] ); }
 					else { let x = fx > 0 ? d.x+1 : d.x+d.w-2; for( let y=d.y+1 ; y<d.y+d.h-1 ; ++y ) back.push( [x,y] ); }
 					// The things along it, each as wide along it as its piece (a stand-in one block), StandInSpacing-1
-					// blocks between them, centred, clear of both ends (braziers). The back row runs along x
+					// blocks between them, centred, clear of both ends (under the hung lamps). The back row runs along x
 					// (a doorway in a y side) or y, from its low end; a piece's own x (across it) runs along it
 					// one way or the other, by the way it faces (step).
 					let side = pieceSideFacing( fx, fy );	// toward the doorway
@@ -1024,35 +1025,40 @@ Module.add('town',function() {
 			}
 		}
 
-		// Braziers at district corners (on a home's raised floor, on a public district's ground), and
-		// torches on the cavern wall, at least 8 blocks apart, two blocks up.
+		// The town's oil lights (js/oilLights.js; Ken, 6 Dec 2026: "in towns ... hanging lanterns or pans
+		// of oil seem reasonable. just put them in mid air"; "3 blocks up is better, because two will feel
+		// like it is too close"): a lamp hung LampHigh blocks over each district's corners (over a home's
+		// raised floor, over a public district's ground), a pan of oil over a plaza's or a market's, a
+		// lantern over the rest's; and fonts on the cavern wall, at least 8 blocks apart, two blocks up.
 		lights() {
 			let { W, D } = this, g = this.carving.grid, list = this.districts;
-			this.braziers = [];
-			let brazier = (x,y) => {
+			this.lamps = [];
+			let hang = (x,y,pan) => {
 				let i = x*D+y, feet = this.own[i] >= 0 && !list[ this.own[i] ].k.public ? 1 : 0;
-				if( this.stallAt[i] || g.get(x,y,feet) != Mat.OPEN ) throw new Error( 'Town: a brazier at ('+bk(x,y,feet)+') isn\'t on open ground' );
-				g.set( x, y, feet, Mat.BRAZIER );
-				this.braziers.push( [x,y,feet] );
+				if( this.stallAt[i] || g.get(x,y,feet) != Mat.OPEN ) throw new Error( 'Town: a lamp over ('+bk(x,y,feet)+') isn\'t over open ground' );
+				for( let z=feet+1 ; z<=feet+LampHigh ; ++z ) if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: no open air '+LampHigh+' blocks over ('+bk(x,y,feet)+') to hang a lamp in' );
+				g.set( x, y, feet+LampHigh, pan ? Mat.PAN_HUNG : Mat.LANTERN_HUNG );
+				this.lamps.push( [x,y,feet+LampHigh] );
 			};
 			for( let d of list ) {
 				let count = d.kind == 'plaza' ? 4 : d.kind == 'market' || d.kind == 'mansion' || d.kind == 'inn' ? 2 : 1;
 				// A building's inside its walls, at the ends of the row along its back wall (shells); a
 				// fenced pen's inside its fence; anything else's on its corners.
-				if( d.k.shell ) { for( let [x,y] of [ d.back[0], d.back[ d.back.length-1 ] ].slice( 0, count ) ) brazier( x, y ); continue; }
+				let pan = d.kind == 'plaza' || d.kind == 'market';
+				if( d.k.shell ) { for( let [x,y] of [ d.back[0], d.back[ d.back.length-1 ] ].slice( 0, count ) ) hang( x, y, pan ); continue; }
 				let e = d.venue && d.venue.type.fence ? 1 : 0;
 				let corners = [ [d.x+e,d.y+e], [d.x+d.w-1-e,d.y+d.h-1-e], [d.x+d.w-1-e,d.y+e], [d.x+e,d.y+d.h-1-e] ];
-				for( let [x,y] of corners.slice( 0, count ) ) brazier( x, y );
+				for( let [x,y] of corners.slice( 0, count ) ) hang( x, y, pan );
 			}
-			this.torches = 0;
+			this.fonts = 0;
 			let chosen = [];
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
 				let i = x*D+y;
 				if( this.rock[i] || this.vault[i] != 1 || this.own[i] >= 0 || chosen.some( ([u,v]) => (u-x)**2 + (v-y)**2 < 64 ) ) continue;
 				if( g.get(x,y,2) != Mat.OPEN || ![ [1,0], [-1,0], [0,1], [0,-1] ].some( ([dx,dy]) => g.get(x+dx,y+dy,2) == Mat.VOID ) ) continue;
 				chosen.push( [x,y] );
-				g.set( x, y, 2, Mat.TORCH );
-				this.torches += 1;
+				g.set( x, y, 2, Mat.FONT_LARGE );
+				this.fonts += 1;
 			}
 		}
 
@@ -1062,7 +1068,7 @@ Module.add('town',function() {
 		// GateFrame, three high, round a doorway a block wide and two high filled with the blue
 		// teleporter (js/dataBlocks.js, TELEPORTER_BLUE). Two on the south edge, at a third and two
 		// thirds along, one in the middle of each other edge; the plaza is at least 12 across, so they
-		// keep clear of its corners' braziers. Stepping in loads the gate's dungeon (js/areas.js).
+		// keep clear of its corners' lamps. Stepping in loads the gate's dungeon (js/areas.js).
 		// this.gates: { plan, at: the teleporter's foot block, front: the column one stands in
 		// before it, face: the step from it out to its front }, in the plan's blocks (feet z 0).
 		gatesPlace() {
@@ -1194,11 +1200,11 @@ Module.add('town',function() {
 
 		// The town from above, a character a column, north up: # the cavern wall, . lanes and yards
 		// (a very small town's bare rock), = a path, " its verge (grass), each district its kind's
-		// letter (Kinds), the market's stalls their size (1: 1×2, 2: 2×3, 3: 3×5), * a brazier, @ the arrival,
+		// letter (Kinds), the market's stalls their size (1: 1×2, 2: 2×3, 3: 3×5), * a hung lamp, @ the arrival,
 		// % a stand-in, & a piece (js/dataPieces.js).
 		map() {
 			let { W, D } = this, list = this.districts, lines = [];
-			let brazier = new Set( this.braziers.map( ([x,y]) => x*D+y ) );
+			let lamp = new Set( this.lamps.map( ([x,y]) => x*D+y ) );
 			let standIn = new Set( this.standIns.map( s => s.at[0]*D+s.at[1] ) ), door = new Set();
 			let piece = new Set( [].concat( ...this.pieces.map( s => s.cells.map( ([x,y]) => x*D+y ) ) ) );
 			for( let d of list ) if( d.door ) for( let [x,y] of d.door.cells ) door.add( x*D+y );
@@ -1209,7 +1215,7 @@ Module.add('town',function() {
 					if( this.rock[i] ) { row += near4( i, W, D ).some( j => !this.rock[j] ) ? '#' : ' '; continue; }
 					if( x == this.spawnAt[0] && y == this.spawnAt[1] ) row += '@';
 					else if( this.gates.some( gate => gate.at[0] == x && gate.at[1] == y ) ) row += 'T';
-					else if( brazier.has(i) ) row += '*';
+					else if( lamp.has(i) ) row += '*';
 					else if( standIn.has(i) ) row += '%';
 					else if( piece.has(i) ) row += '&';
 					else if( door.has(i) ) row += '+';
@@ -1231,7 +1237,7 @@ Module.add('town',function() {
 			lines.push( 'town '+this.plan+' '+this.seed+': '+this.W+'×'+this.D+' blocks under a cavern ('+( this.attempt+1 )+' tries), '+list.length+' districts, '+this.people+' people in '+( count('mansion')+count('house')+count('shack') )+' homes ('+count('mansion')+' mansion, '+count('house')+' house, '+count('shack')+' shack) and '+this.lodged+' traders lodging at the inn '+this.inn.id );
 			lines.push( '  market '+this.market.w+'×'+this.market.h+': '+( stalls.tarp || 0 )+' tarp stalls 2×3 ('+Traders+' the traders\'), '+( stalls.shop || 0 )+' small shops 3×5, '+( stalls.small || 0 )+' small sellers 1×2' );
 			lines.push( '  the wall pulled in (hug): '+this.hugSides+' sides of districts now against the rock, '+this.hugged+' columns of lane made rock'+( this.hugKept ? ', '+this.hugKept+' sides left as they were, the lanes needing them' : '' )+'; '+this.districts.filter( d => { for( let x=d.x-1 ; x<=d.x+d.w ; ++x ) for( let y=d.y-1 ; y<=d.y+d.h ; ++y ) if( ( x < d.x || y < d.y || x >= d.x+d.w || y >= d.y+d.h ) && this.rock[x*this.D+y] ) return true; return false; } ).length+' of '+this.districts.length+' districts touch it' );
-			lines.push( '  ground: '+open+' columns open, '+footprint+' footprints, '+(open-footprint)+' lanes and yards; ceiling 6 at the wall to '+this.Top+'; '+this.braziers.length+' braziers, '+this.torches+' wall torches' );
+			lines.push( '  ground: '+open+' columns open, '+footprint+' footprints, '+(open-footprint)+' lanes and yards; ceiling 6 at the wall to '+this.Top+'; '+this.lamps.length+' lamps hung, '+this.fonts+' fonts on the wall' );
 			if( this.sun ) lines.push( '  magic sun, the '+this.sun.model+': over '+this.mainPlaza.id+'\'s middle ('+Math.floor( this.sun.x )+','+Math.floor( this.sun.y )+'), its middle '+this.sun.low+' up by night, hoisted to '+this.sun.high+' by day (the ceiling there '+this.sun.ceil+'); the council\'s hours: uncovered '+hhmm( this.sun.hours.rise )+', up by '+hhmm( this.sun.hours.up )+', lowered '+hhmm( this.sun.hours.lower )+', covered '+hhmm( this.sun.hours.down )+', '+( 24 - this.sun.hours.down + this.sun.hours.rise )+' hours of night' );
 			else lines.push( '  no magic sun (one town in '+Math.round( 100/( 100-SunShare ) )+' has none)' );
 			let buildings = list.filter( d => d.k.shell );

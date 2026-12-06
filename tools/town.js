@@ -17,7 +17,7 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'clock.js', 'sun.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js']);
 
 const args = process.argv.slice(2);
 let plan = 'crypt', brief = false;

@@ -45,7 +45,7 @@ Module.add('voxelLight',function() {
 			this.removal = new Int32Array(2*QueueStart);
 			this.passes = new Uint8Array(BlockList.length);
 			for( let block of BlockList ) {
-				this.passes[block.index] = block.transparent ? 1 : 0;
+				this.passes[block.index] = block.transparent && !block.blocksLight ? 1 : 0;	// pitch is see-through to draw, not to light
 			}
 			this.box = { x0:0, y0:0, z0:0, x1:0, y1:0, z1:0 };
 			// Each glowing block: { i, x, y, z, reach (its brightest channel: the flood's reach in

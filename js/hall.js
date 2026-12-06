@@ -47,7 +47,7 @@ Module.add('hall',function() {
 	//     +1 or -1 from the block before, 0 level) and turn;
 	//   bays: [ { rows: [i0,i1,i2], mid, form } ], form: { wide: [sides], colonnade, tall, arch, pit, water };
 	//   dress: { lights: [ { i, side, strength, out, off } ], niches: [ { bay, side, broken, sleeper } ],
-	//     crawls: [ { rows, narrow, torch: i } ], rough: Map i → { walls: { side: offset }, ceil }, unlit };
+	//     crawls: [ { rows, narrow, vent: i } ], rough: Map i → { walls: { side: offset }, ceil }, unlit };
 	//   spots: one per end: { end, room, into, i, feet, natural, rough, main, landing, door: [lx,ly,lz]
 	//     the doorway's middle at its feet, cols: its row's three local columns (x or y increasing), frame: its lips and
 	//     lintel, beyond: the room's blocks past it the hall leaves void (the room's socket) };
@@ -81,7 +81,7 @@ Module.add('hall',function() {
 	// The rows a block either side of them are held too: straight, level and the add-on's alone.
 	let Windows = { alcoves: [ [-3,3], [0,3], [0,0] ], stub: [ [-3,3], [0,3] ], loggia: [ [-3,3], [0,3] ], balcony: [ [-3,3], [0,3] ] };
 	// A squeeze in a natural hall (Ken, 2 Dec 2026: "a true cave tends to require crawling"): in chance%
-	// of them, from to to blocks 1 high, narrow% of them 1 wide too, a torch on the floor at its start.
+	// of them, from to to blocks 1 high, narrow% of them 1 wide too, a vent burning in the floor at its start (js/oilLights.js; once a torch lying there).
 	let Squeeze = { chance: 30, from: 2, to: 3, narrow: 33 };
 	// A ladder's material by the side its wall is on (js/carve.js, RungSides: LADDER_LEFT's wall is x-).
 	let LadderOn = (C) => 'LADDER_'+( C.x > 0 ? 'RIGHT' : C.x < 0 ? 'LEFT' : C.y > 0 ? 'BACK' : 'FRONT' );
@@ -461,7 +461,7 @@ Module.add('hall',function() {
 				side ^= 1;
 				let out = this.ruined && rand.chance100( want.get(i) > strength0 ? lighting.out.purpose : lighting.out.plain );
 				// On a widened side the wall is a block further out, on dry floor. In flooded water a light
-				// that stands on the floor (a candle, 1; a brazier, 4) is the nearest that hangs instead.
+				// that stands on the floor (candles, 1; a bowl, 4) is the nearest that hangs instead.
 				let off = this.wideAt( r, sides[0] ) ? 2 : 1, strength = want.get(i);
 				if( this.water == 'flooded' && this.wet.has(r) && off == 1 ) strength = strength == 1 ? 2 : strength == 4 ? 3 : strength;
 				dress.lights.push( { i: r, side: sides[0], strength, out, off } );
@@ -555,8 +555,8 @@ Module.add('hall',function() {
 		}
 
 		// A squeeze (Squeeze): from to to plain rows in a row 1 high (the body crawls at 0.8, js/body.js),
-		// narrow% of them 1 wide too, on rows with nothing on them; a torch on the floor at its first,
-		// the way the story walks it. dress.crawls: [ { rows, narrow, torch: i } ].
+		// narrow% of them 1 wide too, on rows with nothing on them; a vent in the floor at its first,
+		// the way the story walks it. dress.crawls: [ { rows, narrow, vent: i } ].
 		squeezeIt(rand) {
 			if( !rand.chance100( Squeeze.chance ) ) return;
 			let dress = this.dress;
@@ -578,7 +578,7 @@ Module.add('hall',function() {
 				for( let s of this.sidesOf(i) ) r.walls[s] = narrow ? -1 : 0;
 				dress.rough.set( i, r );
 			}
-			dress.crawls.push( { rows, narrow, torch: i0 } );
+			dress.crawls.push( { rows, narrow, vent: i0 } );
 		}
 
 		// Across row i (straight) toward side: its open columns' reach (1, a block more where widened,
@@ -807,12 +807,14 @@ Module.add('hall',function() {
 			let what = wide+'×'+deep+', '+high+' up, by '+( access == 'ladder' ? 'a ladder in a slot in the wall' : 'a stair '+sw+' wide, '+shape );
 			let a = this.addOn( kind, c, [s], what, st );
 			a.edge = [];
+			a.front = [];	// its front row over the hall, one block a row ([x,y,bf]: a balcony's edge, a loggia's open front), where its lamps hang (Carving.layOil)
 			Object.assign( a, { access, shape, height: high, width: wide, depth: deep, stairWidth: access == 'stair' ? sw : 0 } );
 			a.arched = [];
 			for( let t=b0 ; t<=b1 ; ++t ) a.arched.push( c + sign*t );
 			for( let t=b0 ; t<=b1 ; ++t ) {
 				for( let o=2 ; o<2+deep ; ++o ) a.cut( F(t,o), bf, bf+2 );
 				for( let o=-2 ; o<=2 ; ++o ) { let [x,y] = G0( sign*t, o ); a.raise.set( key(x,y), bf+2 ); }
+				a.front.push( [ ...F( t, balcony ? 1 : 2 ), bf ] );
 				if( balcony ) {
 					let [x,y] = F(t,1);
 					a.cut( [x,y], bf, bf+2 );
@@ -991,7 +993,7 @@ Module.add('hall',function() {
 				while( clear < UnderEdge && under( piece.get( lx, ly, lz-2-clear ) ) ) clear++;
 				if( !isOpen( piece.get( lx, ly, lz ) ) || piece.get( lx, ly, lz-1 ) != Mat.FLOOR || clear < UnderEdge ) throw new Error( 'Hall '+this.id+': its balcony at block '+a.i+' ('+a.what+') has its edge at ('+bk(lx,ly,lz)+') over '+MatName[piece.get( lx, ly, lz-1 )]+' with '+clear+' open under it, not floor over '+UnderEdge );
 			}
-			// What lies in the niches; the lights; a torch at each squeeze.
+			// What lies in the niches; the lights; a vent at each squeeze.
 			let world = { get: (x,y,z) => get(x,y,z), set: (x,y,z,m) => set(x,y,z,m) };
 			for( let { blocks, niche } of this.niches ) Carving.prototype.fillNiche( world, blocks.map( ([lx,ly,lz]) => [ lx+ox, ly+oy, lz+oz ] ), niche );
 			let lit = { lights: [0,0,0,0,0], lightsOut: 0 };
@@ -1001,9 +1003,9 @@ Module.add('hall',function() {
 				if( !Carving.prototype.light.call( lit, piece, x-ox, y-oy, l[q.i].feet-oz, q.strength, q.out ) ) this.unlit.push( this.id+': block '+q.i+', its light\'s block is not open air' );
 			}
 			for( let cr of this.dress.crawls ) {
-				let p = l[cr.torch], [lx,ly,lz] = L( p.x, p.y, p.feet );
-				if( piece.get(lx,ly,lz) != Mat.OPEN || isOpen( piece.get(lx,ly,lz-1) ) ) throw new Error( 'Hall '+this.id+': its squeeze at block '+cr.torch+' has no floor for its torch at ('+bk(lx,ly,lz)+')' );
-				piece.set( lx, ly, lz, Mat.FLOOR_TORCH );
+				let p = l[cr.vent], [lx,ly,lz] = L( p.x, p.y, p.feet );
+				if( piece.get(lx,ly,lz) != Mat.OPEN || isOpen( piece.get(lx,ly,lz-1) ) ) throw new Error( 'Hall '+this.id+': its squeeze at block '+cr.vent+' has no floor for its vent at ('+bk(lx,ly,lz)+')' );
+				piece.set( lx, ly, lz, Mat.FLOOR_VENT );
 			}
 			this.lit = lit;
 			this.size = this.measure();
@@ -1034,6 +1036,7 @@ Module.add('hall',function() {
 				}
 				a.reach = L(a.reach);
 				if( a.edge ) a.edge = a.edge.map( L );
+				if( a.front ) a.front = a.front.map( L );
 				for( let dc of a.decor ) this.decor.push( { site: dc.site, i: a.i, at: L(dc.at), why: dc.why } );
 				a.sites = a.traps.map( t => {
 					let site = { site: t.site, kinds: t.kinds, i: a.i, why: t.why+' ('+a.kind+' at block '+a.i+')' };
