@@ -98,7 +98,7 @@ Module.add('town',function() {
 	let HugReach = 12;		// blocks: a district's side this near the rock has the wall pulled in to meet it (hug)
 	let HoldFront = 3;		// blocks of lane kept before each doorway, out from it, as the wall is pulled in (hug)
 	let SignNear = 2;			// blocks from a doorway's or a stand-in's middle: its notice says what it is (signNear)
-	let StandInSpacing = 2;		// blocks between stand-ins along a building's back wall
+	let StandInSpacing = 2;		// along a building's back wall, StandInSpacing-1 blocks between one thing's end and the next's start
 	// The market's stalls (design.md): w×d blocks, a block high, each its own top.
 	let StallKinds = {
 		small: { w: 1, d: 2, letter: '1', top: 'PLANK',         name: 'small seller' },
@@ -977,11 +977,26 @@ Module.add('town',function() {
 					let [fx,fy] = d.door.face, back = d.back = [];
 					if( fy ) { let y = fy > 0 ? d.y+1 : d.y+d.h-2; for( let x=d.x+1 ; x<d.x+d.w-1 ; ++x ) back.push( [x,y] ); }
 					else { let x = fx > 0 ? d.x+1 : d.x+d.w-2; for( let y=d.y+1 ; y<d.y+d.h-1 ; ++y ) back.push( [x,y] ); }
-					// The stand-ins along it, StandInSpacing apart, centred, clear of both ends (braziers).
-					let n = whats.length, span = StandInSpacing*(n-1) + 1, at = Math.max( 1, Math.floor( ( back.length - span )/2 ) );
-					if( n && at + span > back.length - 1 ) throw new Error( 'Town: '+d.id+'\'s back wall is '+back.length+' long inside, too short for its '+n+' stand-ins' );
+					// The things along it, each as wide along it as its piece (a stand-in one block), StandInSpacing-1
+					// blocks between them, centred, clear of both ends (braziers). The back row runs along x
+					// (a doorway in a y side) or y, from its low end; a piece's own x (across it) runs along it
+					// one way or the other, by the way it faces (step).
 					let side = pieceSideFacing( fx, fy );	// toward the doorway
-					whats.forEach( (what,k) => { let [x,y] = back[ at + k*StandInSpacing ]; standIn( d, x, y, feet, what, side ); } );
+					let [ax,ay] = pieceTurnAt( side, [1,0,0] ), step = fy ? ax : ay;
+					let spans = whats.map( what => {
+						let p = PieceOf[what];
+						if( !p ) return [ 0, 0 ];
+						let xs = p.cells.map( c => c.at[0] );
+						return [ Math.min( ...xs ), Math.max( ...xs ) ];
+					} );
+					let span = spans.reduce( (a,[lo,hi]) => a + hi-lo+1, 0 ) + (StandInSpacing-1)*( whats.length-1 );
+					if( whats.length && span > back.length - 2 ) throw new Error( 'Town: '+d.id+'\'s back wall is '+back.length+' long inside, too short for its '+whats.join( ', ' )+' ('+span+' along it, and a brazier at each end)' );
+					let left = 1 + Math.floor( ( back.length - 2 - span )/2 );
+					whats.forEach( (what,k) => {
+						let [lo,hi] = spans[k], [x,y] = back[ step > 0 ? left - lo : left + hi ];
+						standIn( d, x, y, feet, what, side );
+						left += hi-lo+1 + StandInSpacing-1;
+					} );
 					continue;
 				}
 				// An open place, on the ground (feet 0).

@@ -164,6 +164,7 @@ Module.add('floorPaint',function() {
 			this.free = [];				// cells given back (a painted face gone)
 			this.dirty = [];			// masks changed since the atlas last heard
 			this.quadsDirty = false;	// the quads' buffer needs building again
+			this.lanternSeen = -1;		// the world's lanternVersion the quads were lit by (buildQuads)
 			this.dust = 0;				// m of line paid for, not yet drawn
 			// The stroke under way: whether a press began it, where the press went down (off: off a
 			// face or out of reach), the last point drawn (off: the pen is lifted), whether it has
@@ -534,6 +535,9 @@ Module.add('floorPaint',function() {
 			let need = this.masks.size*6*Floats;
 			if( this.data.length < need ) this.data = new Float32Array( need*2 );
 			let c = Corner, k = 0;
+			// Lit by the lantern too (World.setLantern): the blocks' shader adds it, this one is lit here.
+			w.withLantern = true;
+			this.lanternSeen = w.lanternVersion;
 			for( let e of this.masks.values() ) {
 				let f = e.f, n = FaceN[f], a = FaceAxis[f], U = FaceU[f], V = FaceV[f];
 				let mode = w.getBlock( e.x, e.y, e.z ).isSelfLit ? LitFull : LitSmooth;
@@ -553,6 +557,7 @@ Module.add('floorPaint',function() {
 					k = this.put( k, e, 1, u0, v0, t ); k = this.put( k, e, 2, u0, v0, t ); k = this.put( k, e, 3, u0, v0, t );
 				}
 			}
+			w.withLantern = false;
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.bufferData( gl.ARRAY_BUFFER, this.data.subarray( 0, k ), gl.STATIC_DRAW );
 			this.vertices = k/Floats;
@@ -592,7 +597,7 @@ Module.add('floorPaint',function() {
 				this.dirty.length = 0;
 				gl.pixelStorei( gl.UNPACK_ALIGNMENT, 4 );
 			}
-			if( this.quadsDirty ) this.buildQuads();
+			if( this.quadsDirty || this.lanternSeen !== this.world.lanternVersion ) this.buildQuads();	// the lantern moved: lit again
 			if( !this.vertices ) return;
 			gl.useProgram( this.shaders.program );
 			gl.uniformMatrix4fv( this.uProjMatrix, false, r.projMatrix );

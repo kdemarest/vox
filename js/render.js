@@ -16,9 +16,14 @@ Module.add('renderer',function(){
 		uniform vec3 uFaceB[6];		// the image's up,
 		uniform vec3 uFaceN[6];		// and out of the face
 		attribute vec3 aPos;
-		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into
+		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into, as face/255 (bytes, normalized: World's Mesh)
 		attribute vec2 aTexCoord;
 		attribute vec3 aLight;		// which way the light comes from (World.lightDirection)
+		attribute float aLantern;	// which cells the vertex's light was read from, for the lantern's (World's QuadCode)
+		uniform sampler2D uLantern;	// the lantern's own flood (World.floodLantern): what's left of its most in each cell of its box, x + B*y across, z down
+		uniform vec4 uLanternAt;	// its box's low corner, in blocks; w 1 lit, 0 none
+		uniform vec4 uLanternLight;	// its r, g, b levels, and its most
+		uniform vec3 uLanternMiddle;	// the middle of its block, for the way its light comes
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;		// that direction in the face's frame: x right, y up, z out
@@ -35,16 +40,32 @@ Module.add('renderer',function(){
 			gl_Position = uProjMatrix * viewPos;
 			vColor = aColor;
 			vTexCoord = aTexCoord;
-			int f = int( aColor.a + 0.5 );
+			int f = int( aColor.a * 255.0 + 0.5 );
 			vWater = 0.0;
 			if ( f >= 16 ) { f -= 16; vWater = 1.0; }
 			vGlowMask = 0.0;
 			if ( f >= 8 ) { f -= 8; vGlowMask = 1.0; }
+			// The lantern (design.md, "Light: the flood, the chunk queue and the lantern"): never in
+			// the baked light; its light here, as vertexColor reads the flood's, and the brighter.
+			vec3 light = aLight;
+			vec3 fromLantern = abs( aPos - uLanternMiddle );	// a vertex past its box reads none: skipped
+			if ( uLanternAt.w > 0.5 && aLantern > 0.5 && max( fromLantern.x, max( fromLantern.y, fromLantern.z ) ) < LanternB*0.5 + 1.0 ) {
+				float shade = f == 0 ? 1.0 : f == 1 ? 0.55 : f < 4 ? 0.7 : 0.8;	// vertexColor's
+				vec3 lan = lanternLight( aPos, uFaceN[f], aLantern, shade );
+				vColor.rgb = max( aColor.rgb, lan );
+				// Its relief's lean (B8): toward the lantern, by its share of the light here.
+				float lw = lan.r + lan.g + lan.b;
+				if ( lw > 0.0 ) {
+					vec3 d = uLanternMiddle - aPos;
+					vec3 toward = dot( d, uFaceN[f] ) > 0.0 ? normalize( d ) : vec3( 0.0 );
+					light = mix( aLight, toward, lw / ( lw + aColor.r + aColor.g + aColor.b ) );
+				}
+			}
 			vViewPos = viewPos.xyz;
 			vViewNormal = ( uViewMatrix * ( uModelMatrix * vec4( uFaceN[f], 0.0 ) ) ).xyz;
 			vWorld = worldPos.xyz;
 			vNormal = uFaceN[f];
-			vLight = vec3( dot( aLight, uFaceT[f] ), dot( aLight, uFaceB[f] ), dot( aLight, uFaceN[f] ) );
+			vLight = vec3( dot( light, uFaceT[f] ), dot( light, uFaceB[f] ), dot( light, uFaceN[f] ) );
 			vDist = length( viewPos.xyz );
 		}
 	`;
@@ -126,6 +147,53 @@ Module.add('renderer',function(){
 		}
 	`;
 	blockFragmentSource = blockFragmentSource.replace( 'void main() {', BrightenSource + SunLightSource + '\n\t\tvoid main() {' );	// SunLightSource: js/sun.js
+	// The lantern's light at a vertex, as World.vertexColor reads the flood's, from the lantern's own
+	// flood (uLantern) in the cells its code names (World's QuadCode): flat, its own cell; smooth, the
+	// average of the cells its mask names, shaded by their count (AoShade); each level by the flood's
+	// curve (World's LightCurve, lightAt).
+	let glslNum = (v) => v.toFixed(6);	// a number as GLSL's float
+	let LanternSource = `
+		const float LanternB = ${glslNum(LanternBox)};
+		float lanternCurve( float l ) { return ${glslNum(LightFloor)} + ${glslNum(1-LightFloor)} * pow( ${glslNum(LightStep)}, 15.0 - l ); }
+		float lanternAt( float level ) {
+			float l0 = floor( level );
+			return l0 >= 15.0 ? lanternCurve( 15.0 ) : mix( lanternCurve( l0 ), lanternCurve( l0 + 1.0 ), level - l0 );
+		}
+		vec3 lanternLevels( vec3 cell ) {
+			vec3 l = cell - uLanternAt.xyz;
+			if ( l.x < 0.0 || l.y < 0.0 || l.z < 0.0 || l.x >= LanternB || l.y >= LanternB || l.z >= LanternB ) return vec3( 0.0 );
+			float e = floor( texture2DLod( uLantern, vec2( ( l.x + LanternB*l.y + 0.5 ) / ( LanternB*LanternB ), ( l.z + 0.5 ) / LanternB ), 0.0 ).r * 255.0 + 0.5 );
+			return e > 0.5 ? max( vec3( 0.0 ), uLanternLight.rgb - ( uLanternLight.a - e ) ) : vec3( 0.0 );
+		}
+		vec3 lanternLight( vec3 pos, vec3 n, float code, float shade ) {
+			if ( code >= ${glslNum(LanternFlat)} ) {
+				float h = code - ${glslNum(LanternFlat)};
+				vec3 hi = vec3( mod( h, 2.0 ), mod( floor( h/2.0 ), 2.0 ), floor( h/4.0 ) );
+				vec3 v = lanternLevels( floor( pos ) - hi );
+				return vec3( lanternAt( v.r ), lanternAt( v.g ), lanternAt( v.b ) ) * shade;
+			}
+			vec3 an = abs( n );
+			vec3 t1 = an.x > 0.5 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );	// the tangents, x before y before z
+			vec3 t2 = an.z > 0.5 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 0.0, 0.0, 1.0 );
+			vec3 layer = ( floor( pos - n*0.5 ) + n ) * an;
+			float r1 = floor( dot( pos, t1 ) + 0.5 ) - 1.0, r2 = floor( dot( pos, t2 ) + 0.5 ) - 1.0;
+			vec3 sum = vec3( 0.0 );
+			float count = 0.0, m = code;
+			for ( int b=0 ; b<4 ; ++b ) {
+				float bit = mod( m, 2.0 );
+				m = floor( m/2.0 );
+				if ( bit > 0.5 ) {
+					sum += lanternLevels( layer + t1 * ( r1 + mod( float(b), 2.0 ) ) + t2 * ( r2 + floor( float(b)/2.0 ) ) );
+					count += 1.0;
+				}
+			}
+			if ( count < 0.5 ) return vec3( 0.0 );
+			sum /= count;
+			float ao = count < 1.5 ? ${glslNum(AoShade[0])} : count < 2.5 ? ${glslNum(AoShade[1])} : count < 3.5 ? ${glslNum(AoShade[2])} : ${glslNum(AoShade[3])};
+			return vec3( lanternAt( sum.r ), lanternAt( sum.g ), lanternAt( sum.b ) ) * ao * shade;
+		}
+	`;
+	blockVertexSource = blockVertexSource.replace( 'void main() {', LanternSource + '\n\t\tvoid main() {' );
 
 	// Each face's tangent frame, in the order of World's faceOf: up, down, front, back, left,
 	// right. T is the way its texture's u grows (the image's right), B the image's up (v shrinks:
@@ -212,6 +280,19 @@ Module.add('renderer',function(){
 		}
 	}
 
+	// The queue of chunks to redraw (Renderer.buildChunksTimed): a chunk beside the view waits till
+	// it has gone this long (s) unchanged before its turn, one behind it (further round than
+	// ChunkBehindCos from where one looks) this long, so a light carried past is often gone, and the
+	// chunk as it was, before they're reached; and none waits more than ChunkMostWait since it was
+	// queued, though it change all the while. ChunkTier: scores apart per tier; ChunkLater: not this frame.
+	let ChunkSideWait = 0.3;
+	let ChunkBehindWait = 1.0;
+	let ChunkMostWait = 4.0;
+	let ChunkBehindCos = -0.3;
+	let ChunkTier = 1e6;
+	let ChunkLater = 1e9;
+	let byScore = (a,b) => a.score - b.score;
+
 	class Renderer {
 		constructor(openGl) {
 			let gl = this.gl = openGl.gl;
@@ -249,6 +330,40 @@ Module.add('renderer',function(){
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
 			this.aLight		= gl.getAttribLocation( program, "aLight" );
+			this.aLantern	= gl.getAttribLocation( program, "aLantern" );
+			this.uLantern	= gl.getUniformLocation( program, "uLantern" );
+			this.uLanternAt	= gl.getUniformLocation( program, "uLanternAt" );
+			this.uLanternLight	= gl.getUniformLocation( program, "uLanternLight" );
+			this.uLanternMiddle	= gl.getUniformLocation( program, "uLanternMiddle" );
+			// The lantern's flood, as a texture (World.floodLantern's reach, a byte a cell), sent when
+			// the world's lanternVersion moves on (lanternTexture).
+			this.lanternTex = gl.createTexture();
+			this.lanternWorld = null;
+			this.lanternVersion = -1;
+			gl.activeTexture( gl.TEXTURE2 );
+			gl.bindTexture( gl.TEXTURE_2D, this.lanternTex );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE );
+			gl.pixelStorei( gl.UNPACK_ALIGNMENT, 1 );
+			gl.texImage2D( gl.TEXTURE_2D, 0, gl.LUMINANCE, LanternBox*LanternBox, LanternBox, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, new Uint8Array( LanternBox*LanternBox*LanternBox ) );
+			gl.pixelStorei( gl.UNPACK_ALIGNMENT, 4 );
+			gl.activeTexture( gl.TEXTURE0 );
+			if( gl.getParameter( gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS ) < 1 ) throw new Error( 'Renderer: this GPU reads no textures in a vertex shader (MAX_VERTEX_TEXTURE_IMAGE_UNITS 0), which the lantern\'s light needs (design.md, "Light: the flood, the chunk queue and the lantern")' );
+			// Every mesh's faces are drawn by one list of indices, 0 1 2 2 3 0 for each face's four
+			// vertices (World's Mesh), as many as a mesh may hold (MaxQuads).
+			let indices = new Uint16Array( 6*MaxQuads );
+			for( let q=0 ; q<MaxQuads ; ++q ) indices.set( [ 4*q, 4*q+1, 4*q+2, 4*q+2, 4*q+3, 4*q ], 6*q );
+			this.quadIndices = gl.createBuffer();
+			gl.bindBuffer( gl.ELEMENT_ARRAY_BUFFER, this.quadIndices );
+			gl.bufferData( gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW );
+			// The meshes a chunk is laid in, used again for each (World's Mesh: they grow, then allocate nothing).
+			// The last frame's redrawing (buildChunksTimed): chunks redrawn, skipped as they were, still
+			// waiting, the ms it took; and redrawn and skipped in all.
+			this.chunkStats = { built: 0, skipped: 0, waiting: 0, ms: 0, builtAll: 0, skippedAll: 0 };
+			this.meshSolid = new Mesh();
+			this.meshTrans = new Mesh();
 			this.uNormals	= gl.getUniformLocation( program, "uNormals" );
 			this.uRelief	= gl.getUniformLocation( program, "uRelief" );
 			this.uDarkSight	= gl.getUniformLocation( program, "uDarkSight" );
@@ -282,6 +397,7 @@ Module.add('renderer',function(){
 			
 			gl.uniform1i(  this.uSampler, 0 );
 			gl.uniform1i(  this.uNormals, 1 );
+			gl.uniform1i(  this.uLantern, 2 );
 
 			// The block textures and their normal maps: two compressed atlases, loaded by
 			// loadBlockAtlas() before anything is drawn.
@@ -377,8 +493,8 @@ Module.add('renderer',function(){
 			if( missing.length ) {
 				throw new Error( 'Renderer: the block atlas has no texture for '+[...new Set(missing)].join(', ')+'; draw it in tools/makeTextures.py' );
 			}
-			for( let i=0 ; i<this.chunks.length ; ++i ) {
-				this.chunks[i].dirty = true;
+			if( this.world ) for( let i=0 ; i<this.chunks.length ; ++i ) {
+				this.queueChunk( this.world, this.chunks[i], true );
 			}
 		}
 
@@ -395,6 +511,7 @@ Module.add('renderer',function(){
 			gl.enableVertexAttribArray( this.aColor );
 			gl.enableVertexAttribArray( this.aTexCoord );
 			gl.enableVertexAttribArray( this.aLight );
+			gl.enableVertexAttribArray( this.aLantern );
 			
 			// Initialise view
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -425,6 +542,7 @@ Module.add('renderer',function(){
 			
 			gl.activeTexture( gl.TEXTURE1 );
 			gl.bindTexture( gl.TEXTURE_2D, this.normalAtlas );
+			this.lanternTexture();
 			gl.activeTexture( gl.TEXTURE0 );
 			gl.bindTexture( gl.TEXTURE_2D, this.colourAtlas );
 
@@ -445,6 +563,7 @@ Module.add('renderer',function(){
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
 					gl.disableVertexAttribArray( this.aLight );
+					gl.disableVertexAttribArray( this.aLantern );
 					if( this.drawPaint ) this.drawPaint( this );
 					if( this.drawThings ) this.drawThings( this );
 					if( this.drawSpecks ) this.drawSpecks( this );
@@ -454,6 +573,9 @@ Module.add('renderer',function(){
 					gl.enableVertexAttribArray( this.aColor );
 					gl.enableVertexAttribArray( this.aTexCoord );
 					gl.enableVertexAttribArray( this.aLight );
+					gl.enableVertexAttribArray( this.aLantern );
+					gl.activeTexture( gl.TEXTURE2 );
+					gl.bindTexture( gl.TEXTURE_2D, this.lanternTex );
 					gl.activeTexture( gl.TEXTURE0 );
 					gl.bindTexture( gl.TEXTURE_2D, this.colourAtlas );
 				}
@@ -478,6 +600,7 @@ Module.add('renderer',function(){
 			gl.disableVertexAttribArray( this.aColor );
 			gl.disableVertexAttribArray( this.aTexCoord );
 			gl.disableVertexAttribArray( this.aLight );
+			gl.disableVertexAttribArray( this.aLantern );
 
 			// A town's magic sun (js/sun.js), over everything see-through; its own program.
 			if( this.drawSun ) {
@@ -529,11 +652,13 @@ Module.add('renderer',function(){
 			this.world = world;
 			world.renderer = this;
 			this.chunkSize = chunkSize;
-			// A world drawn before (the game's, back from the overview) keeps its chunks, built.
+			// A world drawn before (the game's, back from the overview) keeps its chunks, built, and
+			// its queue of those to redraw.
 			if( world.renderChunks && world.renderChunkSize == chunkSize ) {
 				this.chunks = world.renderChunks;
 				return;
 			}
+			world.renderQueue = [];
 			
 			// Create chunk list
 			var chunks = this.chunks = [];
@@ -544,13 +669,33 @@ Module.add('renderer',function(){
 							index: [ Math.floor(x/chunkSize), Math.floor(y/chunkSize), Math.floor(z/chunkSize) ],
 							start: [ x, y, z ],
 							end: [ Math.min( world.sx, x + chunkSize ), Math.min( world.sy, y + chunkSize ), Math.min( world.sz, z + chunkSize ) ],
-							dirty: true
+							dirty: false,
+							queued: false,	// in world.renderQueue (queueChunk)
+							queuedAt: 0,	// s (performance.now) it was queued
+							changedAt: 0,	// s it was last changed, queued or not
+							score: 0,		// its place in the queue this frame (buildChunksTimed)
+							sig: null		// what its faces were laid from (chunkSig), or null: redraw it whatever
 						} );
 					}
 				}
 			}
 			world.renderChunks = chunks;
 			world.renderChunkSize = chunkSize;
+			for( let chunk of chunks ) this.queueChunk( world, chunk, true );
+		}
+
+		// Chunk of world to be redrawn: marked dirty and queued (world.renderQueue) if it isn't.
+		// force: redraw it even if what it's laid from looks as it was (the atlas, a whole world
+		// changed), else it's skipped then (buildChunksTimed, chunkSig).
+		queueChunk( world, chunk, force )
+		{
+			chunk.dirty = true;
+			if( force ) chunk.sig = null;
+			chunk.changedAt = performance.now() / 1000;
+			if( chunk.queued ) return;
+			chunk.queued = true;
+			chunk.queuedAt = chunk.changedAt;
+			world.renderQueue.push( chunk );
 		}
 
 		// onWorldChanged()
@@ -560,7 +705,7 @@ Module.add('renderer',function(){
 		onWorldChanged()
 		{
 			for ( let chunk of this.chunks ) {
-				chunk.dirty = true;
+				this.queueChunk( this.world, chunk, true );
 			}
 		}
 
@@ -578,57 +723,138 @@ Module.add('renderer',function(){
 			let x1 = Math.max(x,box.x1)+1, y1 = Math.max(y,box.y1)+1, z1 = Math.max(z,box.z1)+1;
 			for ( let chunk of world.renderChunks ) {
 				if( chunk.start[0] <= x1 && chunk.end[0] > x0 && chunk.start[1] <= y1 && chunk.end[1] > y0 && chunk.start[2] <= z1 && chunk.end[2] > z0 ) {
-					chunk.dirty = true;
+					this.queueChunk( world, chunk, false );
 				}
 			}
 		}
 
+		// buildChunks( count ): redraws up to count dirty chunks, in the world's order (a Test Box
+		// redraws them all before a shot: js/box.js). The game redraws by buildChunksTimed.
 		buildChunks( count )
 		{
-			var gl = this.gl;
-			var chunks = this.chunks;
-			var world = this.world;
-			
-			for ( var i = 0; i < chunks.length; i++ )
+			for ( let i = 0; i < this.chunks.length && count > 0; i++ )
 			{
-				var chunk = chunks[i];
-				
-				if ( chunk.dirty )
-				{
-					var vSolid = [];
-					var vTrans = [];
-					// The lights that can reach this chunk, for the way each face is lit.
-					world.chunkLights = world.lightsNear( chunk.start[0], chunk.start[1], chunk.start[2], chunk.end[0]-1, chunk.end[1]-1, chunk.end[2]-1 );
-
-					// Add vertices for blocks
-					for ( var x = chunk.start[0]; x < chunk.end[0]; x++ ) {
-						for ( var y = chunk.start[1]; y < chunk.end[1]; y++ ) {
-							for ( var z = chunk.start[2]; z < chunk.end[2]; z++ ) {
-								if ( world.getBlock(x,y,z).neverRender ) continue;
-								world.pushVertices( vSolid, vTrans, x, y, z );
-							}
-						}
-					}
-					
-					// Create WebGL buffer
-					if ( chunk.bSolid ) gl.deleteBuffer( chunk.bSolid );
-					if ( chunk.bTrans ) gl.deleteBuffer( chunk.bTrans );
-					
-					chunk.bSolid = gl.createBuffer();
-					chunk.bTrans = gl.createBuffer();
-					chunk.bSolid.vertices = vSolid.length / VertexFloats;
-					chunk.bTrans.vertices = vTrans.length / VertexFloats;
-					gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bSolid );
-					gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( vSolid ), gl.STATIC_DRAW );
-					gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bTrans );
-					gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( vTrans ), gl.STATIC_DRAW );
-					
-					chunk.dirty = false;
-					count--;
-				}
-				
-				if ( count == 0 ) break;
+				if ( this.chunks[i].dirty ) { this.buildChunk( this.chunks[i] ); count--; }
 			}
+		}
+
+		// The chunks a frame redraws (Ken, 6 Dec 2026: "enqueue the chunk rebuilds, and rebuild only
+		// what the player can actually see, nearest and most central first, the farther parts that
+		// can be seen, and then, lazy, to left and right, and then, lazier, behind them ... if they're
+		// really moving, they will pass right through and be gone before certain chunks get rebuilt,
+		// and those chunks will return to normal, simply disenqueued ... we give this process a ms
+		// budget, say until about 10ms is consumed"). The world's queue (queueChunk), each frame:
+		//   - in view (in the cone round where one looks, wide enough for the screen's corners, and a
+		//     chunk's half-diagonal more): nearest and most central first (its distance, more the
+		//     further off the view's middle it is);
+		//   - beside (not in view, not behind): once it has gone ChunkSideWait unchanged, nearest first;
+		//   - behind (more than ChunkBehindCos round from where one looks): once it has gone
+		//     ChunkBehindWait unchanged, nearest first;
+		//   (either, once queued ChunkMostWait, whatever);
+		// redrawn in that order till ms is spent. Before each, what it's laid from (chunkSig: its
+		// blocks and light and the lights near it, with a block round it) is looked at: if it's as
+		// when it was last drawn (a lantern carried in and out again before its turn), it's dropped
+		// from the queue, not redrawn. Frustum only: a chunk behind a wall but in view is in view.
+		// Before the camera is first set (the first frame), in the order queued. Nothing allocated
+		// but what the meshes and GL buffers take.
+		buildChunksTimed( ms )
+		{
+			let world = this.world, q = world.renderQueue;
+			if( !q ) throw new Error( 'Renderer.buildChunksTimed: the world has no renderQueue (setWorld makes it)' );
+			let stats = this.chunkStats;
+			stats.built = 0; stats.skipped = 0; stats.waiting = 0;
+			if( !q.length ) { stats.ms = 0; return; }
+			let t0 = performance.now(), now = t0/1000;
+			let eye = this.camPos, m = this.viewMatrix;
+			if( eye ) {
+				let fx = -m[2], fy = -m[6], fz = -m[10];
+				let aspect = this.gl.viewportWidth / this.gl.viewportHeight, half = Math.tan( this.fov*Math.PI/360 );
+				let cone = Math.atan( half*Math.sqrt( 1 + aspect*aspect ) ), r = this.chunkSize*0.87;
+				for( let k=0 ; k<q.length ; ++k ) {
+					let c = q[k];
+					let dx = (c.start[0]+c.end[0])/2 - eye[0], dy = (c.start[1]+c.end[1])/2 - eye[1], dz = (c.start[2]+c.end[2])/2 - eye[2];
+					let d = Math.sqrt( dx*dx + dy*dy + dz*dz ), cos = d > 0 ? ( dx*fx + dy*fy + dz*fz )/d : 1;
+					let off = Math.acos( Math.max( -1, Math.min( 1, cos ) ) );
+					let seen = d <= r || off <= cone + Math.asin( Math.min( 1, r/d ) );
+					let still = now - c.changedAt, long = now - c.queuedAt >= ChunkMostWait;
+					if( seen ) c.score = d*( 1 + 2*off );
+					else if( cos > ChunkBehindCos ) c.score = still >= ChunkSideWait || long ? ChunkTier + d : ChunkLater;
+					else c.score = still >= ChunkBehindWait || long ? 2*ChunkTier + d : ChunkLater;
+				}
+				q.sort( byScore );
+			}
+			let k = 0;
+			for( ; k<q.length ; ++k ) {
+				let c = q[k];
+				if( !c.dirty ) { c.queued = false; continue; }	// redrawn meanwhile (buildChunks)
+				if( c.score >= ChunkLater ) break;	// the rest wait their turn
+				if( performance.now() - t0 >= ms ) break;
+				c.queued = false;
+				if( c.sig !== null && this.chunkSig( world, c ) === c.sig ) { c.dirty = false; stats.skipped++; continue; }
+				this.buildChunk( c );
+				stats.built++;
+			}
+			q.copyWithin( 0, k );	// those not reached stay, in order
+			q.length -= k;
+			stats.waiting = q.length;
+			stats.ms = performance.now() - t0;
+			stats.builtAll += stats.built; stats.skippedAll += stats.skipped;
+		}
+
+		// What chunk's faces are laid from, as a number: its blocks and their light, with a block
+		// round it (a face's light is its neighbour's), and which lights reach it (World.lightsNear,
+		// whose places turn its faces' shading). A hash (FNV-1a), allocating nothing.
+		chunkSig( world, c )
+		{
+			let L = world.light, cells = world.cells, l0 = L.level[0], l1 = L.level[1], l2 = L.level[2];
+			let x0 = Math.max( 0, c.start[0]-1 ), y0 = Math.max( 0, c.start[1]-1 ), z0 = Math.max( 0, c.start[2]-1 );
+			let x1 = Math.min( world.sx, c.end[0]+1 ), y1 = Math.min( world.sy, c.end[1]+1 ), z1 = Math.min( world.sz, c.end[2]+1 );
+			let h = 0x811c9dc5 | 0;
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) {
+				let i = x*world.strideX + y*world.strideY + z0;
+				for( let z=z0 ; z<z1 ; ++z, ++i ) {
+					h = Math.imul( h ^ cells[i], 16777619 );
+					h = Math.imul( h ^ ( l0[i] | l1[i] << 4 | l2[i] << 8 ), 16777619 );
+				}
+			}
+			let s = L.sources, bx0 = c.start[0], by0 = c.start[1], bz0 = c.start[2], bx1 = c.end[0]-1, by1 = c.end[1]-1, bz1 = c.end[2]-1;
+			for( let k=0 ; k<s.length ; ++k ) {	// as World.lightsNear picks them
+				let q = s[k], d = Math.max(0,bx0-q.x,q.x-bx1) + Math.max(0,by0-q.y,q.y-by1) + Math.max(0,bz0-q.z,q.z-bz1);
+				if( d < q.reach ) h = Math.imul( h ^ ( q.i + 1 ), 16777619 );
+			}
+			return h;
+		}
+
+		// Lays chunk's faces afresh, into its GL buffers, and notes what they were laid from (chunkSig).
+		buildChunk( chunk )
+		{
+			let gl = this.gl, world = this.world;
+			let vSolid = this.meshSolid, vTrans = this.meshTrans;
+			vSolid.reset(); vTrans.reset();
+			// The lights that can reach this chunk, for the way each face is lit.
+			world.chunkLights = world.lightsNear( chunk.start[0], chunk.start[1], chunk.start[2], chunk.end[0]-1, chunk.end[1]-1, chunk.end[2]-1 );
+			for ( let x = chunk.start[0]; x < chunk.end[0]; x++ ) {
+				for ( let y = chunk.start[1]; y < chunk.end[1]; y++ ) {
+					for ( let z = chunk.start[2]; z < chunk.end[2]; z++ ) {
+						if ( world.getBlock(x,y,z).neverRender ) continue;
+						world.pushVertices( vSolid, vTrans, x, y, z );
+					}
+				}
+			}
+			if ( chunk.bSolid ) gl.deleteBuffer( chunk.bSolid );
+			if ( chunk.bTrans ) gl.deleteBuffer( chunk.bTrans );
+			chunk.bSolid = gl.createBuffer();
+			chunk.bTrans = gl.createBuffer();
+			chunk.bSolid.quads = vSolid.quads;
+			chunk.bTrans.quads = vTrans.quads;
+			chunk.bSolid.vertices = vSolid.vertices;
+			chunk.bTrans.vertices = vTrans.vertices;
+			gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bSolid );
+			gl.bufferData( gl.ARRAY_BUFFER, vSolid.bytes(), gl.STATIC_DRAW );
+			gl.bindBuffer( gl.ARRAY_BUFFER, chunk.bTrans );
+			gl.bufferData( gl.ARRAY_BUFFER, vTrans.bytes(), gl.STATIC_DRAW );
+			chunk.dirty = false;
+			chunk.sig = this.chunkSig( world, chunk );
 		}
 
 		// shapeBuffers( world, cells )
@@ -639,16 +865,18 @@ Module.add('renderer',function(){
 
 		shapeBuffers( world, cells )
 		{
-			let gl = this.gl, vSolid = [], vTrans = [];
+			let gl = this.gl, vSolid = this.meshSolid, vTrans = this.meshTrans;
+			vSolid.reset(); vTrans.reset();
 			let lo = [ Infinity, Infinity, Infinity ], hi = [ -Infinity, -Infinity, -Infinity ];
 			for( let c of cells ) for( let i=0 ; i<3 ; ++i ) { lo[i] = Math.min( lo[i], c[i] ); hi[i] = Math.max( hi[i], c[i] ); }
 			world.chunkLights = world.lightsNear( lo[0], lo[1], lo[2], hi[0], hi[1], hi[2] );
 			for( let [x,y,z,block] of cells ) world.pushVertices( vSolid, vTrans, x, y, z, block );
 			let buffer = (v) => {
 				let b = gl.createBuffer();
-				b.vertices = v.length / VertexFloats;
+				b.quads = v.quads;
+				b.vertices = v.vertices;
 				gl.bindBuffer( gl.ARRAY_BUFFER, b );
-				gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( v ), gl.STATIC_DRAW );
+				gl.bufferData( gl.ARRAY_BUFFER, v.bytes(), gl.STATIC_DRAW );
 				return b;
 			};
 			return { solid: buffer( vSolid ), trans: buffer( vTrans ) };
@@ -718,22 +946,42 @@ Module.add('renderer',function(){
 			mat4.translate( this.viewMatrix, [ -pos[0], -pos[1], -pos[2] ], this.viewMatrix );
 		}
 
+		// The world's lantern (World.setLantern) for the block shader: its flood sent again if it changed
+		// (or the world did), bound to texture unit 2, and its uniforms; none, uLanternAt.w 0.
+		lanternTexture()
+		{
+			let gl = this.gl, w = this.world, l = w && w.lantern;
+			gl.activeTexture( gl.TEXTURE2 );
+			gl.bindTexture( gl.TEXTURE_2D, this.lanternTex );
+			if( !l ) { gl.uniform4f( this.uLanternAt, 0, 0, 0, 0 ); return; }
+			if( this.lanternWorld !== w || this.lanternVersion !== w.lanternVersion ) {
+				gl.pixelStorei( gl.UNPACK_ALIGNMENT, 1 );
+				gl.texSubImage2D( gl.TEXTURE_2D, 0, 0, 0, LanternBox*LanternBox, LanternBox, gl.LUMINANCE, gl.UNSIGNED_BYTE, l.reach );
+				gl.pixelStorei( gl.UNPACK_ALIGNMENT, 4 );
+				this.lanternWorld = w;
+				this.lanternVersion = w.lanternVersion;
+			}
+			gl.uniform4f( this.uLanternAt, l.x0, l.y0, l.z0, 1 );
+			gl.uniform4f( this.uLanternLight, l.light[0], l.light[1], l.light[2], l.most );
+			gl.uniform3f( this.uLanternMiddle, l.x+0.5, l.y+0.5, l.z+0.5 );
+		}
+
 		drawBuffer( buffer )
 		{
 			var gl = this.gl;
 			
 			gl.bindBuffer( gl.ARRAY_BUFFER, buffer );
 
-			// Define the format that our triangle components are stored in, that is:
-			// 3 vec pos, 2 vec texCoord, 4 vec color (its 4th the face), 3 vec light direction
-			// (js/world.js, litQuad)
-			// void gl.vertexAttribPointer(index, size, type, normalized, stride, offset);	
-			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, VertexFloats*4, 0 );
-			gl.vertexAttribPointer( this.aColor, 4, gl.FLOAT, false, VertexFloats*4, 5*4 );
-			gl.vertexAttribPointer( this.aTexCoord, 2, gl.FLOAT, false, VertexFloats*4, 3*4 );
-			gl.vertexAttribPointer( this.aLight, 3, gl.FLOAT, false, VertexFloats*4, 9*4 );
-			
-			gl.drawArrays( gl.TRIANGLES, 0, buffer.vertices );
+			// The packed vertex (js/world.js, Mesh): 3 floats of position, 2 unsigned shorts of texture
+			// coordinates, 4 unsigned bytes of colour (its 4th the face), 3 signed bytes of the light's
+			// way; each face's four vertices drawn by the shared indices (quadIndices).
+			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, VertexBytes, 0 );
+			gl.vertexAttribPointer( this.aTexCoord, 2, gl.UNSIGNED_SHORT, true, VertexBytes, 12 );
+			gl.vertexAttribPointer( this.aColor, 4, gl.UNSIGNED_BYTE, true, VertexBytes, 16 );
+			gl.vertexAttribPointer( this.aLight, 3, gl.BYTE, true, VertexBytes, 20 );
+			gl.vertexAttribPointer( this.aLantern, 1, gl.UNSIGNED_BYTE, false, VertexBytes, 23 );
+			gl.bindBuffer( gl.ELEMENT_ARRAY_BUFFER, this.quadIndices );
+			gl.drawElements( gl.TRIANGLES, 6*buffer.quads, gl.UNSIGNED_SHORT, 0 );
 		}
 	}
 

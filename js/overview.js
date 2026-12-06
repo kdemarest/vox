@@ -15,126 +15,28 @@ Module.add('overview',function() {
 	// Dungeons to look at, in the dropdown at the top of the menu's first page, the pack (Ken, 1 Dec
 	// 2026; moved there from the overview's top, Ken, 2 Dec 2026: "move the drop-down to pick
 	// dungeons to the top of the pack menu, for ease of use"): a label and the page's query; picking
-	// one loads it, opening in the overview (index.html, view=overview). Every dungeon is the blu's
-	// since 3 Dec 2026 (u2: the old grid layout and its entries were deleted; each feature it showed
-	// that still comes is shown here in a blu dungeon). Those that roll a chasm or a river say chasm=
-	// and river=, so they open as their label says.
+	// one loads it, opening in the overview (index.html, view=overview). Only what's new (Ken, 6 Dec
+	// 2026: "trim the overly large drop-down on the Pack screen to only new stuff"): the older entries
+	// (the Massive, the pit, hall add-ons, towns, the chasm and the river, traps, obelisks, doors,
+	// ladders, rough halls, the way home, low rooms, stairs, the older test boxes) are in git's
+	// history (ce9c554, js/overview.js), and each test box still loads by its query (box=<name>).
+	// The places are world blocks as a tap shows them; js/sights.js checks each against the world as
+	// built, so a stale one says so. Entries that load a dungeon say chasm=0&river=0, so they open as
+	// their labels say (tools/classical.js --plain --where finds the places).
 	let Looks = [
-		// The blueprint's first Organizer, the Massive (js/massive.js; Ken, 2 Dec 2026).
-		// Shrink-wrapped round a big hub; each district's access meets the hub. The entry's descent is laid back
-		// from its foot at a side's middle (x24): ramp or stairs, over the hub's edge, outside the wall or in it,
-		// one run round the corners, a switchback or a weave.
-		{ label: 'Massive 34: stairs with landings cut into the wall all the way, one run from its foot at the hub\'s S side round a corner to its balcony on the E side, 9 in tunnel, low roof; ladders up 3 of the hub\'s broken columns', query: 'frame=massive&seed=34&plan=crypt' },
-		{ label: 'Massive 16: the weave: stairs from its foot at the hub\'s W side out, in and out again: outside the wall, back in the wall behind (9 in tunnel, low roof), back outside the wall', query: 'frame=massive&seed=16&plan=crypt' },
-		{ label: 'Massive 11: a ramp on the hub\'s own floor over its edge, one run from its foot at the E side round a corner to its balcony on the S side', query: 'frame=massive&seed=11&plan=crypt' },
-		{ label: 'slab ramp (r18): Massive 5, the entry\'s ramp down 12 from the hub\'s S side, a weave out, in and out of the wall: each two blocks a slab then a full block, rising half a block at a time; the rising platforms\' steps each with a slab before', query: 'frame=massive&seed=5&plan=crypt' },
-		{ label: 'Massive 3: a switchback of stairs with landings from its foot at the hub\'s E side, outside the wall, then back in the wall behind, its roof open up to the ceiling, 7 in tunnel; ladders up 3 of the hub\'s broken columns', query: 'frame=massive&seed=3&plan=crypt' },
-		// The pit, the second Organizer (js/pit.js; design.md, The pit; Ken, 3 Dec 2026, b27, b32, b31), a real
-		// dungeon: the story's rooms laid level by level round a shaft straight down, the entry at the top and the
-		// climax at the bottom, the halls galleries round the shaft, the ways down round it or behind a room.
-		{ label: 'Pit 8: the entry\'s way on, H0, crosses the shaft on a bridge of planks to R1; the way down from R2 behind it, through the rock (b31); a waterfall down the shaft\'s side to a pool in its floor', query: 'frame=pit&seed=8&plan=crypt' },
-		{ label: 'Pit 2: 4 levels; the ways down from R1 and from R2 both behind their rooms, through the rock; the bottom\'s gallery beside the shaft\'s floor; a waterfall', query: 'frame=pit&seed=2&plan=crypt' },
-		{ label: 'Pit 4: a wide shaft, 27 across, 4 levels; every way down runs round the ring, the levels spiralling anticlockwise from above; a waterfall', query: 'frame=pit&seed=4&plan=crypt' },
-		{ label: 'Pit 10: a narrow shaft, 21 across, 4 levels; every way down round the ring, galleries opening onto the shaft at each side\'s middle', query: 'frame=pit&seed=10&plan=crypt' },
-		// Real dungeons laid out by the blu (migration steps 1 and 2, 3 Dec 2026): the story's real rooms on
-		// the straight spine, each hall a piece built from its route (js/hall.js) with its add-ons.
-		{ label: 'blu: sewer 27, hall pieces with every add-on: H3 a loggia 4 up by a ladder in a slot (161,23,16) and a triplet of alcoves (150,23,12); H4 a stub through an open doorway (115,29,12) and alcoves; SH1 a balcony 4 up over the hall, by a ladder (48,30,19)', query: 'plan=sewer&seed=27&chasm=0&river=0' },
-		{ label: 'blu: mines 9, H0 off the entry has a loggia 4 up by a ladder (82,27,28) and a pair of alcoves facing across (63,27,21); H3 a stub behind a closed door, after a passage (38,103,15)', query: 'plan=mines&seed=9&chasm=0&river=0' },
-		{ label: 'blu: sewer 30, H2 has a loggia 4 up by a narrow stair, 2 wide, turning back on itself in the rock (84,62,16), and a stub through an open doorway 3 across (97,60,15); H4 a pair of alcoves facing (27,79,12)', query: 'plan=sewer&seed=30&chasm=0&river=0' },
-		{ label: 'blu: crypt 771, districts: R1 has stepped pits 2 and 1 deep, and its door to H1 on a district 1 up', query: 'plan=crypt&seed=771&chasm=0&river=0' },
-		// Add-ons in short halls (b28: alcoves on a single unit, the others on a stretch of two), so crypts get them too.
-		{ label: 'blu: crypt 20, short-hall add-ons (b28): H3, 4 units from R3 to R4, a stub on a stretch of two units, through an open doorway 2 across (standing in it at 50,63,12)', query: 'plan=crypt&seed=20&chasm=0&river=0' },
-		{ label: 'blu: crypt 11, short-hall add-ons (b28): H3, 3 units from R3 to R4, a single alcove on its one unit between the doorways (standing in it at 46,27,15)', query: 'plan=crypt&seed=11&chasm=0&river=0' },
-		// The Town, stage 1 (js/town.js; design.md, Towns and Areas): districts' footprints sprung together on flat
-		// ground in a cavern, lanes between; each kind its own floor (plaza cobbles, market sand, gardens moss, empty
-		// lot gravel), homes raised a block (shack planks, house brick, mansion polished stone), stalls a block high.
-		// Stage 2 (js/townVenues.js; Ken, 3 Dec 2026): community's venues, every building walled and roofed with a
-		// doorway 3 wide and 3 high, its objects inside: pieces (js/dataPieces.js: an anvil, a workbench, an easel),
-		// or stand-ins (little diamonds) for those not yet made. The overview labels each district by its id (P0, M0,
-		// X0, I0, s0...) and what it is and who works there, and each piece and stand-in by what it is; north is +y. Every town has an inn (I0, the tavern) where the 3
-		// traders lodge; a very small town (12 homes, plazas, market, inn, gardens and lots or fewer) has paths, not lanes:
-		// a block of dirt between two of moss, over bare rock (Ken, 3 Dec 2026, t37, t40).
-		{ label: 'Town 3, very small (12 districts before its venues): paths, not lanes, a block of dirt between two of moss over bare rock, from the main plaza P0 to every district and to every building\'s doorway; you arrive north of P0, the inn I0 (the tavern) west of it, the market M0 south; hunters work beyond the cave gate; its buildings the palace X0, the barracks b0, a studio o0, two armorers a0 and a1, a library l0', query: 'frame=town&seed=3&plan=crypt' },
-		{ label: 'Town 4, two mansions: the palace X0 east of the main plaza P0, an estate X1 west; P1 just north of P0, a statue in its middle, the market M0 beyond; you arrive at the south edge by the barracks b0; fungus fields F0, a jeweler j0 and a doctor m0', query: 'frame=town&seed=4&plan=crypt' },
-		{ label: 'Town 6, the inn: you arrive at the west edge by the inn I0 (the tavern, 14×14, where the 3 traders lodge), the main plaza P0 east of it, the palace X0 east of that, the market M0 south-east; an armorer a0, a library l0, a doctor m0; hunters work beyond the cave gate', query: 'frame=town&seed=6&plan=crypt' },
-		// The town's gates (js/town.js, gatesPlace; js/areas.js; Ken, 3 Dec 2026: "start the player in town. from
-		// there blue (not purple) teleporters lead to dungeons"): the home town, where a new game starts.
-		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil, and a forge still a stand-in), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
-		// The magic sun (js/sun.js; Ken, 3 Dec 2026, t37) on the game's clock (js/clock.js); 4 towns in 5 have one.
-		{ label: 'Town 7, the magic sun (t37): a glowing orb over the main plaza P0\'s middle, north-west of where you arrive; hoisted to the cavern\'s ceiling 06:00 to 07:00, lowered and covered 21:00 to 22:00 (night 22:00 to 06:00, the town council\'s hours), lighting the town, its monsters, things and dust by day; a game day takes 48 minutes, the time is top right (tap it)', query: 'frame=town&seed=7&plan=crypt' },
-		// The chasm and the river in the blu (u2, 3 Dec 2026; js/rift.js, Pull; js/river.js): the chasm a line across the
-		// way the main path goes through one of its rooms, the far side pulled 4 apart; the river from its spring
-		// down the spine through rooms and halls to RV, the vault at its end, with a chest and a teleporter home.
-		{ label: 'river: sewer 3, from a shaft in R5, the lair, back up the spine through six rooms (R5, R4, R3, R2, S0, R1), turning aside into five, to RV, its vault (46,257,9)', query: 'plan=sewer&seed=3&chasm=0&river=1' },
-		{ label: 'river: sewer 10, rimstone: pools behind calcite dams from R5, the lair, through R4, the storeroom, to RV (11,38,9)', query: 'plan=sewer&seed=10&chasm=0&river=1' },
-		{ label: 'river: cistern 6, from R0\'s ceiling through R0, R1 the reservoir, R2 the pump room and R4 the filter beds to RV (45,10,12)', query: 'plan=cistern&seed=6&chasm=0&river=1' },
-		{ label: 'climb: crypt 14, ribs under the cut edge where the chasm crosses R2, the guardroom: (57,78,11) and (56,85,11), up to z 13', query: 'plan=crypt&seed=14&chasm=1&river=0' },
-		{ label: 'climb: mines 6, ribs under the cut edge where the chasm crosses R4, the miners\' bunks: (123,99,14) and (123,109,14), up to z 16', query: 'plan=mines&seed=6&chasm=1&river=0' },
-		{ label: 'chasm vines: sewer 1, the chasm crosses R1, the junction, across the way through it; a column of vines either side of the gap, from the floor\'s rim 10 blocks down to the canyon floor: (46,130,5) and (49,130,5), up to z 14', query: 'plan=sewer&seed=1&chasm=1&river=0' },
-		{ label: 'climb: crypt 8, calcite where the river runs under the floor: in H0 (28,23,18) and in R1, the ossuary (34,26,15), up to z 17', query: 'plan=crypt&seed=8&chasm=0&river=1' },
-		// Traps placed by their kinds' rules (js/traps.js, TrapKinds; Ken, 2 Dec 2026, t12): ⚠ marks each;
-		// the places are as a tap shows them (a plate's block; one stands a block over it).
-		{ label: 'traps: sewer 11, fire gouts wrapped round the foot of R2\'s stair, the rat nest (11 plates, 34,63,11)', query: 'plan=sewer&seed=11&chasm=0&river=0' },
-		{ label: 'traps: crypt 2, 13 gout plates in front of the door from H0 into R1, the guardroom (46,22,17), round its obelisks (47,21,18 and 47,23,18)', query: 'plan=crypt&seed=2&chasm=0&river=0' },
-		{ label: 'traps: crypt 14, a fireball shooter in the back wall of a 1-wide alcove in H3, facing across the hall (22,64,16)', query: 'plan=crypt&seed=14&chasm=0&river=0' },
-		{ label: 'traps: crypt 4, a wall spear mid-hall in SH0, its button at (94,73,11)', query: 'plan=crypt&seed=4&chasm=0&river=0' },
-		// Decor (js/decor.js, DecorKinds; Ken, 2 Dec 2026): an obelisk either side of each main-path door into a
-		// worked room, inside the room (none in a cave); the places are each obelisk's base block, as a tap shows them.
-		{ label: 'obelisks: crypt 1, a pair at the entry\'s door to H0, either side of you as you start (39,129,18 and 41,129,18)', query: 'plan=crypt&seed=1&chasm=0&river=0' },
-		// Doors in doorways (js/carve.js, hangDoors; Ken, 3 Dec 2026: "themes can specify door frequency"): the places
-		// are each door's lower block, as a tap shows them.
-		{ label: 'doors: crypt 1, plain doors where H0 meets R0 (40,128,18), at both ends of H1, into R1 (40,104,15) and R2 (40,96,12), H3 into R3 (40,44,16) and SH0 into R1 (48,112,15); portcullises where SH0 meets S0 (56,112,18) and SH1 meets S1 (24,31,18)', query: 'plan=crypt&seed=1&chasm=0&river=0' },
-		// Moulding (js/decor.js, DecorKinds.moulding; Ken, 2 Dec 2026): round every worked room's walls, its top four
-		// blocks up; the places are moulding blocks, as a tap shows them. The overview cuts it away with the walls it's
-		// on, so from above only a room taller than the cut shows it: walk in to see the rest.
-		{ label: 'moulding: crypt 2, R4 the tomb, a gallery, seen from above: a band round its walls and pilasters, 143 blocks, e.g. (36,84,18)', query: 'plan=crypt&seed=2&chasm=0&river=0' },
-		// Ladders up columns (js/decor.js, DecorKinds.ladder; Ken, 3 Dec 2026: "put a ladder on 20% of columns"); the
-		// places are each ladder's bottom block, as a tap shows them.
-		{ label: 'ladders: crypt 2, R4 the tomb, a gallery, one of its columns laddered from the floor up, 13 rungs, its foot at (34,101,14)', query: 'plan=crypt&seed=2&chasm=0&river=0' },
-		// Rough cave halls (js/dress.js, roughHall, squeezeHall; Ken, 2 Dec 2026): along a natural hall, round its turns
-		// and by its stairs, its walls swerve a block in or out and its ceiling steps a block up or down, for short
-		// stretches; its floor stays flat. Now and then a squeeze to crawl through, 1 high or 1×1, with a torch lying on
-		// the floor at its mouth. The place is a floor block, as a tap shows it.
-		{ label: 'rough halls: cave 4, H4 from R4 to R5, a squeeze to crawl through, its torch lying on the floor at its mouth (43,59,12)', query: 'plan=cave&seed=4&chasm=0&river=0' },
-		// The way home (js/carve.js, homeDoor; Ken, 2 Dec 2026, o8: "make a spur room off the climax with a purple
-		// teleporter in a faux doorway"): a spur off the climax to a small room, and in its wall a doorway a block wide
-		// and two high, filled with the violet teleporter; step in and one is back at the entry. The place is the
-		// teleporter's foot block, as a tap shows it.
-		{ label: 'way home: crypt 5, from R4 the tomb along SH1 to S1, a foyer; the teleporter in its wall (19,83,15)', query: 'plan=crypt&seed=5&chasm=0&river=0' },
-		{ label: 'way home: cave 4, from R5 the den along SH1 to S1, a foyer; the teleporter in its rough wall (19,23,12)', query: 'plan=cave&seed=4&chasm=0&river=0' },
-		// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as worked."): a timber
-		// set every second unit along every hall, a cap beam across under the ceiling on a post in each wall; and
-		// either side of each door into a room, the doorway's lips are timbers one sees through ("gray white tan
-		// timbers go inset to left and right of door"). The places are a lip's foot block, or the floor under a set.
-		{ label: 'mines: door timbers: 1, the adit R0 where you start, its door to H0 with see-through timbers either side (39,24,21 and 41,24,21)', query: 'plan=mines&seed=1&chasm=0&river=0' },
-		{ label: 'mines: hall timbering: 1, H0 a drift of 13 units from R0 down a stair to R1, with six timber sets, beam and wall posts', query: 'plan=mines&seed=1&chasm=0&river=0' },
-			// Low rooms (js/room.js, LowWall; Ken, 2 Dec 2026: "let 4 empty blocks of room exist sometimes"): 4 open
-			// blocks over the floor, a flat ceiling, or sometimes a shallow vault (LowVault; Ken, 2 Dec 2026, h1: "vault
-			// sometimes"): walls 3 rising to a crown at 4. The place is a floor block near the room's middle, as a tap shows it.
-			{ label: 'low ceilings: crypt 5, R3, the barracks, a low L, 4 blocks high, its moulding just under the ceiling (its floor about 88,91,12); S0, the library, a low vault', query: 'plan=crypt&seed=5&chasm=0&river=0' },
-			{ label: 'low ceilings: cave 4, low caverns: R3 a grotto (46,97,12) and R4 the chasm room under a shallow vault (46,79,12)', query: 'plan=cave&seed=4&chasm=0&river=0' },
-		// Stairs drawn as stairs (js/carve.js, stepFacing; Ken, 3 Dec 2026, r13): each step a full-width lower half and
-		// a back half on top, up the stairs; still a full block to walk. The places are steps, as a tap shows them.
-		{ label: 'stairs and half steps (r13, r14): crypt 1, H0\'s stair from R0 down to R1, each step a full-width lower half with a back half on top, a slab beside a step where it meets floor (40,124,15)', query: 'plan=crypt&seed=1&chasm=0&river=0' },
-		{ label: 'test box: fire gout (step on, click, flame; a rat doesn\'t set it off, a ghoul does)', query: 'box=fire-gout' },
-		{ label: 'test box: a patch of gout plates (only the plate stepped on flames)', query: 'box=gout-patch' },
-		{ label: 'test box: fireball shooter (Pow! every 3 s; standing or crouching, hit; crawling, it flies over; a golden statue tapped into the nozzle plugs it, a tool is too big, the statue tapped again unplugs it)', query: 'box=fireball-shooter' },
-		{ label: 'test box: wall spear (step on, spears out two blocks high, a sixth of a crawl; a jump from a pillar clears them; they stop the player and a ghoul, not a throw; gold or a golden treasure holds them out)', query: 'box=wall-spear' },
-		{ label: 'test box: a ladder and a vine up a 4-high ledge (tap the wall through one to take hold; climb up and off onto the ledge, or down; walk through when not climbing)', query: 'box=ladder-vine' },
-		{ label: 'test box: a plain door (shut, it stops you; a tap swings it open, no key, and you walk through; a tap on its leaf shuts it, not while you stand in the doorway; a ghoul opens it on its way to dead flesh)', query: 'box=plain-door' },
-		{ label: 'test box: a portcullis (shut, it stops you; a tap lifts it up through the wall over it and you walk through; a tap on its points drops it, not while you stand under it; a rat can\'t lift it, a ghoul lifts it and drops it behind it)', query: 'box=portcullis' },
-		{ label: 'test box: colors (each kind calm, then hostile)', query: 'box=colors' },
-		{ label: 'test box: folk in a row facing you: an elf 1.95 tall, near white, ears out; a man about 1.5, tanned; a dwarf 1.2, dirty brown, broad, bearded', query: 'box=folk-row' },
-		{ label: 'test box: a ghost, incorporeal: through a shut plain door and a crate at a walk, a stone wall at half speed, over a pool at three quarters and never into it; floating at your eye height, a block higher angry', query: 'box=ghost' },
-		{ label: 'test box: rat keeps its distance', query: 'box=rat-keep' },
-		{ label: 'test box: ghoul to dead flesh', query: 'box=ghoul-flesh' },
-		{ label: 'test box: skeleton warns, angers, calms', query: 'box=skeleton-anger' },
-		{ label: 'test box: ghoul finds the step up a ledge', query: 'box=ghoul-ledge' },
-		{ label: 'test box: a rat cornered in a dead end', query: 'box=rat-cornered' },
-		{ label: 'test box: ghoul through a door you stand by', query: 'box=ghoul-doorway' },
-		{ label: 'test box: two ghouls pass in a narrow hall', query: 'box=ghouls-pass' },
-		{ label: 'test box: a ghoul warns by a skull, angers when it is searched', query: 'box=ghoul-skull' },
-		{ label: 'test box: a niche\'s dead rise beside it', query: 'box=skeleton-niche' },
+		// The classical dress (js/classical.js; Ken, 6 Dec 2026: "build all c objects except hard ones"),
+		// laid in crypts' and cisterns' worked rooms after everything else, never moving any of it.
+		{ label: 'classical: crypt 4, R1 the guardroom: the Doric cornice where the moulding was, its frieze of triglyphs (41,57,19), the architrave under it (41,56,18), the base course at the walls\' foot (40,57,16); a pediment over the doorway from H0 (33,51,17), engaged half-columns (33,54,15), a vase in a corner (33,57,16), niches with urns (37,58,16), a coffered ceiling (41,57,22)', query: 'plan=crypt&seed=4&chasm=0&river=0' },
+		{ label: 'classical: crypt 4, R2 the shrine, its mosaic floor: the crepidoma\'s steps round its dais (78,52,15), steles (75,57,15); herms either side of the doorway from SH0 into S0 (96,32,12); a keystone in an arch (97,38,14); balustrades along R4\'s ledge (125,58,19)', query: 'plan=crypt&seed=4&chasm=0&river=0' },
+		{ label: 'classical halls and ceilings: crypt 4: H1\'s Doric cornice along its walls under the ceiling (44,52,18); the base course along H0 (25,53,18); a pediment over the doorway into R1, the hall\'s side (31,53,17); a coffered ceiling over H2 (84,51,19); R3\'s barrel vault coffered (92,55,19), R2\'s dome (69,53,22)', query: 'plan=crypt&seed=4&chasm=0&river=0' },
+		{ label: 'caryatids: crypt 3, R2\'s eight columns, each the town\'s statue without its staff, a capital on her head, a pier above; a caryatid on her pedestal (43,67,15); no ladders on a classical theme\'s columns', query: 'plan=crypt&seed=3&chasm=0&river=0' },
+		{ label: 'caryatids: cistern 2, R1\'s columns and more, 22 caryatids (52,57,15)', query: 'plan=cistern&seed=2&chasm=0&river=0' },
+		{ label: 'test box: the classical pieces in a row: two orders of column, the caryatid, pilaster, half column, stele, herm, the three niches, two cornices, architrave, base course, vases, balustrade, crepidoma, a pediment over a doorway between aedicula strips, keystone, corbel, coffers', query: 'box=classical' },
+		// The town's pieces (js/dataPieces.js; Ken, 5 Dec 2026: "town objects, any that seem easy").
+		{ label: 'test box: the town\'s pieces: anvil, workbench, writing desk, jeweler\'s bench, bow rack, sickbed, easel, training dummy, brewing vat, well, statue, altar, fountain; the forge, bloomery and glass furnace; the spinning wheel, the peddler\'s wagon, the stage', query: 'box=town-pieces' },
+		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil and a forge), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
+		// Mines' timbers, round since 6 Dec 2026 (js/dataBlocks.js, MineTrunkSection; Ken: "the plus shape just isnt working").
+		{ label: 'mines: round timbers: 1, H0 a drift from R0 down a stair to R1, with six timber sets, beam and wall posts; its door to H0 with see-through timbers either side (49,24,21 and 51,24,21)', query: 'plan=mines&seed=1&chasm=0&river=0' },
 	];
 
 	// The dropdown of Looks, made afresh each time the menu's first page shows; the dungeon this

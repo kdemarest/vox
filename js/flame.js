@@ -180,12 +180,11 @@ Module.add('flame',function() {
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.enableVertexAttribArray( this.aSpear );
 			gl.vertexAttribPointer( this.aSpear, 4, gl.FLOAT, false, 16, 0 );
-			let L = world.light.level;
 			for( let i=0 ; i<spears.length ; ++i ) {
 				let s = spears[i];
 				if( !s.out ) continue;
 				let k = world.index( s.x, s.y, s.z+1 );	// the light over its button
-				gl.uniform3f( this.uLight, lightAt( L[0][k] ), lightAt( L[1][k] ), lightAt( L[2][k] ) );
+				gl.uniform3f( this.uLight, lightAt( world.levelAtIndex( 0, k ) ), lightAt( world.levelAtIndex( 1, k ) ), lightAt( world.levelAtIndex( 2, k ) ) );	// the flood's and the lantern's
 				gl.uniform3f( this.uFace, s.wx + 0.5 + s.fx*0.5, s.wy + 0.5 + s.fy*0.5, s.wz );
 				gl.uniform2f( this.uOut, s.fx, s.fy );
 				gl.uniform1f( this.uExt, Math.min( 1, ( t - s.outAt ) / SpearOut ) );

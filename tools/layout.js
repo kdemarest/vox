@@ -32,7 +32,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';

@@ -369,6 +369,8 @@ def make():
     r = rng('mossy');            T['mossy_stone_bricks'] = moss(stone_bricks(r, (125, 128, 122), (80, 82, 78)), r)
     r = rng('cracked');          T['cracked_stone_bricks'] = cracks(stone_bricks(r, (126, 126, 126), (80, 80, 80)), r)
     r = rng('bricks');           T['bricks'] = stone_bricks(r, (150, 75, 60), (170, 160, 150), 4, 8 * S, 14, 0.5)
+    # c16: rusticated stone, one stone a course and two a block, deep sunk joints, rough faces (js/classical.js)
+    r = rng('rusticated');       T['rusticated'] = stone_bricks(r, (138, 134, 126), (52, 50, 48), 2, 16 * S, 8, 1.8)
     r = rng('dirt');             T['dirt'] = rough(speckle(r, (122, 86, 58), 14, dark=0.15, dark_by=0.7), r, 0.6)
     r = rng('sand');             T['sand'] = speckle(r, (219, 207, 160), 10, dark=0.08, dark_by=0.88)
     r = rng('gravel');           T['gravel'] = cells(r, (130, 124, 122), (90, 86, 84), n=14 * S * S)
@@ -1113,6 +1115,113 @@ def make():
             x += int(r.integers(-1, 2))
     T['obelisk'] = rough(a, r, 0.35)
 
+    # The classical dress (js/classical.js; Ken, 6 Dec 2026), each in the obelisk's stone. Rows run
+    # from the top of a face (row 0, z 16/16) down; a part's face is cropped from its place in them.
+    stone_ = T['obelisk']
+
+    # c5: fluted stone: grooves down it 4 pixels apart, each sunk and shadowed, a fillet between
+    a = stone_.copy()
+    x = np.arange(N) % (2 * S)
+    groove = (x == 0) | (x == 2 * S - 1)
+    a[:, groove, :3] *= 0.74
+    a[:, groove, H] -= 0.16
+    a[:, x == 1, :3] *= 1.08
+    T['fluted'] = a
+
+    # c9: the Doric frieze, in its bottom 6/16 (rows 20 to 31): a triglyph in each block's middle
+    # (x 5 to 11 in 16ths), its two grooves and the half grooves at its edges; between, the metopes'
+    # relief, a rosette on the blocks' seam (so on each metope, which spans it)
+    r = rng('frieze_doric')
+    a = stone_.copy()
+    top = N - 6 * S
+    for gx in (5 * S, 7 * S + 1, 9 * S + 1, 11 * S - 1):
+        a[top:, gx:gx + 2 if gx in (7 * S + 1, 9 * S + 1) else gx + 1, :3] *= 0.6
+        a[top:, gx:gx + 2 if gx in (7 * S + 1, 9 * S + 1) else gx + 1, H] -= 0.2
+    fy, fx = np.mgrid[0:N, 0:N]
+    for cx in (0, N):
+        d = np.hypot(fx - cx + 0.5, fy - (N - 3 * S))
+        petal = (d < 2.6 * S) & (fy >= top)
+        a[petal, :3] = a[petal, :3] * 0.8 + np.array((205, 210, 214)) * 0.2
+        a[petal, H] += 0.15 * (1 - d[petal] / (2.6 * S))
+        ring = petal & (d > 2.0 * S)
+        a[ring, :3] *= 0.8
+    a[top, :, :3] *= 0.7                                    # the taenia's shadow over it
+    T['frieze_doric'] = a
+
+    # c16: the meander, a running Greek key sunk dark in the band at the bottom 5/16 (rows 22 to 31),
+    # its period 8 cells of 2 pixels, so two a block; a sunk line above and below it
+    a = stone_.copy()
+    key = ['XXXXXX..', 'X....X..', 'X.XX.X..', 'X..X.X..', 'XXXX.XXX']
+    top = N - 5 * S
+    for row, line in enumerate(key):
+        for col in range(N // S):
+            if line[col % 8] == 'X':
+                y0, x0 = top + row * S, col * S
+                a[y0:y0 + S, x0:x0 + S, :3] *= 0.55
+                a[y0:y0 + S, x0:x0 + S, H] -= 0.15
+    a[top - 1, :, :3] *= 0.7
+    T['meander'] = a
+
+    # c16: egg-and-dart: eggs 3 pixels wide outlined dark, a dart between each, every 4 pixels across
+    a = stone_.copy()
+    x = np.arange(N) % 4
+    a[:, x == 0, :3] *= 0.6
+    a[:, x == 0, H] -= 0.15
+    a[:, (x == 1) | (x == 3), :3] *= 0.85
+    a[:, x == 2, :3] *= 1.12
+    a[:, x == 2, H] += 0.1
+    a[np.arange(N) % 4 == 3, :, :3] *= 0.8
+    T['egg_dart'] = a
+
+    # c15: a stele's face: paler stone, lines of letters cut into it, a margin all round
+    r = rng('stele')
+    a = stone_.copy()
+    a[..., :3] = a[..., :3] * 0.8 + np.array((200, 198, 190)) * 0.2
+    for y0 in range(3 * S, N - 2 * S, 4):
+        x0 = 2 * S
+        while x0 < N - 2 * S - 2:
+            w = int(r.integers(1, 3))
+            glyph = r.random((3, w)) < 0.6
+            for gy in range(3):
+                for gx in range(w):
+                    if glyph[gy, gx]:
+                        a[y0 + gy, x0 + gx, :3] *= 0.5
+                        a[y0 + gy, x0 + gx, H] -= 0.12
+            x0 += w + 1 + (2 if r.random() < 0.2 else 0)
+    T['stele'] = a
+
+    # c16: a mosaic floor: tesserae 2 pixels square in their grout; a border of ochre and red round
+    # each block, a rosette of blue and white on cream in its middle, so a floor of them repeats
+    r = rng('mosaic')
+    a = img((222, 208, 176), height=0.55)
+    n = N // S
+    for ty in range(n):
+        for tx in range(n):
+            edge = min(tx, ty, n - 1 - tx, n - 1 - ty)
+            d = np.hypot(tx - n / 2 + 0.5, ty - n / 2 + 0.5)
+            if edge == 0:
+                tone = (150, 60, 40)
+            elif edge == 1:
+                tone = (196, 150, 70)
+            elif d < 2.2:
+                tone = (240, 236, 224)
+            elif d < 4.2 and (int(np.degrees(np.arctan2(ty - n / 2 + 0.5, tx - n / 2 + 0.5)) + 360) // 45) % 2 == 0:
+                tone = (60, 90, 150)
+            elif d < 4.8:
+                tone = (40, 50, 80)
+            else:
+                tone = (222, 208, 176)
+            jitter = r.uniform(-10, 10, 3)
+            a[ty * S:ty * S + S, tx * S:tx * S + S, :3] = np.array(tone) + jitter
+            a[ty * S:ty * S + S, tx * S:tx * S + S, H] = 0.55 + r.uniform(-0.03, 0.03)
+    grout = (np.arange(N) % S == 0)
+    a[grout, :, :3] *= 0.75
+    a[:, grout, :3] *= 0.75
+    a[grout, :, H] -= 0.06
+    a[:, grout, H] -= 0.06
+    T['mosaic'] = a
+
+
     # an altar: stone with a cloth over its top and down its front
     r = rng('altar_top')
     a = bevel(speckle(r, (140, 138, 132), 5))
@@ -1337,6 +1446,37 @@ def make():
     a = cracks(a, r, 4)
     a[..., :3] *= np.linspace(0.75, 1.05, N)[:, None, None]             # sooty toward the top
     T['clay'] = a
+
+    # goat's wool, raw and spun: cream-grey fluff, lumpy in its height, darker in its hollows
+    r = rng('wool')
+    a = img((200, 190, 170), height=0.5)
+    fluff = 0.6 * smooth_noise(r, 2 * S) + 0.4 * smooth_noise(r, S)
+    a[..., :3] *= (1 + 0.12 * fluff)[..., None]
+    a[..., :3] += noise(r, 6)
+    a[..., H] += 0.18 * fluff
+    T['wool'] = a
+
+    # a stage's curtain: deep red velvet hanging in folds, light on each fold's ridge, dark in its trough
+    r = rng('curtain')
+    a = img((128, 20, 30), height=0.5)
+    fold = np.sin(2 * np.pi * xx / (4 * S) + 0.6 * smooth_noise(r, 8 * S))
+    a[..., :3] *= (1 + 0.28 * fold)[..., None]
+    a[..., :3] += noise(r, 4)
+    a[..., H] += 0.2 * fold
+    T['curtain'] = a
+
+    # a wagon's canvas cover: weathered tan, a coarse weave, a patch stitched on, stains
+    r = rng('canvas')
+    a = speckle(r, (176, 160, 128), 7)
+    weave = ((yy.astype(int) // 1 + xx.astype(int)) % 2) * 2 - 1
+    a[..., :3] += (3 * weave)[..., None]
+    a[..., :3] *= (1 - 0.1 * np.clip(smooth_noise(r, 8 * S), 0, 1))[..., None]   # stains
+    a[9 * S:13 * S, 3 * S:8 * S, :3] = a[9 * S:13 * S, 3 * S:8 * S, :3] * 0.8 + np.array((40, 36, 20))  # a patch
+    for x in range(3 * S, 8 * S, 2):
+        a[9 * S, x, :3] *= 0.6
+        a[13 * S - 1, x, :3] *= 0.6
+    a[..., H] = 0.5 + 0.03 * weave
+    T['canvas'] = a
 
     return T
 

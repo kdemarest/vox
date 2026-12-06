@@ -115,9 +115,9 @@ Module.add('specks',function() {
 			let gl = this.gl, t = performance.now()/1000;
 			let need = blocks.length*Lanes*Floats;
 			if( this.data.length < need ) this.data = new Float32Array( need*2 );
-			let d = this.data, k = 0, L = w.light.level;
+			let d = this.data, k = 0;
 			for( let b of blocks ) {
-				let lr = lightAt( L[0][b.light] ), lg = lightAt( L[1][b.light] ), lb = lightAt( L[2][b.light] );
+				let lr = lightAt( w.levelAtIndex( 0, b.light ) ), lg = lightAt( w.levelAtIndex( 1, b.light ) ), lb = lightAt( w.levelAtIndex( 2, b.light ) );	// the flood's and the lantern's
 				for( let i=0 ; i<Lanes ; ++i ) {
 					// Across: by the lane and the block's place across its axis only. Along: a phase
 					// moving with the current, the same in every block of the lane.

@@ -124,6 +124,11 @@ Module.add('play',function() {
 	let SunHoistFoot = 3;		// blocks from a magic sun's column one stands to take it down, whatever its height (takeSun): at its hoist's foot
 	let SunHoistMin = 2;		// blocks: the least hoist a sun put down needs (hang), as a town's (js/town.js, sunSite)
 	let sameArea = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed;	// js/areas.js's specs
+	// The lantern (Ken, 6 Dec 2026: "make a dedicated item slot in the Pack, and put a range 8 lantern
+	// in it"): its light, [r,g,b] 0..15, warm, its brightest 8 so it reaches 8 blocks (js/voxelLight.js:
+	// a level less each block); carried at this share of one's eye height, one's chest (as ThrowChest).
+	let LanternLight = [ 8, 6, 3 ];
+	let LanternAt = 0.75;
 
 	// What a held thing does to what it's used on (Use mode). reach: blocks from one's own, any way.
 	// act: Play's method that does it, given the block hit; on, if given, the blocks it works on
@@ -541,6 +546,22 @@ Module.add('play',function() {
 		'...kkkkkk...',
 		'............' ];
 	Sprites.littleSun = { from: 'sun', swap: { G: 'F', F: 'f' } };
+	// The lantern (its slot in the pack, Play.lanternElement): an iron frame and ring, its glass and
+	// flame; unlit, the glass dark.
+	Sprites.lantern = [
+		'.....kk.....',
+		'....k..k....',
+		'...kkkkkk...',
+		'..kIIIIIIk..',
+		'..kiUFFUik..',
+		'..kiFffFik..',
+		'..kiFffFik..',
+		'..kiUFFUik..',
+		'..kIIIIIIk..',
+		'...kiiiik...',
+		'...kkkkkk...',
+		'............' ];
+	Sprites.lanternUnlit = { from: 'lantern', swap: { F: 'k', f: 'i', U: 'i' } };
 	Sprites.greatSun = { from: 'sun', swap: { F: 'G' } };
 
 	// Each thing one can pick up, by its name (the keys: js/story.js, StoryPlans' locks; gold and
@@ -938,6 +959,10 @@ Module.add('play',function() {
 			this.handWasFull = false;	// something was held at the last showHand (the bare hand's Use mode outlives an empty hand only if tapped on empty)
 			this.wet = 0;			// s left wet
 			this.lastFrame = null;
+			this.lanternWorld = null;	// the world the lantern's light is carried in now (lanternFrame), null none
+			this.lanternBaked = false;	// baked into the flood, not drawn by the shader: the comparing Test Box only (lanternFrame)
+			this.lanternWasBaked = false;
+			this.lanternCell = [ 0, 0, 0 ];	// the block it's in, used again each frame
 			this.drawer = null;		// made at the first draw: a Test Box run in Node never draws (tools/box.js)
 			this.drawList = [];
 			// What's in flight to the pack and the hand (Ken, 2 Dec 2026: "when items swap in your hand,
@@ -1075,9 +1100,9 @@ Module.add('play',function() {
 		// The game saved (SaveKey), as a dungeon loads; with none saved, a new game: full food (99:
 		// only a brand-new game gets it), nothing else, and a full stomach.
 		load() {
-			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsMax).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] } } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026)
+			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsMax).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] }, lantern: { lit: true } } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026); a new game's lantern is lit
 			clock.reset();	// a new game's morning (js/clock.js), till the saved game says
-			if( this.carving.boxed ) return;	// a Test Box starts as it says (js/box.js), not from the saved game
+			if( this.carving.boxed ) { this.lantern.lit = this.carving.boxed.lantern === true; return; }	// a Test Box starts as it says (js/box.js), not from the saved game; its lantern out unless it says lit
 			let text;
 			try { text = window.localStorage.getItem(SaveKey); }
 			catch( e ) { window.voxShowError( 'Food, gold and the pack won\'t carry to the next dungeon: the browser\'s storage refused ('+e.message+')' ); return; }
@@ -1101,6 +1126,9 @@ Module.add('play',function() {
 			this.townSpot = s.townSpot || null;
 			// The suns moved (takeSun, hang): a game saved before suns could be taken (3 Dec 2026) moved none.
 			this.suns = s.suns || { taken: [], placed: [] };
+			// The lantern: a game saved before it (6 Dec 2026) has it, lit, as a new game does.
+			this.lantern = s.lantern || { lit: true };
+			if( typeof this.lantern.lit != 'boolean' ) throw new Error( 'Play: the saved game\'s lantern is { lit: true or false }, not '+JSON.stringify( s.lantern )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			if( !Array.isArray( this.suns.taken ) || !Array.isArray( this.suns.placed ) ) throw new Error( 'Play: the saved game\'s suns are { taken: [], placed: [] }, not '+JSON.stringify( s.suns )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			for( let p of this.suns.placed ) sunScale( p.name );	// a model no longer made says so now
 			if( this.slots.length > SlotsMax ) throw new Error( 'Play: the saved game has '+this.slots.length+' pack slots, more than '+SlotsMax+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
@@ -1125,7 +1153,7 @@ Module.add('play',function() {
 			let strip = (t) => t && { name: t.name, count: t.count, slot: t.slot };
 			// The area: the one played now; on a page with none (a Test Box, the Massive), the one saved before.
 			let area = this.areas && this.areas.current.spec ? this.areas.current.spec : this.savedArea || null;
-			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.ills, clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns };
+			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.ills, clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, lantern: this.lantern };
 		}
 		// The saved game's area (js/areas.js: { kind, plan, seed }), for index.html to go back to on a
 		// page with no area asked for; null: none saved (a new game), or saved before areas.
@@ -1413,6 +1441,7 @@ Module.add('play',function() {
 			let go = (e) => { e.preventDefault(); e.stopPropagation(); this.menu.show('settings'); };	// js/settings.js
 			gear.addEventListener( 'click', go );
 			gear.addEventListener( 'touchstart', go, { passive: false } );
+			counts.appendChild( this.lanternElement() );
 			counts.appendChild(gear);
 			root.appendChild(counts);
 			let slots = document.createElement('div');
@@ -1431,6 +1460,45 @@ Module.add('play',function() {
 			} );
 			root.appendChild(slots);
 			return root;
+		}
+		// The lantern's own slot (Ken, 6 Dec 2026: "a dedicated item slot in the Pack"), after the keys:
+		// the lantern always in it, a tap lighting it or putting it out (lit, its slot's rim gold). It
+		// never goes to the hand, a slot or the world.
+		lanternElement() {
+			let el = document.createElement('div');
+			el.className = 'packCount packLantern';
+			el.dataset.place = 'lantern';
+			let show = () => {
+				el.style.backgroundImage = 'url('+spriteURL( this.lantern.lit ? 'lantern' : 'lanternUnlit' )+')';
+				el.title = this.lantern.lit ? 'lantern, lit (tap to put it out)' : 'lantern, out (tap to light it)';
+				el.classList.toggle( 'lit', this.lantern.lit );
+			};
+			show();
+			let tap = (e) => { e.preventDefault(); e.stopPropagation(); this.lantern.lit = !this.lantern.lit; show(); this.save(); };
+			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
+			el.addEventListener( 'pointerup', tap );
+			return el;
+		}
+		// The lantern's light, each frame: lit, carried at one's chest (LanternAt), block by block as one
+		// moves, drawn by the shader (World.setLantern: no chunk is redrawn for it; design.md, "Light:
+		// the flood, the chunk queue and the lantern"); out, or left in another area (through a gate),
+		// taken away there. lanternBaked: baked into the flood instead (World.carryLight), as it was
+		// first made: only for the Test Box that compares the two (lantern-compare).
+		lanternFrame() {
+			let w = this.world, b = this.body, baked = this.lanternBaked === true;
+			if( this.lanternWorld && ( this.lanternWorld !== w || !this.lantern.lit || this.lanternWasBaked !== baked ) ) {
+				if( this.lanternWasBaked ) this.lanternWorld.carryLight( null, null );
+				else this.lanternWorld.setLantern( null, null );
+				this.lanternWorld = null;
+			}
+			if( !this.lantern.lit ) return;
+			let at = this.lanternCell;
+			at[0] = Math.floor( b.pos.x ); at[1] = Math.floor( b.pos.y ); at[2] = Math.floor( b.pos.z + b.getEyeHeight()*LanternAt );
+			if( !w.inside( at[0], at[1], at[2] ) ) throw new Error( 'Play: the player is at ('+at+'), outside the '+w.sx+'x'+w.sy+'x'+w.sz+' world, carrying the lantern' );
+			if( baked ) w.carryLight( at, LanternLight );
+			else w.setLantern( at, LanternLight );
+			this.lanternWorld = w;
+			this.lanternWasBaked = baked;
 		}
 		// A pack place's taps, swipes and drags: place is 'food', 'gold', 'key' or a slot's number.
 		// A tap takes one into the hand (of a count, or of a slot's pile), or, on the place what's
@@ -2631,6 +2699,7 @@ Module.add('play',function() {
 			let minute = clock.time*60;
 			if( Math.floor( minute ) !== this.timeShown ) { this.timeShown = Math.floor( minute ); this.timeEl.textContent = clock.text(); }
 			this.areaFrame( now );	// its sun, portcullises, throws landing
+			this.lanternFrame();
 			this.stomach = Math.max( 0, this.stomach - dt*StomachFull/StomachEmptiesIn );
 			let b = this.body;
 			let feet = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z) );
@@ -2710,24 +2779,25 @@ Module.add('play',function() {
 			if( b.leap && b.leap.awry && !b.leap.told ) { b.leap.told = true; this.notice( 'Your leap goes awry' ); }
 			// Saved now and then too, so a closed tab loses little hunger.
 			if( !this.nextSave || now > this.nextSave ) { this.nextSave = now + 10; if( dt > 0 ) this.save(); }
-			// The things to draw: each spinning, bobbing, lit by the light where it is, and by a town's
+			// The things to draw: each spinning, bobbing, lit by the light where it is (the flood's and the
+			// lantern's: World.levelAtIndex), and by a town's
 			// magic sun (Ken, 3 Dec 2026, s3; js/sun.js, towardAt: as on a face turned to it), added
 			// before the brightness curve as on the blocks.
-			let L = this.world.light.level, list = this.drawList, sun = this.sun, sc = SunColor;
+			let W = this.world, list = this.drawList, sun = this.sun, sc = SunColor;
 			if( sun && sun.world !== this.world ) throw new Error( 'Play.frame: the sun (play.sun) is another area\'s; Play.areaNew and areaEnter swap it with the area' );
 			list.length = 0;
 			for( let t of this.things ) {
 				let c = this.middle(t,now);
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
 				let u = sun ? sun.towardAt( c[0], c[1], c[2] ) : 0;
-				list.push( { sprite: spriteOf(t.name), c: c, size: this.sizeOf(t,now), turn: now*(t.flight ? 9 : 1.6) + t.phase, light: [ lightAt(L[0][i]) + u*sc[0], lightAt(L[1][i]) + u*sc[1], lightAt(L[2][i]) + u*sc[2] ] } );
+				list.push( { sprite: spriteOf(t.name), c: c, size: this.sizeOf(t,now), turn: now*(t.flight ? 9 : 1.6) + t.phase, light: [ lightAt(W.levelAtIndex(0,i)) + u*sc[0], lightAt(W.levelAtIndex(1,i)) + u*sc[1], lightAt(W.levelAtIndex(2,i)) + u*sc[2] ] } );
 			}
 			// And the things stuck fast (stick), still, lit by the light where their middle is.
 			for( let t of this.stuck ) {
 				let s = t.stuck, c = s.c;
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
 				let u = sun ? sun.towardAt( c[0], c[1], c[2] ) : 0;
-				list.push( { sprite: spriteOf(t.name), c: c, size: s.size, turn: s.turn, light: [ lightAt(L[0][i]) + u*sc[0], lightAt(L[1][i]) + u*sc[1], lightAt(L[2][i]) + u*sc[2] ] } );
+				list.push( { sprite: spriteOf(t.name), c: c, size: s.size, turn: s.turn, light: [ lightAt(W.levelAtIndex(0,i)) + u*sc[0], lightAt(W.levelAtIndex(1,i)) + u*sc[1], lightAt(W.levelAtIndex(2,i)) + u*sc[2] ] } );
 			}
 		}
 		// A status on or off, with what's in its middle: hunger's word, or a timed one's clock, the

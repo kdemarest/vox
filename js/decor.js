@@ -21,6 +21,10 @@ Module.add('decor',function() {
 	//          it faces), [{ why, set: [[x,y,z,mat]...] }]: each block and its material, all set.
 	//   whole  optional, for a set kind: true when each set is one piece (a ladder, however many
 	//          blocks high), so the summary counts sets; else it counts blocks (the moulding's).
+	//   site.fit  optional, for a set: [x,y,feet,high] each, pieces standing in the way, fitted again as
+	//          they're set (fit, below), so two of a kind found apart never close a way between them.
+	//   band   optional, for a set kind: true when a set is a run of blocks each fine alone (a cornice),
+	//          so a kept block (Decor.dress) drops only that block, not the set.
 	//
 	// Order with the traps: decor first. The traps are placed last of all (Carving.build, trapSites)
 	// and a plate needs plain floor under open air (js/traps.js, plateable), so a fire gout's patch in
@@ -115,6 +119,8 @@ Module.add('decor',function() {
 		// the ceiling where the shaft runs up to it. It needn't lead anywhere (Ken's call). Its face
 		// is tried in an order the seed shuffles, and taken if it has floor in front and open air all
 		// the way up (no obelisk, prop, light or doorway there); none, and the column has none.
+		// None in a classical theme (CarvePalettes' classical; Ken, 6 Dec 2026: "we can un-ladder the
+		// columns, and make 50% of columns caryatid"): its columns are the dress's (js/classical.js).
 		// Order: after the obelisks, which so keep their places, and before the moulding, which so
 		// stops at the ladder where its ring crosses it ("something in its way"), leaving its ring
 		// open on that face; the ladder runs past the band, against the pillar's impost there.
@@ -123,6 +129,8 @@ Module.add('decor',function() {
 			whole: true,
 			sites(c) {
 				let { Mat, MatName, ck } = parts(), g = c.grid, out = [];
+				if( typeof c.palette.classical != 'boolean' ) throw new Error( 'Decor: the theme has no classical (CarvePalettes, js/carve.js)' );
+				if( c.palette.classical ) return out;
 				let floorOf = new Uint8Array( MatName.length );	// 1: floor a ladder stands on
 				for( let m of LadderFloors ) {
 					if( Mat[m] === undefined ) throw new Error( 'Decor: the ladder\'s floor '+m+' is no material (Mat, js/carve.js)' );
@@ -258,79 +266,123 @@ Module.add('decor',function() {
 					for( let [x,y] of wrapped.values() ) {
 						if( g.get( x, y, z ) == Mat.COLUMN ) set.push( [ x, y, z, MouldingImpost ] );
 					}
-					out.push( { why: why, set: set } );
+					out.push( { why: why, room: id, set: set } );
 				}
 				return out;
 			},
 		},
 	};
 
+	// The classical dress (js/classical.js, ClassicalKinds; Ken, 6 Dec 2026), laid by Decor.dress after
+	// everything else is placed (js/carve.js, build), the same way as these.
+	if( typeof ClassicalKinds == 'undefined' ) throw new Error( 'Decor: no ClassicalKinds: load js/classical.js before js/decor.js (index.html, tools/box.js, the tools\' voxload lists)' );
+	for( let name in ClassicalKinds ) if( DecorKinds[name] ) throw new Error( 'Decor: '+name+' is a decor kind and a classical one' );
+
+	// Lays kinds into the carving's blocks: each kind's sites, set as they come, in order, so a later kind
+	// sees an earlier one's blocks (and ctx.placed, what each laid: { kind, why, room, at }; ctx.before,
+	// what an earlier lay did, the dress's the decor's). kept(x,y,z):
+	// blocks nothing may be set in (the dress's: the spawn, the waypoints, the traps), a site with one
+	// skipped whole; null, none.
+	let lay = (c,kinds,kept,before) => {
+		let { Mat, MatName } = parts(), g = c.grid;
+		for( let name in kinds ) for( let m of kinds[name].mats ) {
+			if( Mat[m] === undefined ) throw new Error( 'Decor: '+name+'\'s block '+m+' is no material (Mat, js/carve.js)' );
+		}
+		let placed = [], skipped = {};
+		for( let name in kinds ) {
+			let kind = kinds[name], kindHigh = kind.mats.length, mats = new Set( kind.mats );
+			// Whether a piece of this kind can stand with its feet at x,y,feet, high blocks of it (a kind of
+			// stacks: its mats' count): null, or why not.
+			let fit = (x,y,feet,high=kindHigh) => {
+				if( !g.has(x,y,feet-1) || !g.has(x,y,feet+high-1) ) return 'off the grid';
+				let floor = g.get(x,y,feet-1);
+				if( floor != Mat.FLOOR && floor != Mat.RUNNER ) return 'no floor ('+MatName[floor]+')';
+				for( let z=feet ; z<feet+high ; ++z ) {
+					let m = g.get(x,y,z);
+					if( m != Mat.OPEN ) return 'something there ('+MatName[m]+')';
+					if( c.frames[ g.index(x,y,z) ] ) return 'in a doorway';
+				}
+				for( let k=0 ; k<8 ; ++k ) {
+					let nx = x+Ring[k][0], ny = y+Ring[k][1];
+					if( c.climbable(nx,ny,feet) || c.climbable(nx,ny,feet+1) ) return 'climbable rock beside it';
+					if( c.solid(nx,ny,feet) && c.solid(nx,ny,feet+1) ) { RingKind[k] = WALL; continue; }
+					if( c.solid(nx,ny,feet-1) && !c.solid(nx,ny,feet) && !c.solid(nx,ny,feet+1) ) { RingKind[k] = LEVEL; continue; }
+					return 'uneven ground beside it (a step, a pit or water)';
+				}
+				// The level blocks beside it (even places) must all be in one run of level blocks round it.
+				let start = -1;
+				for( let k=0 ; k<8 ; ++k ) if( RingKind[k] == WALL ) { start = k; break; }
+				if( start < 0 ) return null;	// level all round
+				let run = 0, runOf = -1;
+				for( let j=1 ; j<=8 ; ++j ) {
+					let k = (start+j) % 8;
+					if( RingKind[k] == WALL ) { ++run; continue; }
+					if( k % 2 == 0 ) {
+						if( runOf >= 0 && runOf != run ) return 'it would cut a way past it';
+						runOf = run;
+					}
+				}
+				return null;
+			};
+			for( let site of kind.sites( c, fit, { placed: placed, before: before } ) ) {
+				let s = site;
+				if( s.skipped ) { skipped[s.skipped] = ( skipped[s.skipped] || 0 ) + 1; continue; }
+				if( s.set ) {
+					// A piece that stands in the way (s.fit: [x,y,feet,high] each) is fitted again as it's
+					// set, since its kind's earlier pieces, set after its sites were found, may now be beside it.
+					let no = s.fit && s.fit.map( f => fit( ...f ) ).find( w => w );
+					if( no ) { let w = name+': '+no+' (by one just set)'; skipped[w] = ( skipped[w] || 0 ) + 1; continue; }
+					if( kept && s.set.some( ([x,y,z]) => kept(x,y,z) ) ) {
+						let w = name+': by the spawn, a waypoint or a trap';
+						skipped[w] = ( skipped[w] || 0 ) + 1;
+						if( !kind.band ) continue;	// a piece, all or none
+						s = Object.assign( {}, s, { set: s.set.filter( ([x,y,z]) => !kept(x,y,z) ) } );	// a band, but those blocks
+					}
+					for( let [x,y,z,m] of s.set ) {
+						if( !mats.has(m) ) throw new Error( 'Decor: '+name+' set '+m+', which isn\'t among its mats' );
+						g.set( x, y, z, Mat[m] );
+					}
+					placed.push( { kind: name, why: s.why, room: s.room, at: s.set.map( ([x,y,z]) => [x,y,z] ) } );
+					continue;
+				}
+				for( let [x,y,feet] of s.at ) {
+					for( let k=0 ; k<kindHigh ; ++k ) g.set( x, y, feet+k, Mat[ kind.mats[k] ] );
+				}
+				placed.push( { kind: name, why: s.why, room: s.room, at: s.at } );
+			}
+		}
+		return { placed: placed, skipped: skipped };
+	};
+
 	let Decor = {
 		DecorKinds: DecorKinds,
 		place(c) {
-			let { Mat, MatName } = parts(), g = c.grid;
-			for( let name in DecorKinds ) for( let m of DecorKinds[name].mats ) {
-				if( Mat[m] === undefined ) throw new Error( 'Decor: '+name+'\'s block '+m+' is no material (Mat, js/carve.js)' );
-			}
-			let placed = [], skipped = {};
-			for( let name in DecorKinds ) {
-				let kind = DecorKinds[name], high = kind.mats.length;
-				// Whether a piece of this kind can stand with its feet at x,y,feet: null, or why not.
-				let fit = (x,y,feet) => {
-					if( !g.has(x,y,feet-1) || !g.has(x,y,feet+high-1) ) return 'off the grid';
-					let floor = g.get(x,y,feet-1);
-					if( floor != Mat.FLOOR && floor != Mat.RUNNER ) return 'no floor ('+MatName[floor]+')';
-					for( let z=feet ; z<feet+high ; ++z ) {
-						let m = g.get(x,y,z);
-						if( m != Mat.OPEN ) return 'something there ('+MatName[m]+')';
-						if( c.frames[ g.index(x,y,z) ] ) return 'in a doorway';
-					}
-					for( let k=0 ; k<8 ; ++k ) {
-						let nx = x+Ring[k][0], ny = y+Ring[k][1];
-						if( c.climbable(nx,ny,feet) || c.climbable(nx,ny,feet+1) ) return 'climbable rock beside it';
-						if( c.solid(nx,ny,feet) && c.solid(nx,ny,feet+1) ) { RingKind[k] = WALL; continue; }
-						if( c.solid(nx,ny,feet-1) && !c.solid(nx,ny,feet) && !c.solid(nx,ny,feet+1) ) { RingKind[k] = LEVEL; continue; }
-						return 'uneven ground beside it (a step, a pit or water)';
-					}
-					// The level blocks beside it (even places) must all be in one run of level blocks round it.
-					let start = -1;
-					for( let k=0 ; k<8 ; ++k ) if( RingKind[k] == WALL ) { start = k; break; }
-					if( start < 0 ) return null;	// level all round
-					let run = 0, runOf = -1;
-					for( let j=1 ; j<=8 ; ++j ) {
-						let k = (start+j) % 8;
-						if( RingKind[k] == WALL ) { ++run; continue; }
-						if( k % 2 == 0 ) {
-							if( runOf >= 0 && runOf != run ) return 'it would cut a way past it';
-							runOf = run;
-						}
-					}
-					return null;
-				};
-				for( let s of kind.sites( c, fit ) ) {
-					if( s.skipped ) { skipped[s.skipped] = ( skipped[s.skipped] || 0 ) + 1; continue; }
-					if( s.set ) {
-						for( let [x,y,z,m] of s.set ) {
-							if( !kind.mats.includes(m) ) throw new Error( 'Decor: '+name+' set '+m+', which isn\'t among its mats' );
-							g.set( x, y, z, Mat[m] );
-						}
-						placed.push( { kind: name, why: s.why, at: s.set.map( ([x,y,z]) => [x,y,z] ) } );
-						continue;
-					}
-					for( let [x,y,feet] of s.at ) {
-						for( let k=0 ; k<high ; ++k ) g.set( x, y, feet+k, Mat[ kind.mats[k] ] );
-					}
-					placed.push( { kind: name, why: s.why, at: s.at } );
-				}
-			}
-			return { placed: placed, skipped: skipped };
+			return lay( c, DecorKinds, null, [] );
 		},
-		text(decor) {
-			if( !decor ) return 'decor: none placed (a carving build() didn\'t make)';
+		// The classical dress (js/classical.js), last of all: kept off the spawn and the blocks round it,
+		// every waypoint and the two over it, and every trap's blocks and those round them, so nothing
+		// placed before moves or changes. The carving walks again after it (js/carve.js, build).
+		dress(c,trapSites) {
+			let g = c.grid, keep = new Uint8Array( g.mat.length );
+			let hold = (x,y,z,r) => {
+				for( let dx=-r ; dx<=r ; ++dx ) for( let dy=-r ; dy<=r ; ++dy ) for( let dz=-r ; dz<=r ; ++dz ) if( g.has( x+dx, y+dy, z+dz ) ) keep[ g.index( x+dx, y+dy, z+dz ) ] = 1;
+			};
+			if( !c.spawn || !c.waypoints ) throw new Error( 'Decor.dress: no spawn or waypoints: dress after Carving.findSpawn (js/carve.js, build)' );
+			if( !Array.isArray( trapSites ) ) throw new Error( 'Decor.dress: no trap sites: dress after Traps.sites (js/carve.js, build)' );
+			hold( c.spawn[0], c.spawn[1], c.spawn[2], 1 ); hold( c.spawn[0], c.spawn[1], c.spawn[2]+1, 1 );
+			for( let w of c.waypoints ) for( let dz=0 ; dz<=2 ; ++dz ) if( g.has( w.at[0], w.at[1], w.at[2]+dz ) ) keep[ g.index( w.at[0], w.at[1], w.at[2]+dz ) ] = 1;
+			for( let t of trapSites ) for( let p of [].concat( t.plates || [], t.nozzle ? [ t.nozzle ] : [], t.button ? [ t.button ] : [], t.wall ? [ t.wall ] : [] ) ) {
+				hold( p[0], p[1], p[2]+1, 1 );
+			}
+			if( !c.decor ) throw new Error( 'Decor.dress: no decor: dress after Decor.place (js/carve.js, build)' );
+			return lay( c, ClassicalKinds, (x,y,z) => keep[ g.index(x,y,z) ] === 1, c.decor.placed );
+		},
+		text(decor,label='decor') {	// label: optional, 'decor' unless the dress's
+			if( !decor ) return label+': none placed (a carving build() didn\'t make)';
 			let by = {};
-			for( let p of decor.placed ) by[p.kind] = ( by[p.kind] || 0 ) + ( DecorKinds[p.kind].whole ? 1 : p.at.length );
+			for( let p of decor.placed ) { let k = DecorKinds[p.kind] || ClassicalKinds[p.kind]; by[p.kind] = ( by[p.kind] || 0 ) + ( k.whole ? 1 : p.at.length ); }
 			let skip = Object.keys( decor.skipped ).map( w => decor.skipped[w]+' '+w ).join(', ');
-			return 'decor: '+( Object.keys(by).map( k => by[k]+' '+k+'s' ).join(', ') || 'none' )+( skip ? '; not placed: '+skip : '' );
+			return label+': '+( Object.keys(by).map( k => by[k]+' '+k ).join(', ') || 'none' )+( skip ? '; not placed: '+skip : '' );
 		},
 	};
 

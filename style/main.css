@@ -637,6 +637,18 @@ body.inOverview #playSounds { display: none; }
 	touch-action: none;
 }
 
+/* The lantern's own slot (js/play.js, lanternElement): lit, a gold rim. */
+.packLantern {
+	background-size: 80%;
+	background-repeat: no-repeat;
+	background-position: center;
+	image-rendering: pixelated;
+}
+.packLantern.lit {
+	border-color: rgb( 255, 200, 60 );
+	box-shadow: 0 0 10px rgba( 255, 190, 60, 0.6 );
+}
+
 /* The place what's held belongs to (js/play.js, inHand): a tap on it uses it. */
 .packCount.inHand, .packSlot.inHand {
 	border-color: rgb( 60, 220, 80 );

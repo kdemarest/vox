@@ -34,7 +34,7 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "dataPieces", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "room", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "monsters", "blockIndex", "traps", "areas", "box", "boxes", "sights"];
+const MODULES = ["utilities", "dataPieces", "classical", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "room", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "monsters", "blockIndex", "traps", "areas", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const forcePage = args.includes("--page");

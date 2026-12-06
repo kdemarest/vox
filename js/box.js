@@ -30,6 +30,8 @@ Module.add('box',function() {
 	//               off that place, 1 to 3 blocks along x or y, and the one over it, which must be a wall's; the spears cross
 	//               the row between, and on as far as their reach); expressions see the traps as traps,
 	//               traps.list in the box's order ]
+	//   lantern:  true		the player's lantern lit (js/play.js, Play.lanternFrame); out if left out, so a
+	//               box's light is as it says
 	//   clock:    { day: 1, hour: 8 }	the game's clock as the box starts (js/clock.js; day 1 if left
 	//               out); without it, a new game's (day 1, 08:00)
 	//   sun:      [x,y]	a town's magic sun (js/sun.js) over that place, on the floor by night, its
@@ -269,6 +271,7 @@ Module.add('box',function() {
 				if( this.fast ) {
 					this.clock += StepSeconds*1000;
 					this.game.step();
+					if( this.game.chunks ) this.game.chunks();	// the page's chunk queue, as each frame redraws (js/render.js, buildChunksTimed); none in Node
 				}
 				else await new Promise( r => requestAnimationFrame( r ) );
 				this.t = ( performance.now() - this.start )/1000;

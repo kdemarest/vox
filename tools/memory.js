@@ -28,11 +28,10 @@ catch (e) { throw new Error(`memory.js: no linkedom in ${TOOLS}: run setup.sh (i
 const { document } = linkedom.parseHTML('<!doctype html><html><body></body></html>');
 const quiet = Object.assign(Object.create(console), { log() {} });
 const print = console.log;
-const vox = voxload(['utilities', 'dataPieces', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'room', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'town', 'pit', 'traps'].map(m => m + '.js'),
+const vox = voxload(['utilities', 'dataPieces', 'classical', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'room', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'town', 'pit', 'traps'].map(m => m + '.js'),
 	{ console: quiet, document, navigator: { platform: 'node' }, location: { search: '' }, voxShowError: (msg) => { throw new Error(msg); } });
 
 const ChunkSize = 8;	// index.html, render.setWorld( world, 8 )
-const VertexBytes = 12 * 4;	// js/world.js, VertexFloats, as Float32
 const MB = (n) => (n / 1048576).toFixed(1) + ' MB';
 // What's kept: the JS heap and the typed arrays' buffers (outside the heap), after a gc.
 const heap = () => { global.gc(); global.gc(); const u = process.memoryUsage(); return u.heapUsed + u.arrayBuffers; };
@@ -50,21 +49,22 @@ const build = (kind, seed) => {
 };
 
 // Every chunk's faces, as Renderer.buildChunks lays them (js/render.js), counted, not sent.
+const vS = new vox.Mesh(), vT = new vox.Mesh();	// as the renderer's, used again for each chunk
 const mesh = (world) => {
 	let solid = 0, trans = 0, chunks = 0, filled = 0, biggest = 0;
 	for (let x = 0; x < world.sx; x += ChunkSize) for (let y = 0; y < world.sy; y += ChunkSize) for (let z = 0; z < world.sz; z += ChunkSize) {
 		const x1 = Math.min(world.sx, x + ChunkSize), y1 = Math.min(world.sy, y + ChunkSize), z1 = Math.min(world.sz, z + ChunkSize);
-		const vS = [], vT = [];
+		vS.reset(); vT.reset();
 		world.chunkLights = world.lightsNear(x, y, z, x1 - 1, y1 - 1, z1 - 1);
 		for (let i = x; i < x1; i++) for (let j = y; j < y1; j++) for (let k = z; k < z1; k++) {
 			if (world.getBlock(i, j, k).neverRender) continue;
 			world.pushVertices(vS, vT, i, j, k);
 		}
 		chunks++;
-		const n = (vS.length + vT.length) / 12;
+		const n = vS.vertices + vT.vertices;
 		if (n) filled++;
 		biggest = Math.max(biggest, n);
-		solid += vS.length / 12; trans += vT.length / 12;
+		solid += vS.vertices; trans += vT.vertices;
 	}
 	return { solid, trans, chunks, filled, biggest };
 };
@@ -103,12 +103,12 @@ for (const ask of asks) {
 	const L = world.light;
 	const lightLevels = L.level.reduce((t, a) => t + bytesOf(a), 0), lightWork = bytesOf(L.queue) + bytesOf(L.queued) + bytesOf(L.removal);
 	const m = mesh(world);
-	const verts = m.solid + m.trans, faces = verts / 6;
+	const verts = m.solid + m.trans, faces = verts / 4;
 	print(`\n${ask}: ${g.sx}×${g.sy}×${g.sz} = ${(cells / 1e6).toFixed(2)}M cells, built in ${Date.now() - t0} ms`);
 	print(`  kept by the generation (the carving and all):  ${MB(h1 - h0)}, its grids ${MB(gridBytes)} of it (${(gridBytes / cells).toFixed(1)} bytes a cell)`);
 	print(`  kept by the World (after toWorld):              ${MB(h2 - h1)}: cells ${MB(bytesOf(world.cells))}, light ${MB(lightLevels)}, light's queues ${MB(lightWork)}`);
 	print(`  mesh: ${faces.toLocaleString()} faces (${(faces / cells * 100).toFixed(1)} per 100 cells), ${verts.toLocaleString()} vertices, ${m.filled} of ${m.chunks} chunks with any, the biggest ${m.biggest.toLocaleString()} vertices`);
-	print(`        on the GPU: ${MB(verts * VertexBytes)} (solid ${MB(m.solid * VertexBytes)}, see-through ${MB(m.trans * VertexBytes)}); ${VertexBytes * 6} bytes a face`);
+	print(`        on the GPU: ${MB(verts * vox.VertexBytes)} (solid ${MB(m.solid * vox.VertexBytes)}, see-through ${MB(m.trans * vox.VertexBytes)}); ${vox.VertexBytes * 4} bytes a face, and one shared list of indices`);
 	world = null;
 	const h3 = heap();
 	carving = null;

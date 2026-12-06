@@ -7,9 +7,10 @@ let LIT_SMOOTH = 0, LIT_FLAT = 1, LIT_FULL = 2;
 // gentler, since a dungeon has only torches), over a
 // faint floor so unlit stone is just visible.
 let LightFloor = 0.03;
+let LightStep = 0.85;
 let LightCurve = [];
 for( let l=0 ; l<=15 ; ++l ) {
-	LightCurve[l] = LightFloor + (1-LightFloor) * Math.pow( 0.85, 15-l );
+	LightCurve[l] = LightFloor + (1-LightFloor) * Math.pow( LightStep, 15-l );
 }
 let lightAt = (level) => {
 	let l0 = Math.floor(level);
@@ -17,6 +18,23 @@ let lightAt = (level) => {
 };
 let AoShade = [ 0.45, 0.65, 0.82, 1.0 ];	// by how open a vertex's corner is: 0 hemmed in .. 3 open
 let QuadColor = new Float32Array(16);
+// Each of a quad's vertices' lantern code (vertexColor; the block shader reads the lantern's light
+// by it, js/render.js): which cells its light was read from, so the shader reads the lantern's there.
+//   0          none: it glows (LIT_FULL), or nothing beyond it to read
+//   1..15      smooth: a mask of the four cells round the vertex in the layer the face looks into, bit
+//              b1 + 2*b2, b the cell along the face's first and second tangent axis (x before y
+//              before z), 1 the cell from the vertex's rounded place on, 0 the one before; the layer
+//              floor( pos - normal/2 ) + normal along the normal. Its ambient occlusion is the cells
+//              less one (AoShade).
+//   16..23     flat (LIT_FLAT): its own cell, floor( pos ) less bits 1, 2, 4 for x, y, z (a vertex on
+//              its cell's far side, x+1, is still its cell's)
+let QuadCode = new Uint8Array(4);
+let LanternFlat = 16;
+// The lantern drawn by the shader (World.setLantern; design.md, "Light: the flood, the chunk queue and
+// the lantern"): its own flood in a box LanternBox blocks a side round its cell, enough for a light
+// of LanternMost (8 at most: one reaches 7 blocks, so 7 each side and a margin).
+let LanternBox = 17;
+let LanternMost = 8;
 // Which way the light comes from, at each of a quad's four vertices (World.lightDirection).
 let QuadLight = new Float32Array(12);
 // The lights that reach the face being built, by their index in World.chunkLights.
@@ -28,9 +46,61 @@ let faceOf = (dx,dy,dz) => dz > 0 ? 0 : dz < 0 ? 1 : dy < 0 ? 2 : dy > 0 ? 3 : d
 // one averaged direction, as here, would have two lights on either side of a hall cancel, and lit
 // head-on, the walls would show no relief at all.
 let LightFall = Math.log(0.6);
-// The vertex layout (js/render.js, drawBuffer): x, y, z, u, v, r, g, b, face, and the light's
-// direction lx, ly, lz.
-let VertexFloats = 12;
+// A world's mesh, packed (Ken, 5 Dec 2026: "are we using the smallest possible data structures";
+// tools/memory.js): each vertex VertexBytes, each face 4 vertices drawn by a shared index list
+// (js/render.js, drawBuffer: quadIndices), not 6 of 12 floats, 288 bytes a face, as till then.
+//   bytes  0..11  x, y, z			3 floats
+//          12..15 u, v				2 unsigned shorts, 0..1 normalized (the atlas's)
+//          16..19 r, g, b, face	4 unsigned bytes: the light 0..1 normalized; the face (0..5, +8
+//                                  glowMask, +16 water) as face/255, which the shader takes back
+//          20..22 lx, ly, lz		3 signed bytes, -1..1 normalized: which way the light comes from
+//          23     (pad, for 4-byte alignment)
+let VertexBytes = 24;
+let MaxQuads = 16384;	// faces a mesh may hold: 4 vertices each, indexed by unsigned shorts (65536 vertices)
+// A mesh being laid, its bytes in one buffer that grows (doubling) and is used again for the next
+// chunk (reset), so laying a chunk allocates nothing once it's grown. quad() takes a face's four
+// vertices in drawing order: triangles 0 1 2 and 2 3 0 (the renderer's quadIndices).
+class Mesh {
+	constructor( quads = 256 ) {
+		this.quads = 0;
+		this.alloc( quads );
+	}
+	alloc( quads ) {
+		let old = this.u8;
+		this.buffer = new ArrayBuffer( quads * 4 * VertexBytes );
+		this.f32 = new Float32Array( this.buffer );
+		this.u16 = new Uint16Array( this.buffer );
+		this.u8 = new Uint8Array( this.buffer );
+		this.i8 = new Int8Array( this.buffer );
+		this.capacity = quads;
+		if( old ) this.u8.set( old.subarray( 0, this.quads * 4 * VertexBytes ) );
+	}
+	reset() { this.quads = 0; }
+	get vertices() { return this.quads * 4; }
+	bytes() { return this.u8.subarray( 0, this.quads * 4 * VertexBytes ); }
+	// One vertex: q = [x,y,z,u,v], its light colour c[k..k+2] (0..1), face, its light's way L[j..j+2]
+	// (-1..1), and its lantern code (QuadCode[k/4]: which cells its light came from).
+	vertex( n, q, c, k, face, L, j ) {
+		let b = n * VertexBytes, f = b >> 2, h = b >> 1;
+		this.f32[f] = q[0]; this.f32[f+1] = q[1]; this.f32[f+2] = q[2];
+		if( !( q[3] >= 0 && q[3] <= 1 && q[4] >= 0 && q[4] <= 1 ) ) throw new Error( 'Mesh: a texture coordinate off the atlas ('+q[3]+', '+q[4]+') at '+q[0]+','+q[1]+','+q[2]+' (js/world.js, pushShape: the block\'s place in the atlas, Renderer.loadBlockAtlas)' );
+		this.u16[h+6] = Math.round( q[3]*65535 ); this.u16[h+7] = Math.round( q[4]*65535 );
+		this.u8[b+16] = Math.round( Math.min( 1, c[k] )*255 ); this.u8[b+17] = Math.round( Math.min( 1, c[k+1] )*255 ); this.u8[b+18] = Math.round( Math.min( 1, c[k+2] )*255 );
+		this.u8[b+19] = face;
+		this.i8[b+20] = Math.round( L[j]*127 ); this.i8[b+21] = Math.round( L[j+1]*127 ); this.i8[b+22] = Math.round( L[j+2]*127 );
+		this.u8[b+23] = QuadCode[k>>2];
+	}
+	quad( qa, ka, qb, kb, qc, kc, qd, kd, c, face, L ) {
+		if( this.quads == MaxQuads ) throw new Error( 'Mesh: more than '+MaxQuads+' faces in one mesh (a chunk: js/render.js, buildChunks), more than unsigned short indices reach' );
+		if( this.quads == this.capacity ) this.alloc( Math.min( MaxQuads, 2*this.capacity ) );
+		let n = this.quads * 4;
+		this.vertex( n,   qa, c, ka, face, L, ka/4*3 );
+		this.vertex( n+1, qb, c, kb, face, L, kb/4*3 );
+		this.vertex( n+2, qc, c, kc, face, L, kc/4*3 );
+		this.vertex( n+3, qd, c, kd, face, L, kd/4*3 );
+		this.quads++;
+	}
+}
 
 class World extends Rect3d {
 	get sx() { return this.xLen; }
@@ -52,6 +122,11 @@ class World extends Rect3d {
 		this.bars = null;		// blocks of air no body walks into (a BlockIndex: a wall spear's spears, out); a world with traps has them (js/traps.js), others none
 		this.paint = null;		// the bone-meal dust drawn on its floors (js/floorPaint.js), told of each change (setBlock); none until Play makes it
 		this.bulk = false;
+		this.lantern = null;	// the lantern the shader draws (setLantern), null none
+		this.withLantern = false;	// vertexColor reads the lantern's light too (floor paint's quads, lit on the CPU: js/floorPaint.js); never the chunks'
+		this.lanternVersion = 0;
+		this.carriedAt = -1;	// the cell a light is carried in, baked (carryLight), -1 none
+		this.carriedLight = null;
 		this.spawnPoint = new Vector( this.sx / 2 + 0.5, this.sy / 2 + 0.5, Math.floor(sz/2) );
 		return this;
 	}
@@ -84,6 +159,7 @@ class World extends Rect3d {
 	bulkChangeEnd() {
 		this.bulk = false;
 		this.light.computeAll();
+		if( this.lantern ) this.floodLantern();
 		console.log( 'World lit in '+this.light.ms+' ms' );
 		if( this.renderer ) {
 			this.renderer.onWorldChanged();
@@ -105,9 +181,124 @@ class World extends Rect3d {
 		if( this.renderer ) {
 			this.renderer.onBlockChanged(x,y,z,box,this);
 		}
+		// In the lantern's box: its flood again (a door opened lets it through).
+		let l = this.lantern;
+		if( l && x >= l.x0 && y >= l.y0 && z >= l.z0 && x < l.x0+LanternBox && y < l.y0+LanternBox && z < l.z0+LanternBox ) this.floodLantern();
 		if( this.paint ) {
 			this.paint.blockChanged(x,y,z,box);
 		}
+	}
+	// The lantern the shader draws (Ken, 6 Dec 2026; design.md, "Light: the flood, the chunk queue and
+	// the lantern"): a light at block at ([x,y,z]), light [r,g,b] 0..LanternMost, or none (at null).
+	// Never in the flood, so no chunk is redrawn for it: its own flood (floodLantern), by the flood's
+	// rules, in a box round it, which the block shader reads (js/render.js) and takes the brighter of
+	// it and the flood's, as do the things lit by levelAt. Flooded again when it moves a block, or a
+	// block in its box changes (setBlock). lanternVersion counts its changes, for the renderer.
+	setLantern( at, light )
+	{
+		if( !at ) {
+			if( this.lantern ) { this.lantern = null; this.lanternVersion++; }
+			return;
+		}
+		if( !this.inside( at[0], at[1], at[2] ) ) throw new Error( 'World.setLantern: '+at+' is outside the '+this.sx+'x'+this.sy+'x'+this.sz+' world' );
+		if( !( Array.isArray(light) && light.length == 3 && light.every( v => Number.isInteger(v) && v >= 0 && v <= LanternMost ) && Math.max( ...light ) > 0 ) ) throw new Error( 'World.setLantern: light is [r,g,b], whole levels 0..'+LanternMost+' (LanternBox holds no more), one over 0, not '+light );
+		let l = this.lantern;
+		if( l && l.x == at[0] && l.y == at[1] && l.z == at[2] && l.light[0] == light[0] && l.light[1] == light[1] && l.light[2] == light[2] ) return;
+		if( !l ) {
+			let n = LanternBox*LanternBox*LanternBox;
+			l = this.lantern = { x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, light: [ 0, 0, 0 ], most: 0, reach: new Uint8Array( n ), queue: new Int32Array( n ) };
+		}
+		l.x = at[0]; l.y = at[1]; l.z = at[2];
+		l.light[0] = light[0]; l.light[1] = light[1]; l.light[2] = light[2];
+		l.most = Math.max( light[0], light[1], light[2] );
+		l.x0 = l.x - (LanternBox>>1); l.y0 = l.y - (LanternBox>>1); l.z0 = l.z - (LanternBox>>1);
+		this.floodLantern();
+	}
+	// The lantern's own flood, as VoxelLight's: its level, most, in its cell whatever is there, and a
+	// level less each block into cells light passes, till 1 (lights nothing beyond). reach holds what's
+	// left of most in each cell of its box, x fastest, then y, then z (the shader's texture's layout).
+	floodLantern()
+	{
+		let l = this.lantern, B = LanternBox, e = l.reach, q = l.queue, passes = this.light.passes, cells = this.cells;
+		e.fill( 0 );
+		let head = 0, tail = 0;
+		let start = ( (l.z-l.z0)*B + (l.y-l.y0) )*B + (l.x-l.x0);
+		e[start] = l.most;
+		q[tail++] = start;
+		while( head < tail ) {
+			let c = q[head++], v = e[c];
+			if( v <= 1 ) continue;
+			let lx = c % B, ly = Math.floor( c/B ) % B, lz = Math.floor( c/(B*B) );
+			for( let d=0 ; d<6 ; ++d ) {
+				let nx = lx + ( d == 0 ? -1 : d == 1 ? 1 : 0 ), ny = ly + ( d == 2 ? -1 : d == 3 ? 1 : 0 ), nz = lz + ( d == 4 ? -1 : d == 5 ? 1 : 0 );
+				if( nx < 0 || ny < 0 || nz < 0 || nx >= B || ny >= B || nz >= B ) continue;
+				let wx = l.x0+nx, wy = l.y0+ny, wz = l.z0+nz;
+				if( !this.inside( wx, wy, wz ) ) continue;
+				let j = ( nz*B + ny )*B + nx;
+				if( e[j] >= v-1 ) continue;
+				if( !passes[ cells[ wx*this.strideX + wy*this.strideY + wz ] ] ) continue;
+				e[j] = v-1;
+				q[tail++] = j;
+			}
+		}
+		this.lanternVersion++;
+	}
+	// The lantern's level in channel c at block x,y,z (0 outside its box or reach).
+	lanternLevel( c, x, y, z )
+	{
+		let l = this.lantern;
+		if( !l ) return 0;
+		let lx = x-l.x0, ly = y-l.y0, lz = z-l.z0, B = LanternBox;
+		if( lx < 0 || ly < 0 || lz < 0 || lx >= B || ly >= B || lz >= B ) return 0;
+		let e = l.reach[ ( lz*B + ly )*B + lx ];
+		return e > 0 ? Math.max( 0, l.light[c] - ( l.most - e ) ) : 0;
+	}
+	// The light level 0..15 in channel c at block x,y,z, as everything lit by it sees it: the brighter
+	// of the flood's and the lantern's (design.md, B5). Outside the world, none.
+	levelAt( c, x, y, z )
+	{
+		if( !this.inside( x, y, z ) ) return 0;
+		let v = this.light.level[c][ x*this.strideX + y*this.strideY + z ];
+		return this.lantern ? Math.max( v, this.lanternLevel( c, x, y, z ) ) : v;
+	}
+	// The same at cell index i (World.index), as levelAt.
+	levelAtIndex( c, i )
+	{
+		let v = this.light.level[c][i];
+		if( !this.lantern ) return v;
+		let x = Math.floor( i/this.strideX ), y = Math.floor( ( i - x*this.strideX )/this.strideY ), z = i - x*this.strideX - y*this.strideY;
+		return Math.max( v, this.lanternLevel( c, x, y, z ) );
+	}
+	// A light carried, baked into the flood (the lantern as it was first made; now only the reference
+	// the shader's lantern is checked against: Test Box lantern-compare, design.md B7, B8): at block at
+	// ([x,y,z]), light [r,g,b], or nowhere (at null). One a world. Relit round where it was and where it
+	// is now, as setBlock relights round a changed block, and the chunks that light touches queued for
+	// redrawing. Nothing happens while it stays in its block.
+	carryLight( at, light )
+	{
+		let i = at ? this.index( at[0], at[1], at[2] ) : -1;
+		if( at && !this.inside( at[0], at[1], at[2] ) ) throw new Error( 'World.carryLight: '+at+' is outside the '+this.sx+'x'+this.sy+'x'+this.sz+' world' );
+		if( at && !( Array.isArray(light) && light.length == 3 ) ) throw new Error( 'World.carryLight: light is [r,g,b] 0..15, not '+light );
+		if( i === this.carriedAt && light === this.carriedLight ) return;
+		let L = this.light;
+		if( this.carriedAt >= 0 ) {
+			L.carried.delete( this.carriedAt );
+			this.relight( this.carriedAt );
+		}
+		this.carriedAt = i;
+		this.carriedLight = light;
+		if( i >= 0 ) {
+			L.carried.set( i, light );
+			this.relight( i );
+		}
+	}
+	// Relights round cell i (VoxelLight.update), and tells the renderer and the paint, as setBlock does.
+	relight( i )
+	{
+		let x = Math.floor( i/this.strideX ), y = Math.floor( ( i - x*this.strideX )/this.strideY ), z = i - x*this.strideX - y*this.strideY;
+		let box = this.light.update( x, y, z );
+		if( this.renderer ) this.renderer.onBlockChanged( x, y, z, box, this );
+		if( this.paint ) this.paint.blockChanged( x, y, z, box );
 	}
 	// A face shows when the block beyond it is see-through and not the same kind (water beside
 	// water shows no face), or when it is the world's edge.
@@ -157,15 +348,21 @@ class World extends Rect3d {
 	vertexColor( out, k, x, y, z, dx, dy, dz, px, py, pz, mode ) {
 		if( mode == LIT_FULL ) {
 			out[k] = out[k+1] = out[k+2] = out[k+3] = 1.0;
+			QuadCode[k>>2] = 0;
 			return;
 		}
 		let shade = dz > 0 ? 1.0 : dz < 0 ? 0.55 : dx != 0 ? 0.8 : 0.7;	// sides a little darker, as if lit from above
 		let L = this.light.level;
 		if( mode == LIT_FLAT ) {
+			// Its own cell, from the vertex: floor( pos ), less one where it's on the cell's far side.
+			let hx = Math.floor(px) - x, hy = Math.floor(py) - y, hz = Math.floor(pz) - z;
+			if( hx < 0 || hx > 1 || hy < 0 || hy > 1 || hz < 0 || hz > 1 ) throw new Error( 'World.vertexColor: a vertex of the block at '+x+','+y+','+z+' lies outside its cell, at '+px+','+py+','+pz+' (a part beyond its block? js/dataBlocks.js): the shader\'s lantern would read the wrong cell' );
+			QuadCode[k>>2] = LanternFlat + hx + 2*hy + 4*hz;
 			let i = this.index(x,y,z);
-			out[k]   = LightCurve[ L[0][i] ] * shade;
-			out[k+1] = LightCurve[ L[1][i] ] * shade;
-			out[k+2] = LightCurve[ L[2][i] ] * shade;
+			let lan = this.withLantern && this.lantern;
+			out[k]   = LightCurve[ lan ? this.levelAtIndex( 0, i ) : L[0][i] ] * shade;
+			out[k+1] = LightCurve[ lan ? this.levelAtIndex( 1, i ) : L[1][i] ] * shade;
+			out[k+2] = LightCurve[ lan ? this.levelAtIndex( 2, i ) : L[2][i] ] * shade;
 			out[k+3] = out[k] + out[k+1] + out[k+2];
 			return;
 		}
@@ -182,22 +379,34 @@ class World extends Rect3d {
 		let side2  = this.blocksLight( fx+bx, fy+by, fz+bz );
 		let corner = side1 && side2 ? true : this.blocksLight( fx+ax+bx, fy+ay+by, fz+az+bz );
 		let ao = side1 && side2 ? 0 : 3 - side1 - side2 - corner;
-		let r = 0, g = 0, b = 0, count = 0;
+		let r = 0, g = 0, b = 0, count = 0, mask = 0, lan = this.withLantern && this.lantern;
+		// The tangent axes, x before y before z, and the vertex's rounded place along each: a cell
+		// there is bit 1 of its axis, the one before it 0 (QuadCode).
+		let t1 = dx != 0 ? py : px, t2 = dz != 0 ? py : pz;
+		let r1 = Math.floor( t1 + 0.5 ), r2 = Math.floor( t2 + 0.5 );
 		let add = (cx,cy,cz) => {
 			if( !this.inside(cx,cy,cz) ) return;
 			let i = this.index(cx,cy,cz);
-			r += L[0][i]; g += L[1][i]; b += L[2][i];
+			if( lan ) { r += this.levelAtIndex( 0, i ); g += this.levelAtIndex( 1, i ); b += this.levelAtIndex( 2, i ); }
+			else { r += L[0][i]; g += L[1][i]; b += L[2][i]; }
 			count += 1;
+			let b1 = ( dx != 0 ? cy : cx ) - r1 + 1, b2 = ( dz != 0 ? cy : cz ) - r2 + 1;
+			if( b1 < 0 || b1 > 1 || b2 < 0 || b2 > 1 ) throw new Error( 'World.vertexColor: the vertex at '+px+','+py+','+pz+' reads cell '+cx+','+cy+','+cz+', not one of the four round it the shader\'s lantern reads' );
+			mask |= 1 << ( b1 + 2*b2 );
 		};
 		add( fx, fy, fz );
 		if( !side1 )  add( fx+ax, fy+ay, fz+az );
 		if( !side2 )  add( fx+bx, fy+by, fz+bz );
 		if( !corner ) add( fx+ax+bx, fy+ay+by, fz+az+bz );
+		QuadCode[k>>2] = mask;
 		if( count == 0 ) {
 			// A face on the world's edge: nothing beyond it to take light from.
 			out[k] = out[k+1] = out[k+2] = out[k+3] = 0;
 			return;
 		}
+		// The layer the shader reads, along the normal, is this one's (QuadCode).
+		let pn = dx != 0 ? px : dy != 0 ? py : pz, n = dx + dy + dz, cn = dx != 0 ? fx : dy != 0 ? fy : fz;
+		if( Math.floor( pn - n/2 ) + n !== cn ) throw new Error( 'World.vertexColor: the vertex at '+px+','+py+','+pz+' (normal '+dx+','+dy+','+dz+') would have the shader\'s lantern read layer '+(Math.floor( pn - n/2 ) + n)+', not '+cn );
 		let f = AoShade[ao] * shade;
 		out[k]   = lightAt( r/count ) * f;
 		out[k+1] = lightAt( g/count ) * f;
@@ -205,7 +414,7 @@ class World extends Rect3d {
 		out[k+3] = out[k] + out[k+1] + out[k+2];
 	}
 
-	// Pushes a quad's two triangles (q = [x,y,z,u,v], counter-clockwise), each vertex lit. The
+	// Lays a quad (q = [x,y,z,u,v], counter-clockwise) in the Mesh v, each vertex lit. The
 	// quad is split along the diagonal whose ends are lit most alike, so a corner shadow stays
 	// in its corner instead of streaking across the face.
 	// Each vertex also carries its face (for the normal map's frame) and the direction its light
@@ -225,15 +434,10 @@ class World extends Rect3d {
 		}
 		let face = faceOf(dx,dy,dz);
 		face += this.quadGlow + this.quadWater;		// pushVertices sets them for the block, before its quads
-		let put = (q,k) => v.push( q[0], q[1], q[2], q[3], q[4], c[k], c[k+1], c[k+2], face, L[k/4*3], L[k/4*3+1], L[k/4*3+2] );
-		if( Math.abs(c[3]-c[11]) <= Math.abs(c[7]-c[15]) ) {
-			put(q1,0); put(q2,4); put(q3,8);
-			put(q3,8); put(q4,12); put(q1,0);
-		}
-		else {
-			put(q1,0); put(q2,4); put(q4,12);
-			put(q2,4); put(q3,8); put(q4,12);
-		}
+		// Drawn as triangles 0 1 2 and 2 3 0 (Mesh.quad): starting at q1 splits it along q1-q3, at
+		// q2 along q2-q4, the winding the same either way.
+		if( Math.abs(c[3]-c[11]) <= Math.abs(c[7]-c[15]) ) v.quad( q1, 0, q2, 4, q3, 8, q4, 12, c, face, L );
+		else v.quad( q2, 4, q3, 8, q4, 12, q1, 0, c, face, L );
 	}
 
 	// Which way the light falls on each of a quad's vertices, into QuadLight: the sum of the
@@ -557,9 +761,15 @@ class World extends Rect3d {
 
 return {
 	World: World,
-	VertexFloats: VertexFloats,
+	VertexBytes: VertexBytes,
+	MaxQuads: MaxQuads,
+	Mesh: Mesh,
 	lightAt: lightAt,		// a light level's brightness (js/play.js lights the things lying about by it)
-	LightFloor: LightFloor	// the unlit's brightness, which Renderer.brightness leaves be
+	LightFloor: LightFloor,	// the unlit's brightness, which Renderer.brightness leaves be
+	LightStep: LightStep,	// each level down this share as bright (the shader's lantern, js/render.js)
+	AoShade: AoShade,		// by how open a vertex's corner is (the shader's lantern)
+	LanternBox: LanternBox,	// the lantern's box's side (the shader's lantern)
+	LanternFlat: LanternFlat	// QuadCode's flat codes from here
 }
 
 });

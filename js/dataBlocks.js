@@ -803,16 +803,18 @@ BlockData.OAK_LOG = {
 // tools/makeTextures.py, mine_timber), its end grain with rings top and bottom (mine_timber_top).
 // Solid to walk, climb and the checks, a full block, as any wall; drawn as boxes (parts), so it is
 // transparent, as a block of parts must be: light and a monster's sight pass its block.
-// Its cross-section, a rough octagon 0.7 of a block across: boxes [lo,hi] in the two directions
-// across the trunk, a square heart and a flat on each side. The heart's top shows the end grain's
-// rings; the flats' show only its rim (0.25 out from the middle and beyond), each cropped from its own
-// place in the end grain, so the rings run on unbroken from the heart (js/world.js, pushShape; before
-// 3 Dec 2026 a top's crop was crossed, and the flats showed another side's rim, stretched).
+// Its cross-section, a round 12 pixels of 16 across (0.75 of a block), drawn as a pixel circle is,
+// in strips across the trunk that don't overlap (so no two faces fight), each a row of the circle:
+// 4, 8, 10, 10, 12, 12, 12, 12, 10, 10, 8, 4 pixels wide (Ken, 6 Dec 2026: "make the timbers in
+// mines more actually round, if possible. the plus shape just isn't working"; before, a square heart
+// and a flat on each side, which read as a plus). Boxes [lo,hi] in the two directions across the
+// trunk. Each face is cropped from its own place in its texture (js/world.js, pushShape), so the
+// end grain's rings run on unbroken across the strips' ends, and the bark round the sides.
 let MineTrunkSection = [
-	[ [ 0.25, 0.75 ], [ 0.25, 0.75 ] ],
-	[ [ 0.15, 0.25 ], [ 0.355, 0.645 ] ], [ [ 0.75, 0.85 ], [ 0.355, 0.645 ] ],
-	[ [ 0.355, 0.645 ], [ 0.15, 0.25 ] ], [ [ 0.355, 0.645 ], [ 0.75, 0.85 ] ],
-];
+	[ [ 6, 10 ], [ 2, 3 ] ], [ [ 4, 12 ], [ 3, 4 ] ], [ [ 3, 13 ], [ 4, 6 ] ],
+	[ [ 2, 14 ], [ 6, 10 ] ],
+	[ [ 3, 13 ], [ 10, 12 ] ], [ [ 4, 12 ], [ 12, 13 ] ], [ [ 6, 10 ], [ 13, 14 ] ],
+].map( ([p,q]) => [ p.map( v => v/16 ), q.map( v => v/16 ) ] );
 // The trunk's boxes running along 'z' (standing), 'x' or 'y' (lying), as indents (down, up, left, right, front, back).
 let mineTrunk = (along) => MineTrunkSection.map( ([p,q]) => ( {
 	indent: along == 'z' ? [ 0, 1, p[0], p[1], q[0], q[1] ] : along == 'x' ? [ p[0], p[1], 0, 1, q[0], q[1] ] : [ p[0], p[1], q[0], q[1], 0, 1 ],
@@ -827,7 +829,7 @@ BlockData.MINE_TIMBER = {
 // lying across the door): the trunk lying along the doorway's row, along x (place 'lintel x') or y
 // ('lintel y'; js/carve.js, hallDoorways), its grain along it (mine_timber_beam, or mine_timber on a
 // top face where that runs along y), its end grain at its ends. Its ends meet the posts' blocks,
-// and stand 0.15 short of the posts' trunks there, each trunk inset in its own block.
+// and stand 0.125 short of the posts' trunks there, each trunk inset in its own block.
 BlockData.MINE_LINTEL_X = {
 	transparent: true,
 	parts: mineTrunk('x'),
@@ -846,6 +848,16 @@ BlockData.STONE_SLAB = {
 	spawnable: false,
 	indent: [ 0/16, 8/16, 0, 1, 0, 1 ],
 	textureStem: ['block/stone_bricks.png'],
+};
+
+// Classical bands of texture (c16; Ken, 6 Dec 2026), each a palette's rule (js/carve.js): a mosaic
+// floor, a rosette in a border each block, so the floor repeats as a Roman one does; and rusticated
+// stone, blocks with sunk margins and a rough face.
+BlockData.MOSAIC = {
+	textureStem: ['block/mosaic.png'],
+};
+BlockData.RUSTICATED = {
+	textureStem: ['block/rusticated.png'],
 };
 
 BlockData.COLUMN = {

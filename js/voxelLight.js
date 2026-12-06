@@ -15,6 +15,7 @@ Module.add('voxelLight',function() {
 	// (Ken, 30 Nov 2026), and the normal maps shade by it (World.litQuad, js/render.js).
 
 	let Channels = 3;
+	let QueueStart = 4096;	// entries the flood's queue and the removal list start with (each doubles when full)
 
 	class VoxelLight {
 		constructor(world) {
@@ -31,14 +32,17 @@ Module.add('voxelLight',function() {
 			for( let c=0 ; c<Channels ; ++c ) {
 				this.level[c] = new Uint8Array(n);
 			}
-			// The flood's queue: each cell at most once (queued marks it), so n entries suffice.
-			this.queue  = new Int32Array(n);
+			// The flood's queue, a ring: each cell at most once (queued marks it). It starts at QueueStart
+			// entries and doubles when full (grow), so it holds only what a flood has in hand at once,
+			// not a slot for every cell: they took 12 bytes a cell, more than the cells, the light
+			// and the mesh together (Ken, 5 Dec 2026; tools/memory.js).
+			this.queue  = new Int32Array(QueueStart);
 			this.queued = new Uint8Array(n);
 			this.head = 0;
 			this.tail = 0;
 			this.size = 0;
-			// The removal pass: pairs of (cell, the level it had).
-			this.removal = new Int32Array(n*2);
+			// The removal pass: pairs of (cell, the level it had); it doubles as the ring does.
+			this.removal = new Int32Array(2*QueueStart);
 			this.passes = new Uint8Array(BlockList.length);
 			for( let block of BlockList ) {
 				this.passes[block.index] = block.transparent ? 1 : 0;
@@ -47,10 +51,21 @@ Module.add('voxelLight',function() {
 			// Each glowing block: { i, x, y, z, reach (its brightest channel: the flood's reach in
 			// blocks), glow (0..1, how bright it is, for weighting one light against another) }.
 			this.sources = [];
+			// Lights carried, not any block's (the player's lantern, js/play.js; World.carryLight): cell
+			// index → [r,g,b]. A cell's light is its block's and its carried light's, the brighter per channel.
+			this.carried = new Map();
+		}
+
+		// Cell i's own light, [r,g,b], or null: its block's, or a light carried there, or both's brighter.
+		lightOf(i) {
+			let block = BlockList[this.world.cells[i]].light, held = this.carried.get(i);
+			if( !held ) return block || null;
+			if( !block ) return held;
+			return [ Math.max( block[0], held[0] ), Math.max( block[1], held[1] ), Math.max( block[2], held[2] ) ];
 		}
 
 		addSource(i) {
-			let light = BlockList[this.world.cells[i]].light;
+			let light = this.lightOf(i);
 			if( !light ) {
 				return;
 			}
@@ -69,12 +84,22 @@ Module.add('voxelLight',function() {
 				return;
 			}
 			if( this.size >= this.count ) {
-				throw new Error( 'VoxelLight: the flood queue overflowed ('+this.count+' cells); a cell was queued twice' );
+				throw new Error( 'VoxelLight: the flood queue holds '+this.size+' of '+this.count+' cells; a cell was queued twice' );
 			}
+			if( this.size == this.queue.length ) this.grow();
 			this.queued[i] = 1;
 			this.queue[this.tail] = i;
-			this.tail = (this.tail+1) % this.count;
+			this.tail = (this.tail+1) % this.queue.length;
 			this.size += 1;
+		}
+
+		// The ring is full: twice as long, its entries in order from 0.
+		grow() {
+			let q = this.queue, n = q.length, bigger = new Int32Array( Math.min( 2*n, Math.max( n+1, this.count ) ) );
+			for( let k=0 ; k<this.size ; ++k ) bigger[k] = q[(this.head+k) % n];
+			this.queue = bigger;
+			this.head = 0;
+			this.tail = this.size % bigger.length;
 		}
 
 		touch(i) {
@@ -126,7 +151,7 @@ Module.add('voxelLight',function() {
 			};
 			while( this.size > 0 ) {
 				from = this.queue[this.head];
-				this.head = (this.head+1) % this.count;
+				this.head = (this.head+1) % this.queue.length;
 				this.size -= 1;
 				this.queued[from] = 0;
 				if( level[0][from] <= 1 && level[1][from] <= 1 && level[2][from] <= 1 ) {
@@ -142,6 +167,12 @@ Module.add('voxelLight',function() {
 			let level = this.level[c];
 			let removal = this.removal;
 			let n = 0;
+			let room = () => {	// two more entries' room, doubling the list when it's full
+				if( n+2 <= removal.length ) return;
+				let bigger = new Int32Array( 2*removal.length );
+				bigger.set( removal );
+				removal = this.removal = bigger;
+			};
 			removal[n++] = i;
 			removal[n++] = level[i];
 			level[i] = 0;
@@ -152,6 +183,7 @@ Module.add('voxelLight',function() {
 				if( lj !== 0 && lj < v ) {
 					level[j] = 0;
 					this.touch(j);
+					room();
 					removal[n++] = j;
 					removal[n++] = lj;
 				}
@@ -167,7 +199,7 @@ Module.add('voxelLight',function() {
 		}
 
 		emit(i,track) {
-			let light = BlockList[this.world.cells[i]].light;
+			let light = this.lightOf(i);
 			if( !light ) {
 				return;
 			}

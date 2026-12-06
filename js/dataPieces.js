@@ -45,6 +45,7 @@ Module.add('pieces',function() {
 	let Rubble = T('rough_stone'), Sack = T('sacks'), Linen = T('linen'), Blanket = T('blanket'), Water = T('cistern_water');
 	let Gem = T('diamond_block'), Ink = T('obsidian'), Roof = T('jungle_planks'), Runner = T('runner');
 	let Stave = T('barrel_side'), StaveTop = T('barrel_top');
+	let Wool = T('wool'), Curtain = T('curtain'), Canvas = T('canvas'), Crate = T('crate');
 	let Painting = T('painting'), Embers = T('embers'), Clay = T('clay'), Brick = T('bricks'), Sooty = T('grimy_bricks');
 
 	// A part, in 16ths of the piece's frame: z0..z1 up, x0..x1 across, y0..y1 deep, its material
@@ -63,6 +64,24 @@ Module.add('pieces',function() {
 		return [ b( z0, z1, lo+f, hi-f, lo+f, hi-f, tex, more ),
 			b( z0, z1, lo, lo+f, s0, s1, tex, more ), b( z0, z1, hi-f, hi, s0, s1, tex, more ),
 			b( z0, z1, s0, s1, lo, lo+f, tex, more ), b( z0, z1, s0, s1, hi-f, hi, tex, more ) ];
+	};
+
+	// A wheel standing in the x-z plane (a spinning wheel's, a wagon's), its middle at x cx, z cz, r
+	// across to its rim's outside, the rim t thick, y0..y1 deep: an octagon of rim (each slanted side
+	// steps of t square along its middle line), two spokes crossed and a hub.
+	let wheel = (cx,cz,r,t,y0,y1,tex) => {
+		let h = r*0.414, m = r - t/2;	// half a straight side; the rim's middle line
+		let out = [ b( cz+r-t, cz+r, cx-h, cx+h, y0, y1, tex ), b( cz-r, cz-r+t, cx-h, cx+h, y0, y1, tex ),
+			b( cz-h, cz+h, cx-r, cx-r+t, y0, y1, tex ), b( cz-h, cz+h, cx+r-t, cx+r, y0, y1, tex ) ];
+		let steps = Math.max( 2, Math.round( (m-h)*1.414 / t ) );
+		for( let sx of [ -1, 1 ] ) for( let sz of [ -1, 1 ] ) for( let k=1 ; k<steps ; ++k ) {
+			let f = k/steps, u = h + (m-h)*f, v = m - (m-h)*f, e = t*0.55;	// from the top side's end to the right side's
+			out.push( b( cz + sz*v - e, cz + sz*v + e, cx + sx*u - e, cx + sx*u + e, y0, y1, tex ) );
+		}
+		let w = t*0.4, mid = (y0+y1)/2;
+		out.push( b( cz-r+t, cz+r-t, cx-w, cx+w, mid-w, mid+w, tex ), b( cz-w, cz+w, cx-r+t, cx+r-t, mid-w, mid+w, tex ),
+			b( cz-t, cz+t, cx-t, cx+t, Math.max( 0, y0-0.3 ), Math.min( 16, y1+0.3 ), tex ) );	// the hub, a little proud of the spokes
+		return out;
 	};
 
 	let TownPieces = {
@@ -358,10 +377,100 @@ Module.add('pieces',function() {
 					b( 11, 16, 6.5, 9.5, 7, 10, Sooty ) ] },
 			],
 		},
+		// A spinning wheel (Ken, 5 Dec 2026: "loom might be a big ask in a world that is kind of
+		// scroungy and difficult. maybe a spinning wheel?"), in place of a loom: its wheel standing on a
+		// stalk stock with three legs and a treadle, its drive band to the flyer on the left, a distaff
+		// of fleece; a basket of fleece beside it with a drop spindle leaning in it, and a stool in front.
+		// The fibre is goat's wool: the town's pen keeps cave goats, and cotton wants a sun.
+		spinningWheel: {
+			what: [ 'spinning wheel' ],
+			cells: [
+				{ at: [0,0,0], parts: [].concat(
+					[ b( 3, 4.5, 1, 15, 5, 11, Stalk ),									// the stock
+					b( 0, 3, 1.5, 3, 9, 10.5, Post ), b( 0, 3, 13, 14.5, 9, 10.5, Post ), b( 0, 3, 7.25, 8.75, 5, 6.5, Post ),
+					b( 0.5, 1.2, 5, 11, 1.5, 5, Stalk ),								// the treadle
+					b( 4.5, 10, 9.5, 10.5, 6, 7, Post ), b( 4.5, 10, 9.5, 10.5, 9, 10, Post ),	// the wheel's uprights
+					b( 9.5, 10.5, 9.5, 10.5, 5.5, 10.5, Iron ) ],						// its axle
+					wheel( 10, 10, 5, 1, 7.6, 8.4, Stalk ),
+					[ b( 4.5, 9, 2, 3, 7.5, 8.5, Post ),								// the maiden
+					b( 8, 9.5, 1.5, 5, 7.4, 8.6, Stalk ),								// the flyer
+					b( 8, 9.5, 2.5, 4, 7, 9, Wool ),									// spun yarn on its bobbin
+					b( 9.6, 9.9, 4, 9.5, 7.9, 8.1, Linen ),								// the drive band
+					b( 4.5, 13, 1.2, 2, 9.5, 10.3, Post ),								// the distaff
+					b( 12, 16, 0.5, 3, 8.5, 11.5, Wool ) ] ) },							// and its fleece
+				{ at: [1,0,0], parts: [
+					b( 0, 6, 3, 13, 4, 13, Sack ),										// a basket
+					b( 6, 8.5, 4, 12, 5, 12, Wool ), b( 8.5, 10, 5.5, 10, 6.5, 10.5, Wool ),	// heaped with fleece
+					b( 0, 13, 13.5, 14, 12.5, 13, Stalk ),								// a drop spindle, leaning
+					b( 2.5, 3.2, 12.6, 14.9, 11.7, 13.8, Stalk ),						// its whorl
+					b( 5, 8, 13, 14.5, 12, 13.5, Wool ) ] },							// its cop of yarn
+				{ at: [0,-1,0], parts: [].concat(									// the spinner's stool
+					[ b( 6, 7.5, 4, 10, 9, 15, Stalk ) ],
+					[ [4.5,9.5], [8,9.5], [4.5,13], [8,13] ].map( ([x,y]) => b( 0, 6, x, x+1.5, y, y+1.5, Post ) ) ) },
+			],
+		},
+		// A theater's stage against the back wall: a platform of stalk five across and three deep, a block
+		// high, two footlights burning at its front, a red curtain across its back with drapes gathered
+		// at its sides and a valance over all, three blocks high.
+		stage: {
+			what: [ 'stage' ],
+			cells: (() => {
+				let cells = [];
+				for( let x=-2 ; x<=2 ; ++x ) for( let y=-2 ; y<=0 ; ++y ) {
+					let parts = [ b( 0, 14, 0, 16, 0, 16, Roof ), b( 14, 16, 0, 16, 0, 16, Stalk ) ];
+					if( y == -2 ) parts.push( b( 12, 16, 0, 16, 0, 1, Stalk ) );		// its front edge, a board proud
+					cells.push( { at: [x,y,0], parts: parts } );
+				}
+				for( let x of [ -1, 1 ] ) cells.push( { at: [x,-2,1], collideParts: true, light: [ 12, 10, 6 ], glowMask: true, parts: [
+					b( 0, 1.5, 6.5, 9.5, 2, 5, Iron ),									// a footlight's cup
+					b( 1.5, 4, 7.25, 8.75, 2.75, 4.25, Linen ),							// its candle
+					b( 4, 5.5, 7.6, 8.4, 3.1, 3.9, Embers ) ] } );						// its flame
+				for( let x=-2 ; x<=2 ; ++x ) for( let z=1 ; z<=3 ; ++z ) {
+					let parts = [ b( 0, 16, 0, 16, 14, 16, Curtain ) ];
+					if( x == -2 && z < 3 ) parts.push( b( 0, 16, 0, 6, 9, 14, Curtain ) );	// the drapes, gathered
+					if( x == 2 && z < 3 ) parts.push( b( 0, 16, 10, 16, 9, 14, Curtain ) );
+					if( z == 3 ) parts.push( b( 10, 16, 0, 16, 10, 14, Curtain ), b( 10, 11, 0, 16, 9.5, 10, Runner ) );	// the valance, trimmed
+					cells.push( { at: [x,0,z], collideParts: true, parts: parts } );
+				}
+				return cells;
+			})(),
+		},
+		// A peddler's wagon in an empty lot: a stalk bed on four spoked wheels, two long, its cargo of a
+		// barrel, a crate and sacks under a canvas cover on hoops, open at its ends; its shafts out the right.
+		peddlersWagon: {
+			what: [ 'peddler\'s wagon' ],
+			cells: [].concat(
+				[ -1, 0 ].map( x => {
+					let x0 = x < 0 ? 1 : 0, x1 = x < 0 ? 16 : 15;
+					let parts = [].concat(
+						wheel( 8, 5, 4.5, 1, 0, 1.2, Stalk ), wheel( 8, 5, 4.5, 1, 14.8, 16, Stalk ),
+						[ b( 4.5, 5.5, 7.5, 8.5, 1.2, 14.8, Iron ),							// the axle
+						b( 6, 8.5, x0, x1, 1.5, 14.5, Stalk ),								// the bed
+						b( 8.5, 16, x0, x1, 1.5, 2.5, Canvas ), b( 8.5, 16, x0, x1, 13.5, 14.5, Canvas ) ] );	// the cover's sides
+					if( x < 0 ) parts.push( b( 8.5, 11, 1, 2, 2.5, 13.5, Stalk ),			// the tailboard
+						b( 8.5, 15, 4, 9, 4, 9, [ StaveTop, StaveTop, Stave, Stave, Stave, Stave ] ), b( 8.5, 13, 9.5, 15, 8, 13, Crate ) );
+					else parts.push( b( 8.5, 12.5, 2, 10, 8.5, 13, Sack ), b( 8.5, 11.5, 3, 8, 3, 8, Sack ), b( 8.5, 14, 10.5, 15, 3, 7.5, Crate ) );
+					return { at: [x,0,0], parts: parts };
+				} ),
+				[ -1, 0 ].map( x => {
+					let x0 = x < 0 ? 1 : 0, x1 = x < 0 ? 16 : 15;
+					let parts = [ b( 0, 4, x0, x1, 1.5, 2.5, Canvas ), b( 0, 4, x0, x1, 13.5, 14.5, Canvas ),
+						b( 4, 8, x0, x1, 1.5, 14.5, Canvas, { top: [ x0, x1, 5, 11 ] } ) ];	// the cover, rounding over
+					for( let hx of x < 0 ? [ 1, 14 ] : [ 6 ] ) parts.push( b( 0, 4.2, hx, hx+1, 1.2, 2.8, Stalk ), b( 0, 4.2, hx, hx+1, 13.2, 14.8, Stalk ) );	// its hoops
+					return { at: [x,0,1], parts: parts };
+				} ),
+				[ { at: [1,0,0], parts: [
+					b( 6.5, 7.5, 0, 14, 5, 6, Stalk ), b( 6.5, 7.5, 0, 14, 10, 11, Stalk ),	// the shafts
+					b( 6.5, 7.5, 13, 14, 6, 10, Stalk ),
+					b( 0, 6.5, 12.5, 13.5, 7.5, 8.5, Post ) ] } ] ),						// and a prop under them
+		},
 	};
 	// The stand-ins with no piece yet (js/town.js leaves a STAND_IN for each): too big, alive or not yet
 	// drawn. A stand-in named in neither is an error (js/town.js, standIn), so a new one is never missed.
-	let StillStandIns = [ 'loom', 'stage', 'cave goats', 'peddler\'s wagon' ];
+	let StillStandIns = [ 'cave goats' ];
+
+	// The highest a stepOver cell's parts may rise (buildPiece): under a step up (js/body.js, stepHeight 1).
+	let StepOverHigh = 15/16;
 
 	// Turning a part from its frame (facing FRONT) to face side: its indent, its taper, and which of
 	// its own faces' textures each of the block's faces wears (down, up, left, right, front, back).
@@ -382,27 +491,31 @@ Module.add('pieces',function() {
 
 	// Every piece's blocks (PieceBlocks, by name, for js/dataBlocks.js) and, by what it stands for,
 	// its piece (PieceOf). Each piece's cells: { at, blocks: { side: name } }.
-	let PieceBlocks = {}, PieceOf = {};
-	for( let key in TownPieces ) {
-		let p = TownPieces[key];
+	// A cell the same as one already made (a stage's boards, its curtain) shares that one's block, as
+	// does a turned cell the same as another turning (a stage board seen from any side): each block is
+	// a material in the carving's grids (Mat), 16 bits each since the pieces passed 256 (BlockGrid.mat).
+	let PieceBlocks = {}, PieceOf = {}, PieceBlockByShape = new Map();
+	let PieceBlockNames = [];
+	// The blocks the walk check takes as open (js/carve.js, OpenOf): a cell that says passable (no
+	// collision at all, as the moulding) or stepOver (met as its parts, all low enough to step over:
+	// a balustrade, a step), so a piece of decor never stands in anyone's way.
+	let PieceOpenNames = [];
+	// Builds piece p (registry's key) into blocks: each cell turned each way it faces, a block each,
+	// shared with any block already made the same. registry names it in errors ('TownPieces').
+	let buildPiece = (registry,key,p) => {
 		p.key = key;
 		let NAME = key.replace( /([A-Z])/g, '_$1' ).toUpperCase();
-		if( !Array.isArray( p.what ) || !p.what.length ) throw new Error( 'TownPieces.'+key+': no what (the stand-ins it replaces)' );
-		for( let what of p.what ) {
-			if( PieceOf[what] ) throw new Error( 'TownPieces: '+key+' and '+PieceOf[what].key+' both stand for the '+what );
-			if( StillStandIns.includes( what ) ) throw new Error( 'TownPieces.'+key+' stands for the '+what+', which StillStandIns still lists' );
-			PieceOf[what] = p;
-		}
+		if( !Array.isArray( p.cells ) || !p.cells.length ) throw new Error( registry+'.'+key+': no cells' );
 		let seen = new Set();
 		p.cells.forEach( (cell,k) => {
 			let at = cell.at.join(',');
-			if( seen.has( at ) ) throw new Error( 'TownPieces.'+key+': two cells at '+at );
+			if( seen.has( at ) ) throw new Error( registry+'.'+key+': two cells at '+at );
 			seen.add( at );
-			if( !cell.parts.length ) throw new Error( 'TownPieces.'+key+': cell '+at+' has no parts' );
+			if( !cell.parts.length ) throw new Error( registry+'.'+key+': cell '+at+' has no parts' );
+			if( cell.passable && ( cell.stepOver || cell.collideParts ) ) throw new Error( registry+'.'+key+': cell '+at+' is passable, so it has no collision to be stepped over or met as parts' );
+			for( let q of cell.parts ) if( cell.stepOver && q.collide !== false && q.indent[1] > StepOverHigh ) throw new Error( registry+'.'+key+': cell '+at+' is stepOver, but a part rises to '+(q.indent[1]*16)+'/16, over '+(StepOverHigh*16)+' (js/body.js, stepHeight)' );
 			cell.blocks = {};
 			for( let side of p.symmetric ? [ 'FRONT' ] : Object.keys( Sides ) ) {
-				let name = 'PIECE_'+NAME+'_'+k+( p.symmetric ? '' : '_'+side );
-				cell.blocks[side] = name;
 				let parts = cell.parts.map( q => {
 					let t = { indent: turnIndent( side, q.indent ), textureStem: turnStem( side, q.textureStem ) };
 					if( q.top ) t.top = turnTop( side, q.top );
@@ -410,20 +523,46 @@ Module.add('pieces',function() {
 					return t;
 				} );
 				let first = parts[0].textureStem;
-				PieceBlocks[name] = { transparent: true, collideParts: !!cell.collideParts, parts: parts, textureStem: [ typeof first == 'string' ? first : first[0] ] };
-				if( cell.light ) PieceBlocks[name].light = cell.light;
-				if( cell.glowMask ) PieceBlocks[name].glowMask = true;
+				let def = { transparent: true, collideParts: !!( cell.collideParts || cell.stepOver ), parts: parts, textureStem: [ typeof first == 'string' ? first : first[0] ] };
+				if( cell.passable ) def.passable = true;
+				if( cell.light ) def.light = cell.light;
+				if( cell.glowMask ) def.glowMask = true;
+				if( cell.climbable ) def.climbable = true;	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
+				let shape = JSON.stringify( def );
+				let name = PieceBlockByShape.get( shape );
+				if( !name ) {
+					name = 'PIECE_'+NAME+'_'+k+( p.symmetric ? '' : '_'+side );
+					if( PieceBlocks[name] ) throw new Error( registry+'.'+key+': its block '+name+' is another piece\'s already (two pieces with one key?)' );
+					PieceBlocks[name] = def;
+					PieceBlockByShape.set( shape, name );
+					PieceBlockNames.push( name );
+					if( cell.passable || cell.stepOver ) PieceOpenNames.push( name );
+				}
+				cell.blocks[side] = name;
 			}
 		} );
+		return p;
+	};
+	for( let key in TownPieces ) {
+		let p = TownPieces[key];
+		if( !Array.isArray( p.what ) || !p.what.length ) throw new Error( 'TownPieces.'+key+': no what (the stand-ins it replaces)' );
+		for( let what of p.what ) {
+			if( PieceOf[what] ) throw new Error( 'TownPieces: '+key+' and '+PieceOf[what].key+' both stand for the '+what );
+			if( StillStandIns.includes( what ) ) throw new Error( 'TownPieces.'+key+' stands for the '+what+', which StillStandIns still lists' );
+			PieceOf[what] = p;
+		}
+		buildPiece( 'TownPieces', key, p );
 	}
-	let PieceBlockNames = Object.keys( PieceBlocks );
 
 	return {
 		TownPieces: TownPieces,
 		PieceOf: PieceOf,
 		PieceBlocks: PieceBlocks,
 		PieceBlockNames: PieceBlockNames,
+		PieceOpenNames: PieceOpenNames,
 		PieceSides: Sides,
+		buildPiece: buildPiece,
+		pieceParts: { b: b, T: T, legs: legs, octagon: octagon, wheel: wheel, Fine: Fine, Dressed: Dressed, Stone: Stone, Linen: Linen, Embers: Embers, Iron: Iron },
 		StillStandIns: StillStandIns,
 		pieceSideFacing: sideFacing,
 		pieceTurnAt: turnAt,

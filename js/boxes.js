@@ -1513,7 +1513,7 @@ Module.add('boxes',function() {
 		// each laid out facing the player, in two rows, and a third of some turned the other ways: shots
 		// of them from afar and near; then a wade into the fountain's basin, whose water is only seen (collide false), not met.
 		'town-pieces': {
-			size: [20,26,5], light: 13, monsters: [],
+			size: [20,32,6], light: 13, monsters: [],
 			player: { at: [10,1], face: [10,12], pitch: -14 },
 			terrain: [].concat( ...[
 				[ 'anvil', 2, 9 ], [ 'workbench', 4, 9 ], [ 'writingDesk', 6, 9 ], [ 'jewelersBench', 8, 9 ],
@@ -1523,6 +1523,8 @@ Module.add('boxes',function() {
 				[ 'sickbed', 3, 19, 'BACK' ], [ 'easel', 6, 19, 'LEFT' ], [ 'anvil', 9, 19, 'RIGHT' ], [ 'writingDesk', 13, 19, 'LEFT' ], [ 'trainingDummy', 16, 19, 'RIGHT' ],
 				// and the fire: the forge, the bloomery, the glass furnace
 				[ 'forge', 5, 24 ], [ 'bloomeryFurnace', 9, 24 ], [ 'glassFurnace', 13, 24 ],
+				// and the scrounged trades: the spinning wheel, the peddler's wagon; the stage
+				[ 'spinningWheel', 2, 29 ], [ 'peddlersWagon', 7, 29 ], [ 'stage', 14, 31 ],
 			].map( ([key,x,y,side='FRONT']) => { let p = TownPieces[key]; return p.cells.map( cell => { let [dx,dy,dz] = pieceTurnAt( side, cell.at ); return { from: [ x+dx, y+dy, dz ], mat: cell.blocks[ p.symmetric ? 'FRONT' : side ] }; } ); } ) ),
 			// look( x, y, pitch ): the player stood at box place x,y, facing north (yaw 0), pitched so.
 			steps: [
@@ -1556,11 +1558,185 @@ Module.add('boxes',function() {
 				{ shot: 'fire-2' },
 				{ do: 'look( 13, 21, -12 )' },
 				{ shot: 'fire-3' },
+				{ do: 'look( 3, 26, -14 )' },
+				{ shot: 'spinning' },
+				{ do: 'look( 7, 25, -10 )' },
+				{ shot: 'wagon' },
+				{ do: 'look( 14, 27, -8 )' },
+				{ shot: 'stage' },
 				{ do: '( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z+0.5; } )( play.carving.worldPos( [ 13, 14, 0 ] ) )' },
 				{ run: 1 },
 				{ expect: 'up(P) < 0.01 && P.onGround', say: 'in the fountain\'s basin, on its floor: its water is only seen, its rim and pedestal met' },
 			],
 		},
+		// The classical dress's pieces (js/classical.js; Ken, 6 Dec 2026: "build all c objects except hard
+		// ones"), laid out as the dress lays them in a crypt, facing the player: the columns, the
+		// caryatid; along a wall, pilasters, a half column, a stele and a herm, the three niches, the two
+		// cornices and the base course; on the floor, the vases, a balustrade and the crepidoma's steps;
+		// a doorway dressed with a pediment and an aedicula's strips, a keystone and corbels by it; and
+		// coffers under a slab. Shots near each; then the player steps up the crepidoma's two steps, over
+		// the balustrade (low, so it never closes a way), and through the pediment's doorway.
+		'classical': {
+			size: [20,26,6], light: 13, monsters: [],
+			player: { at: [10,1], face: [10,12], pitch: -14 },
+			terrain: [].concat(
+				[
+					{ from: [1,11,0], to: [18,11,3], mat: 'WALL' },		// the wall for the pilasters, niches and bands
+					{ from: [1,20,0], to: [18,20,3], mat: 'WALL' },		// the doorway's wall, a door 3 wide, 2 high
+					{ from: [8,20,0], to: [10,20,1], mat: 'OPEN' },
+					{ from: [13,23,4], to: [17,25,4], mat: 'WALL' },	// the slab the coffers are under
+				],
+				...[
+					// free standing: a Doric column (plain shaft), a Roman one (fluted, Tuscan capital), the caryatid
+					[ 'columnBase', 2, 6, 0 ], [ 'shaftPlain', 2, 6, 1 ], [ 'shaftPlain', 2, 6, 2 ], [ 'capitalDoric', 2, 6, 3 ],
+					[ 'columnBase', 5, 6, 0 ], [ 'shaftFluted', 5, 6, 1 ], [ 'shaftFluted', 5, 6, 2 ], [ 'capitalTuscan', 5, 6, 3 ],
+					[ 'caryatidPedestal', 8, 6, 0 ], [ 'caryatidLower', 8, 6, 1 ], [ 'caryatidUpper', 8, 6, 2 ], [ 'caryatidCapital', 8, 6, 3 ],
+					[ 'columnBase', 11, 6, 0 ], [ 'shaftPlain', 11, 6, 1 ], [ 'impost', 11, 6, 2 ], [ 'capitalDoric', 11, 6, 3 ],
+					[ 'pier', 14, 6, 3 ], [ 'caryatidCapital', 14, 6, 2 ], [ 'caryatidUpper', 14, 6, 1, 'LEFT' ], [ 'caryatidLower', 14, 6, 0, 'LEFT' ],
+					// along the wall (y 11): pilaster, half column, stele, herm, the niches in it
+					[ 'pilasterBase', 2, 10, 0 ], [ 'pilasterShaft', 2, 10, 1 ], [ 'pilasterCapital', 2, 10, 2 ],
+					[ 'halfColumnBase', 4, 10, 0 ], [ 'halfColumnShaft', 4, 10, 1 ], [ 'halfColumnCapital', 4, 10, 2 ],
+					[ 'stele', 6, 10, 0 ], [ 'herm', 8, 10, 0 ],
+					[ 'nicheStatue', 11, 11, 0 ], [ 'nicheUrn', 13, 11, 0 ], [ 'nicheCandle', 15, 11, 0 ],
+					// on the floor: the vases, a balustrade, the crepidoma's steps up to a block of wall (a dais)
+					[ 'vaseUrn', 3, 14, 0 ], [ 'vaseAmphora', 5, 14, 0 ], [ 'vaseKrater', 7, 14, 0 ],
+					[ 'balustradeRun', 10, 14, 0 ], [ 'balustradeRun', 11, 14, 0 ], [ 'balustradePair', 12, 14, 0 ], [ 'balustradeCorner', 13, 14, 0 ],
+					[ 'crepidoma_run', 2, 17, 0 ], [ 'crepidoma_run', 3, 17, 0 ], [ 'crepidoma_run', 4, 17, 0 ], [ 'crepidoma_nub', 1, 17, 0 ],
+					// the doorway (x 8 to 10 in the wall at y 20): the pediment over it, the aedicula's strips beside it
+					[ 'pediment', 9, 19, 2 ], [ 'aediculaStrip', 7, 19, 0 ], [ 'aediculaStrip', 11, 19, 0 ],
+					[ 'keystone', 14, 19, 3 ], [ 'corbel', 16, 19, 2 ],
+					[ 'coffer', 14, 24, 3 ], [ 'coffer', 15, 24, 3 ], [ 'coffer', 16, 24, 3 ], [ 'coffer', 14, 23, 3 ], [ 'coffer', 15, 23, 3 ], [ 'coffer', 16, 23, 3 ],
+				].map( ([key,x,y,z,side='FRONT']) => { let p = ClassicalPieces[key]; return p.cells.map( cell => { let [dx,dy,dz] = pieceTurnAt( side, cell.at ); return { from: [ x+dx, y+dy, z+dz ], mat: cell.blocks[ p.symmetric ? 'FRONT' : side ] }; } ); } ),
+				// the bands along the wall's top and foot: the Doric cornice, the Roman one, the architrave under, the base course
+				...[ [ 'corniceDoric_run', 1, 9, 3 ], [ 'corniceRoman_run', 10, 18, 3 ], [ 'architrave_run', 10, 18, 2 ], [ 'baseCourse_run', 16, 18, 0 ] ].map(
+					([key,x0,x1,z]) => { let out = []; for( let x=x0 ; x<=x1 ; ++x ) out.push( { from: [ x, 10, z ], mat: ClassicalPieces[key].cells[0].blocks.FRONT } ); return out; } ),
+				// a dais (wall, 1 high) behind the crepidoma
+				[ { from: [1,18,0], to: [5,18,0], mat: 'DAIS' } ],
+			),
+			steps: [
+				{ do: 'window.look = (x,y,pitch) => { let [wx,wy] = play.carving.worldPos( [ x, y, 0 ] ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
+				{ shot: 'all' },
+				{ do: 'look( 3, 2, -6 )' },
+				{ shot: 'columns' },
+				{ do: 'look( 11, 2, -6 )' },
+				{ shot: 'caryatids' },
+				{ do: 'look( 8, 3, 4 )' },
+				{ shot: 'caryatid' },
+				{ do: 'look( 14, 3, 4 )' },
+				{ shot: 'caryatid-turned' },
+				{ do: 'look( 4, 7, -6 )' },
+				{ shot: 'wall-1' },
+				{ do: 'look( 13, 7, -6 )' },
+				{ shot: 'niches' },
+				{ do: 'look( 5, 12, -18 )' },
+				{ shot: 'vases' },
+				{ do: 'look( 11, 12, -18 )' },
+				{ shot: 'balustrade' },
+				{ do: 'look( 9, 16, -2 )' },
+				{ shot: 'doorway' },
+				{ do: 'look( 15, 22, 40 )' },
+				{ shot: 'coffers' },
+				// up the crepidoma's steps onto the dais; into the balustrade; through the pediment's doorway
+				{ do: 'window.at = (x,y) => play.carving.worldPos( play.carving.boxCell( [ x, y, 0 ], \'at\' ) ), window.walk = (x,y) => { let [wx,wy,wz] = at( x, y ); P.pos = new Vector( wx+0.5, wy+0.5, wz ), P.velocity = new Vector( 0, 0, 0 ), P.yaw = 0, P.pitch = 0, P.forward = 1; }' },
+				{ do: 'walk( 3, 15 )' },
+				{ until: 'P.pos.y > at( 3, 18 )[1] + 0.3', max: 3 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'P.pos.z >= at( 3, 18 )[2] + 0.99', say: 'up the crepidoma\'s steps and onto the dais behind it' },
+				{ do: 'walk( 11, 12 )' },
+				{ run: 1.5 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'P.pos.y > at( 11, 14 )[1] - 0.5', say: 'the balustrade is low (14.5/16, StepOverHigh), so one steps over it as over any block under one high: it never closes a way the walk check found' },
+				{ expect: '( ([x,y,z]) => play.world.getBlock( x, y, z ).climbable )( at( 11, 14 ) ) && ( ([x,y,z]) => play.world.getBlock( x, y, z ).climbable )( at( 13, 14 ) )', say: 'and it is climbable terrain (Ken, 6 Dec 2026): one may take hold of it and climb over (js/body.js, isClimbable)' },
+				{ do: 'walk( 9, 17 )' },
+				{ until: 'P.pos.y > at( 9, 21 )[1] + 0.5', max: 4 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'P.pos.y > at( 9, 21 )[1]', say: 'through the doorway under the pediment, between the aedicula\'s strips' },
+			],
+		},
+		// The lantern (Ken, 6 Dec 2026: "make a dedicated item slot in the Pack, and put a range 8
+		// lantern in it"; js/play.js, lanternFrame) in a dark hall with piers along its sides: its light
+		// 8 at one's chest, a level less each block, warm; drawn by the shader, never in the flood, so
+		// it goes with one and no chunk is redrawn for it (World.setLantern; design.md, "Light: the
+		// flood, the chunk queue and the lantern"). The renderer's queue (js/render.js, buildChunksTimed):
+		// a torch set behind one and taken away before those chunks' turn leaves them as they were,
+		// dropped from the queue unredrawn. Out, its light goes; its slot in the pack puts it out.
+		lantern: {
+			size: [12,40,4], light: 0, monsters: [], lantern: true,
+			player: { at: [6,2], face: [6,39] },
+			terrain: [].concat( ...[ 4, 9, 14, 19, 24, 29, 34 ].map( y => [ { from: [1,y,0], to: [1,y,3], mat: 'WALL' }, { from: [10,y,0], to: [10,y,3], mat: 'WALL' } ] ) ),
+			steps: [
+				{ do: 'window.at = (x,y) => play.carving.worldPos( play.carving.boxCell( [ x, y, 0 ], \'at\' ) ), window.lit = (x,y,c=0) => { let [wx,wy,wz] = at( x, y ); return play.world.levelAt( c, wx, wy, wz+1 ); }, window.here = (c=0) => play.world.levelAt( c, Math.floor(P.pos.x), Math.floor(P.pos.y), Math.floor(P.pos.z)+1 ), window.flood = () => play.world.light.level[0][ play.world.index( Math.floor(P.pos.x), Math.floor(P.pos.y), Math.floor(P.pos.z)+1 ) ]' },
+				{ run: 0.3 },
+				{ expect: 'here() == 8 && lit(6,5) == 5 && lit(6,9) == 1 && lit(6,10) == 0', say: 'lit, at one\'s chest its light is 8, a level less each block: 5 three ahead, 1 seven ahead, none eight ahead (range 8)' },
+				{ expect: 'here(1) == 6 && here(2) == 3', say: 'warm: green 6, blue 3' },
+				{ expect: 'flood() == 0 && play.world.light.sources.length == 0', say: 'never in the flood: the shader draws it (World.setLantern)' },
+				{ expect: '( ([x,y,z]) => play.world.levelAt( 0, x, y, z+1 ) == 0 && play.world.lanternLevel( 0, x, y, z+1 ) == 0 )( [ at(1,4)[0], at(1,4)[1], at(1,4)[2] ] )', say: 'a pier\'s own block is dark: the lantern\'s flood goes into no wall' },
+				{ shot: 'lit' },
+				{ do: 'window.before = render.chunkStats.builtAll, P.forward = 1' },
+				{ run: 3 },
+				{ do: 'P.forward = 0' },
+				{ run: 0.3 },
+				{ expect: 'P.pos.y > at(6,12)[1] && here() == 8 && lit(6,2) == 0', say: 'walked on, the light goes with one, and the dark is back where one stood' },
+				{ expect: 'render.chunkStats.builtAll == before', say: 'and not one chunk was redrawn for it' },
+				{ shot: 'walked' },
+				// A torch set behind one (on the far pier's face) and taken away before its chunks' turn (they
+				// wait ChunkBehindWait unchanged): they're as they were, dropped from the queue unredrawn.
+				{ do: 'window.skipped = render.chunkStats.skippedAll, window.torchAt = ( ([x,y,z]) => [ x+1, y, z+1 ] )( at(1,4) ), play.world.setBlock( ...torchAt, BlockType.TORCH )' },
+				{ run: 0.2 },
+				{ do: 'play.world.setBlock( ...torchAt, BlockType.AIR )' },
+				{ run: 1.5 },
+				{ expect: 'render.chunkStats.skippedAll > skipped', say: 'the chunks behind one a torch lit for a moment were dropped from the queue unredrawn, back as they were' },
+				{ expect: 'render.world.renderQueue.every( c => c.queued ) && render.chunks.every( c => !c.dirty || c.queued )', say: 'every chunk still to redraw is in the queue, and every one in it knows it' },
+				{ do: 'play.menu.show( "main" ), window.lanternEl = play.packRoot.querySelector( \'[data-place="lantern"]\' ), lanternEl.dispatchEvent( new document.defaultView.Event( "pointerup" ) )' },
+				{ expect: '!play.lantern.lit && !lanternEl.classList.contains( "lit" )', say: 'its own slot in the pack, a tap puts it out' },
+				{ run: 0.2 },
+				{ expect: 'here() == 0 && play.world.lantern === null', say: 'put out, its light is gone' },
+				{ expect: 'play.toSave().lantern.lit === false', say: 'the saved game keeps it out' },
+				{ shot: 'out' },
+			],
+		},
+		// The shader's lantern against the lantern baked into the flood, as it was first made (design.md,
+		// B7 and B8): a real crypt, dressed (cornices, columns, pilasters, obelisks: faces lit flat and
+		// smooth), lit only by the lantern; each view shot both ways, then compared pixel by pixel
+		// (tools/box.js leaves the shots; magick compares them).
+		'lantern-compare': {
+			area: { kind: 'dungeon', plan: 'crypt', seed: 4 }, monsters: [], lantern: true,
+			steps: [
+				{ do: 'window.view = (x,y,z,yaw,pitch) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = yaw*Math.PI/180; P.pitch = pitch*Math.PI/180; }, window.baked = (on) => { play.lanternBaked = on; }' },
+				{ run: 0.3 },
+				// R2, the shrine: the crepidoma round its dais, steles, its cornice (js/overview.js, Looks)
+				{ do: 'view( 77, 55, 15, 0, -15 )' }, { run: 0.05 }, { shot: 'shader-shrine' },
+				{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-shrine' },
+				{ expect: 'play.world.lantern === null && play.world.carriedAt >= 0', say: 'baked: in the flood, none for the shader' },
+				{ do: 'baked( false ), view( 77, 55, 15, 180, 10 )' }, { run: 0.05 }, { shot: 'shader-shrine-back' },
+				{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-shrine-back' },
+				// R4's Doric columns
+				{ do: 'baked( false ), view( 113, 55, 15, 90, 5 )' }, { run: 0.05 }, { shot: 'shader-hall' },
+				{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-hall' },
+				{ do: 'baked( false )' }, { run: 0.05 },
+				{ expect: 'play.world.lantern !== null && play.world.carriedAt < 0', say: 'back to the shader\'s' },
+			],
+		},
+	};
+
+	// The classical pieces (box classical) lit by the lantern alone, the shader's and the baked
+	// (design.md, B7 and B8): the faces of parts, tapered and flat, and whole blocks' smooth light.
+	TestBoxes['lantern-pieces'] = {
+		size: TestBoxes.classical.size, light: 0, monsters: [], lantern: true,
+		player: { at: [10,2], face: [10,12], pitch: -10 },
+		terrain: TestBoxes.classical.terrain,
+		steps: [
+			{ do: 'window.view = (x,y,yaw,pitch) => { let [wx,wy,wz] = play.carving.worldPos( play.carving.boxCell( [ x, y, 0 ], \'at\' ) ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = yaw*Math.PI/180; P.pitch = pitch*Math.PI/180; }, window.baked = (on) => { play.lanternBaked = on; }' },
+			{ do: 'view( 6, 3, 0, -5 )' }, { run: 0.05 }, { shot: 'shader-columns' },
+			{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-columns' },
+			{ do: 'baked( false ), view( 11, 8, 0, -10 )' }, { run: 0.05 }, { shot: 'shader-wall' },
+			{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-wall' },
+			{ do: 'baked( false ), view( 9, 13, 0, -25 )' }, { run: 0.05 }, { shot: 'shader-floor' },
+			{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-floor' },
+			{ do: 'baked( false ), view( 9, 17, 0, 0 )' }, { run: 0.05 }, { shot: 'shader-doorway' },
+			{ do: 'baked( true )' }, { run: 0.05 }, { shot: 'baked-doorway' },
+			{ do: 'baked( false )' }, { run: 0.05 },
+		],
 	};
 
 	return {

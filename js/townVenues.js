@@ -67,7 +67,7 @@ Module.add('townVenues',function() {
 			jobs: { smelterForeman: { onePerVenue: true }, smelter: { useIfSingular: true } } } ),
 		brewery:     Building( { aspect: 'gear', chance: 1, workforceMax: 12, w: 10, h: 8, floor: 'CRACKED_COBBLESTONE', wall: 'BRICK', roof: 'JUNGLE_PLANKS', letter: 'k', near: 'any', standIns: [ 'brewing vat' ],
 			jobs: { brewer: {} } } ),
-		clothier:    Building( { aspect: 'gear', chance: 1, workforceMax: 4, w: 8, h: 6, floor: 'PLANK', wall: 'BRICK', roof: 'JUNGLE_PLANKS', letter: 'y', near: 'market', standIns: [ 'loom' ],
+		clothier:    Building( { aspect: 'gear', chance: 1, workforceMax: 4, w: 8, h: 6, floor: 'PLANK', wall: 'BRICK', roof: 'JUNGLE_PLANKS', letter: 'y', near: 'market', standIns: [ 'spinning wheel' ],	// not a loom (Ken, 5 Dec 2026: "loom might be a big ask in a world that is kind of scroungy")
 			jobs: { clothier: {}, tailor: {}, haberdasher: {}, cobbler: {} } } ),
 		armorer:     Building( { aspect: 'gear', chance: 1, workforceMax: 8, w: 8, h: 8, floor: 'STONE', wall: 'STONE_BRICKS', roof: 'GRIMY_BRICKS', letter: 'a', near: 'market', standIns: [ 'armorer\'s anvil' ],
 			jobs: { armorer: { mustPickFirst: true }, gaunter: {} } } ),

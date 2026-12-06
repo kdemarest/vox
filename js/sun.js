@@ -209,8 +209,8 @@ Module.add('sun',function() {
 			gl.uniform1f( this.uOpen, sun.open );
 			gl.uniform1f( this.uPower, sun.scale );
 			gl.uniform1f( this.uTime, ( performance.now()/1000 ) % 1000 );	// kept small, so the shader's floats stay fine
-			let L = world.light.level, k = world.index( Math.floor(sun.x), Math.floor(sun.y), Math.floor(sun.z) );
-			gl.uniform3f( this.uLight, lightAt( L[0][k] ), lightAt( L[1][k] ), lightAt( L[2][k] ) );
+			let k = world.index( Math.floor(sun.x), Math.floor(sun.y), Math.floor(sun.z) );
+			gl.uniform3f( this.uLight, lightAt( world.levelAtIndex( 0, k ) ), lightAt( world.levelAtIndex( 1, k ) ), lightAt( world.levelAtIndex( 2, k ) ) );	// the flood's and the lantern's
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.enableVertexAttribArray( this.aCorner );
 			gl.vertexAttribPointer( this.aCorner, 2, gl.FLOAT, false, 8, 0 );

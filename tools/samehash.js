@@ -41,7 +41,7 @@ const h = (data) => crypto.createHash('sha1').update(data).digest('hex').slice(0
 // A worker builds and hashes the dungeons it is sent; the main thread deals them out and compares.
 const worker = () => {
 	const voxload = require('./voxload.js');
-	const vox = voxload(['utilities.js', 'dataPieces.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
 	// The test's configurations, as tools/layout.js --test builds them (its shapes).
 	const crypt = vox.StoryPlans.crypt;
 	const configs = {

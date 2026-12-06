@@ -85,6 +85,7 @@ Module.add('carve',function() {
 	if( typeof PieceBlockNames == 'undefined' ) throw new Error( 'Carve: no PieceBlockNames: load js/dataPieces.js before js/carve.js (index.html, tools/box.js, the tools\' voxload lists)' );
 	for( let name of PieceBlockNames ) Mat[name] = Object.keys(Mat).length;
 	let MatName = Object.keys(Mat);
+	if( MatName.length > 65536 ) throw new Error( 'Carve: '+MatName.length+' materials, more than a grid\'s Uint16Array (BlockGrid.mat) holds' );
 	let RungWay = MatName.map( name => RungMats.includes( name ) ? RungSides[ name.slice( name.indexOf('_')+1 ) ] : null );	// by material: the compass step into its wall, or null
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
 	// Units of rock round the layout's open units, every side: room for the river to run outside
@@ -108,6 +109,8 @@ Module.add('carve',function() {
 	for( let name of MouldingMats ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// moulding has no collision (passable): air to the walk check
 	for( let name of RungMats ) OpenOf[ Mat[name] ] = 1;	// so have ladders and vines: open space, climbed (stepsFrom)
 	for( let name of PortcullisMats ) OpenOf[ Mat[name] ] = 1;	// a portcullis, as a plain door: one can always lift it
+	if( typeof PieceOpenNames == 'undefined' ) throw new Error( 'Carve: no PieceOpenNames (js/dataPieces.js)' );
+	for( let name of PieceOpenNames ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// decor pieces with no collision, or low enough to step over (js/dataPieces.js, buildPiece); the overview cuts them as moulding
 	let isOpen = (m) => OpenOf[m] === 1;
 	// What the walk check finds in its way (Carving.solid): 0 nothing, 1 a wall. A container is no
 	// obstacle: a tap takes it.
@@ -220,6 +223,7 @@ Module.add('carve',function() {
 	let CarvePalettes = {
 		// Tombs: oak doors, and iron gates before the dead.
 		crypt: {
+			classical: true,	// its worked rooms and halls take the classical dress (js/classical.js)
 			doorMix: { plain: 60, portcullis: 40 },
 			things: {},
 			blocks: [
@@ -238,10 +242,15 @@ Module.add('carve',function() {
 				{ purpose: ['library','barracks'], part: ['FLOOR','STEP'], block: 'PLANK' },
 				{ purpose: ['shrine','tomb'], part: ['FLOOR','DAIS'], block: 'POLISHED_STONE' },
 				{ purpose: 'treasury', part: 'FLOOR', block: 'POLISHED_STONE' },
+				// c16 (Ken, 6 Dec 2026): mosaic floors in its shrines and tombs, round their daises; rusticated
+				// stone round its treasuries.
+				{ purpose: ['shrine','tomb'], part: 'FLOOR', block: 'MOSAIC' },
+				{ purpose: 'treasury', part: 'WALL', block: 'RUSTICATED' },
 			],
 		},
 		// Wet brick, slime, lanterns, foul water.
 		sewer: {
+			classical: false,
 			doorFrequency: 0.4, doorMix: { plain: 30, portcullis: 70 },	// mostly grates, as across a culvert
 			things: { SCONCE: 'LANTERN', TORCH: 'LANTERN', WATER: 'SEWER_WATER', RUNNER: 'PLANK' },
 			blocks: [
@@ -261,6 +270,7 @@ Module.add('carve',function() {
 		},
 		// Pale dressed stone, green with algae near the water; green lamps.
 		cistern: {
+			classical: true,
 			doorFrequency: 0.6, doorMix: { plain: 50, portcullis: 50 },	// works kept shut: sluice gates and keepers' doors
 			things: { CANDLE: 'GREEN_CANDLE', SCONCE: 'GREEN_LAMP', TORCH: 'GREEN_LAMP', WATER: 'CISTERN_WATER' },
 			blocks: [
@@ -276,11 +286,13 @@ Module.add('carve',function() {
 				{ purpose: 'pump room', part: ['FLOOR','STEP'], block: 'PLANK' },
 				{ purpose: 'filter beds', part: 'FLOOR', block: 'SAND' },
 				{ purpose: 'shrine', part: ['FLOOR','DAIS'], block: 'POLISHED_STONE' },
+				{ purpose: 'shrine', part: 'FLOOR', block: 'MOSAIC' },	// c16
 				{ purpose: 'drowned hall', part: 'FLOOR', block: { ALGAE_STONE: 70, CISTERN_STONE: 30 } },
 			],
 		},
 		// Rough rock and earth floors; timber props for arches; glowing mushrooms for candles.
 		cave: {
+			classical: false,
 			doorFrequency: 0.3, doorMix: { plain: 100, portcullis: 0 },	// few, and only goblins' plank doors: no ironwork
 			things: { CANDLE: 'GLOWSHROOM', RUNNER: 'DIRT' },
 			blocks: [
@@ -306,6 +318,7 @@ Module.add('carve',function() {
 		// them, the trunk lying across (Ken, m7: "yes timber lintel"): place 'lintel x' over a
 		// doorway whose row runs along x, 'lintel y' along y, so it lies along the row.
 		mines: {
+			classical: false,
 			doorMix: { plain: 85, portcullis: 15 },	// plank doors under the timber lintels, now and then a gate
 			things: { SCONCE: 'LANTERN', TORCH: 'LANTERN', RUNNER: 'PLANK' },
 			blocks: [
@@ -389,7 +402,7 @@ Module.add('carve',function() {
 	class BlockGrid {
 		constructor(x0,y0,z0,sx,sy,sz) {
 			Object.assign( this, { x0: x0, y0: y0, z0: z0, sx: sx, sy: sy, sz: sz } );
-			this.mat = new Uint8Array( sx*sy*sz );
+			this.mat = new Uint16Array( sx*sy*sz );	// a material each (Mat): more than 256 since the town's pieces (js/dataPieces.js), each cell turned four ways, is one each
 			// For open blocks: the height from which the overview cuts their space away.
 			this.cut = new Int16Array( sx*sy*sz );
 			// For open blocks: the floor of their space in blocks (a room's, a hall block's, a stair's
@@ -477,7 +490,7 @@ Module.add('carve',function() {
 			if( !(w > 0 && d > 0 && h > 0) ) throw new Error( 'Piece '+name+': a size of '+w+'×'+d+'×'+h );
 			if( style === undefined ) throw new Error( 'Piece '+name+': no style' );
 			Object.assign( this, { name: name, w: w, d: d, h: h, style: style } );
-			this.mat = new Uint8Array( w*d*h );
+			this.mat = new Uint16Array( w*d*h );	// as BlockGrid.mat
 			this.marks = [];	// { kind: 'waypoint' | 'spawn' | 'trap' | 'loot' | 'key', what, at: [lx,ly,lz] }
 			this.at = null;
 		}
@@ -634,6 +647,7 @@ Module.add('carve',function() {
 			} );
 			let hasX = this.palette.blocks.some( r => r.place == 'lintel x' ), hasY = this.palette.blocks.some( r => r.place == 'lintel y' );
 			if( hasX != hasY ) throw new Error( where+' has a rule for place lintel '+(hasX ? 'x' : 'y')+' but none for lintel '+(hasX ? 'y' : 'x')+': a doorway\'s row runs along either, so its lintel needs both' );
+			if( typeof this.palette.classical != 'boolean' ) throw new Error( where+' has no classical, true or false: whether its worked rooms and halls take the classical dress (js/classical.js)' );
 			// Its doors (hangDoors): a frequency 0..1, if it says one, and its mix, always.
 			let f = this.palette.doorFrequency;
 			if( f !== undefined && !( typeof f == 'number' && f >= 0 && f <= 1 ) ) throw new Error( where+'.doorFrequency is '+f+', not a number from 0.0 to 1.0 (js/carve.js)' );
@@ -794,6 +808,23 @@ Module.add('carve',function() {
 			// TrapKinds; Ken, 2 Dec 2026, t12): a plate is floor and a nozzle wall, so nothing the walk
 			// check found changes. The game places them (index.html, Traps.placeAll).
 			this.trapSites = Traps.sites( this );
+			// The classical dress (js/classical.js; Ken, 6 Dec 2026: "try to keep these from ever
+			// interfering with normal generation - they are all decorative"): last of all, kept off the
+			// spawn, the waypoints and the traps (Decor.dress), so all of those are as they'd be without
+			// it; then the walk again, and a dress that broke it is a loud error. options.classical false
+			// leaves it out (tools/classical.js compares).
+			this.classical = null;
+			if( !( options && options.classical === false ) ) {
+				this.classical = Decor.dress( this, this.trapSites );
+				if( this.classical.placed.length ) {
+					try { this.check( this.walkAll() ); }
+					catch( e ) {
+						let msg = 'Carving: the classical dress (js/classical.js) broke the walk check: '+e.message;
+						if( !(options && options.lookAnyway) ) throw new Error( msg );
+						this.problems = msg;
+					}
+				}
+			}
 			this.ms = Date.now() - t0;
 			return this;
 		}
@@ -2295,6 +2326,7 @@ Module.add('carve',function() {
 			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorTorches ? ', '+this.floorTorches+' lying at squeezes' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
 				'  '+Traps.text( this.trapSites )+'\n'+
 				'  '+Decor.text( this.decor )+'\n'+
+				'  '+Decor.text( this.classical, 'classical' )+'\n'+
 				'  '+this.doorsText()+'\n'+
 				'  checked: sealed, no leak; walking from the entry reaches every room, '+this.townDoor.room+'\'s blue teleporter to town, '+this.home.room+'\'s teleporter and home by it, both ends of every hall ('+c.waypoints+' waypoints, '+c.reached+' places walked to), and within a tap of all '+c.notables+' Notables; one can walk back from every place but the way to town'+(c.chasms ? ', climbing out of chasms' : '')+( this.river ? ', swimming the river with its current' : '' )+meta;
 		}

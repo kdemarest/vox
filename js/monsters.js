@@ -1014,8 +1014,8 @@ Module.add('monsters',function() {
 				let fx = sin( m.body.yaw ), fy = cos( m.body.yaw );
 				let along = ( (px-ex)*fx + (py-ey)*fy ) / max( 0.01, hypot( px-ex, py-ey ) );
 				let inCone = d < 2 || along > cos( SightCone );
-				let L = w.light.level, i = w.index( floor(p.pos.x), floor(p.pos.y), floor(p.pos.z+1) );
-				let lit = carrying || max( L[0][i], L[1][i], L[2][i] ) >= DarkLevel || d < sn.dark;
+				let i = w.index( floor(p.pos.x), floor(p.pos.y), floor(p.pos.z+1) );	// the flood's light and the lantern's (World.levelAtIndex)
+				let lit = carrying || max( w.levelAtIndex( 0, i ), w.levelAtIndex( 1, i ), w.levelAtIndex( 2, i ) ) >= DarkLevel || d < sn.dark;
 				if( inCone && lit && this.clear( ex, ey, ez, px, py, pz ) ) {
 					m.seeing = true; m.seenAt = [ p.pos.x, p.pos.y, p.pos.z ]; m.seenTime = t;
 				}
@@ -1650,8 +1650,8 @@ Module.add('monsters',function() {
 	// they are so dark colored"). Its boxes' shades (Faces) make one side brighter than another.
 	let monsterLight = (m,world,sun,out) => {
 		if( hostileNow(m) || m.warned ) { out[0] = out[1] = out[2] = 1; return out; }	// warned: Monsters.warnings
-		let p = m.pos, L = world.light.level, i = world.index( floor(p.x), floor(p.y), floor(p.z+1) );
-		let light = lightAt( max( L[0][i], L[1][i], L[2][i] ) ) * 0.85 + 0.15;
+		let p = m.pos, i = world.index( floor(p.x), floor(p.y), floor(p.z+1) );
+		let light = lightAt( max( world.levelAtIndex( 0, i ), world.levelAtIndex( 1, i ), world.levelAtIndex( 2, i ) ) ) * 0.85 + 0.15;	// the flood's and the lantern's
 		let u = sun ? sun.towardAt( p.x, p.y, p.z + 0.5*ShapeTop[ shapeOf( m.kind ) ] ) : 0;
 		out[0] = light + u*SunColor[0]; out[1] = light + u*SunColor[1]; out[2] = light + u*SunColor[2];
 		return out;
