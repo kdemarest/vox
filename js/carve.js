@@ -1237,12 +1237,23 @@ Module.add('carve',function() {
 		// halls' style (0), and for its open space the overview's cut (two over the floor it stands
 		// on) and floor. Its seal's rock meeting what's there (a room's wall, or a room's air past a
 		// rough doorway's open corner) keeps what's there; anything else of it meeting something is a bug.
+		// A mine's timber post (js/hall.js, posts) is set into rock the hall's own grid has, but a room
+		// beside the hall may have built there (its wall, past the hall's end): such a post is left
+		// out whole, as a post the hall's own grid had no rock for is (postsLeft), its blocks sealing
+		// as rock does (the room's stand; WALL where nothing was).
 		composeHall(hall,h) {
-			let g = this.grid, p = h.piece, a = p.at, kept = 0;
+			let g = this.grid, p = h.piece, a = p.at, kept = 0, sealed = new Set();
+			for( let [lx,ly,bottom,top] of h.posts ) {
+				let met = false;
+				for( let lz=bottom ; lz<=top && !met ; ++lz ) met = p.get( lx, ly, lz ) == Mat.ARCH && g.has( a.x+lx, a.y+ly, a.z+lz ) && g.get( a.x+lx, a.y+ly, a.z+lz ) != Mat.VOID;
+				if( !met ) continue;
+				for( let lz=bottom ; lz<=top ; ++lz ) sealed.add( (lx*p.d + ly)*p.h + lz );
+				h.postsLeft++;
+			}
 			for( let lx=0 ; lx<p.w ; ++lx ) for( let ly=0 ; ly<p.d ; ++ly ) {
 				let x = a.x+lx, y = a.y+ly, bottom = null;
 				for( let lz=0 ; lz<p.h ; ++lz ) {
-					let m = p.mat[ (lx*p.d + ly)*p.h + lz ], z = a.z+lz;
+					let k = (lx*p.d + ly)*p.h + lz, m = sealed.has(k) ? Mat.WALL : p.mat[k], z = a.z+lz;
 					bottom = OpenOf[m] === 1 ? ( bottom === null ? z : bottom ) : null;	// the floor of the open run it's in
 					if( m == Mat.VOID ) continue;
 					if( !g.has(x,y,z) ) throw new Error( 'Carving: '+hall.id+'\'s '+MatName[m]+' at ('+bk(x,y,z)+') is outside the grid' );
