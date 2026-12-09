@@ -2,14 +2,15 @@
 // Builds Massives (js/massive.js, the blueprint's first Organizer) and prints each one's summary,
 // its walk check's result and, with --plan, its floor plan from above.
 //
-//   node tools/massive.js [seed ...] [--plan] [--theme=crypt]   seeds 1..5 by default
+//   node tools/massive.js [seed ...] [--plan] [--theme=crypt]   seeds 1..5 by default; composed as the game does (js/organizeMassive.js: the cavern volume, the space planner's stairs, the Finish)
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'massive.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'compose.js', 'finish.js', 'organizers.js', 'massive.js', 'cavern.js', 'organizeMassive.js']);
 
 const args = process.argv.slice(2);
 const showPlan = args.includes('--plan');
+if (args.some(a => a.startsWith('--gen='))) throw new Error('massive.js: --gen was retired with the old composition (M7, 9 Dec 2026): every Massive is composed (js/compose.js)');
 const themeArg = args.find(a => a.startsWith('--theme='));
 const theme = themeArg ? themeArg.slice(8) : 'crypt';
 const seeds = args.filter(a => !a.startsWith('--')).map(Number);
@@ -19,7 +20,7 @@ if (!seeds.length) seeds.push(1, 2, 3, 4, 5);
 let failed = 0;
 for (const seed of seeds) {
 	let blu;
-	try { blu = new vox.Massive(seed, theme).build({ lookAnyway: true }); }
+	try { blu = vox.Compose.area({ organizer: 'massive', areaKind: theme, seed }, { lookAnyway: true }).organizer; }
 	catch (e) { failed += 1; console.log(`Massive seed ${seed}: BROKE: ${e.stack}`); continue; }
 	console.log(blu.text());
 	if (showPlan) console.log(blu.floorPlan());

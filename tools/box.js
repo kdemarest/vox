@@ -34,10 +34,11 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "room", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "monsters", "blockIndex", "traps", "areas", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "purposes", "room", "planner", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "areas", "compose", "finish", "organizers", "massive", "cavern", "organizeTown", "organizeMassive", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const forcePage = args.includes("--page");
+if (args.some(a => a.startsWith("--gen="))) throw new Error("box.js: --gen was retired with the old composition (M7, 9 Dec 2026): every box is composed (js/compose.js)");
 const arg = args.find(a => !a.startsWith("--"));
 if (!arg && !args.includes("--all") && !args.includes("--list")) { console.error("usage: node tools/box.js <name> | '<json>' [--page] | --all | --list"); process.exit(1); }
 
@@ -74,11 +75,12 @@ async function runNode(vox, spec) {
     player.body.collide = true;
     const render = {};	// no renderer: Play and Monsters hook their draws onto it, never called
     const play = new vox.Play(render, world, player.body, carving, new vox.GameMenu());
+    new vox.Combat(render, play, player.body);	// the fight (js/combat.js), as index.html makes it
     const monsters = new vox.Monsters(render, world, carving, player.body, play);
     const traps = new vox.Traps(world, player.body, monsters, play);
     // The game a step plays: its world, carving, monsters and traps kept current by the areas (js/areas.js), as index.html's.
     const game = { world, carving, player, play, monsters, traps, render, canvas: null, draw: null };
-    game.step = () => { game.play.frame(); player.body.update(); if (game.monsters) game.monsters.frame(); game.traps.frame(); game.areas.stepPrevious(); };	// index.html, stepGame
+    game.step = () => { vox.GameTime.tick(); game.play.frame(); player.body.update(); if (game.monsters) game.monsters.frame(); game.traps.frame(); game.areas.stepPrevious(); };	// index.html, stepGame
     // Nothing is drawn here, so the page's extras for a new area (flames, specks) and its showing of one are nothing.
     // A town's magic sun, as index.html makes it (a box in a town; js/sun.js, js/play.js sunsArrive).
     const sun = play.sunsArrive(spec.area || null);
@@ -93,8 +95,22 @@ async function runPage(spec, raw) {
     const drive = (...a) => execFileSync("node", [DRIVE, ...a], { encoding: "utf8", env: { ...process.env, OCULAR_PAGE: PAGE }, maxBuffer: 1 << 26 }).trim();
     const token = fs.readFileSync(path.join(process.env.HOME, ".local/share/ocular/token"), "utf8").trim();
     // What's asked often goes straight to Ocular's bridge: a drive.js is a node process, a second or so.
+    // A fetch the bridge drops (--all, 8 Dec 2026: "TypeError: fetch failed" a few minutes in, after
+    // lantern-compare, two runs running) says why on stderr, and is tried again, Ocular started again
+    // if it went, twice at most; a third failure throws with its cause.
+    const post = async (code, tries = 0) => {
+        try { return await fetch("http://127.0.0.1:8078/api/tool", { method: "POST", headers: { "Content-Type": "application/json", "X-Lens-Token": token }, body: JSON.stringify({ name: "browser_js", args: { code }, page: PAGE }) }); }
+        catch (e) {
+            const why = `${e.message}${e.cause ? " (" + (e.cause.code || "") + " " + (e.cause.message || e.cause) + ")" : ""}`;
+            if (tries >= 2) throw new Error(`box: Ocular's bridge (127.0.0.1:8078) for page ${PAGE}: ${why}, three times`);
+            console.error(`box: Ocular's bridge for page ${PAGE}: ${why}; trying again`);
+            await new Promise(r => setTimeout(r, 1000));
+            execFileSync("runOcular", { stdio: "ignore" });
+            return post(code, tries + 1);
+        }
+    };
     const js = async (code) => {
-        const res = await fetch("http://127.0.0.1:8078/api/tool", { method: "POST", headers: { "Content-Type": "application/json", "X-Lens-Token": token }, body: JSON.stringify({ name: "browser_js", args: { code }, page: PAGE }) });
+        const res = await post(code);
         const data = await res.json();
         if (data.error) throw new Error(`box: Ocular's page ${PAGE}: ${data.error}`);
         return JSON.parse(data.text.replace(/^\[background page [a-z0-9-]+\]\n/, "").replace(/\n\[Downloaded since the last tool: .*\]$/, ""));

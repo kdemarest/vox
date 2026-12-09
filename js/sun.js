@@ -58,6 +58,7 @@ Module.add('sun',function() {
 	// the sun up. Game hours (js/clock.js). Each town copies it (js/town.js, council).
 	let CouncilSunHours = { rise: 6, up: 7, lower: 21, down: 22 };
 	let CoverHours = 0.1;	// the cover taken off as the hoist begins, put on as it lands (6 game minutes)
+	let SunCellLight = [ 0, 0, 0 ];	// the light where the orb is (World.cellLight)
 	let SunRadius = 1;		// blocks: the orb is 2 across
 	let SunReach = 40;		// blocks from its middle at which its light has fallen to half (1/(1+(d/SunReach)²))
 	let SunWrap = 0.35;		// light a face turned away from it still gets: the cavern throws it about
@@ -208,9 +209,9 @@ Module.add('sun',function() {
 			gl.uniform1f( this.uSize, SunRadius*Halo );
 			gl.uniform1f( this.uOpen, sun.open );
 			gl.uniform1f( this.uPower, sun.scale );
-			gl.uniform1f( this.uTime, ( performance.now()/1000 ) % 1000 );	// kept small, so the shader's floats stay fine
+			gl.uniform1f( this.uTime, gameTime() % 1000 );	// kept small, so the shader's floats stay fine
 			let k = world.index( Math.floor(sun.x), Math.floor(sun.y), Math.floor(sun.z) );
-			gl.uniform3f( this.uLight, lightAt( world.levelAtIndex( 0, k ) ), lightAt( world.levelAtIndex( 1, k ) ), lightAt( world.levelAtIndex( 2, k ) ) );	// the flood's and the lantern's
+			gl.uniform3fv( this.uLight, world.cellLight( k, SunCellLight ) );	// the flood's and the lantern's
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.enableVertexAttribArray( this.aCorner );
 			gl.vertexAttribPointer( this.aCorner, 2, gl.FLOAT, false, 8, 0 );

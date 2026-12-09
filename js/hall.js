@@ -8,7 +8,7 @@ Module.add('hall',function() {
 	// turning at any block; it is built complete in its own grid, a Piece (js/carve.js), for the
 	// carving to place and compose (Carving.buildHallPiece).
 	//
-	//   new Hall( route, { theme, seed, worked, ruined, want } ).build()
+	//   new Hall( route, { areaKind, seed, worked, ruined, want } ).build()
 	//
 	// route, in the layout's frame (world blocks):
 	//   id: the hall's id (H3);
@@ -32,7 +32,7 @@ Module.add('hall',function() {
 	//   toward: the difficulty of the room it leads to (optional: M), for its niches' sleepers;
 	//   others (optional: no one): a function of a box [x0,y0,z0,x1,y1,z1) in blocks, true where anyone
 	//     else's space (a room, another hall) meets it; nothing of the hall widens, rises or digs into one.
-	// opts: theme (DressThemes' name), seed, worked (true: made by people; false: a natural passage),
+	// opts: areaKind (the area's kind, crypt, sewer...: DressThemes' name), seed, worked (true: made by people; false: a natural passage),
 	//   ruined (optional: false), want (optional: each by its chance): { alcoves, stub, loggia, balcony },
 	//   each true to insist on one (a loud error if none fits), false for none.
 	//
@@ -71,6 +71,7 @@ Module.add('hall',function() {
 	let FlightLeast = { worked: 3, natural: 2 };
 	// Add-ons (design.md, Step 2, Add-ons): % of halls that try for each, worked and natural; a ledge is
 	// a balcony BalconyShare in 100 where one fits. First guesses (h9, b24).
+	let AlcoveLight = 1;		// the strength of an alcove's light (js/carve.js, LightMat): candles on its floor
 	let AddOnChance = { alcoves: { worked: 45, natural: 30 }, stub: { worked: 25, natural: 20 }, ledge: { worked: 12, natural: 8 } };
 	let BalconyShare = 40;
 	let Wants = [ 'alcoves', 'stub', 'loggia', 'balcony' ];
@@ -103,7 +104,7 @@ Module.add('hall',function() {
 			let { Compass } = parts();
 			if( !route || !route.id ) throw new Error( 'Hall: a route needs an id' );
 			let id = route.id;
-			if( !opts || !DressThemes[opts.theme] ) throw new Error( 'Hall '+id+': theme '+(opts && opts.theme)+' is not one of '+Object.keys(DressThemes).join(', ')+' (DressThemes, js/dress.js)' );
+			if( !opts || !DressThemes[opts.areaKind] ) throw new Error( 'Hall '+id+': area kind '+(opts && opts.areaKind)+' is not one of '+Object.keys(DressThemes).join(', ')+' (DressThemes, js/dress.js)' );
 			if( !Number.isInteger( opts.seed ) ) throw new Error( 'Hall '+id+': seed '+opts.seed+' is not a whole number' );
 			if( typeof opts.worked != 'boolean' ) throw new Error( 'Hall '+id+': worked is '+opts.worked+', not true or false' );
 			let line = route.line;
@@ -125,7 +126,7 @@ Module.add('hall',function() {
 			if( width != 3 && width != 5 ) throw new Error( 'Hall '+id+': width '+route.width+'; a hall is 3 wide, or a gallery 5 (design.md, Why sizes are fixed)' );
 			let role = route.role || 'main';	// optional: the main passage
 			if( !['main','spur'].includes(role) ) throw new Error( 'Hall '+id+': role '+role+', not main or spur' );
-			Object.assign( this, { id, route, theme: opts.theme, seed: opts.seed, worked: opts.worked, ruined: !!opts.ruined, width, role } );	// ruined optional: a tidy dungeon
+			Object.assign( this, { id, route, areaKind: opts.areaKind, seed: opts.seed, worked: opts.worked, ruined: !!opts.ruined, width, role } );	// ruined optional: a tidy dungeon
 			this.kind = opts.worked ? 'worked' : 'natural';
 			this.want = opts.want || {};	// optional: every add-on by its chance
 			for( let k in this.want ) if( !Wants.includes(k) || typeof this.want[k] != 'boolean' ) throw new Error( 'Hall '+id+': want.'+k+' = '+this.want[k]+'; want takes '+Wants.join(', ')+', each true or false' );
@@ -193,7 +194,7 @@ Module.add('hall',function() {
 		climb() {
 			let l = this.line, ends = this.route.ends, given = this.route.line.map( p => p.feet ), dz = ends[1].feet - ends[0].feet;
 			let feet;
-			if( given.every( f => f === undefined ) ) feet = Hall.climbOf( l.map( p => p.turn ), ends[0].feet, ends[1].feet, this.kind, rng( this.seed, this.theme, 'hall', this.id, 'climb' ), 'Hall '+this.id+' ('+ends[0].room+' to '+ends[1].room+')' );
+			if( given.every( f => f === undefined ) ) feet = Hall.climbOf( l.map( p => p.turn ), ends[0].feet, ends[1].feet, this.kind, rng( this.seed, this.areaKind, 'hall', this.id, 'climb' ), 'Hall '+this.id+' ('+ends[0].room+' to '+ends[1].room+')' );
 			else {
 				// Optional: a stand-in route (tools/hall.js) has none, and the hall climbs its own way.
 				if( given.some( f => !Number.isInteger(f) ) ) throw new Error( 'Hall '+this.id+': its line gives feet at some blocks but not all' );
@@ -329,8 +330,8 @@ Module.add('hall',function() {
 		// a raised ceiling only where the rock beside or over is no one's, a pit where the rock under is.
 		formBays() {
 			let { Compass } = parts();
-			let h = DressThemes[this.theme].halls, l = this.line, rand = rng( this.seed, this.theme, 'hall', this.id, 'forms' );
-			for( let k of ['arches','tall','wide','colonnade','pit'] ) if( h[k] === undefined ) throw new Error( 'DressThemes.'+this.theme+'.halls has no '+k+' (js/dress.js)' );
+			let h = DressThemes[this.areaKind].halls, l = this.line, rand = rng( this.seed, this.areaKind, 'hall', this.id, 'forms' );
+			for( let k of ['arches','tall','wide','colonnade','pit'] ) if( h[k] === undefined ) throw new Error( 'DressThemes.'+this.areaKind+'.halls has no '+k+' (js/dress.js)' );
 			let natural = !this.worked;
 			// A natural hall in a worked theme (a cave mouth into a crypt) takes the theme's forms but colonnades, which are built.
 			let stretches = [], run = [];
@@ -405,7 +406,7 @@ Module.add('hall',function() {
 		}
 		// A hall's water by the theme's rules (DressThemes water): the last that matches it wins.
 		hallWater(rand) {
-			let rules = DressThemes[this.theme].water, where = 'DressThemes.'+this.theme+'.water';
+			let rules = DressThemes[this.areaKind].water, where = 'DressThemes.'+this.areaKind+'.water';
 			if( !Array.isArray(rules) ) throw new Error( where+' is not a list of rules (js/dress.js)' );
 			let water = 'none';
 			rules.forEach( (r,i) => {
@@ -427,7 +428,7 @@ Module.add('hall',function() {
 		// wall, a block up, its three rows, where no light hangs and the rock behind is no one's.
 		dressIt() {
 			let { Compass } = parts();
-			let name = this.theme, t = DressThemes[name], roomTheme = RoomThemes[name], l = this.line;
+			let name = this.areaKind, t = DressThemes[name], roomTheme = RoomThemes[name], l = this.line;
 			if( !roomTheme || !roomTheme.lighting ) throw new Error( 'Hall '+this.id+': RoomThemes.'+name+' has no lighting (js/room.js)' );
 			let lighting = roomTheme.lighting, base = LightMoods[lighting.mood];
 			if( !base ) throw new Error( 'Hall '+this.id+': RoomThemes.'+name+'.lighting.mood is '+lighting.mood+', not a LightMoods name (js/room.js)' );
@@ -594,7 +595,7 @@ Module.add('hall',function() {
 		// Planned in world blocks before the piece is sized: a ledge first, then a stub, then alcoves, each
 		// by its chance (AddOnChance) or as opts.want insists, on a host the seed picks among those that fit.
 		planAddOns() {
-			let rand = rng( this.seed, this.theme, 'hall', this.id, 'addons' );
+			let rand = rng( this.seed, this.areaKind, 'hall', this.id, 'addons' );
 			this.addons = [];
 			this.raise = new Map();	// a column's key → the least top of its open (before a loggia or balcony)
 			this.used = new Set();	// rows an add-on holds
@@ -633,7 +634,7 @@ Module.add('hall',function() {
 			if( !rand.chance100( AddOnChance.ledge[this.kind] ) ) return [];
 			if( wb === false ) return [ { kinds: ['loggia'], want: false } ];
 			if( wl === false ) return [ { kinds: ['balcony'], want: false } ];
-			let balcony = rng( this.seed, this.theme, 'hall', this.id, 'balcony' ).chance100( BalconyShare );
+			let balcony = rng( this.seed, this.areaKind, 'hall', this.id, 'balcony' ).chance100( BalconyShare );
 			return [ { kinds: balcony ? ['balcony','loggia'] : ['loggia'], want: false } ];
 		}
 		// An add-on of this kind on a host the seed picks, or null: in the longest window that has room
@@ -1001,6 +1002,15 @@ Module.add('hall',function() {
 			for( let q of this.dress.lights ) {
 				let [x,y] = this.at( q.i, 0, q.off, q.side );
 				if( !Carving.prototype.light.call( lit, piece, x-ox, y-oy, l[q.i].feet-oz, q.strength, q.out ) ) this.unlit.push( this.id+': block '+q.i+', its light\'s block is not open air' );
+			}
+			// A light in each alcove (Ken, 8 Dec 2026: "many of the Halls niches and alcoves and so forth don't
+			// seem to have any light in them. but in general I think they should"): candles (AlcoveLight) on its
+			// floor at the back, its decor site; in a ruined hall burnt down as often as a plain wall's light.
+			let alcoveRand = rng( this.seed, this.areaKind, 'hall', this.id, 'alcove lights' ), outs = RoomThemes[this.areaKind].lighting.out;
+			for( let dc of this.decor ) {
+				if( dc.site != 'alcove' ) continue;
+				let out = this.ruined && alcoveRand.chance100( outs.plain );
+				if( !Carving.prototype.light.call( lit, piece, ...dc.at, AlcoveLight, out ) ) this.unlit.push( this.id+': its alcove at block '+dc.i+' has no open floor at its back for its light' );
 			}
 			for( let cr of this.dress.crawls ) {
 				let p = l[cr.vent], [lx,ly,lz] = L( p.x, p.y, p.feet );

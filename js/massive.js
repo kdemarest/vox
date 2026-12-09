@@ -21,7 +21,8 @@ Module.add('massive',function() {
 	// the wall leaves open taken by the mass nearest it, so the outer districts meet the wall
 	// because they are outer, and there is no empty floor and no canyon.
 	//
-	//   let blu = new Massive( seed, 'crypt' ).build();	// throws if its walk check fails
+	// Built by its organizer (js/organizeMassive.js, MassiveOrganizer extends Massive), composed (js/compose.js):
+	//   let blu = Compose.area( { organizer: 'massive', areaKind: 'crypt', seed: N } ).organizer;	// throws if its walk check fails
 	//   blu.carving: a Carving the game plays (index.html?frame=massive&seed=N&plan=crypt)
 	//   node tools/massive.js <seed...> prints them, with their plans.
 	//
@@ -38,12 +39,11 @@ Module.add('massive',function() {
 	let Gap = 6;
 	let Reserve = 8;	// rows of rock kept behind the entry's ramp, for the entry's tunnel and the side room
 	let Headroom = 3;	// open blocks over the highest feet (the entry's) where the ceiling meets the wall
-	let Attempts = 40;	// layouts tried, each with new sizes, before the seed is called broken
 	// The wrap: the cluster's footprint blurred (a box of Blur each way, twice) and cut at Threshold,
 	// wobbled by a coarse noise up to Wobble either way: a block or two off straight sides, rounded
 	// round corners, the notches between masses filled.
 	let Blur = 2, Threshold = 0.3, Wobble = 0.12;
-	// The pieces' styles (Carving.styles): worked stone, the shell's rough rock, the ossuary's fine floor.
+	// The pieces' looks (Carving.looks): worked stone, the shell's rough rock, the ossuary's fine floor.
 	let Worked = 0, Rough = 1, Fine = 2;
 
 	// A miss: this try's sizes don't fit; the next try rolls new ones. Anything else thrown is a bug.
@@ -56,18 +56,6 @@ Module.add('massive',function() {
 	let Out = [ [0,-1], [1,0], [0,1], [-1,0] ];
 	// Whether a and b come within m of each other (m 0: they overlap; touching is not).
 	let overlaps = (a,b,m) => a.x < b.x+b.w+m && b.x < a.x+a.w+m && a.y < b.y+b.h+m && b.y < a.y+a.h+m;
-	let near4 = (i,W,D) => { let x = Math.floor(i/D), y = i % D, out = []; if( x > 0 ) out.push(i-D); if( x < W-1 ) out.push(i+D); if( y > 0 ) out.push(i-1); if( y < D-1 ) out.push(i+1); return out; };
-	// A coarse seeded noise over a W×D plan, -1..1: a value every cell blocks, eased between.
-	let valueNoise = (r,W,D,cell) => {
-		let cw = Math.floor( W/cell ) + 2, ch = Math.floor( D/cell ) + 2, knots = new Float32Array( cw*ch );
-		for( let k=0 ; k<knots.length ; ++k ) knots[k] = r.floatRange( -1, 1 );
-		let ease = (t) => t*t*(3-2*t), lerp = (a,b,t) => a + (b-a)*t;
-		return (x,y) => {
-			let u = x/cell, v = y/cell, i = Math.floor(u), j = Math.floor(v), fu = ease( u-i ), fv = ease( v-j );
-			let k = (a,b) => knots[ (i+a)*ch + j+b ];
-			return lerp( lerp( k(0,0), k(0,1), fv ), lerp( k(1,0), k(1,1), fv ), fu );
-		};
-	};
 
 	// A mass built in isolation (Piece, js/carve.js: its own grid, its marks, its transform into the
 	// Massive), shared with the ordinary dungeons' rooms (RoomPiece), so it lives where both can reach it.
@@ -82,22 +70,6 @@ Module.add('massive',function() {
 			let g = new Random.PseudoGenerator();
 			g.seed( mixSeed( this.seed, this.organizer, ...parts ) );
 			return g;
-		}
-
-		// options.lookAnyway: a failed walk check doesn't throw but is kept in carving.problems, as
-		// Carving.build does, so the game can still be played to look at it.
-		build(options) {
-			let t0 = Date.now();
-			this.misses = [];
-			for( let k=0 ; k<Attempts && !this.laid ; ++k ) {
-				try { this.lay(k); this.laid = true; }
-				catch( e ) { if( !(e instanceof LayoutMiss) ) throw e; this.misses.push( e.message ); }
-			}
-			if( !this.laid ) throw new Error( 'Massive seed '+this.seed+': no layout fits in '+Attempts+' tries; the last: '+this.misses.slice(-3).join('; ') );
-			this.compose();
-			this.carve( options );
-			this.ms = Date.now() - t0;
-			return this;
 		}
 
 		// ---------- the layout: sizes, heights, the cluster, the wrap ----------
@@ -363,47 +335,9 @@ Module.add('massive',function() {
 				this.put( 'strip', c.rect, true );
 				Object.assign( c.rect, { district: 'strip', lo: hub.feet+1, hi: t.feet } );
 			}
-			// The raised districts and the water: each beyond a stair off a side of the hub, its front to
-			// the hub (the water's front its shore), the stair up to it (down, the water's) anywhere along
-			// that front.
-			for( let name of [ 'puzzle', 'ossuary', 'water' ] ) {
-				let t = d[name];
-				if( !t ) continue;
-				let water = name == 'water', run = water ? hub.feet - t.feet : t.rise, sw = t.stairWidth, cands = [];
-				for( let s of sides ) {
-					let [cw,cd] = s.turns & 1 ? [t.d,t.w] : [t.w,t.d];
-					let along = s.ny ? cw : cd, depth = s.ny ? cd : cw;
-					for( let off=1 ; off+sw<=s.len-1 ; ++off ) {
-						for( let j=sw-along ; j<=0 ; ++j ) {
-							let stair = this.beside( hub.rect, s.nx, s.ny, off, sw, run ), child = this.beside( stair, s.nx, s.ny, j, along, depth );
-							stair.raised = child.raised = !water;
-							// x25: a district and its stair carry its name and heights, for raisedOk.
-							if( !water ) { Object.assign( stair, { district: name, lo: hub.feet+1, hi: t.feet } ); Object.assign( child, { district: name, lo: t.feet, hi: t.feet } ); }
-							cands.push( { rects: [ stair, child ], stair: stair, child: child, side: s, aprons: [ this.inside( hub.rect, s.nx, s.ny, off, sw, 3 ) ] } );
-						}
-					}
-				}
-				let c = pick( cands, 'the '+name );
-				Object.assign( t, { rect: c.child, stair: c.stair, turns: c.side.turns, out: [ c.side.nx, c.side.ny ] } );
-				if( water ) t.stairTurns = faceTurns( c.side.nx, c.side.ny );
-				this.put( name, c.child, !water ); this.put( name+' stair', c.stair, !water );
-				c.child.walled = !!t.walled;
-			}
+			this.clusterDistricts( sides, pick );
 		}
 		put(name,rect,raised,reserve) { Object.assign( rect, { name: name, raised: !!raised, reserve: !!reserve } ); this.rects.push( rect ); }
-		// Whether a raised mass's rect leaves no slot 1 to Gap-1 wide between it and the raised masses
-		// placed: it touches them or keeps Gap off. And x25 (Ken, 2 Dec 2026, yes): two raised districts
-		// (with their stairs) touch only where their heights differ by more than a step; otherwise they
-		// keep Gap, the no-canyon gap.
-		raisedOk(rect) {
-			if( !rect.raised ) return true;
-			return this.rects.every( o => {
-				if( !o.raised || !overlaps( rect, o, Gap ) ) return true;
-				if( !overlaps( rect, o, 1 ) || overlaps( rect, o, 0 ) ) return false;
-				if( rect.district && o.district && rect.district != o.district ) return rect.lo - o.hi > 1 || o.lo - rect.hi > 1;
-				return true;
-			} );
-		}
 		// A rect of len along a side of R, inside it, off blocks along, depth in (beside's mirror).
 		inside(R,nx,ny,off,len,depth) {
 			if( ny > 0 ) return { x: R.x+off, y: R.y+R.h-depth, w: len, h: depth };
@@ -429,136 +363,7 @@ Module.add('massive',function() {
 
 		// ---------- the wrap: the hollow's wall, drawn round the cluster ----------
 
-		// Ken, 2 Dec 2026: "the walls should wrap the districts ... shrink wrap the damn thing" (and
-		// earlier, of a rectangle: "maybe some splines around the edges to fill in?"). The cluster's
-		// footprint blurred, wobbled by a coarse noise and cut (Blur, Threshold, Wobble) is the hollow:
-		// every mass's own columns open, the rows behind the ramp rock (Reserve), and anything the cut
-		// pinches off from the hub filled. Each open column no mass owns is then taken by the mass
-		// nearest it (a search out from all of them at once), at that mass's height where it joins
-		// (this.from: the mass's column it is nearest), so the outer masses reach the wall and the
-		// notches between them fill. The hub's columns so taken are the walking space; any of them
-		// in a slot narrower than Gap between raised masses or the wall goes to the raised mass at its
-		// end (rock, between rock), and what the ossuary would take beyond its bone walls is rock. this.rock: 1 for a column of rock (x*D+y);
-		// this.vault, each open column's blocks from the rock, by which the ceiling rises (ceiling).
-		wrap() {
-			let { W, D } = this, n = W*D, r = this.rng( 'outline' );
-			let occ = new Float32Array( n ), forced = new Uint8Array( n ), src = new Int16Array( n ).fill( -1 );
-			this.rects.forEach( (o,k) => {
-				for( let x=o.x ; x<o.x+o.w ; ++x ) for( let y=o.y ; y<o.y+o.h ; ++y ) {
-					let i = x*D+y;
-					if( o.reserve ) { if( !forced[i] ) forced[i] = 2; }
-					else { forced[i] = 1; occ[i] = 1; src[i] = k; }
-				}
-			} );
-			let blur = (a) => {
-				let b = new Float32Array( n ), c = new Float32Array( n ), k = 2*Blur+1;
-				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) { let s = 0; for( let u=x-Blur ; u<=x+Blur ; ++u ) if( u >= 0 && u < W ) s += a[u*D+y]; b[x*D+y] = s/k; }
-				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) { let s = 0; for( let v=y-Blur ; v<=y+Blur ; ++v ) if( v >= 0 && v < D ) s += b[x*D+v]; c[x*D+y] = s/k; }
-				return c;
-			};
-			let field = blur( blur( occ ) ), noise = valueNoise( r, W, D, 5 );
-			let rock = new Uint8Array( n );
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-				let i = x*D+y, edge = x == 0 || y == 0 || x == W-1 || y == D-1;
-				if( forced[i] == 1 && edge ) throw new Error( 'Massive seed '+this.seed+': a mass reaches the plan\'s edge at ('+x+','+y+')' );
-				rock[i] = forced[i] == 1 ? 0 : forced[i] == 2 || edge ? 1 : field[i] + Wobble*noise(x,y) > Threshold ? 0 : 1;
-			}
-			// A column of the hub's own (a ramp over the hub may hold its corner).
-			let hubAt = src.findIndex( (k,i) => k == 0 && forced[i] == 1 );
-			// Open columns not joined to the hub: filled.
-			let joined = () => {
-				let seen = new Uint8Array( n ), list = [hubAt];
-				seen[hubAt] = 1;
-				for( let k=0 ; k<list.length ; ++k ) for( let j of near4( list[k], W, D ) ) if( !rock[j] && !seen[j] ) { seen[j] = 1; list.push(j); }
-				let cut = 0;
-				for( let i=0 ; i<n ; ++i ) if( !rock[i] && !seen[i] ) {
-					if( forced[i] == 1 ) throw new Error( 'Massive seed '+this.seed+': '+this.rects[ src[i] ].name+' at ('+bk( Math.floor(i/D), i % D, 0 )+') is cut off from the hub' );
-					rock[i] = 1; cut += 1;
-				}
-				return cut;
-			};
-			this.pinched = joined();
-			// Each open column to the mass nearest it.
-			let from = new Int32Array( n ).fill( -1 ), queue = [];
-			for( let i=0 ; i<n ; ++i ) if( forced[i] == 1 ) { from[i] = i; queue.push(i); }
-			for( let k=0 ; k<queue.length ; ++k ) for( let j of near4( queue[k], W, D ) ) if( !rock[j] && from[j] < 0 ) { from[j] = from[queue[k]]; src[j] = src[queue[k]]; queue.push(j); }
-			// A walled district (the ossuary, in bone): nothing of it beyond its walls.
-			for( let i=0 ; i<n ; ++i ) if( src[i] >= 0 && this.rects[ src[i] ].walled && forced[i] != 1 ) rock[i] = 1;
-			// The hub's slots: a row or a column of its walking space, none of the hub's own, between raised
-			// masses or rock on both ends, narrower than Gap.
-			let high = (i) => rock[i] || ( src[i] >= 0 && this.rects[ src[i] ].raised );
-			let slots = 0;
-			for( let pass=0 ; pass<2 ; ++pass ) {
-				let [A,B] = pass ? [W,D] : [D,W];	// pass 0: rows (along x); pass 1: columns (along y)
-				for( let a=0 ; a<A ; ++a ) {
-					let idx = (b) => pass ? a*D+b : b*D+a;
-					for( let b=0 ; b<B ; ) {
-						if( rock[idx(b)] || src[idx(b)] != 0 ) { ++b; continue; }
-						let e = b, own = false;
-						while( e < B && !rock[idx(e)] && src[idx(e)] == 0 ) { own = own || forced[idx(e)] == 1; ++e; }
-						if( !own && e-b < Gap && b > 0 && e < B && high( idx(b-1) ) && high( idx(e) ) ) {
-							// To the raised mass at either end (the higher's step there), or rock between rock. Never
-							// to a walled district (Ken, x23: "some districts have walls around them, and it would
-							// not be appropriate to raise such an area"): beside one the slot goes to the other end, or rock.
-							let ends = [ idx(b-1), idx(e) ].filter( j => !rock[j] && !this.rects[ src[j] ].walled );
-							for( let q=b ; q<e ; ++q ) {
-								let i = idx(q);
-								if( ends.length ) { let j = ends[ q-b < e-q ? 0 : ends.length-1 ]; src[i] = src[j]; from[i] = from[j]; }
-								else rock[i] = 1;
-								slots += 1;
-							}
-						}
-						b = e;
-					}
-				}
-			}
-			this.slots = slots;
-			// What the slots cut from the hub's walking space, or from anything: filled.
-			let hubSeen = new Uint8Array( n ), list = [hubAt];
-			hubSeen[hubAt] = 1;
-			for( let k=0 ; k<list.length ; ++k ) for( let j of near4( list[k], W, D ) ) if( !rock[j] && src[j] == 0 && !hubSeen[j] ) { hubSeen[j] = 1; list.push(j); }
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && src[i] == 0 && !hubSeen[i] ) { rock[i] = 1; this.pinched += 1; }
-			this.pinched += joined();
-			// Each open column's blocks from the rock, by a search out from it.
-			let vault = new Int16Array( n ), front = [];
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && near4( i, W, D ).some( j => rock[j] ) ) { vault[i] = 1; front.push(i); }
-			for( let k=0 ; k<front.length ; ++k ) for( let j of near4( front[k], W, D ) ) if( !rock[j] && !vault[j] ) { vault[j] = vault[front[k]] + 1; front.push(j); }
-			for( let i=0 ; i<n ; ++i ) if( rock[i] ) { src[i] = -1; from[i] = -1; }
-			Object.assign( this, { rock: rock, vault: vault, src: src, from: from, forced: forced } );
-			this.filled = rock.reduce( (a,b) => a+b, 0 );
-			this.walking = 0;	// the hub's walking space: its open columns beyond its own rect
-			for( let i=0 ; i<n ; ++i ) if( src[i] == 0 && forced[i] != 1 ) this.walking += 1;
-		}
-
 		// ---------- the ceiling: a rough dome over the hollow ----------
-
-		// Ken, 2 Dec 2026, x7: "think about a roughly domed ceiling, and not making the ceiling too
-		// terribly high sometimes." Over each open column the ceiling rises from the wall toward the
-		// middle by its blocks from the wall (this.vault), so it follows the wrap: a dome over a
-		// round hollow, a long vault over a long one. Where it meets the wall it is Headroom over the
-		// highest feet in the hollow (the entry's, over every district, stair and ramp); its crown a
-		// seeded rise above that: a third of the seeds low (2 to 5), the rest high (8 to 22). A coarse
-		// seeded noise, up to a quarter of the rise either way, fading out toward the wall, makes it
-		// rough; nowhere is it below the wall's line. this.ceil: each open column's lowest block of
-		// rock above (x*D+y); this.Top, the highest of them.
-		ceiling() {
-			let { W, D, E } = this, r = this.rng( 'ceiling' );
-			let feet = Math.max( E, ...Object.values( this.districts ).map( d => d.feet ) );
-			let spring = feet + Headroom, low = r.chance100(35), rise = low ? r.intRange( 2, 6 ) : r.intRange( 8, 23 );
-			let noise = valueNoise( r, W, D, 6 );
-			let most = 0;
-			for( let i=0 ; i<W*D ; ++i ) most = Math.max( most, this.vault[i] );
-			if( most < 2 ) throw new Error( 'Massive seed '+this.seed+': the hollow is never more than a block from its wall' );
-			let ceil = new Int16Array( W*D ), amp = rise/4;
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-				let i = x*D+y;
-				if( this.rock[i] ) continue;
-				// s: 0 at the wall, 1 at the crown; the dome's profile a parabola, steepest at the wall.
-				let s = ( this.vault[i] - 1 )/( most - 1 ), dome = 1 - (1-s)*(1-s);
-				ceil[i] = spring + Math.max( 0, Math.round( rise*dome + amp*noise(x,y)*Math.min( 1, 4*s ) ) );
-			}
-			Object.assign( this, { ceil: ceil, Top: Math.max( ...ceil ), ceilingRise: rise, ceilingLow: low, ceilingSpring: spring } );
-		}
 
 		// ---------- the pieces, each built in its own grid ----------
 
@@ -573,6 +378,7 @@ Module.add('massive',function() {
 			let other = new Uint8Array( W*D );
 			for( let i=0 ; i<W*D ; ++i ) other[i] = this.src[i] == 0 ? 0 : 1;
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) if( !other[x*D+y] ) p.tower( x, y, feet );
+			for( let i of this.hubKept() ) other[i] = 1;	// built as the hub's, kept clear of its features
 			// Kept clear: two blocks round anything not the hub's (the walls, the stairs' feet, the ramp's
 			// foot), and a cross through its middle.
 			let cx = t.rect.x + (t.rect.w >> 1), cy = t.rect.y + (t.rect.h >> 1);
@@ -635,19 +441,6 @@ Module.add('massive',function() {
 			return p;
 		}
 
-		// A stair up to a district: a block up each block on, rock beneath, its low end (local y 0) to
-		// the front. A raised district's, from the hub up to it; the water's, from its shore up to the hub.
-		stairPiece(t,trapped) {
-			let water = t.name == 'water', run = water ? this.H - t.feet : t.rise;
-			let p = new Piece( 'the '+t.name+'\'s stair', t.stairWidth, run, run + Math.max( t.feet, this.H ) - this.F + 2, Worked );
-			let base = ( water ? t.feet : this.H ) - (this.F-1);
-			for( let y=0 ; y<run ; ++y ) for( let x=0 ; x<t.stairWidth ; ++x ) {
-				p.tower( x, y, base+y+1 );
-				p.set( x, y, base+y, Mat.STEP );
-			}
-			if( trapped ) for( let y=1 ; y<run ; y+=3 ) p.mark( 'trap', 'trapped step', t.stairWidth >> 1, y, base+y+1 );
-			return p.place( t.stair.x, t.stair.y, this.F-1, water ? t.stairTurns : t.turns );
-		}
 
 
 		// The Puzzle District (Ken: "a broad area up a flight of stairs; the puzzle is simply to get a
@@ -671,44 +464,6 @@ Module.add('massive',function() {
 			for( let x of [ 1, w-2 ] ) { p.set( x, d-2, feet, Mat.BOWL ); p.set( x, d-2, feet+1, Mat.BOWL_FLAME ); }
 			p.mark( 'waypoint', 'the puzzle district', c, 3, feet );
 			return p.place( t.rect.x, t.rect.y, this.F-1, t.turns );
-		}
-
-		// The ossuary (Ken: "lined with a three high wall ... within is basically an ossuary
-		// encounter space"): bone walls round it but where its stair comes in, bone piles inside.
-		ossuaryPiece() {
-			let t = this.districts.ossuary, r = this.rng( 'ossuary' ), feet = t.feet - (this.F-1), w = t.w, d = t.d;
-			let p = new Piece( 'the ossuary', w, d, feet+4, Worked );
-			p.place( t.rect.x, t.rect.y, this.F-1, t.turns );
-			for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) p.tower( x, y, feet );
-			// Where the stair meets its front: those blocks stay open.
-			let gate = [];
-			for( let x=0 ; x<w ; ++x ) {
-				let [wx,wy] = p.world( x, 0, 0 ), out = t.out;
-				let s = this.rects.find( o => o.name == 'ossuary stair' );
-				let bx = wx + out[0]*-1, by = wy + out[1]*-1;	// the block before the front, toward the hub
-				if( bx >= s.x && bx < s.x+s.w && by >= s.y && by < s.y+s.h ) gate.push( x );
-			}
-			if( gate.length != t.stairWidth ) throw new Error( 'Massive: the ossuary\'s stair meets its front at '+gate.length+' blocks, not its '+t.stairWidth );
-			let rows = [ Mat.BONEWALL, Mat.SKULLBAND, Mat.BONEWALL ];
-			for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) {
-				if( x > 0 && y > 0 && x < w-1 && y < d-1 ) continue;
-				if( y == 0 && gate.includes(x) ) continue;
-				for( let k=0 ; k<3 ; ++k ) p.set( x, y, feet+k, rows[k] );
-			}
-			let cx = w >> 1, cy = d >> 1;
-			for( let [x,y] of [ [1,1], [w-2,1], [1,d-2], [w-2,d-2] ] ) if( !(y == 1 && gate.some( g => Math.abs(g-x) <= 1 )) ) p.set( x, y, feet+1, Mat.FONT_LARGE );
-			let piles = 0;
-			for( let n=0 ; n<30 && piles<4 ; ++n ) {
-				let x = r.intRange( 2, w-2 ), y = r.intRange( 3, d-2 );
-				if( x == cx || y == cy || p.get( x, y, feet ) != Mat.VOID ) continue;
-				p.set( x, y, feet, Mat.BONEPILE );
-				piles += 1;
-			}
-			p.set( 1, cy, feet, Mat.URN ); p.set( w-2, cy, feet, Mat.URN );
-			p.mark( 'loot', 'urn', 1, cy, feet );
-			p.mark( 'waypoint', 'the ossuary', cx, cy, feet );
-			t.piles = piles;
-			return p;
 		}
 
 		// The rising platforms along the wall (Ken: "a sequence of rising platforms accessible by
@@ -878,31 +633,6 @@ Module.add('massive',function() {
 
 		// ---------- composing: the indirection, and the flattening ----------
 
-		compose() {
-			let { W, D, F } = this, d = this.districts;
-			this.pieces = [];
-			this.byMass = {};	// the piece built for each mass's rect, by its name (this.rects)
-			let add = (p,mass) => { this.pieces.push( p ); if( mass ) this.byMass[mass] = p; return p; };
-			add( this.massivePiece() );
-			add( this.mainPiece(), 'main' );
-			if( d.strip ) add( this.stripPiece(), 'strip' );
-			if( d.puzzle ) { add( this.stairPiece( d.puzzle, false ), 'puzzle stair' ); add( this.puzzlePiece(), 'puzzle' ); }
-			if( d.ossuary ) { add( this.stairPiece( d.ossuary, true ), 'ossuary stair' ); add( this.ossuaryPiece(), 'ossuary' ); }
-			add( this.waterPiece(), 'water' );
-			add( this.rampPiece(), 'ramp' );
-			add( this.stairPiece( d.water, false ), 'water stair' );
-			add( this.entryPiece() );
-			add( this.sideRoomPiece() );
-			if( this.pieces.length > 250 ) throw new Error( 'Massive: '+this.pieces.length+' pieces, more than the owner index holds (a byte)' );
-			// The carving the game reads (js/carve.js), with no layers' layout: as the Test Box makes one (js/box.js).
-			let c = this.carving = Object.create( Carving.prototype );
-			let g = c.grid = new BlockGrid( -Band, -Band, F-6, W+2*Band, D+2*Band, this.Top+3-(F-6) );
-			this.owner = new Uint8Array( g.mat.length );	// by grid index: 1 + the piece's index; 0, rock no piece built
-			for( let p of this.pieces ) this.flatten( p );
-			// Built last, from what the others made: the masses widened to the wall, the pockets filled, the walls' fonts.
-			for( let make of [ () => this.wrapPiece(), () => this.pocketsPiece(), () => this.wallLightsPiece() ] ) this.flatten( add( make() ) );
-		}
-
 		// Who owns the Massive's block x,y,z: the last piece placed with a block of its own there (not
 		// VOID), and that block; null where no piece built anything (the shell's rock). This is the
 		// composition; flatten is the same, once, for speed.
@@ -924,7 +654,7 @@ Module.add('massive',function() {
 				let [x,y,z] = p.world( lx, ly, lz );
 				if( !g.has(x,y,z) ) throw new Error( 'Massive: '+p.name+'\'s block at ('+bk(x,y,z)+') is outside the Massive\'s grid' );
 				let i = g.index(x,y,z);
-				g.mat[i] = m; g.style[i] = p.style; this.owner[i] = index;
+				g.mat[i] = m; g.look[i] = p.look; this.owner[i] = index;
 			}
 		}
 		// The feet on top of the plan's column x,y: over its highest block that isn't open.
@@ -982,75 +712,6 @@ Module.add('massive',function() {
 
 		// ---------- the carving: sealed, walked, checked ----------
 
-		carve(options) {
-			let c = this.carving, g = c.grid, { E } = this;
-			c.palette = CarvePalettes[this.plan];
-			c.story = { seed: this.seed, plan: { name: this.plan, dilapidated: false }, rng: (...parts) => this.rng( 'story', ...parts ) };
-			c.layout = { plan_: { rooms: this.plan }, rooms: {}, halls: {} };
-			c.styles = [ c.resolve( { place: 'hall' } ), c.resolve( { place: 'room', natural: true } ), c.resolve( { place: 'room', purpose: 'tomb', natural: false } ) ];
-			c.seal();	// the rock round every open block (Carving.seal), each in its open block's style
-			// Rock no open block touches is never seen: emptied, as the layers' grid is (only sealed rock).
-			let mat = g.mat, sx = g.sx, sy = g.sy, sz = g.sz, near = [];
-			for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) if( dx || dy || dz ) near.push( (dx*sy + dy)*sz + dz );
-			let hollow = [], i = 0;
-			for( let x=0 ; x<sx ; ++x ) for( let y=0 ; y<sy ; ++y ) for( let z=0 ; z<sz ; ++z, ++i ) {
-				let m = mat[i];
-				if( m != Mat.WALL && m != Mat.FLOOR && m != Mat.CEILING ) continue;
-				if( x == 0 || y == 0 || z == 0 || x == sx-1 || y == sy-1 || z == sz-1 || !near.some( o => CarveParts.isOpen( mat[i+o] ) ) ) hollow.push(i);
-			}
-			for( let k of hollow ) mat[k] = Mat.VOID;
-			// The overview's cut (js/overview.js): everything over the highest district's head goes.
-			let tops = Object.values( this.districts ).map( t => t.feet );
-			let cut = Math.max( ...tops ) + 4;
-			for( let k=0 ; k<mat.length ; ++k ) if( CarveParts.isOpen( mat[k] ) ) { g.cut[k] = cut; g.floor[k] = cut-2; }
-			// The marks, in the Massive's blocks.
-			let marks = [];
-			for( let p of this.pieces ) for( let m of p.marks ) marks.push( Object.assign( {}, m, { at: p.world( ...m.at ), piece: p } ) );
-			let spawn = marks.filter( m => m.kind == 'spawn' );
-			if( spawn.length != 1 ) throw new Error( 'Massive: '+spawn.length+' spawns, not one (entryPiece)' );
-			let [ix,iy] = this.ramp.out.map( v => -v );	// facing the hub
-			Object.assign( c, {
-				spawn: spawn[0].at, spawnYaw: Math.atan2( ix, iy ),
-				waypoints: [ { at: spawn[0].at, what: 'the entry' } ].concat( marks.filter( m => m.kind == 'waypoint' ).map( m => ({ at: m.at, what: m.what }) ) ),
-				niches: [], fleshIn: {}, columns: {}, chasms: [], doors: [], pull: null, river: null, rift: null,
-				lights: [0,0,0,0,0], lightsOut: 0, unlit: [],
-				blueprint: this,
-			} );
-			c.waypoints.push( { at: spawn[0].at, what: 'the entry, home' } );
-			// What the layers' carving would answer from its rooms, answered from the blueprint's marks.
-			let keys = marks.filter( m => m.kind == 'key' ).map( m => { let [x,y,z] = c.worldPos( m.at ); return { name: 'key', at: [ x+0.5, y+0.5, z+12/16 ] }; } );	// on its plinth, 12/16 high (js/dataBlocks.js, PLINTH)
-			c.keyItems = () => keys;
-			let markers = marks.filter( m => m.kind == 'trap' || m.kind == 'loot' ).map( m => ({ kind: m.kind, text: m.what, at: [ m.at[0]+0.5, m.at[1]+0.5, m.at[2]+( m.kind == 'trap' ? 0.3 : 1.2 ) ], level: 0 }) );
-			c.markers = () => markers;
-			c.levels = () => [ 0, 0 ];	// one level: the Massive is one space (the overview's Levels buttons do nothing)
-			c.whose = (x,y,z) => { let o = g.has(x,y,z) ? this.owner[ g.index(x,y,z) ] : 0; return o ? 'in '+this.pieces[o-1].name : 'in the shell\'s rock'; };
-			c.text = () => this.text();
-			// The way to town (entryPiece), as the layers' carving keeps it (Carving.townDoor): walked into,
-			// and a wall round it: rock behind, lips either side, a lintel over, floor under.
-			let town = marks.filter( m => m.kind == 'town' ), front = marks.filter( m => m.kind == 'town front' );
-			if( town.length != 1 || front.length != 1 ) throw new Error( 'Massive: '+town.length+' ways to town and '+front.length+' places before one, not one each (entryPiece)' );
-			let [tx,ty,tz] = town[0].at, f = { x: front[0].at[0]-tx, y: front[0].at[1]-ty };
-			for( let [dx,dy,dz,what] of [ [-f.x,-f.y,0,'rock behind'], [-f.x,-f.y,1,'rock behind'], [f.y,f.x,0,'a lip'], [f.y,f.x,1,'a lip'], [-f.y,-f.x,0,'a lip'], [-f.y,-f.x,1,'a lip'], [0,0,2,'its lintel'], [0,0,-1,'floor under'] ] ) {
-				if( CarveParts.isOpen( g.get( tx+dx, ty+dy, tz+dz ) ) ) throw new Error( 'Massive: the way to town at ('+bk(tx,ty,tz)+') has '+what+' open at ('+bk(tx+dx,ty+dy,tz+dz)+') '+c.whose( tx+dx, ty+dy, tz+dz )+', not rock (entryPiece)' );
-			}
-			c.townDoor = { room: 'the entry', at: [tx,ty,tz], blocks: [ [tx,ty,tz], [tx,ty,tz+1] ], facing: f };
-			c.waypoints.push( { at: c.townDoor.at, what: town[0].what } );
-			this.marks = marks;
-			// A font set where no wall is beside it (a landing's, a stair's, out in the open) hangs in mid air
-			// as a lantern (js/oilLights.js; Ken, 6 Dec 2026: "just put them in mid air"); every other light
-			// on a wall has its wall (Carving.checkWallLights).
-			this.lanternsHung = 0;
-			for( let i=0 ; i<g.mat.length ; ++i ) if( g.mat[i] == Mat.FONT_LARGE && !c.wallSide( ...g.coords(i) ) ) { g.mat[i] = Mat.LANTERN_HUNG; ++this.lanternsHung; }
-			c.checkWallLights();
-			c.problems = null;
-			try { c.check(); }
-			catch( e ) {
-				if( !(options && options.lookAnyway) ) throw e;
-				c.problems = e.message;
-			}
-			if( c.spawn[2] != E ) throw new Error( 'Massive: the spawn\'s feet are at '+c.spawn[2]+', not the entry\'s '+E );
-		}
-
 		// ---------- what it made, in words and a plan ----------
 
 		text() {
@@ -1080,7 +741,7 @@ Module.add('massive',function() {
 		// The plan from above: each column's owner by a letter (+: a mass widened to the wall; ~: the pool).
 		floorPlan() {
 			let g = this.carving.grid;
-			let letter = { 'the hub': 'M', 'the puzzle district': 'P', 'the ossuary': 'O', 'the rising platforms': 'R', 'the water': 'W', 'the entry ramp': 'e', 'the water\'s stair': 'w', 'the entry': 'E', 'the side room': 'r', 'the pockets\' fill': '#', 'the puzzle\'s stair': 's', 'the ossuary\'s stair': 't', 'the wrap\'s fill': '+' };
+			let letter = { 'the hub': 'M', 'the puzzle district': 'P', 'the ossuary': 'O', 'the rising platforms': 'R', 'the water': 'W', 'the entry ramp': 'e', 'the water\'s stair': 'w', 'the entry': 'E', 'the side room': 'r', 'the pockets\' fill': '#', 'the puzzle\'s stair': 's', 'the ossuary\'s stair': 't', 'the stairs': 's', 'the wrap\'s fill': '+' };
 			let rows = [];
 			for( let y=this.D+Band-1 ; y>=-Band ; --y ) {
 				let row = '';
@@ -1106,5 +767,7 @@ Module.add('massive',function() {
 	return {
 		Massive: Massive,
 		BluPiece: Piece,
+		// What the Massive's organizer in the new composition shares (js/organizeMassive.js; design.md, Composing areas).
+		MassiveParts: { LayoutMiss: LayoutMiss, Band: Band, Gap: Gap, Headroom: Headroom, Blur: Blur, Threshold: Threshold, Wobble: Wobble, Worked: Worked, Rough: Rough, Fine: Fine },
 	};
 });

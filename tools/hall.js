@@ -10,7 +10,7 @@
 //
 // Exits 1 if any broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'dress.js', 'carve.js', 'hall.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'hall.js']);
 const { Mat, MatName, isOpen } = vox.CarveParts;
 
 const args = process.argv.slice(2);
@@ -55,7 +55,7 @@ function show(h) {
 	const p = h.piece, a = p.at, u = h.line, f = h.bays.map(b => b.form);
 	const count = (k) => f.filter(x => x[k] && (!Array.isArray(x[k]) || x[k].length)).length;
 	const lines = [];
-	lines.push(`${h.id} (${h.theme}, ${h.kind}): ${u.length} blocks, ${u[0].feet} to ${u[u.length - 1].feet} blocks in ${h.stairs} steps, flights ${h.flights.join(' ') || '-'}, holds up to ${h.capacity}; piece ${p.w}×${p.d}×${p.h} at (${a.x},${a.y},${a.z})`);
+	lines.push(`${h.id} (${h.areaKind}, ${h.kind}): ${u.length} blocks, ${u[0].feet} to ${u[u.length - 1].feet} blocks in ${h.stairs} steps, flights ${h.flights.join(' ') || '-'}, holds up to ${h.capacity}; piece ${p.w}×${p.d}×${p.h} at (${a.x},${a.y},${a.z})`);
 	const sz = h.size;
 	lines.push(`  clear width ${sz.width ? sz.width.join('..') : '-'}, height ${sz.height ? sz.height.join('..') : '-'}; ${h.bays.length} bays, forms: ${['wide', 'colonnade', 'tall', 'arch', 'pit'].map(k => `${k} ${count(k)}`).join(', ')}, timber sets ${h.sets.size}, water ${h.water}, rough blocks ${h.dress.rough.size}`);
 	lines.push(`  ${h.dress.lights.length} lights, ${h.niches.length} niches, ${h.dress.crawls.length} squeezes, ${h.posts.length - h.postsLeft} timber posts, ${h.sealed} sealed, ${h.walked} places walked${h.unlit.length ? '; unlit: ' + h.unlit.join('; ') : ''}`);
@@ -119,7 +119,7 @@ function show(h) {
 	return lines.join('\n');
 }
 
-const build = (r, seed, th) => new vox.Hall(r.route, { theme: th, seed, worked: r.worked, want: r.want }).build();
+const build = (r, seed, th) => new vox.Hall(r.route, { areaKind: th, seed, worked: r.worked, want: r.want }).build();
 
 if (testAt >= 0) {
 	const n = Number(args[testAt + 1] || 20);

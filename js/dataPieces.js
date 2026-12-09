@@ -352,7 +352,7 @@ Module.add('pieces',function() {
 		forge: {
 			what: [ 'forge' ],
 			cells: [
-				{ at: [0,0,0], light: [ 14, 8, 3 ], glowMask: true, parts: [
+				{ at: [0,0,0], light: [ 14, 8, 3 ], glowMask: true, flameAt: [ 8, 9, 11.5 ], parts: [	// flameAt: its coals' middle
 					b( 0, 10, 1, 15, 2, 16, Brick ),
 					b( 10, 12, 1, 15, 2, 4, Sooty ), b( 10, 12, 1, 15, 14, 16, Sooty ),	// the lip round the coals
 					b( 10, 12, 1, 3, 4, 14, Sooty ), b( 10, 12, 13, 15, 4, 14, Sooty ),
@@ -371,12 +371,12 @@ Module.add('pieces',function() {
 		bloomeryFurnace: {
 			what: [ 'bloomery furnace' ],
 			cells: [
-				{ at: [0,0,0], light: [ 13, 7, 3 ], glowMask: true, parts: [
+				{ at: [0,0,0], light: [ 13, 7, 3 ], glowMask: true, flameAt: [ 8, 2, 4 ], parts: [	// flameAt: inside its tapping arch
 					b( 0, 2, 0.5, 15.5, 0.5, 15.5, Stone ),
 					b( 2, 16, 1, 15, 1, 15, Clay, { top: [ 2, 14, 2, 14 ] } ),
 					b( 2, 6.5, 6, 10, 0.6, 1.2, Embers ),									// the tapping arch
 					b( 6.5, 7.5, 5.5, 10.5, 0.6, 1.4, Clay ) ] },
-				{ at: [0,0,1], light: [ 10, 5, 2 ], glowMask: true, parts: [
+				{ at: [0,0,1], light: [ 10, 5, 2 ], glowMask: true, flameAt: [ 8, 8, 12 ], parts: [	// flameAt: in its mouth
 					b( 0, 12, 2, 14, 2, 14, Clay, { top: [ 4.5, 11.5, 4.5, 11.5 ] } ),
 					b( 12, 13.5, 4.5, 11.5, 4.5, 6, Clay ), b( 12, 13.5, 4.5, 11.5, 10, 11.5, Clay ),	// its mouth's rim
 					b( 12, 13.5, 4.5, 6, 6, 10, Clay ), b( 12, 13.5, 10, 11.5, 6, 10, Clay ),
@@ -388,7 +388,7 @@ Module.add('pieces',function() {
 		glassFurnace: {
 			what: [ 'glass furnace' ],
 			cells: [
-				{ at: [0,0,0], light: [ 14, 10, 5 ], glowMask: true, parts: [
+				{ at: [0,0,0], light: [ 14, 10, 5 ], glowMask: true, flameAt: [ 8, 8, 8 ], parts: [	// flameAt: its fire's middle, behind the glory holes
 					b( 0, 16, 0.5, 15.5, 1, 15.5, Brick ),
 					b( 0, 1.5, 0, 16, 0.5, 16, Stone ),
 					b( 6, 10, 6, 10, 0.5, 1.1, Embers ),									// the glory holes
@@ -558,6 +558,15 @@ Module.add('pieces',function() {
 				if( cell.light ) def.light = cell.light;
 				if( cell.glowMask ) def.glowMask = true;
 				if( cell.flames ) def.flames = cell.flames.map( f => turnFlame( side, f ) );	// its drawn flames (js/oilLights.js; js/flame.js, OilFlames)
+				if( cell.flameAt ) def.flameAt = turnPoint( side, cell.flameAt ).map( v => v/16 );	// its open fire's middle, in 16ths, where it draws no flames (a forge's coals: js/dataBlocks.js, flameAt)
+				if( cell.bees ) {	// the bees round it (js/bees.js; js/oilLights.js, its hives), their middle and the way out from a wall turned with it
+					let e = cell.bees;
+					if( !( e.n > 0 ) || !Array.isArray( e.at ) || !( e.reach > 0 ) ) throw new Error( registry+'.'+key+': cell '+at+'\'s bees are '+JSON.stringify( e )+', not { n, at: [x,y,z] in 16ths, reach, out? }' );
+					def.bees = Object.assign( {}, e, { at: turnPoint( side, e.at ) } );
+					if( e.out ) { let [ox,oy] = turnAt( side, [ e.out[0], e.out[1], 0 ] ); def.bees.out = [ ox, oy ]; }
+				}
+				if( cell.combs !== undefined ) def.combs = cell.combs;	// a hive's full combs, each tapped for wax and honey (js/play.js, takeComb)
+				if( cell.outOf ) def.outOf = cell.outOf;	// a lamp put out: the lamp's key, so two lamps alike put out stay two blocks (js/oilLights.js, Lamps)
 				if( cell.climbable ) def.climbable = true;	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
 				let shape = JSON.stringify( def );
 				let name = PieceBlockByShape.get( shape );

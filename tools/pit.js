@@ -8,7 +8,7 @@
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'pit.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'pit.js', 'compose.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 const showPlan = args.includes('--plan');
@@ -23,11 +23,9 @@ let failed = 0;
 for (const seed of seeds) {
 	let pit, carving;
 	try {
-		const story = new vox.Story(seed, vox.StoryPlans[theme]).build();
-		pit = new vox.Pit(story, theme).build();
-		const rooms = new vox.Interiors(pit.layout).build();
-		new vox.Dressing(rooms).build();
-		carving = new vox.Carving(rooms).build({ lookAnyway: true });
+		const comp = vox.Compose.area({ organizer: 'pit', areaKind: theme, seed }, { lookAnyway: true });	// composed, as the game does (js/compose.js)
+		pit = comp.organizer.pit;
+		carving = comp.carving;
 	}
 	catch (e) { failed += 1; console.log(`Pit seed ${seed}: BROKE: ${e.stack}`); continue; }
 	console.log(pit.text());

@@ -8,7 +8,7 @@
 //
 // Exits 1 if any layout broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'room.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
+const vox = voxload(['utilities.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';

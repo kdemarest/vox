@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The classical dress's check (js/classical.js; Ken, 6 Dec 2026: "as you build each, figure a placement
 // algorithm and test it. try to keep these from ever interfering with normal generation"). Builds each
-// dungeon twice, with the dress and without (Carving.build's options.classical false), and checks:
-//   - it built, and walked, with the dress (Carving.build walks again after it: a broken walk throws);
+// dungeon twice, with the dress and without (the Finish's options.classical false), and checks:
+//   - it built, and walked, with the dress (the Finish walks again after it: a broken walk throws);
 //   - nothing generation placed moved: the spawn, the waypoints, the town door, the way home, the
 //     decor, the trap sites, and every block but the dress's own the same as without it;
 //   - every block the dress set was open air, the structure (a wall, a ceiling, a column's) or a decor
@@ -17,7 +17,7 @@
 //     dungeon rolls them as the game does.
 'use strict';
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'compose.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 let plans = ['crypt', 'cistern', 'sewer', 'cave', 'mines'], seeds = 12, from = 1, where = null, plain = false;
@@ -34,9 +34,7 @@ const { Mat, MatName } = vox.CarveParts;
 const build = (plan, seed, classical) => {
 	const sp = vox.StoryPlans[plan], lp = vox.LayoutPlans[plan];
 	if (!sp || !lp) throw new Error(`classical.js: plan ${plan} must be in StoryPlans and LayoutPlans`);
-	const i = new vox.Interiors(vox.layDungeon(new vox.Story(seed, sp).build(), lp.name)).build();
-	new vox.Dressing(i).build();
-	return new vox.Carving(i).build(Object.assign({ classical: classical }, plain ? { chasm: false, river: false } : {}));
+	return vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, storyPlan: sp }, Object.assign({ classical: classical }, plain ? { chasm: false, river: false } : {})).carving;	// composed (js/compose.js)
 };
 // What the dress may set over: open air, the structure, and the decor it dresses.
 const over = new Set(['OPEN', 'WALL', 'CEILING', 'COLUMN', 'CAPITAL', 'ARCH'].map(n => Mat[n]));

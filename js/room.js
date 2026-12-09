@@ -116,7 +116,8 @@ Module.add('room',function() {
 
 	// Each theme's rooms (Ken, 30 Nov 2026: crypt, sewer, cistern, cave with chambers; 2 Dec 2026:
 	// "make Mines (a new theme) have timber regularly. mines count as worked."), and what a
-	// room's purpose (js/story.js, StoryPlans purposes) changes in its program:
+	// room's purpose (js/story.js, StoryPlans purposes; its part, room, in the one Purposes table,
+	// js/purposes.js, made each theme's purposes below) changes in its program:
 	//   shapes, ceilings: in place of its role's;
 	//   defining: added to its role's (the room grows until they fit);
 	//   want: optional features it always wants, placed first (a reservoir's pool);
@@ -148,20 +149,6 @@ Module.add('room',function() {
 				// conceived"), to come back conceived anew.
 				H:			{ wall: 8, min: [15,18], shapes: { rectangle: 3, gallery: 1, T: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','balcony','chasm','pilasters','niches'], chance: { columns: 35, chasm: 15, niches: 70 } },
 			},
-			purposes: {
-				vestibule:	{ stubs: { n: [0,1], kinds: { cloakroom: 1 } } },
-				// Bones stacked on its walls first, then niches where the walls are free.
-				ossuary:	{ want: ['bonework','boneCorners','niches'], stubs: { n: [0,2], kinds: { bones: 1 } } },
-				guardroom:	{ drop: ['niches'], light: 1, stubs: { n: [0,2], kinds: { armoury: 1 } } },
-				library:	{ drop: ['niches','balcony'], shapes: { rectangle: 3, L: 1, gallery: 1 }, stubs: { n: [0,2], kinds: { reading: 1 } } },
-				barracks:	{ drop: ['niches'], shapes: { rectangle: 2, L: 1 }, stubs: { n: [0,2], kinds: { store: 1 } } },
-				shrine:		{ defining: ['dais'], shapes: { round: 3, cross: 2, rectangle: 1 }, ceilings: { dome: 3, barrel: 1 }, stubs: { n: [1,2], kinds: { vestry: 2, antiquities: 1 } } },
-				treasury:	{ want: ['dais'], stubs: { n: [0,2], kinds: { strongroom: 1 } } },
-				tomb:		{ stubs: { n: [0,2], kinds: { dressing: 1, linens: 1, antiquities: 1 } } },
-				// The way home's room in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."; js/story.js,
-				// HomePurposes): a modest, tidy entrance hall, a step brighter, plain walls.
-				foyer:		{ drop: ['niches'], light: 1, shapes: { rectangle: 1 }, stubs: { n: [0,1], kinds: { cloakroom: 1 } } },
-			},
 			slack: [0,6],	// blocks of growth added at random once a room fits all it must hold, unless its role says
 			low: { spurEnd: 40, E: 35, M: 25, R: 20 },
 		},
@@ -176,16 +163,6 @@ Module.add('room',function() {
 				M:			{ wall: 6, min: [9,12], shapes: { rectangle: 2, cross: 1, T: 1, gallery: 1 }, recipes: { straight: 2, overlook: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
 				R:			{ wall: 6, min: [9,9], shapes: { rectangle: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: [], optional: ['dais','pilasters'] },
 				H:			{ wall: 8, min: [15,18], shapes: { rectangle: 2, gallery: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','pool','pilasters'], chance: { columns: 40 } },
-			},
-			purposes: {
-				outfall:			{},
-				junction:			{ shapes: { cross: 3, T: 2, round: 1 }, ceilings: { barrel: 1, dome: 1 } },
-				sluice:				{ want: ['pool'], stubs: { n: [0,2], kinds: { 'sluice store': 1 } } },
-				'rat nest':			{ drop: ['pool'] },
-				'smugglers\' den':	{ drop: ['pool'], light: 1, stubs: { n: [0,2], kinds: { store: 1 } } },
-				storeroom:			{ drop: ['pool'], stubs: { n: [0,2], kinds: { store: 1 } } },
-				lair:				{ want: ['pool'] },
-				foyer:				{ drop: ['pool'], light: 1, stubs: { n: [0,1], kinds: { cloakroom: 1 } } },	// the way home's (crypt's foyer says)
 			},
 			slack: [0,6],
 			low: { spurEnd: 50, E: 40, M: 30, R: 25 },	// sewers run low
@@ -202,16 +179,6 @@ Module.add('room',function() {
 				R:			{ wall: 6, min: [9,9], shapes: { rectangle: 1, round: 1 }, recipes: { straight: 1 }, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['dais','pool','pilasters'], chance: { pool: 50 } },
 				H:			{ wall: 8, min: [15,18], shapes: { rectangle: 2, gallery: 2 }, recipes: { straight: 1 }, ceilings: { barrel: 1 }, defining: ['dais'], optional: ['columns','pool','pilasters'], chance: { columns: 80 } },
 			},
-			purposes: {
-				gatehouse:		{ stubs: { n: [0,1], kinds: { store: 1 } } },
-				reservoir:		{ want: ['columns','pool'], shapes: { gallery: 2, rectangle: 2, round: 1 } },
-				'pump room':	{ drop: ['pool'], light: 1, stubs: { n: [0,2], kinds: { 'sluice store': 1 } } },
-				'filter beds':	{ want: ['pool'] },
-				shrine:			{ defining: ['dais'], shapes: { round: 2, rectangle: 1 }, ceilings: { dome: 1 }, stubs: { n: [1,2], kinds: { vestry: 2, antiquities: 1 } } },
-				storeroom:		{ drop: ['pool'], stubs: { n: [0,2], kinds: { store: 1 } } },
-				'drowned hall':	{ want: ['columns','pool'] },
-				foyer:			{ drop: ['pool'], light: 1, shapes: { rectangle: 1 }, stubs: { n: [0,1], kinds: { cloakroom: 1 } } },	// the way home's (crypt's foyer says)
-			},
 			slack: [0,6],
 			low: { spurEnd: 30, E: 25, M: 15, R: 15 },	// a cistern's halls are tall
 		},
@@ -226,17 +193,6 @@ Module.add('room',function() {
 				M:			{ wall: 6, min: [12,15], shapes: { cavern: 1 }, recipes: { straight: 1 }, ceilings: { dome: 1 }, defining: [], optional: ['columns','chasm','pool'], chance: { columns: 60, chasm: 25, pool: 30 } },
 				R:			{ wall: 6, min: [12,12], shapes: { cavern: 1 }, recipes: { straight: 1 }, ceilings: { dome: 1 }, defining: [], optional: ['dais','columns'], chance: { columns: 50 } },
 				H:			{ wall: 8, min: [18,18], shapes: { cavern: 1 }, recipes: { straight: 1 }, ceilings: { dome: 1 }, defining: ['dais'], optional: ['columns','chasm','pool'], chance: { columns: 70, chasm: 35, pool: 30 } },
-			},
-			purposes: {
-				mouth:				{},
-				grotto:				{ want: ['pool'] },
-				'mushroom garden':	{ drop: ['chasm'] },
-				'bat roost':		{},
-				camp:				{ drop: ['chasm','pool'], light: 1, stubs: { n: [0,1], kinds: { store: 1 } } },
-				'ore vein':			{},
-				chasm:				{ want: ['chasm'], drop: ['pool'] },
-				den:				{},
-				foyer:				{ drop: ['pool'], light: 1, stubs: { n: [0,1], kinds: { cloakroom: 1 } } },	// the way home's (crypt's foyer says)
 			},
 			slack: [0,6],
 			low: { spurEnd: 50, E: 35, M: 25, R: 20 },	// a crawl of a cave
@@ -256,20 +212,13 @@ Module.add('room',function() {
 				R:			{ wall: 6, min: [9,9], shapes: { rectangle: 1 }, recipes: { straight: 1 }, ceilings: { flat: 1 }, defining: [], optional: ['dais','pilasters'], chance: { pilasters: 80 } },
 				H:			{ wall: 8, min: [15,18], shapes: { rectangle: 3, T: 1, cross: 1 }, recipes: { straight: 1 }, ceilings: { flat: 1 }, defining: ['dais'], optional: ['columns','balcony','chasm','pilasters'], chance: { columns: 60, chasm: 30, pilasters: 80 } },
 			},
-			purposes: {
-				adit:				{ stubs: { n: [0,1], kinds: { 'tool store': 1 } } },
-				gallery:			{ stubs: { n: [0,1], kinds: { 'ore store': 1 } } },
-				'tool store':		{ drop: ['chasm','balcony'], light: 1, stubs: { n: [0,2], kinds: { 'tool store': 1 } } },
-				'ore face':			{ drop: ['balcony'] },
-				'winch room':		{ want: ['chasm'], drop: ['columns'] },	// the winch over its shaft
-				'miners\' bunks':	{ drop: ['chasm','columns'], light: 1, shapes: { rectangle: 2, L: 1 }, stubs: { n: [0,2], kinds: { store: 1 } } },
-				'deep working':		{},
-				foyer:				{ drop: ['pool'], light: 1, stubs: { n: [0,1], kinds: { cloakroom: 1 } } },	// the way home's (crypt's foyer says)
-			},
 			slack: [0,6],
 			low: { spurEnd: 50, E: 40, M: 30, R: 25 },	// mines are cut no higher than they must be
 		},
 	};
+	// Each theme's purposes (shapes, features and lights by what a room is for) are the one Purposes
+	// table's (js/purposes.js), seen through the theme's recipe (StoryPlans purposes).
+	for( let name in RoomThemes ) RoomThemes[name].purposes = Purposes.view( name, 'room' );
 
 	// ---- Shared by shapes: a plan in blocks (design.md, Rooms in blocks) ----
 	// Every shape plans in blocks, in the room's own frame (x across, y deep, the entry's wall at the

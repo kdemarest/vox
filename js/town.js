@@ -6,7 +6,8 @@ Module.add('town',function() {
 	// its buildings are, community's venues (js/townVenues.js; venuesRoll), and their shells: walls,
 	// roofs and doorways, empty inside but for stand-ins for objects not yet made (doorsPlan, shells).
 	//
-	//   let town = new Town( seed, 'crypt' ).build( { lookAnyway: true } );	// problems in town.carving.problems
+	// Built by its organizer (js/organizeTown.js, TownOrganizer extends Town), composed (js/compose.js):
+	//   let town = Compose.area( { organizer: 'town', areaKind: 'crypt', seed: N }, { lookAnyway: true } ).organizer;
 	//   town.carving: a Carving the game plays (index.html?frame=town&seed=N&plan=crypt)
 	//   node tools/town.js <seed...> prints it from above and checks it.
 	//
@@ -40,7 +41,8 @@ Module.add('town',function() {
 	//
 	// Coordinates are blocks: the plan is x 0..W-1, y 0..D-1 (y north); the ground's feet are z 0.
 
-	let { Mat, MatName, isOpen, bk } = CarveParts;
+	let { Mat, MatName, bk } = CarveParts;
+	let TownLanterns = 60;	// % of the buildings with a lantern lying lit beside their doorway (Ken, 9 Dec 2026: "a bunch of lanterns just sitting around")
 
 	let Band = 2;		// blocks of rock round the plan, for the seal
 	let Gap = 3;		// the narrowest lane: blocks between any two footprints
@@ -129,17 +131,6 @@ Module.add('town',function() {
 	let near4 = (i,W,D) => { let x = floor(i/D), y = i % D, out = []; if( x > 0 ) out.push(i-D); if( x < W-1 ) out.push(i+D); if( y > 0 ) out.push(i-1); if( y < D-1 ) out.push(i+1); return out; };
 	// Blocks between two footprints' edges (Chebyshev; negative where they overlap).
 	let rectGap = (a,b) => Math.max( Math.max( a.x, b.x ) - Math.min( a.x+a.w, b.x+b.w ), Math.max( a.y, b.y ) - Math.min( a.y+a.h, b.y+b.h ) );
-	// A coarse seeded noise over a W×D plan, -1..1 (as the blueprint's).
-	let valueNoise = (r,W,D,cell) => {
-		let cw = Math.floor( W/cell ) + 2, ch = Math.floor( D/cell ) + 2, knots = new Float32Array( cw*ch );
-		for( let k=0 ; k<knots.length ; ++k ) knots[k] = r.floatRange( -1, 1 );
-		let ease = (t) => t*t*(3-2*t), lerp = (a,b,t) => a + (b-a)*t;
-		return (x,y) => {
-			let u = x/cell, v = y/cell, i = Math.floor(u), j = Math.floor(v), fu = ease( u-i ), fv = ease( v-j );
-			let k = (a,b) => knots[ (i+a)*ch + j+b ];
-			return lerp( lerp( k(0,0), k(0,1), fv ), lerp( k(1,0), k(1,1), fv ), fu );
-		};
-	};
 
 	class Town {
 		constructor(seed,plan) {
@@ -151,46 +142,23 @@ Module.add('town',function() {
 			// ({ rise, up, lower, down }, game hours; js/sun.js, checkSunHours). Each town starts from
 			// CouncilSunHours (8 hours of night) and may change its own; its sun reads it each frame.
 			this.council = { sunHours: Object.assign( {}, CouncilSunHours ) };
+			// The builders' and dwellers' town (Styles, js/purposes.js; M6): the human style says nothing,
+			// so a town is as below (SunShare, TownLanterns, RoofSteps, the springs). TownOrganizer lays a
+			// style that says something over these.
+			this.townStyle = {};
+			this.sunShare = SunShare;
+			this.lanternShare = TownLanterns;
+			this.roofSteps = RoofSteps;
 		}
 		// A seeded stream for one purpose; the layout's are the try's own (not the theme's: a seed's
 		// town is the same in every theme).
 		rng(...parts) { let r = new Random.PseudoGenerator(); r.seed( mixSeed( this.seed, 'town', ...parts ) ); return r; }
 
-		// options.lookAnyway: a failed check is kept in carving.problems, not thrown, so the game can
-		// still be played to look at it (as the Massive's carving does).
-		build(options) {
-			let t0 = performance.now();
-			let misses = [];
-			for( let attempt=0 ; attempt<Attempts ; ++attempt ) {
-				this.attempt = attempt;
-				try {
-					this.districtsRoll();
-					this.venuesRoll();
-					this.spring();
-					this.wrap();
-					this.doorsPlan();
-					break;
-				}
-				catch( e ) {
-					if( !(e instanceof LayoutMiss) ) throw e;
-					misses.push( e.message );
-				}
-			}
-			if( misses.length == Attempts ) throw new Error( 'Town seed '+this.seed+': no layout in '+Attempts+' tries; the last missed: '+misses[misses.length-1] );
-			this.misses = misses;
-			this.arrival();
-			this.hug();
-			this.ceiling();
-			this.paths();
-			this.reach2d();
-			this.makeGrid();
-			this.shells();
-			this.lights();
-			this.gatesPlace();
-			this.sunSite();
-			this.carve( options );
-			this.ms = Math.round( performance.now() - t0 );
-			return this;
+		// Each plan column's feet off the lanes' ground: 0 everywhere but a dwarven town's terraces and their
+		// stairs (TownOrganizer.terraces), whose steps are in stepAt.
+		liftNone() {
+			this.lift = new Int16Array( this.W*this.D );
+			this.stepAt = new Set();
 		}
 
 		// ---------- the districts ----------
@@ -214,6 +182,7 @@ Module.add('town',function() {
 			let add = (kind,w,h,extra) => this.districtAdd( kind, w, h, extra );
 			this.mainPlaza = add( 'plaza', r.intRange( 12, 18 ), r.intRange( 12, 18 ), { main: true } );
 			this.market = this.marketPiece( r );
+			this.market.feet = 0;	// public: on the ground (districtAdd)
 			list.push( this.market );
 			this.plaza2 = r.chance100(60) ? add( 'plaza', r.intRange( 8, 12 ), r.intRange( 8, 12 ) ) : null;
 			this.homes = this.homesFor( r );
@@ -234,7 +203,9 @@ Module.add('town',function() {
 		districtAdd(kind,w,h,extra) {
 			let list = this.districts;
 			if( !Kinds[kind] ) throw new Error( 'Town: no kind of district '+kind+' (Kinds)' );
-			let d = Object.assign( { kind: kind, k: Kinds[kind], w: w, h: h }, extra || {} );
+			// feet: where one stands in it, a block up in a building (on its raised floor), raised further on a
+			// dwarven town's terrace (TownOrganizer.terraces).
+			let d = Object.assign( { kind: kind, k: Kinds[kind], w: w, h: h, feet: Kinds[kind].public ? 0 : 1 }, extra || {} );
 			d.id = Kinds[kind].letter + list.filter( o => o.kind == kind ).length;
 			list.push(d);
 			return d;
@@ -416,14 +387,22 @@ Module.add('town',function() {
 			let link = (a,b,gapLo,gapHi,k) => links.push( { a: a, b: [].concat(b), gap: r.intRange( gapLo, gapHi+1 ), k: k } );
 			let of = (kind) => list.filter( d => d.kind == kind );
 			let plazas = of('plaza'), homes = list.filter( d => d.k.holds );
+			// A style's town (Styles, js/purposes.js; the human's says none of these): homesOut, % of the homes
+			// sprung far from the main plaza, homesGap blocks [lo, hi] (to the cavern's edge, for its wall);
+			// openMiddle, the open places sprung to the plazas, not the homes (the middle one wide open);
+			// laneExtra in place of LaneExtra.
+			let ts = this.townStyle, laneExtra = ts.laneExtra === undefined ? LaneExtra : ts.laneExtra;
+			let outward = new Set( ts.homesOut === undefined ? [] : homes.filter( () => r.chance100( ts.homesOut ) ) );
+			let toHomes = ts.openMiddle ? [ hub ].concat( plazas.filter( p => p != hub ) ) : homes;
 			link( this.market, hub, Gap, Gap+2, 0.3 );
 			if( this.plaza2 ) link( this.plaza2, r.chance100(50) ? hub : this.market, 10, 16, 0.15 );
-			for( let d of of('mansion') ) link( d, hub, Gap, Gap+3, 0.2 );
+			let far = (d) => { if( !outward.has(d) ) return false; link( d, hub, ts.homesGap[0], ts.homesGap[1], 0.2 ); return true; };
+			for( let d of of('mansion') ) if( !far(d) ) link( d, hub, Gap, Gap+3, 0.2 );
 			link( this.inn, [ this.market ].concat( plazas ), Gap, Gap+2, 0.5 );
-			for( let d of of('house') ) link( d, pick( plazas ), Gap, Gap+4, 0.2 );
+			for( let d of of('house') ) if( !far(d) ) link( d, pick( plazas ), Gap, Gap+4, 0.2 );
 			let shacks = of('shack');
-			for( let d of shacks ) link( d, [ this.market ].concat( this.plaza2 ? [ this.plaza2 ] : [], shacks.filter( o => o != d ) ), Gap, Gap+3, 0.2 );
-			for( let d of of('gardens').concat( of('lot') ) ) link( d, homes, Gap, Gap+2, 0.2 );
+			for( let d of shacks ) if( !far(d) ) link( d, [ this.market ].concat( this.plaza2 ? [ this.plaza2 ] : [], shacks.filter( o => o != d ) ), Gap, Gap+3, 0.2 );
+			for( let d of of('gardens').concat( of('lot') ) ) link( d, toHomes, Gap, Gap+2, 0.2 );
 			// The venues' own districts (venuesRoll), each to what community's district says it's near
 			// (js/townVenues.js, near), and the park to the homes.
 			let industry = list.filter( d => d.k.venue && d.k.venue.near == 'industrial' );
@@ -434,7 +413,7 @@ Module.add('town',function() {
 				if( near == 'market' ) link( d, this.market, Gap, Gap+2, 0.3 );
 				else if( near == 'wealthy' ) link( d, of('mansion').concat( [ hub ] ), Gap, Gap+3, 0.2 );
 				else if( near == 'industrial' ) link( d, [ this.market ].concat( industry.filter( o => o != d ) ), Gap, Gap+3, 0.2 );
-				else if( near == 'residential' ) link( d, homes, Gap, Gap+2, 0.2 );
+				else if( near == 'residential' ) link( d, d.k.public ? toHomes : homes, Gap, Gap+2, 0.2 );
 				else if( near == 'outlier' ) link( d, homes, Gap+4, Gap+8, 0.15 );
 				else if( near == 'military' ) link( d, hub, Gap, Gap+1, 0.4 );
 				else if( near == 'barracks' ) link( d, barracks, Gap, Gap, 0.5 );
@@ -470,7 +449,7 @@ Module.add('town',function() {
 			// Each pair's own lane: Gap, plus up to LaneExtra more (so lanes vary, and yards open), plus
 			// a block the snap to blocks may take back.
 			let apart = new Float32Array( N*N );
-			for( let i=0 ; i<N ; ++i ) for( let j=i+1 ; j<N ; ++j ) apart[i*N+j] = Gap + 1 + r.intRange( 0, LaneExtra+1 );
+			for( let i=0 ; i<N ; ++i ) for( let j=i+1 ; j<N ; ++j ) apart[i*N+j] = Gap + 1 + r.intRange( 0, laneExtra+1 );
 			let Relax = SpringSteps >> 2;	// the last steps: only apart, no springs, so it settles
 			// The jitter, drawn once and dealt round: a draw from the seeded stream costs 2 µs (its
 			// console.assert, js/utilities.js), and the pushes apart took hundreds of thousands.
@@ -531,76 +510,6 @@ Module.add('town',function() {
 
 		// ---------- the wrap: the cavern round the town ----------
 
-		wrap() {
-			let list = this.districts, r = this.rng( 'wrap', this.attempt );
-			let x0 = Math.min( ...list.map( d => d.x ) ) - Pad, y0 = Math.min( ...list.map( d => d.y ) ) - Pad;
-			for( let d of list ) { d.x -= x0; d.y -= y0; }
-			let W = this.W = Math.max( ...list.map( d => d.x+d.w ) ) + Pad, D = this.D = Math.max( ...list.map( d => d.y+d.h ) ) + Pad, n = W*D;
-			// Each plan column's district (its index), or -1: the lanes and yards.
-			let own = this.own = new Int16Array( n ).fill( -1 );
-			let occ = new Float32Array( n ), forced = new Uint8Array( n );
-			list.forEach( (d,k) => {
-				for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
-					if( own[x*D+y] >= 0 ) throw new Error( 'Town: '+d.id+' overlaps '+list[ own[x*D+y] ].id+' at ('+x+','+y+') after the springs' );
-					own[x*D+y] = k; occ[x*D+y] = 1;
-				}
-				for( let x=d.x-Gap ; x<d.x+d.w+Gap ; ++x ) for( let y=d.y-Gap ; y<d.y+d.h+Gap ; ++y ) forced[x*D+y] = 1;
-			} );
-			let blur = (a) => {
-				let b = new Float32Array( n ), c = new Float32Array( n ), k = 2*Blur+1;
-				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) { let s = 0; for( let u=x-Blur ; u<=x+Blur ; ++u ) if( u >= 0 && u < W ) s += a[u*D+y]; b[x*D+y] = s/k; }
-				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) { let s = 0; for( let v=y-Blur ; v<=y+Blur ; ++v ) if( v >= 0 && v < D ) s += b[x*D+v]; c[x*D+y] = s/k; }
-				return c;
-			};
-			let field = blur( blur( occ ) ), noise = valueNoise( r, W, D, 6 );
-			let rock = this.rock = new Uint8Array( n );
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-				let i = x*D+y, edge = x == 0 || y == 0 || x == W-1 || y == D-1;
-				if( forced[i] && edge ) throw new Error( 'Town: the lanes round a footprint reach the plan\'s edge at ('+x+','+y+'); Pad ('+Pad+') too small' );
-				rock[i] = forced[i] ? 0 : edge ? 1 : field[i] + Wobble*noise(x,y) > Threshold ? 0 : 1;
-			}
-			// No rock tongues or islands in the town: the open ground closed (dilated by Close, then
-			// eroded by as much: every notch of rock narrower than 2×Close filled), and rock the town
-			// encloses (not joined to the plan's edge) opened.
-			let box = (a,want) => {	// each column: whether every (want 1) or any (want 0) column within Close is open
-				let b = new Uint8Array( n ), c = new Uint8Array( n );
-				let pass = (src,dst,alongX) => { for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-					let hit = want;
-					for( let t=-Close ; t<=Close ; ++t ) {
-						let u = alongX ? x+t : x, v = alongX ? y : y+t;
-						let o = u >= 0 && v >= 0 && u < W && v < D ? src[u*D+v] : 0;
-						if( want ? !o : o ) { hit = 1-want; break; }
-					}
-					dst[x*D+y] = hit;
-				} };
-				pass( a, b, true ); pass( b, c, false );
-				return c;
-			};
-			let open = new Uint8Array( n );
-			for( let i=0 ; i<n ; ++i ) open[i] = rock[i] ? 0 : 1;
-			let closed = box( box( open, 0 ), 1 );
-			this.closedIn = 0;
-			for( let i=0 ; i<n ; ++i ) if( rock[i] && closed[i] ) { rock[i] = 0; this.closedIn += 1; }
-			let outside = new Uint8Array( n ), edgeQ = [];
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) if( ( x == 0 || y == 0 || x == W-1 || y == D-1 ) && rock[x*D+y] ) { outside[x*D+y] = 1; edgeQ.push( x*D+y ); }
-			for( let k=0 ; k<edgeQ.length ; ++k ) for( let j of near4( edgeQ[k], W, D ) ) if( rock[j] && !outside[j] ) { outside[j] = 1; edgeQ.push(j); }
-			for( let i=0 ; i<n ; ++i ) if( rock[i] && !outside[i] ) { rock[i] = 0; this.closedIn += 1; }
-			// Ground not joined to the main plaza: rock. A footprint or its lane cut off: a miss.
-			let hub = list.indexOf( this.mainPlaza ), start = this.mainPlaza.x*D + this.mainPlaza.y;
-			let seen = new Uint8Array( n ), queue = [start];
-			seen[start] = 1;
-			for( let k=0 ; k<queue.length ; ++k ) for( let j of near4( queue[k], W, D ) ) if( !rock[j] && !seen[j] ) { seen[j] = 1; queue.push(j); }
-			this.pinched = 0;
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && !seen[i] ) {
-				if( forced[i] ) throw new LayoutMiss( ( own[i] >= 0 ? list[ own[i] ].id : 'a lane at ('+Math.floor(i/D)+','+(i%D)+')' )+' is cut off from '+list[hub].id );
-				rock[i] = 1; this.pinched += 1;
-			}
-			this.vault = this.vaultMeasure();	// each open column's blocks from the rock
-			// The stalls' blocks, in the plan: 1 + the stall's index, by column.
-			let m = this.market, stallAt = this.stallAt = new Int16Array( n );
-			m.stalls.forEach( (s,k) => { for( let x=s.x ; x<s.x+s.w ; ++x ) for( let y=s.y ; y<s.y+s.d ; ++y ) stallAt[ (m.x+x)*D + m.y+y ] = k+1; } );
-		}
-
 		// Each building's doorway (and the pen's gate in its fence): DoorWide blocks in the middle of
 		// the wall facing what it's sprung to (its link's nearest), opening on the lane in front.
 		// d.door: { face: the step out, cells: the wall's columns it opens, front: the lane's before them }.
@@ -622,104 +531,6 @@ Module.add('town',function() {
 				for( let [x,y] of front ) if( x < 0 || y < 0 || x >= W || y >= D || this.rock[x*D+y] || this.own[x*D+y] >= 0 ) throw new Error( 'Town: '+d.id+'\'s doorway opens at ('+x+','+y+'), not on a lane' );
 				d.door = { face: face, cells: cells, front: front };
 			}
-		}
-
-		// Each open column's blocks from the rock (1 against it), by a search out from the rock.
-		vaultMeasure() {
-			let { W, D } = this, n = W*D, rock = this.rock;
-			let vault = new Int16Array( n ), front = [];
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && near4( i, W, D ).some( j => rock[j] ) ) { vault[i] = 1; front.push(i); }
-			for( let k=0 ; k<front.length ; ++k ) for( let j of near4( front[k], W, D ) ) if( !rock[j] && !vault[j] ) { vault[j] = vault[front[k]] + 1; front.push(j); }
-			return vault;
-		}
-
-		// Up to the cavern's wall (Ken, 3 Dec 2026: "in town, I think everyone would build right up to
-		// the walls ... up against the cavern walls I don't think we need any space ... you can always
-		// pull the walls in late in the process"): the wall pulled in, late, to meet the districts on
-		// the town's edge. For each side of each district, each column along it is scanned straight out
-		// to the rock; where every column between is lane, HugReach or fewer, with no other district's
-		// footprint within Gap of it (the lanes between districts stay), and none kept (Hold: the
-		// HoldFront blocks before each doorway, the arrival and Gap round it), the side's columns all
-		// become rock, unless that cuts the lanes (reachable: from the main plaza, every public
-		// district whole and every doorway's front), when the side is left as it was. Then any lane
-		// left a dead end a block wide, or cut off, is rock too. The cavern's roof stays where it was
-		// (ceiling reads the wrap's vault, this.vaultWrap): the rock pulled in is a cliff up to it.
-		hug() {
-			let { W, D } = this, n = W*D, list = this.districts, rock = this.rock, own = this.own;
-			let hold = new Uint8Array( n );
-			let holdAt = (x,y) => { if( x >= 0 && y >= 0 && x < W && y < D ) hold[x*D+y] = 1; };
-			for( let d of list ) if( d.door ) for( let [x,y] of d.door.front ) for( let k=0 ; k<HoldFront ; ++k ) holdAt( x + d.door.face[0]*k, y + d.door.face[1]*k );
-			for( let dx=-Gap ; dx<=Gap ; ++dx ) for( let dy=-Gap ; dy<=Gap ; ++dy ) holdAt( this.spawnAt[0]+dx, this.spawnAt[1]+dy );
-			// Each column's nearest footprint's district within Gap, -1 none, -2 two or more.
-			let nearBy = new Int16Array( n ).fill( -1 );
-			list.forEach( (d,k) => {
-				for( let x=Math.max( 0, d.x-Gap ) ; x<Math.min( W, d.x+d.w+Gap ) ; ++x ) for( let y=Math.max( 0, d.y-Gap ) ; y<Math.min( D, d.y+d.h+Gap ) ; ++y ) {
-					let i = x*D+y;
-					nearBy[i] = nearBy[i] == -1 || nearBy[i] == k ? k : -2;
-				}
-			} );
-			let walkable = (i) => !rock[i] && !this.stallAt[i] && ( own[i] < 0 || list[ own[i] ].k.public );
-			let hub = this.mainPlaza, seen = new Uint8Array( n ), queue = [];
-			let reachable = () => {
-				seen.fill( 0 ); queue.length = 0;
-				let start = hub.x*D + hub.y;
-				seen[start] = 1; queue.push( start );
-				for( let k=0 ; k<queue.length ; ++k ) for( let j of near4( queue[k], W, D ) ) if( walkable(j) && !seen[j] ) { seen[j] = 1; queue.push(j); }
-				for( let d of list ) {
-					if( d.door && !d.door.front.some( ([x,y]) => seen[x*D+y] ) ) return false;
-					if( d.k.public ) for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) if( walkable(x*D+y) && !seen[x*D+y] ) return false;
-				}
-				return true;
-			};
-			if( !reachable() ) throw new Error( 'Town seed '+this.seed+': the lanes don\'t reach every public district and doorway before the wall is pulled in (hug)' );
-			this.hugged = 0; this.hugSides = 0; this.hugKept = 0;
-			list.forEach( (d,k) => {
-				for( let [fx,fy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) {
-					let cols = [];	// the side's columns that reach the rock: each its lane columns to fill
-					let along = fx ? d.h : d.w;
-					for( let a=0 ; a<along ; ++a ) {
-						let x = fx > 0 ? d.x+d.w : fx < 0 ? d.x-1 : d.x+a, y = fy > 0 ? d.y+d.h : fy < 0 ? d.y-1 : d.y+a;
-						let run = [], ok = false;
-						for( let s=0 ; s<=HugReach ; ++s, x+=fx, y+=fy ) {
-							if( x < 0 || y < 0 || x >= W || y >= D ) break;
-							let i = x*D+y;
-							if( rock[i] ) { ok = run.length > 0; break; }
-							if( own[i] >= 0 || hold[i] || nearBy[i] != k ) break;
-							run.push(i);
-						}
-						if( ok ) cols.push( run );
-					}
-					if( !cols.length ) continue;
-					for( let run of cols ) for( let i of run ) rock[i] = 1;
-					if( reachable() ) { this.hugSides += 1; this.hugged += cols.reduce( (a,r) => a + r.length, 0 ); }
-					else { for( let run of cols ) for( let i of run ) rock[i] = 0; this.hugKept += 1; }
-				}
-			} );
-			// Dead ends a block wide, left between a corner and the rock, filled; then any lane cut off.
-			for( let again=true ; again ; ) {
-				again = false;
-				for( let i=0 ; i<n ; ++i ) {
-					if( rock[i] || own[i] >= 0 || hold[i] ) continue;
-					let x = floor(i/D), y = i % D, walls = ( x == 0 || rock[i-D] ) + ( x == W-1 || rock[i+D] ) + ( y == 0 || rock[i-1] ) + ( y == D-1 || rock[i+1] );
-					if( walls >= 3 ) { rock[i] = 1; this.hugged += 1; again = true; }
-				}
-			}
-			if( !reachable() ) throw new Error( 'Town seed '+this.seed+': filling dead ends cut the lanes (hug)' );
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && !seen[i] && !( own[i] >= 0 && !list[ own[i] ].k.public ) && !this.stallAt[i] ) { rock[i] = 1; this.hugged += 1; }
-			this.vaultWrap = this.vault;
-			this.vault = this.vaultMeasure();
-		}
-
-		// A rough dome: 6 blocks of headroom at the wall, rising to 16 or so away from it.
-		ceiling() {
-			let { W, D } = this, r = this.rng( 'ceiling' ), noise = valueNoise( r, W, D, 8 );
-			let ceil = this.ceil = new Int16Array( W*D );
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-				let i = x*D+y;
-				if( this.rock[i] ) continue;
-				ceil[i] = 6 + Math.min( 10, Math.floor( this.vaultWrap[i]/2 ) ) + Math.round( 2*noise(x,y) );	// the first rock over the open space
-			}
-			this.Top = Math.max( ...ceil );
 		}
 
 		// The arrival: the town's edge, a lane column a block off the cavern wall (two from it), no
@@ -868,23 +679,40 @@ Module.add('town',function() {
 			c.palette = CarvePalettes[this.plan];
 			c.story = { seed: this.seed, plan: { name: this.plan, dilapidated: false }, rng: (...parts) => this.rng( 'story', ...parts ) };
 			c.layout = { plan_: { rooms: this.plan }, rooms: {}, halls: {} };
-			// The styles: the theme's rough rock for the cavern, each kind's own floor (and raised top).
+			// The looks: the theme's rough rock for the cavern, each kind's own floor (and raised top).
 			let base = c.resolve( { place: 'room', natural: true } );
-			let style = (floor,dais) => Object.assign( {}, base, { FLOOR: floor, DAIS: dais || base.DAIS } );
-			c.styles = [ style( LaneFloor ) ];
-			this.styleOf = { lane: 0 };
+			let look = (floor,dais) => Object.assign( {}, base, { FLOOR: floor, DAIS: dais || base.DAIS } );
+			c.looks = [ look( LaneFloor ) ];
+			this.lookOf = { lane: 0 };
 			// A very small town's ground off its paths: the cavern's own rock (the theme's natural wall).
-			let groundStyle = [ this.small ? c.styles.push( style( base.WALL ) ) - 1 : 0, c.styles.push( style( PathFloor ) ) - 1, c.styles.push( style( VergeFloor ) ) - 1 ];
-			for( let kind in Kinds ) this.styleOf[kind] = c.styles.push( style( Kinds[kind].floor || LaneFloor, Kinds[kind].raised ) ) - 1;
+			let groundLook = [ this.small ? c.looks.push( look( base.WALL ) ) - 1 : 0, c.looks.push( look( PathFloor ) ) - 1, c.looks.push( look( VergeFloor ) ) - 1 ];
+			for( let kind in Kinds ) this.lookOf[kind] = c.looks.push( look( Kinds[kind].floor || LaneFloor, Kinds[kind].raised ) ) - 1;
 			// A building's walls and roof (shells), and a pen's fence: each kind's own.
 			for( let kind in Kinds ) {
 				let sh = Kinds[kind].shell, v = Kinds[kind].venue;
-				if( sh ) this.styleOf['shell '+kind] = c.styles.push( Object.assign( style( LaneFloor ), { WALL: sh.wall, CEILING: sh.roof } ) ) - 1;
-				if( v && v.fence ) this.styleOf['fence '+kind] = c.styles.push( Object.assign( style( v.floor ), { WALL: v.fence } ) ) - 1;
+				// A style's shell (Styles, js/purposes.js: town.shell) in place of the kind's own walls, roof and raised floor.
+				let ss = this.townStyle.shell;
+				if( sh ) this.lookOf['shell '+kind] = c.looks.push( Object.assign( look( LaneFloor ), { WALL: ss ? ss.wall : sh.wall, CEILING: ss ? ss.roof : sh.roof } ) ) - 1;
+				if( sh && ss ) this.lookOf[kind] = c.looks.push( look( LaneFloor, ss.raised ) ) - 1;
+				// Cut into the cavern's wall (town.intoWall): its walls but the front and its roof the rock's, its
+				// front a carved face, pillars either side of its doorway.
+				let iw = this.townStyle.intoWall;
+				if( sh && iw ) {
+					this.lookOf['cut '+kind] = c.looks.push( Object.assign( look( LaneFloor ), { WALL: base.WALL, CEILING: base.WALL } ) ) - 1;
+					this.lookOf['face '+kind] = c.looks.push( Object.assign( look( LaneFloor ), { WALL: iw.face, COLUMN: iw.jamb, CEILING: base.WALL } ) ) - 1;
+				}
+				if( v && v.fence ) this.lookOf['fence '+kind] = c.looks.push( Object.assign( look( v.floor ), { WALL: v.fence } ) ) - 1;
 			}
-			if( c.styles.length > 255 ) throw new Error( 'Town: '+c.styles.length+' styles, over 255 (BlockGrid.style is a byte)' );
-			for( let sk in StallKinds ) this.styleOf['stall '+sk] = c.styles.push( style( Kinds.market.floor, StallKinds[sk].top ) ) - 1;
-			this.styleOf.gate = c.styles.push( Object.assign( style( Kinds.plaza.floor ), { WALL: GateFrame, TELEPORT: 'TELEPORTER_BLUE' } ) ) - 1;	// gatesPlace
+			if( c.looks.length > 255 ) throw new Error( 'Town: '+c.looks.length+' looks, over 255 (BlockGrid.look is a byte)' );
+			for( let sk in StallKinds ) this.lookOf['stall '+sk] = c.looks.push( look( Kinds.market.floor, StallKinds[sk].top ) ) - 1;
+			// A dwarven town's terraces: the rock under them, their paving; their stairs' masonry and treads (TownOrganizer.terraces).
+			let tr = this.townStyle.terrace;
+			if( tr ) {
+				this.lookOf.terrace = c.looks.push( look( tr.top, tr.top ) ) - 1;
+				this.lookOf.plinth = c.looks.push( look( base.WALL ) ) - 1;
+				this.lookOf.stair = c.looks.push( Object.assign( look( tr.top ), { WALL: tr.stair, STEP: tr.top } ) ) - 1;
+			}
+			this.lookOf.gate = c.looks.push( Object.assign( look( Kinds.plaza.floor ), { WALL: GateFrame, TELEPORT: 'TELEPORTER_BLUE' } ) ) - 1;	// gatesPlace
 			let g = c.grid = new BlockGrid( -Band, -Band, -2, W+2*Band, D+2*Band, this.Top+4 );
 			this.owner = new Int16Array( g.mat.length ).fill( -2 );	// by grid index: the district's index, -1 a lane, -2 none
 			let list = this.districts, m = this.market;
@@ -892,14 +720,44 @@ Module.add('town',function() {
 				let i = x*D+y;
 				if( this.rock[i] ) continue;
 				let k = this.own[i], d = k >= 0 ? list[k] : null;
-				let st = d ? this.styleOf[d.kind] : groundStyle[ this.ground[i] ];
+				let st = d ? this.lookOf[d.kind] : groundLook[ this.ground[i] ];
 				let feet = 0;
-				let set = (z,mat,s) => { let j = g.index(x,y,z); g.mat[j] = mat; g.style[j] = s; this.owner[j] = k; };
+				let set = (z,mat,s) => { let j = g.index(x,y,z); g.mat[j] = mat; g.look[j] = s; this.owner[j] = k; };
 				set( -1, Mat.FLOOR, st );	// the ground, laid here so each kind's floor stops at its edge (the seal would take a neighbour's)
-				if( d && !d.k.public ) { set( 0, Mat.DAIS, st ); feet = 1; }	// a home, raised a block
-				else if( this.stallAt[i] ) { set( 0, Mat.DAIS, this.styleOf[ 'stall '+m.stalls[ this.stallAt[i]-1 ].kind ] ); feet = 1; }
+				if( d && !d.k.public ) {	// a building, raised a block; on a dwarven terrace, on the rock under it (plinth)
+					for( let z=0 ; z<d.feet-1 ; ++z ) set( z, Mat.WALL, this.lookOf.plinth );
+					set( d.feet-1, Mat.DAIS, st ); feet = d.feet;
+				}
+				else if( this.lift[i] ) {	// a terrace, on the rock; a stair's step, on its masonry
+					let step = this.stepAt.has(i), ls = this.lookOf[ step ? 'stair' : 'terrace' ];
+					for( let z=0 ; z<this.lift[i]-1 ; ++z ) set( z, Mat.WALL, step ? ls : this.lookOf.plinth );
+					set( this.lift[i]-1, step ? Mat.STEP : Mat.DAIS, ls ); feet = this.lift[i];
+				}
+				else if( this.stallAt[i] ) { set( 0, Mat.DAIS, this.lookOf[ 'stall '+m.stalls[ this.stallAt[i]-1 ].kind ] ); feet = 1; }
 				for( let z=feet ; z<this.ceil[i] ; ++z ) set( z, Mat.OPEN, st );
 			}
+		}
+
+		// A stand-in for what (StillStandIns), or its piece (PieceOf) facing side, at (x,y,z) in d (shells; and a
+		// dwarven terrace's decor, TownOrganizer.terraceDecor).
+		standInAt(d,x,y,z,what,side) {
+			let g = this.carving.grid;
+			let piece = PieceOf[what];
+			if( piece ) {
+				if( piece.symmetric ) side = 'FRONT';	// the same from every side: built once, its cells where FRONT has them
+				let cells = piece.cells.map( cell => {
+					let [dx,dy,dz] = pieceTurnAt( side, cell.at ), at = [ x+dx, y+dy, z+dz ];
+					if( g.get(...at) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s '+what+' (js/dataPieces.js, '+piece.key+') at ('+bk(...at)+') isn\'t in open space' );
+					return { at: at, mat: Mat[ cell.blocks[ piece.symmetric ? 'FRONT' : side ] ] };
+				} );
+				for( let c of cells ) g.set( ...c.at, c.mat );
+				this.pieces.push( { at: [x,y,z], what: what, id: d.id, piece: piece.key, side: side, cells: cells.map( c => c.at ) } );
+				return;
+			}
+			if( !StillStandIns.includes( what ) ) throw new Error( 'Town: '+d.id+'\'s '+what+' has no piece (js/dataPieces.js, TownPieces) and isn\'t in StillStandIns' );
+			if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s stand-in for the '+what+' at ('+bk(x,y,z)+') isn\'t in open space' );
+			g.set( x, y, z, Mat.STAND_IN );
+			this.standIns.push( { at: [x,y,z], what: what, id: d.id } );
 		}
 
 		// The buildings' shells (stage 2; Ken, 3 Dec 2026: "just get those buildings shaped ... don't
@@ -925,25 +783,9 @@ Module.add('town',function() {
 			let D = this.D, g = this.carving.grid, list = this.districts;
 			this.standIns = [];
 			this.pieces = [];
+			this.hives = [];	// the park's kept hives: { at, id }
 			this.roofUnderRock = 0;
-			let standIn = (d,x,y,z,what,side) => {
-				let piece = PieceOf[what];
-				if( piece ) {
-					if( piece.symmetric ) side = 'FRONT';	// the same from every side: built once, its cells where FRONT has them
-					let cells = piece.cells.map( cell => {
-						let [dx,dy,dz] = pieceTurnAt( side, cell.at ), at = [ x+dx, y+dy, z+dz ];
-						if( g.get(...at) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s '+what+' (js/dataPieces.js, '+piece.key+') at ('+bk(...at)+') isn\'t in open space' );
-						return { at: at, mat: Mat[ cell.blocks[ piece.symmetric ? 'FRONT' : side ] ] };
-					} );
-					for( let c of cells ) g.set( ...c.at, c.mat );
-					this.pieces.push( { at: [x,y,z], what: what, id: d.id, piece: piece.key, side: side, cells: cells.map( c => c.at ) } );
-					return;
-				}
-				if( !StillStandIns.includes( what ) ) throw new Error( 'Town: '+d.id+'\'s '+what+' has no piece (js/dataPieces.js, TownPieces) and isn\'t in StillStandIns' );
-				if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s stand-in for the '+what+' at ('+bk(x,y,z)+') isn\'t in open space' );
-				g.set( x, y, z, Mat.STAND_IN );
-				this.standIns.push( { at: [x,y,z], what: what, id: d.id } );
-			};
+			let standIn = (d,x,y,z,what,side) => this.standInAt( d, x, y, z, what, side );
 			// The side a piece in the middle of an open place faces: toward the main plaza's middle (the
 			// main plaza's own, FRONT, south).
 			let towardPlaza = (x,y) => {
@@ -956,21 +798,26 @@ Module.add('town',function() {
 				let mx = d.x + Math.floor( d.w/2 ), my = d.y + Math.floor( d.h/2 );
 				let whats = d == this.plaza2 ? [ 'statue' ] : d.k.place ? d.k.place.standIns : type && type.standIns ? type.standIns : [];
 				if( sh ) {
-					let st = this.styleOf['shell '+d.kind], feet = 1, top = feet + sh.tall;
-					let put = (x,y,z,mat) => {
+					// Cut into the wall (d.intoWall, TownOrganizer.terraces): the walls the rock's but the front, a carved
+					// face with a pillar either side of the doorway.
+					let feet = d.feet, top = feet + sh.tall, [fx0,fy0] = d.door.face, st = this.lookOf['shell '+d.kind];
+					let front = (x,y) => fx0 ? x == ( fx0 > 0 ? d.x+d.w-1 : d.x ) : y == ( fy0 > 0 ? d.y+d.h-1 : d.y );
+					let put = (x,y,z,mat,look) => {
 						if( z >= this.ceil[x*D+y] ) return false;	// the cavern's rock is there
 						let j = g.index(x,y,z);
 						if( g.mat[j] != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s shell at ('+bk(x,y,z)+') meets '+MatName[ g.mat[j] ]+', not open space' );
-						g.mat[j] = mat; g.style[j] = st;
+						g.mat[j] = mat; g.look[j] = look === undefined ? st : look;
 						return true;
 					};
 					let door = new Set( d.door.cells.map( ([x,y]) => x*D+y ) );
+					let jamb = new Set( d.intoWall ? d.door.cells.flatMap( ([x,y]) => [ [x+fy0,y+fx0], [x-fy0,y-fx0] ] ).map( ([x,y]) => x*D+y ).filter( i => !door.has(i) ) : [] );
 					for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
 						let i = x*D+y, edge = x == d.x || y == d.y || x == d.x+d.w-1 || y == d.y+d.h-1;
 						if( !edge && this.ceil[i] - feet < Headroom ) throw new Error( 'Town: inside '+d.id+' at ('+x+','+y+') the cavern\'s ceiling leaves '+( this.ceil[i] - feet )+' blocks of headroom, under '+Headroom );
-						if( edge ) for( let z=feet ; z<top ; ++z ) if( !( door.has(i) && z < feet+DoorHigh ) ) put( x, y, z, Mat.WALL );
+						let look = !d.intoWall ? st : front(x,y) ? this.lookOf['face '+d.kind] : this.lookOf['cut '+d.kind];
+						if( edge ) for( let z=feet ; z<top ; ++z ) if( !( door.has(i) && z < feet+DoorHigh ) ) put( x, y, z, jamb.has(i) ? Mat.COLUMN : Mat.WALL, look );
 					}
-					let steps = Math.min( RoofSteps, Math.floor( Math.min( d.w, d.h )/2 ) - 1 );
+					let steps = Math.min( this.roofSteps, Math.floor( Math.min( d.w, d.h )/2 ) - 1 );
 					for( let s=0 ; s<=steps ; ++s ) for( let x=d.x+s ; x<d.x+d.w-s ; ++x ) for( let y=d.y+s ; y<d.y+d.h-s ; ++y ) {
 						if( !put( x, y, top+s, Mat.CEILING ) && s == 0 ) this.roofUnderRock += 1;
 					}
@@ -1002,12 +849,12 @@ Module.add('town',function() {
 				}
 				// An open place, on the ground (feet 0).
 				if( type && type.fence ) {
-					let st = this.styleOf['fence '+d.kind], gate = new Set( d.door.cells.map( ([x,y]) => x*D+y ) );
+					let st = this.lookOf['fence '+d.kind], gate = new Set( d.door.cells.map( ([x,y]) => x*D+y ) );
 					for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
 						let edge = x == d.x || y == d.y || x == d.x+d.w-1 || y == d.y+d.h-1;
 						if( !edge || gate.has( x*D+y ) ) continue;
 						if( g.get(x,y,0) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s fence at ('+bk(x,y,0)+') isn\'t in open space' );
-						let j = g.index(x,y,0); g.mat[j] = Mat.WALL; g.style[j] = st;
+						let j = g.index(x,y,0); g.mat[j] = Mat.WALL; g.look[j] = st;
 					}
 				}
 				if( type && type.crops ) {	// rows along its longer side, every other row, inside a border a block wide
@@ -1022,6 +869,20 @@ Module.add('town',function() {
 				if( whats.length == 1 ) standIn( d, mx, my, 0, whats[0], towardPlaza( mx, my ) );
 				else if( whats.length == 2 ) { standIn( d, d.x+2, my, 0, whats[0], 'RIGHT' ); standIn( d, d.x+d.w-3, my, 0, whats[1], 'LEFT' ); }
 				else if( whats.length ) throw new Error( 'Town: '+d.id+' has '+whats.length+' stand-ins; an open place has room for one or two' );
+				// The park's hives (Ken, 7 Dec 2026: "make the bees"; the candles' wax is theirs): kept hives in
+				// two of its corners, two blocks in, clear of the lamps over its corners (lights).
+				if( d.kind == 'park' ) {
+					let mats = KeptHive.cells.map( c => {
+						let m = Mat[ c.blocks.FRONT ];
+						if( m === undefined ) throw new Error( 'Town: no material for the kept hive\'s '+c.blocks.FRONT+' (js/oilLights.js, KeptHive; js/carve.js, Mat)' );
+						return m;
+					} );
+					for( let [x,y] of [ [ d.x+2, d.y+2 ], [ d.x+d.w-3, d.y+d.h-3 ] ] ) {
+						KeptHive.cells.forEach( (c,k) => { if( g.get( x, y, c.at[2] ) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s hive at ('+bk( x, y, c.at[2] )+') isn\'t in open space' ); } );
+						KeptHive.cells.forEach( (c,k) => g.set( x, y, c.at[2], mats[k] ) );
+						this.hives.push( { at: [x,y,0], id: d.id } );
+					}
+				}
 			}
 		}
 
@@ -1034,7 +895,7 @@ Module.add('town',function() {
 			let { W, D } = this, g = this.carving.grid, list = this.districts;
 			this.lamps = [];
 			let hang = (x,y,pan) => {
-				let i = x*D+y, feet = this.own[i] >= 0 && !list[ this.own[i] ].k.public ? 1 : 0;
+				let i = x*D+y, feet = this.own[i] >= 0 ? list[ this.own[i] ].feet : this.lift[i];
 				if( this.stallAt[i] || g.get(x,y,feet) != Mat.OPEN ) throw new Error( 'Town: a lamp over ('+bk(x,y,feet)+') isn\'t over open ground' );
 				for( let z=feet+1 ; z<=feet+LampHigh ; ++z ) if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: no open air '+LampHigh+' blocks over ('+bk(x,y,feet)+') to hang a lamp in' );
 				g.set( x, y, feet+LampHigh, pan ? Mat.PAN_HUNG : Mat.LANTERN_HUNG );
@@ -1082,12 +943,12 @@ Module.add('town',function() {
 				[ p.x+p.w-1, mid( p.y, p.h ), -1, 0 ],
 			];
 			if( slots.length != GateThemes.length ) throw new Error( 'Town: '+slots.length+' gate places for '+GateThemes.length+' themes (GateThemes)' );
-			let style = this.styleOf.gate;
+			let look = this.lookOf.gate;
 			this.gates = GateThemes.map( (plan,k) => {
 				let [x,y,fx,fy] = slots[k], ax = fy, ay = fx;	// along the edge
 				let set = (u,v,z,mat) => {
 					if( this.own[u*D+v] != hub || g.get(u,v,z) != Mat.OPEN ) throw new Error( 'Town seed '+this.seed+': the '+plan+' gate\'s frame at ('+bk(u,v,z)+') isn\'t open plaza ('+p.id+')' );
-					let j = g.index(u,v,z); g.mat[j] = mat; g.style[j] = style;
+					let j = g.index(u,v,z); g.mat[j] = mat; g.look[j] = look;
 				};
 				for( let z=0 ; z<3 ; ++z ) { set( x+ax, y+ay, z, Mat.WALL ); set( x-ax, y-ay, z, Mat.WALL ); }
 				set( x, y, 0, Mat.TELEPORT ); set( x, y, 1, Mat.TELEPORT ); set( x, y, 2, Mat.WALL );
@@ -1109,7 +970,7 @@ Module.add('town',function() {
 		// (council.sunHours itself), model which sun (SunModelSmall, SunModelTown); null, a town without one.
 		sunSite() {
 			this.sun = null;
-			if( !this.rng( 'sun' ).chance100( SunShare ) ) return;
+			if( !this.rng( 'sun' ).chance100( this.sunShare ) ) return;
 			let p = this.mainPlaza, g = this.carving.grid;
 			let x = p.x + Math.floor( p.w/2 ), y = p.y + Math.floor( p.h/2 ), ceil = this.ceil[ x*this.D + y ];
 			for( let z=0 ; z<ceil ; ++z ) if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town seed '+this.seed+': the magic sun\'s column, the middle of '+p.id+' ('+bk(x,y,z)+'), isn\'t open up to the ceiling ('+ceil+')' );
@@ -1122,58 +983,6 @@ Module.add('town',function() {
 			if( !this.sun ) throw new Error( 'Town seed '+this.seed+' has no magic sun (sunSite)' );
 			let [x,y,low] = this.carving.worldPos( [ this.sun.x, this.sun.y, this.sun.low ] );
 			return { x: x, y: y, low: low, high: low - this.sun.low + this.sun.high, hours: this.sun.hours, model: this.sun.model };
-		}
-
-		// The carving the game reads, as a dungeon's (js/carve.js): sealed, walked, checked.
-		carve(options) {
-			let c = this.carving, g = c.grid, list = this.districts, D = this.D;
-			c.seal();
-			for( let i=0 ; i<g.mat.length ; ++i ) if( isOpen( g.mat[i] ) ) { g.cut[i] = 4; g.floor[i] = 0; }	// the overview cuts all over head height
-			// Each district's middle, where one stands: a home's raised floor, a public district's
-			// ground; in the market, the aisle column nearest its middle.
-			for( let d of list ) {
-				let cx = d.x + (d.w-1)/2, cy = d.y + (d.h-1)/2, feet = d.k.public ? 0 : 1, best = null, bestD = Infinity;
-				for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
-					if( this.stallAt[x*D+y] || g.get(x,y,feet) != Mat.OPEN ) continue;
-					let dd = Math.hypot( x-cx, y-cy );
-					if( dd < bestD ) { bestD = dd; best = [x,y,feet]; }
-				}
-				if( !best ) throw new Error( 'Town: '+d.id+' has no open column to stand in' );
-				d.standAt = best;
-				c.layout.rooms[d.id] = { beat: { role: 'district', difficulty: d.label }, z0: 0, dress: { monsters: [], loot: [] }, standAt: best };
-			}
-			// The gates (gatesPlace), each its own label in the overview; the walk check reaches each one's teleporter.
-			// The signs (signNear): at each building's doorway and each stand-in, what it is, in the world's blocks.
-			this.signs = [];
-			for( let d of list ) if( d.k.shell ) {
-				let [x,y] = d.door.front[1], [wx,wy] = c.worldPos( [ x, y, 0 ] );
-				this.signs.push( { x: wx+0.5, y: wy+0.5, text: d.signText } );
-			}
-			for( let s of this.standIns ) { let [wx,wy] = c.worldPos( s.at ); this.signs.push( { x: wx+0.5, y: wy+0.5, text: 'A stand-in for the '+s.what+' ('+s.id+')' } ); }
-			for( let s of this.pieces ) { let [wx,wy] = c.worldPos( s.at ); this.signs.push( { x: wx+0.5, y: wy+0.5, text: s.what.charAt(0).toUpperCase()+s.what.slice(1)+' ('+s.id+')' } ); }
-			// The stand-ins and the pieces (shells), each labelled with what it is.
-			this.standIns.forEach( (s,k) => { c.layout.rooms['stand-in '+k] = { beat: { role: 'stand-in', difficulty: 'for the '+s.what }, z0: 0, dress: { monsters: [], loot: [] }, standAt: s.at }; } );
-			this.pieces.forEach( (s,k) => { c.layout.rooms['piece '+k] = { beat: { role: 'piece', difficulty: 'the '+s.what }, z0: 0, dress: { monsters: [], loot: [] }, standAt: s.at }; } );
-			for( let gate of this.gates ) c.layout.rooms['gate '+gate.plan] = { beat: { role: 'gate', difficulty: 'blue teleporter to the '+gate.plan }, z0: 0, dress: { monsters: [], loot: [] }, standAt: gate.front };
-			let spawn = [ this.spawnAt[0], this.spawnAt[1], 0 ];
-			Object.assign( c, {
-				spawn: spawn, spawnYaw: this.spawnYaw,
-				waypoints: [ { at: spawn, what: 'the arrival' } ].concat( list.map( d => ({ at: d.standAt, what: d.id+'\'s middle ('+d.k.name+')' }) ), this.gates.map( gate => ({ at: gate.at, what: 'the '+gate.plan+' gate\'s blue teleporter' }) ) ),
-				niches: [], fleshIn: {}, columns: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
-				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
-				town: this,
-			} );
-			c.standIn = (room) => room.standAt;
-			c.keyItems = () => [];
-			c.markers = () => [];
-			c.levels = () => [ 0, 0 ];
-			c.whose = (x,y,z) => this.whose(x,y,z);
-			c.text = () => this.text();
-			let problems = this.problems2d.map( p => 'the lanes: '+p );
-			try { c.check(); }
-			catch( e ) { problems.push( e.message ); }
-			c.problems = problems.length ? 'Town seed '+this.seed+' is broken:\n  '+problems.join('\n  ') : null;
-			if( c.problems && !(options && options.lookAnyway) ) throw new Error( c.problems );
 		}
 
 		// The sign nearest world x,y within SignNear blocks (a building's doorway, a stand-in), or null:
@@ -1219,6 +1028,7 @@ Module.add('town',function() {
 					else if( standIn.has(i) ) row += '%';
 					else if( piece.has(i) ) row += '&';
 					else if( door.has(i) ) row += '+';
+					else if( this.lift[i] ) row += this.stepAt.has(i) ? '/' : ':';
 					else if( this.stallAt[i] ) row += StallKinds[ this.market.stalls[ this.stallAt[i]-1 ].kind ].letter;
 					else row += this.own[i] >= 0 ? list[ this.own[i] ].k.letter : '.="'.charAt( this.ground[i] );
 				}
@@ -1263,6 +1073,8 @@ Module.add('town',function() {
 	return {
 		Town: Town,
 		TownKinds: Kinds,
+		// What the town's organizer in the new composition shares (js/organizeTown.js; design.md, Composing areas).
+		TownParts: { Headroom: Headroom, LayoutMiss: LayoutMiss, Attempts: Attempts, Pad: Pad, Gap: Gap, Blur: Blur, Threshold: Threshold, Wobble: Wobble, Close: Close, HugReach: HugReach, HoldFront: HoldFront, TownLanterns: TownLanterns, DoorWide: DoorWide },
 		GateThemes: GateThemes,
 	};
 });

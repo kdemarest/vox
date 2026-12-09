@@ -28,7 +28,7 @@ catch (e) { throw new Error(`memory.js: no linkedom in ${TOOLS}: run setup.sh (i
 const { document } = linkedom.parseHTML('<!doctype html><html><body></body></html>');
 const quiet = Object.assign(Object.create(console), { log() {} });
 const print = console.log;
-const vox = voxload(['utilities', 'dataPieces', 'classical', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'room', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'town', 'pit', 'traps'].map(m => m + '.js'),
+const vox = voxload(['utilities', 'time', 'perf', 'dataPieces', 'classical', 'oilLights', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'purposes', 'room', 'planner', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'town', 'pit', 'traps', 'compose', 'finish', 'organizers', 'cavern', 'organizeTown'].map(m => m + '.js'),
 	{ console: quiet, document, navigator: { platform: 'node' }, location: { search: '' }, voxShowError: (msg) => { throw new Error(msg); } });
 
 const ChunkSize = 8;	// index.html, render.setWorld( world, 8 )
@@ -38,14 +38,11 @@ const heap = () => { global.gc(); global.gc(); const u = process.memoryUsage(); 
 const bytesOf = (a) => a && a.byteLength !== undefined ? a.byteLength : 0;
 
 const build = (kind, seed) => {
-	if (kind === 'town') return new vox.Town(seed, 'crypt').build({ lookAnyway: true }).carving;
+	// Composed, as the game does (js/compose.js).
+	if (kind === 'town') return vox.Compose.area({ organizer: 'town', areaKind: 'crypt', seed }, { lookAnyway: true }).carving;
 	const theme = kind === 'pit' ? 'crypt' : kind;
 	if (!vox.StoryPlans[theme]) throw new Error(`memory.js: no kind "${kind}": a theme (${Object.keys(vox.StoryPlans).join(', ')}), pit or town`);
-	const story = new vox.Story(seed, vox.StoryPlans[theme]).build();
-	const layout = kind === 'pit' ? new vox.Pit(story, theme).build().layout : vox.layDungeon(story, theme);
-	const rooms = new vox.Interiors(layout).build();
-	new vox.Dressing(rooms).build();
-	return new vox.Carving(rooms).build({ lookAnyway: true });
+	return vox.Compose.area({ organizer: kind === 'pit' ? 'pit' : 'blu', areaKind: theme, seed }, { lookAnyway: true }).carving;
 };
 
 // Every chunk's faces, as Renderer.buildChunks lays them (js/render.js), counted, not sent.
@@ -96,7 +93,7 @@ for (const ask of asks) {
 	let carving = build(kind, seed);
 	const h1 = heap();
 	const g = carving.grid, cells = g.sx * g.sy * g.sz;
-	const gridBytes = ['mat', 'cut', 'floor', 'style', 'flow'].reduce((t, k) => t + bytesOf(g[k]), 0) + bytesOf(carving.frames);
+	const gridBytes = ['mat', 'cut', 'floor', 'look', 'flow'].reduce((t, k) => t + bytesOf(g[k]), 0) + bytesOf(carving.frames);
 	let world = new vox.World();
 	carving.toWorld(world, false);
 	const h2 = heap();

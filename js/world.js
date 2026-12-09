@@ -2,20 +2,80 @@ Module.add('world',function(){
 
 let onMac = navigator.platform.toUpperCase().indexOf('MAC')>=0;
 
-let LIT_SMOOTH = 0, LIT_FLAT = 1, LIT_FULL = 2;
-// Brightness of each light level: each level down is 85% as bright (Minecraft uses 80%; ours is
-// gentler, since a dungeon has only torches), over a
-// faint floor so unlit stone is just visible.
-let LightFloor = 0.03;
-let LightStep = 0.85;
+let LIT_SMOOTH = 0, LIT_FLAT = 1, LIT_FULL = 2, LIT_SHADED = 3;	// LIT_SHADED: full, but each face by its shade (a shape lit apart from the world: the weapon in one's hand, js/combat.js)
+// Brightness of each light level (Ken, 7 Dec 2026: "is light really linear? because i feel like we
+// could have just a bit more drama, not changing any ranges, but making, for example, a range 3
+// light start at brightness 5, and a range 7 at 10, and like that, with non linear falloff from the
+// center"). It was each level down 85% as bright, which the brightening (Renderer.brightness)
+// flattened to 93% a block: unlit stone showed at 35%, a range 7 light at 57%, a range 15 at full,
+// nearly flat across each light. Now made for the screen: at the default brightness (LightBrightness)
+// a level l shows, above the floor, LightAmbient + (1-LightAmbient) * (l/15)^LightShape: unlit as
+// before, a range 3 light about a third of the way from it to full, a range 7 about two thirds, a
+// range 15 full, each fading faster toward its edge and into the unlit with no step. The curve is
+// that undone through the brightening (BrightenSource, js/render.js), which gives it back. The
+// lights' gain (Renderer.lightGain, a setting) lifts all of it over the unlit on the screen, and the
+// unlit (Renderer.unlit, a setting; Ken, 7 Dec 2026: d1 yes) sets how the unlit shows, under it all.
+let LightFloor = 0.03;		// the unlit floor, under which only shade (corners, AoShade) goes
+let LightBrightness = 2.2;	// Renderer.brightness's default, the curve's made for (Ken, 30 Nov 2026: "pretty much everything needs to be much brighter")
+let LightAmbient = 0.33;	// how unlit stone shows, above the floor, as it did (level 0 was 0.85^15, brightened)
+let LightShape = 0.6;		// the falloff: under 1, slow near a light and faster to its edge
+let lightCurveOf = (l) => LightFloor + (1-LightFloor) * Math.pow( LightAmbient + (1-LightAmbient) * Math.pow( l/15, LightShape ), LightBrightness );
 let LightCurve = [];
 for( let l=0 ; l<=15 ; ++l ) {
-	LightCurve[l] = LightFloor + (1-LightFloor) * Math.pow( LightStep, 15-l );
+	LightCurve[l] = lightCurveOf(l);
 }
+// The lights' gain at its most: where a range 3 light's middle shows full (Ken: "a scalar that can
+// make even a 3 range light start at 1.0 in its center"), however dark the unlit is set.
+let LightGainMost = 1 / ( LightCurve[3] - LightCurve[0] );	// with the unlit black (0), what a range 3 light gives, times this, is full
+// How unlit stone shows, of full, as the curve has it (Renderer.unlit's default; js/settings.js).
+let LightUnlit = LightFloor + (1-LightFloor) * LightAmbient;
+// The light that shows as shown (0..1, of full) at the brightness given: the brightening undone.
+let lightShowing = (shown,brightness) => shown <= LightFloor ? shown : LightFloor + (1-LightFloor) * Math.pow( ( shown - LightFloor )/( 1 - LightFloor ), brightness );
+// Sets a shader's uBright (BrightenSource): 1/brightness, the floor, the unlit's light (Renderer.unlit
+// undone through the brightness), the lights' gain.
+// A light, [r,g,b], as BrightenSource shows it (js/render.js), of full, before its texture and its
+// relief: the same sums, for what reads it in JS (the light readout, js/play.js; the Test Boxes). Into out.
+let brightenShown = (light,render,out) => {
+	let c0 = LightCurve[0], u = lightShowing( render.unlit, render.brightness );
+	let most = Math.max( light[0]-c0, light[1]-c0, light[2]-c0 );
+	let gain = most > 0 ? Math.min( render.lightGain, Math.max( 1, ( 1 - u )/most ) ) : render.lightGain;
+	for( let ch=0 ; ch<3 ; ++ch ) {
+		let l = light[ch], b = l >= c0 ? Math.min( u + gain*( l - c0 ), Math.max( l, 1 ) ) : l * u/c0;
+		out[ch] = b <= LightFloor ? b : LightFloor + (1-LightFloor) * Math.pow( Math.min( 1, ( b - LightFloor )/( 1 - LightFloor ) ), 1/render.brightness ) + Math.max( 0, b - 1 );
+	}
+	return out;
+};
+// And its uDim (BrightenSource): render.dim levels off every light (hidden in pitch: js/play.js,
+// hiddenInPitch), its place looked up once a shader, by its uBright's.
+let DimAt = new WeakMap();
+let setBright = (gl,at,render) => {
+	gl.uniform4f( at, 1 / render.brightness, LightFloor, lightShowing( render.unlit, render.brightness ), render.lightGain );
+	let dim = DimAt.get( at );
+	if( dim === undefined ) { dim = gl.getUniformLocation( gl.getParameter( gl.CURRENT_PROGRAM ), 'uDim' ); DimAt.set( at, dim ); }
+	if( dim === null ) throw new Error( 'setBright: the shader using BrightenSource has no uDim (js/render.js): it brightens without dimming' );
+	gl.uniform1f( dim, render.dim || 0 );	// genuinely optional: a renderer that never hid (the overview's, the Massive's) dims nothing
+};
 let lightAt = (level) => {
 	let l0 = Math.floor(level);
 	return l0 >= 15 ? LightCurve[15] : LightCurve[l0] + (LightCurve[l0+1]-LightCurve[l0]) * (level-l0);
 };
+// A cell's light, r, g, b, from its levels (Ken, 7 Dec 2026, d2: "why the red and green?"). A light's
+// colour is its levels, and each channel reaches as far as its level, so a warm lamp (15, 12, 7) gives
+// no blue past 7 blocks and only red past 12: the curve made its edge red, the gain its middle yellow.
+// So the brightness is the brightest channel's (m), and the colour how far below it each other
+// channel is: from one light that stays the same all the way out, so a light dims to its edge in its
+// own colour. Each channel shows what it would at full brightness (level 15 less how far below m it
+// is), times how bright the light is over the unlit. At a light's middle (m 15) it is the curve's,
+// channel by channel, as before. A channel at 0 has lost how far below it was: it's taken as m below,
+// so a light's edge whitens a little past its weakest channel's reach. Into out; no allocation.
+let lightOfLevels = (r,g,b,out) => {
+	let m = Math.max( r, g, b ), c0 = LightCurve[0], over = ( lightAt(m) - c0 ) / ( 1 - c0 );
+	out[0] = c0 + over * ( lightAt( 15 - (m - r) ) - c0 );
+	out[1] = c0 + over * ( lightAt( 15 - (m - g) ) - c0 );
+	out[2] = c0 + over * ( lightAt( 15 - (m - b) ) - c0 );
+	return out;
+};
+let LevelsLight = [ 0, 0, 0 ];	// vertexColor's lightOfLevels
 let AoShade = [ 0.45, 0.65, 0.82, 1.0 ];	// by how open a vertex's corner is: 0 hemmed in .. 3 open
 let QuadColor = new Float32Array(16);
 // Each of a quad's vertices' lantern code (vertexColor; the block shader reads the lantern's light
@@ -46,16 +106,31 @@ let faceOf = (dx,dy,dz) => dz > 0 ? 0 : dz < 0 ? 1 : dy < 0 ? 2 : dy > 0 ? 3 : d
 // one averaged direction, as here, would have two lights on either side of a hall cancel, and lit
 // head-on, the walls would show no relief at all.
 let LightFall = Math.log(0.6);
+// Each light's hot core (Ken, 7 Dec 2026: "I kind of expected to see a lot more brightness right next
+// to each light source"; d1, yes, Skyrim's way): the flood is the fill, even across a light's reach,
+// and on it each light a face sees adds, at each vertex, its own light falling off as a lamp's does,
+// 1/(1+(d/HotCore)²), cut to nothing at HotReach blocks, by how square the face is to it (half
+// Lambert, 0.5 + 0.5 cos: a floor right under a light is lit at a slant at its corners, the only
+// places a face's light is laid, and full Lambert left it barely lit),
+// in the light's colour (its levels over its brightest). At its middle HotPeak for the brightest
+// lights, down to half that for the faintest (HotFaint): every light has a core, a candle's too. It
+// may pass full (ColorMost holds it): stone right by a flame shows brighter than its own colour.
+let HotPeak = 2.5, HotFaint = 0.5, HotCore = 1.2, HotReach = 5;
+let HotCut = 1/( 1 + (HotReach/HotCore)*(HotReach/HotCore) );
+let hotFall = (d) => d >= HotReach ? 0 : ( 1/( 1 + (d/HotCore)*(d/HotCore) ) - HotCut )/( 1 - HotCut );
 // A world's mesh, packed (Ken, 5 Dec 2026: "are we using the smallest possible data structures";
 // tools/memory.js): each vertex VertexBytes, each face 4 vertices drawn by a shared index list
 // (js/render.js, drawBuffer: quadIndices), not 6 of 12 floats, 288 bytes a face, as till then.
 //   bytes  0..11  x, y, z			3 floats
 //          12..15 u, v				2 unsigned shorts, 0..1 normalized (the atlas's)
-//          16..19 r, g, b, face	4 unsigned bytes: the light 0..1 normalized; the face (0..5, +8
+//          16..19 r, g, b, face	4 unsigned bytes: the light 0..ColorMost, as the square root of
+//                                  its share of ColorMost (so past full, a light's hot core, fits,
+//                                  and the dim keeps its steps); the face (0..5, +8
 //                                  glowMask, +16 water, +32 or +64 gloss) as face/255, which the shader takes back
 //          20..22 lx, ly, lz		3 signed bytes, -1..1 normalized: which way the light comes from
 //          23     (pad, for 4-byte alignment)
 let VertexBytes = 24;
+let ColorMost = 2.5;	// the most light a vertex holds: full, and a light's hot core past it (HotPeak)
 let MaxQuads = 16384;	// faces a mesh may hold: 4 vertices each, indexed by unsigned shorts (65536 vertices)
 // A mesh being laid, its bytes in one buffer that grows (doubling) and is used again for the next
 // chunk (reset), so laying a chunk allocates nothing once it's grown. quad() takes a face's four
@@ -85,7 +160,7 @@ class Mesh {
 		this.f32[f] = q[0]; this.f32[f+1] = q[1]; this.f32[f+2] = q[2];
 		if( !( q[3] >= 0 && q[3] <= 1 && q[4] >= 0 && q[4] <= 1 ) ) throw new Error( 'Mesh: a texture coordinate off the atlas ('+q[3]+', '+q[4]+') at '+q[0]+','+q[1]+','+q[2]+' (js/world.js, pushShape: the block\'s place in the atlas, Renderer.loadBlockAtlas)' );
 		this.u16[h+6] = Math.round( q[3]*65535 ); this.u16[h+7] = Math.round( q[4]*65535 );
-		this.u8[b+16] = Math.round( Math.min( 1, c[k] )*255 ); this.u8[b+17] = Math.round( Math.min( 1, c[k+1] )*255 ); this.u8[b+18] = Math.round( Math.min( 1, c[k+2] )*255 );
+		this.u8[b+16] = Math.round( Math.sqrt( Math.min( 1, c[k]/ColorMost ) )*255 ); this.u8[b+17] = Math.round( Math.sqrt( Math.min( 1, c[k+1]/ColorMost ) )*255 ); this.u8[b+18] = Math.round( Math.sqrt( Math.min( 1, c[k+2]/ColorMost ) )*255 );
 		this.u8[b+19] = face;
 		this.i8[b+20] = Math.round( L[j]*127 ); this.i8[b+21] = Math.round( L[j+1]*127 ); this.i8[b+22] = Math.round( L[j+2]*127 );
 		this.u8[b+23] = QuadCode[k>>2];
@@ -102,6 +177,7 @@ class Mesh {
 	}
 }
 
+let PerfWorld = null;	// setBlock's sections in the performance log (js/perf.js): its light's update, and how many set
 class World extends Rect3d {
 	get sx() { return this.xLen; }
 	get sy() { return this.yLen; }
@@ -126,6 +202,7 @@ class World extends Rect3d {
 		this.lantern = null;	// the lantern the shader draws (setLantern), null none
 		this.withLantern = false;	// vertexColor reads the lantern's light too (floor paint's quads, lit on the CPU: js/floorPaint.js); never the chunks'
 		this.lanternVersion = 0;
+		this.blocksSet = 0;		// counts setBlock's calls: what keeps a list of blocks near the eye (js/bees.js) gathers again when it changes
 		this.carriedAt = -1;	// the cell a light is carried in, baked (carryLight), -1 none
 		this.carriedLight = null;
 		this.spawnPoint = new Vector( this.sx / 2 + 0.5, this.sy / 2 + 0.5, Math.floor(sz/2) );
@@ -175,10 +252,15 @@ class World extends Rect3d {
 			throw new Error( 'World.setBlock: '+x+','+y+','+z+' is outside the '+this.sx+'x'+this.sy+'x'+this.sz+' world' );
 		}
 		this.cells[ this.index(x,y,z) ] = type.index;
+		this.blocksSet++;
 		if( this.bulk ) {
 			return;
 		}
+		let P = PerfWorld || ( PerfWorld = { light: Perf.section( 'light' ), sets: Perf.section( '#setBlock' ) } );	// made at the first, once the modules are (js/perf.js)
+		Perf.count( P.sets, 1 );
+		Perf.start( P.light );
 		let box = this.light.update(x,y,z);
+		Perf.stop( P.light );
 		if( this.renderer ) {
 			this.renderer.onBlockChanged(x,y,z,box,this);
 		}
@@ -261,6 +343,11 @@ class World extends Rect3d {
 	}
 	// The light level 0..15 in channel c at block x,y,z, as everything lit by it sees it: the brighter
 	// of the flood's and the lantern's (design.md, B5). Outside the world, none.
+	// Cell i's light, r, g, b (lightOfLevels), the flood's and the lantern's, into out.
+	cellLight( i, out )
+	{
+		return lightOfLevels( this.levelAtIndex( 0, i ), this.levelAtIndex( 1, i ), this.levelAtIndex( 2, i ), out );
+	}
 	levelAt( c, x, y, z )
 	{
 		if( !this.inside( x, y, z ) ) return 0;
@@ -363,6 +450,12 @@ class World extends Rect3d {
 			return;
 		}
 		let shade = dz > 0 ? 1.0 : dz < 0 ? 0.55 : dx != 0 ? 0.8 : 0.7;	// sides a little darker, as if lit from above
+		if( mode == LIT_SHADED ) {
+			out[k] = out[k+1] = out[k+2] = shade;
+			out[k+3] = 3*shade;
+			QuadCode[k>>2] = 0;
+			return;
+		}
 		let L = this.light.level;
 		if( mode == LIT_FLAT ) {
 			// Its own cell, from the vertex: floor( pos ), less one where it's on the cell's far side.
@@ -371,9 +464,10 @@ class World extends Rect3d {
 			QuadCode[k>>2] = LanternFlat + hx + 2*hy + 4*hz;
 			let i = this.index(x,y,z);
 			let lan = this.withLantern && this.lantern;
-			out[k]   = LightCurve[ lan ? this.levelAtIndex( 0, i ) : L[0][i] ] * shade;
-			out[k+1] = LightCurve[ lan ? this.levelAtIndex( 1, i ) : L[1][i] ] * shade;
-			out[k+2] = LightCurve[ lan ? this.levelAtIndex( 2, i ) : L[2][i] ] * shade;
+			let c = lan ? lightOfLevels( this.levelAtIndex( 0, i ), this.levelAtIndex( 1, i ), this.levelAtIndex( 2, i ), LevelsLight ) : lightOfLevels( L[0][i], L[1][i], L[2][i], LevelsLight );
+			out[k]   = c[0] * shade;
+			out[k+1] = c[1] * shade;
+			out[k+2] = c[2] * shade;
 			out[k+3] = out[k] + out[k+1] + out[k+2];
 			return;
 		}
@@ -419,9 +513,10 @@ class World extends Rect3d {
 		let pn = dx != 0 ? px : dy != 0 ? py : pz, n = dx + dy + dz, cn = dx != 0 ? fx : dy != 0 ? fy : fz;
 		if( Math.floor( pn - n/2 ) + n !== cn ) throw new Error( 'World.vertexColor: the vertex at '+px+','+py+','+pz+' (normal '+dx+','+dy+','+dz+') would have the shader\'s lantern read layer '+(Math.floor( pn - n/2 ) + n)+', not '+cn );
 		let f = AoShade[ao] * shade;
-		out[k]   = lightAt( r/count ) * f;
-		out[k+1] = lightAt( g/count ) * f;
-		out[k+2] = lightAt( b/count ) * f;
+		let c = lightOfLevels( r/count, g/count, b/count, LevelsLight );
+		out[k]   = c[0] * f;
+		out[k+1] = c[1] * f;
+		out[k+2] = c[2] * f;
 		out[k+3] = out[k] + out[k+1] + out[k+2];
 	}
 
@@ -437,8 +532,8 @@ class World extends Rect3d {
 		this.vertexColor( c, 8,  x,y,z, dx,dy,dz, q3[0],q3[1],q3[2], mode );
 		this.vertexColor( c, 12, x,y,z, dx,dy,dz, q4[0],q4[1],q4[2], mode );
 		let L = QuadLight;
-		if( mode == LIT_FULL ) {
-			L.fill(0);	// it glows: nothing lights it from anywhere
+		if( mode == LIT_FULL || mode == LIT_SHADED ) {
+			L.fill(0);	// it glows, or is lit apart from the world: nothing lights it from anywhere
 		}
 		else {
 			this.lightDirection( x,y,z, dx,dy,dz, q1, q2, q3, q4 );
@@ -475,11 +570,12 @@ class World extends Rect3d {
 			if( !this.sees( fx, fy, fz, s ) ) continue;
 			FaceLights[n++] = j;
 		}
+		let c = QuadColor;
 		let corner = (k,q) => {
 			// The vertex, pulled a little toward the face's middle, so a light at a corner still
 			// has a direction.
 			let px = q[0]*0.8 + (fx-dx*0.05)*0.2, py = q[1]*0.8 + (fy-dy*0.05)*0.2, pz = q[2]*0.8 + (fz-dz*0.05)*0.2;
-			let sx = 0, sy = 0, sz = 0, total = 0;
+			let sx = 0, sy = 0, sz = 0, total = 0, ck = k/3*4;
 			for( let a=0 ; a<n ; ++a ) {
 				let s = lights[FaceLights[a]];
 				let lx = s.x+0.5-px, ly = s.y+0.5-py, lz = s.z+0.5-pz;
@@ -487,6 +583,15 @@ class World extends Rect3d {
 				let w = s.glow * Math.exp( LightFall*d );
 				sx += w*lx/d; sy += w*ly/d; sz += w*lz/d;
 				total += w;
+				// Its hot core (HotPeak), at the vertex itself.
+				let vx = s.x+0.5-q[0], vy = s.y+0.5-q[1], vz = s.z+0.5-q[2], vd = Math.sqrt(vx*vx+vy*vy+vz*vz);
+				let hot = hotFall( vd );
+				if( hot <= 0 ) continue;
+				let square = vd > 0 ? 0.5 + 0.5*Math.max( 0, (vx*dx+vy*dy+vz*dz)/vd ) : 1;
+				let col = this.light.lightOf( s.i ), most = Math.max( col[0], col[1], col[2] );
+				hot *= square * HotPeak * ( HotFaint + (1-HotFaint)*most/15 ) / most;
+				c[ck] += hot*col[0]; c[ck+1] += hot*col[1]; c[ck+2] += hot*col[2];
+				c[ck+3] += hot*( col[0]+col[1]+col[2] );
 			}
 			let L = QuadLight;
 			if( total == 0 ) {
@@ -503,12 +608,14 @@ class World extends Rect3d {
 	// Pushes the vertices for drawing the block at x,y,z: each face its neighbour shows. block, if
 	// given, is drawn there instead of the grid's: a shape drawn apart from the grid, as it stood
 	// there (a lifted portcullis: Renderer.shapeBuffers); genuinely optional, the grid's by default.
-	pushVertices( vSolid, vTrans, x, y, z, block = this.getBlock(x,y,z) )
+	pushVertices( vSolid, vTrans, x, y, z, block = this.getBlock(x,y,z), shaded = false )
 	{
 		let world = this;
 		// How its faces are lit: glowing blocks at full brightness; small shapes (torches, slabs)
-		// evenly by their own cell's light; whole blocks smoothly, with corner shadows.
-		let mode = block.isSelfLit ? LIT_FULL : block.isIndented ? LIT_FLAT : LIT_SMOOTH;
+		// evenly by their own cell's light; whole blocks smoothly, with corner shadows. shaded: a
+		// shape lit apart from the world (Renderer.shapeBuffers), each face by its shade only, its
+		// light the shader's (uTint); genuinely optional, the world's light by default.
+		let mode = shaded ? LIT_SHADED : block.isSelfLit ? LIT_FULL : block.isIndented ? LIT_FLAT : LIT_SMOOTH;
 		// Its faces carry, with the face, whether its texture says what glows (litQuad; js/render.js).
 		this.quadGlow = block.glowMask ? 8 : 0;
 		this.quadWater = block.isFluid && block.hasTranslucentTextures ? 16 : 0;
@@ -519,7 +626,7 @@ class World extends Rect3d {
 		if( block.parts ) {
 			for( let k=0 ; k<block.parts.length ; ++k ) {
 				let part = block.parts[k];
-				this.pushShape( vSolid, vTrans, x, y, z, block, mode, part.indent, part.top || null, part.skin || block );	// skin: a part's own textures, if it has them (Block.partsBounds)
+				this.pushShape( vSolid, vTrans, x, y, z, block, mode, part.indent, part.top || null, part.skin || block, part.shift || null );	// skin: a part's own textures, if it has them; shift, moved past its cell (Block.partsBounds)
 			}
 			return;
 		}
@@ -530,23 +637,25 @@ class World extends Rect3d {
 	// the block, down, up, left, right, front, back). top, or null, is [left, right, front, back]
 	// across its top: the box narrows to it, a taper (to a point, a pyramid; the obelisk's), its
 	// sides leaning in, cropped and lit as if upright. skin is what its textures are: the block's,
-	// or a part's own (js/dataBlocks.js, Block.partsBounds).
-	pushShape( vSolid, vTrans, x, y, z, block, mode, indent, top, skin = block )
+	// or a part's own (js/dataBlocks.js, Block.partsBounds). shift, or null, is [x,y,z] blocks the box
+	// is moved by, its textures cropped as unmoved (an open chest's lid, standing over its cell).
+	pushShape( vSolid, vTrans, x, y, z, block, mode, indent, top, skin = block, shift = null )
 	{
 		let world = this;
 		let hasTranslucentTextures = block.hasTranslucentTextures;
 		let id = block.id;
 
 		var bH = block.isFluid && !this.getBlock(x,y,z+1).isFluid ? 0.8 : 1.0;
-		let zLo = z+indent[0];	// Down
-		let zHi = z+indent[1]*bH;	// Up
-		let xLo = x+indent[2];	// Left
-		let xHi = x+indent[3];	// Right
-		let yLo = y+indent[4];	// Front
-		let yHi = y+indent[5];	// Back
+		let sx = shift ? shift[0] : 0, sy = shift ? shift[1] : 0, sz = shift ? shift[2] : 0;
+		let zLo = z+sz+indent[0];	// Down
+		let zHi = z+sz+indent[1]*bH;	// Up
+		let xLo = x+sx+indent[2];	// Left
+		let xHi = x+sx+indent[3];	// Right
+		let yLo = y+sy+indent[4];	// Front
+		let yHi = y+sy+indent[5];	// Back
 		// Its top's corners: the same as its bottom's but for a taper.
-		let txLo = top ? x+top[0] : xLo, txHi = top ? x+top[1] : xHi;
-		let tyLo = top ? y+top[2] : yLo, tyHi = top ? y+top[3] : yHi;
+		let txLo = top ? x+sx+top[0] : xLo, txHi = top ? x+sx+top[1] : xHi;
+		let tyLo = top ? y+sy+top[2] : yLo, tyHi = top ? y+sy+top[3] : yHi;
 
 		// Up
 		if ( ( block.isIndented || this.faceOpen( x,y,z+1, id ) ) && txHi > txLo && tyHi > tyLo )
@@ -775,11 +884,22 @@ class World extends Rect3d {
 return {
 	World: World,
 	VertexBytes: VertexBytes,
+	ColorMost: ColorMost,	// the most light a vertex holds (the shader takes the bytes back by it)
+	HotPeak: HotPeak, HotFaint: HotFaint, HotCore: HotCore, HotReach: HotReach, hotFall: hotFall,	// the hot cores (the shader's lantern)
 	MaxQuads: MaxQuads,
 	Mesh: Mesh,
 	lightAt: lightAt,		// a light level's brightness (js/play.js lights the things lying about by it)
 	LightFloor: LightFloor,	// the unlit's brightness, which Renderer.brightness leaves be
-	LightStep: LightStep,	// each level down this share as bright (the shader's lantern, js/render.js)
+	LightBrightness: LightBrightness,	// Renderer.brightness's default, the curve's made for
+	LightAmbient: LightAmbient,	// the curve's terms, for the shader's lantern (js/render.js)
+	LightShape: LightShape,
+	LightCurve: LightCurve,
+	LightGainMost: LightGainMost,	// the lights' gain at its most (js/settings.js)
+	LightUnlit: LightUnlit,	// how the unlit shows as the curve has it (Renderer.unlit's default)
+	lightShowing: lightShowing,	// the light that shows as a share of full, at a brightness
+	brightenShown: brightenShown,	// a light as the shader shows it
+	lightOfLevels: lightOfLevels,	// a cell's light from its levels, its colour kept to its edge
+	setBright: setBright,	// a shader's uBright, for the shaders that brighten
 	AoShade: AoShade,		// by how open a vertex's corner is (the shader's lantern)
 	LanternBox: LanternBox,	// the lantern's box's side (the shader's lantern)
 	LanternFlat: LanternFlat	// QuadCode's flat codes from here

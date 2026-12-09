@@ -22,7 +22,7 @@ Module.add('floorPaint',function() {
 	//   - A touch that doesn't move past the slop is a tap (js/play.js, use): on a block bone meal
 	//     can grow moss on (Vegetates, with its twin beside it, within its reach) it grows moss;
 	//     anywhere else on a face in reach it leaves one dot of chalk (dot), DotRadius round (12 cm
-	//     across), for DotCost: 20 dots a bone meal.
+	//     across), for a twentieth of its ink's metres (Inks): 20 dots a bone meal.
 	//   - The masks (Ken, 2 Dec 2026, w1: "16x16 is enough"): each painted face has a
 	//     MaskSize x MaskSize mask, with a border of Pad texels round it (Cell across in all), kept
 	//     in masks (a Map by key: the block's World.index and the face), made only when a dab's dust
@@ -42,7 +42,7 @@ Module.add('floorPaint',function() {
 	//   - Chalk (Ken, 2 Dec 2026, w2: "chalk"): the dust thins over Soft either side of the rim,
 	//     and a faint grain (Grain, a fixed hash of where it lies, so a drawing always looks the
 	//     same) speckles it and roughens its rim near the eye, fading by GrainFar.
-	//   - The cost: one bone meal for each MetresPerMeal of line drawn, and DotCost of line for a
+	//   - The cost: one bone meal (one of its ink: Inks) for each metres of line drawn, and a twentieth of that for a
 	//     dot; what's paid for and not yet drawn (dust) carries to the next stroke. With none left
 	//     in the hand, the line stops and a notice says so.
 	//   - Drawing (Renderer.drawPaint): a quad Lift out from each painted face, textured from one
@@ -60,8 +60,17 @@ Module.add('floorPaint',function() {
 	let Pad = 1;				// texels of border round each mask: the field just past the face's edges, for the filtering there
 	let Cell = MaskSize + 2*Pad;	// texels across a mask, and its cell in the atlas
 	let PaintReach = 4;			// m from the eye along the ray, to where the finger draws
-	let MetresPerMeal = 3;		// m of line one bone meal draws (20, a full pile, draw 60 m)
-	let DotCost = MetresPerMeal/20;	// m of line's dust a tap's dot costs: 20 dots a bone meal (400 a full pile)
+	// The inks (Ken, 8 Dec 2026: "would it be too complicated to let the player draw symbols with salt just as
+	// well as with bone meal, and then have such locations stop the motion of slugs and oozes?"): what's held
+	// that draws, each its own FloorPaint (Pens): dust, its colour and how opaque it lies thickest; metres, m
+	// of line one draws (a dot a twentieth of that: 20 dots one); out, the notice when the hand runs
+	// out; bars, its dust bars a slug or an ooze from the cell before each face it lies on (barred:
+	// js/monsters.js, salty).
+	let Inks = {
+		'bone meal': { dust: [ 0.99, 0.98, 0.95, 0.92 ], metres: 3, out: 'Out of bone meal: the line ends here', bars: false },	// near white bone dust, barely see-through (Ken, 2 Dec 2026: "should look whiter")
+		salt: { dust: [ 0.9, 0.95, 1, 0.97 ], metres: 3, out: 'Out of salt: the line ends here', bars: true },	// a cool white, crystals' (js/play.js, the salt's sprite)
+	};
+	let SpillRadius = 0.16;	// m: a thrown handful's patch on the floor where it lands (spill)
 	let JoinGap = 0.5;			// m: a drag from one face onto one at right angles goes on over their edge if each point is within this of it
 	let DabRadius = 0.04;		// m: the line's half width, to the middle of its rim (about 8 cm wide, 1.3 texels; Ken, w4)
 	let Soft = 0.012;			// m either side of the rim over which the dust thins to none: the chalk's soft edge
@@ -75,7 +84,6 @@ Module.add('floorPaint',function() {
 	let Overrun = Pad/MaskSize;	// m a line over an edge goes on past it on each face (dabbed, not paid for): the border then holds what a line going on would, and the edge filters as unbroken as the line
 	let DabStep = DabRadius/4;	// m between dabs along a stroke (1 cm), so they overlap into a smooth line: the field between two dabs dips under 1 mm
 	let Lift = 0.01;			// m out from the face the dust is drawn, so it doesn't fight the face itself for depth
-	let Dust = [ 0.99, 0.98, 0.95, 0.92 ];	// near white bone dust, barely see-through (Ken, 2 Dec 2026: "should look whiter")
 	let AtlasStart = 256;		// px across the mask atlas to start (196 cells); it doubles when full
 	let AtlasMax = 2048;		// px across at most (12769 painted faces): every WebGL has at least this
 	let Floats = 13;			// a vertex: x, y, z, u, v, the light's r, g, b, the grain's place on the face, and the face's way out (for the sun)
@@ -121,7 +129,7 @@ Module.add('floorPaint',function() {
 		uniform vec4 uDust;			// the dust's colour, and how opaque it is where it lies thickest
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;
-		uniform vec2 uBright;
+		uniform vec4 uBright;
 		uniform float uDarkSight;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
@@ -155,9 +163,12 @@ Module.add('floorPaint',function() {
 
 	class FloorPaint {
 		// render: the Renderer (or a Test Box's stand-in in Node, never drawn); world: the World;
-		// play: the Play whose hand holds the bone meal.
-		constructor(render,world,play) {
-			Object.assign( this, { render: render, world: world, play: play } );
+		// play: the Play whose hand holds the ink; name, the ink's (Inks). Pens makes one of each.
+		constructor(render,world,play,name) {
+			if( !Inks[name] ) throw new Error( 'FloorPaint: no ink "'+name+'" (Inks, js/floorPaint.js): '+Object.keys( Inks ).join(', ') );
+			Object.assign( this, { render: render, world: world, play: play, name: name, ink: Inks[name] } );
+			this.barred = this.ink.bars ? new Map() : null;	// World.index of a cell → its faces with this dust before it (bars)
+			this.barredVersion = 0;		// counts the changes to barred: the monsters' routes plan again (js/monsters.js)
 			this.masks = new NativeMap();	// key (World.index*6 + face) → { x, y, z, f, c, bi, bj, key, cell, mask, dirty, gone }
 			this.side = AtlasStart;		// px across the atlas
 			this.next = 0;				// the next cell never given out
@@ -180,17 +191,14 @@ Module.add('floorPaint',function() {
 			this.to = new Float64Array(3);
 			this.edge = new Float64Array(3);
 			this.gl = null;				// made at the first draw: a Test Box run in Node never draws (tools/box.js)
-			if( world.paint ) throw new Error( 'FloorPaint: the world has its paint already' );
-			world.paint = this;			// World.setBlock tells it what changed (blockChanged)
-			render.drawPaint = (r) => { if( r.world === this.world ) this.draw( r ); };	// not in the overview's cut-away world
 		}
 
 		// ---------- the gesture ----------
-		// Whether the pen has the touches on the world: Use mode, with bone meal in the hand. Then
+		// Whether the pen has the touches on the world: Use mode, with its ink in the hand. Then
 		// none moves or looks (Ken, 2 Dec 2026, w3; js/touchControls.js).
 		active() {
 			let p = this.play;
-			return p.useMode && !!p.held && p.held.name == 'bone meal';
+			return p.useMode && !!p.held && p.held.name == this.name;
 		}
 		// A touch went down at the screen point x,y: true if the pen is active, and the touch is the
 		// pen's, wherever it went down (on a face in reach, its line starts there); false, it's the
@@ -234,13 +242,14 @@ Module.add('floorPaint',function() {
 			this.stopped = false;
 		}
 		// A tap (js/play.js, use) along the ray from o along d: one dot of dust where it hits a face
-		// one can paint within PaintReach, for DotCost (Ken, 3 Dec 2026: "otherwise tapping makes a
+		// one can paint within PaintReach, for a twentieth of its ink (Ken, 3 Dec 2026: "otherwise tapping makes a
 		// dot on the wall"). False if there's no such face there.
 		dot(o,d) {
 			let q = this.hit;
 			if( !this.faceHit( o, d, q ) ) return false;
-			if( this.dust < DotCost && !this.spend() ) return true;	// it said why
-			this.dust -= DotCost;
+			let cost = this.ink.metres/20;	// 20 dots an ink's worth
+			if( this.dust < cost && !this.spend() ) return true;	// it said why
+			this.dust -= cost;
 			this.dab( q.f, q.c, q.u, q.v, DotRadius );
 			return true;
 		}
@@ -303,18 +312,18 @@ Module.add('floorPaint',function() {
 				this.dab( f, c, E[U] + ( b == U ? o : 0 ), E[FaceV[f]] + ( b == U ? 0 : o ) );
 			}
 		}
-		// One bone meal from the hand for MetresPerMeal more of line; with none, the line stops and
+		// One of the ink from the hand for its metres more of line (Inks); with none, the line stops and
 		// a notice says so (false).
 		spend() {
 			let p = this.play, h = p.held;
-			if( !h || h.name != 'bone meal' ) {
+			if( !h || h.name != this.name ) {
 				this.stopped = true;
-				p.notice( 'Out of bone meal: the line ends here' );
+				p.notice( this.ink.out );
 				return false;
 			}
 			h.count -= 1;
 			if( !h.count ) p.held = null;	// Use mode goes off with it (Play.showHand); the dust paid for still draws
-			this.dust += MetresPerMeal;
+			this.dust += this.ink.metres;
 			p.save();
 			p.showHand();
 			p.showPack();
@@ -421,7 +430,28 @@ Module.add('floorPaint',function() {
 			this.masks.set( key, e );
 			this.dirty.push( e );
 			this.quadsDirty = true;
+			this.bar( e, 1 );
 			return e;
+		}
+		// The cell before mask e's face barred (one that bars: Inks), or no longer (by -1).
+		bar(e,by) {
+			if( !this.barred ) return;
+			let n = FaceN[e.f], i = this.world.index( e.x+n[0], e.y+n[1], e.z+n[2] ), c = ( this.barred.get( i ) || 0 ) + by;
+			if( c > 0 ) this.barred.set( i, c ); else this.barred.delete( i );
+			this.barredVersion += 1;
+		}
+		// Whether this dust lies on a face of the cell at world x,y,z (ints), barring it (Inks, bars).
+		bars(x,y,z) {
+			return !!this.barred && this.world.inside( x, y, z ) && this.barred.has( this.world.index( x, y, z ) );
+		}
+		// A handful spilt (js/play.js, a throw of salt): a patch SpillRadius round on the floor under world
+		// point p, free. Whether there was a floor there to take it.
+		spill(p) {
+			let x = Math.floor( p[0] ), y = Math.floor( p[1] ), z = Math.floor( p[2] - 0.05 );
+			for( let k=0 ; k<3 && this.world.getBlock( x, y, z ).passable ; ++k ) z -= 1;	// down to the floor it lies on
+			if( !this.paintable( x, y, z, Top ) ) return false;
+			this.dab( Top, z+1, p[0], p[1], SpillRadius );
+			return true;
 		}
 		// Mask e takes the most of its own and its neighbour n's (di,dj faces off) where they overlap.
 		overlap(e,n,di,dj) {
@@ -472,6 +502,7 @@ Module.add('floorPaint',function() {
 			}
 		}
 		remove(e) {
+			this.bar( e, -1 );
 			this.masks.delete( e.key );
 			e.gone = true;		// a write still waiting for it is dropped (draw)
 			this.free.push( e.cell );
@@ -605,9 +636,10 @@ Module.add('floorPaint',function() {
 			let fog = r.fogNow();
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
-			gl.uniform2f( this.uBright, 1 / r.brightness, LightFloor );
+			setBright( gl, this.uBright, r );
 			gl.uniform1f( this.uDarkSight, r.darkSight );
-			gl.uniform4f( this.uDust, Dust[0], Dust[1], Dust[2], Dust[3] );
+			let dust = this.ink.dust;
+			gl.uniform4f( this.uDust, dust[0], dust[1], dust[2], dust[3] );
 			setSunUniform( gl, this.uSun, r, this.world );	// js/sun.js
 			gl.uniform1i( this.uMask, 0 );
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
@@ -634,7 +666,48 @@ Module.add('floorPaint',function() {
 		}
 	}
 
+	// The pens (Ken, 8 Dec 2026: salt draws "just as well as with bone meal"): a FloorPaint for each ink
+	// (Inks), the world's paint (World.setBlock tells each what changed: blockChanged), each drawn in turn,
+	// and the touches' pen (js/touchControls.js): the one whose ink is held in Use mode has them.
+	class Pens {
+		constructor(render,world,play) {
+			this.inks = {};
+			for( let name in Inks ) this.inks[name] = new FloorPaint( render, world, play, name );
+			this.world = world;
+			this.held = null;			// the ink whose stroke is under way (press)
+			if( world.paint ) throw new Error( 'Pens: the world has its paint already' );
+			world.paint = this;
+			render.drawPaint = (r) => { if( r.world === this.world ) for( let name in this.inks ) this.inks[name].draw( r ); };	// not in the overview's cut-away world
+		}
+		// The FloorPaint of ink name (Inks), or a loud error.
+		of(name) {
+			let p = this.inks[name];
+			if( !p ) throw new Error( 'Pens.of: no ink "'+name+'" (Inks, js/floorPaint.js)' );
+			return p;
+		}
+		blockChanged(x,y,z,box) { for( let name in this.inks ) this.inks[name].blockChanged( x, y, z, box ); }
+		// The ink held in Use mode, or null.
+		pen() {
+			for( let name in this.inks ) if( this.inks[name].active() ) return this.inks[name];
+			return null;
+		}
+		active() { return !!this.pen(); }
+		press(x,y) {
+			this.held = this.pen();
+			return !!this.held && this.held.press( x, y );
+		}
+		drag(x,y) {
+			if( !this.held ) throw new Error( 'Pens.drag: no press began this stroke (press first, as js/touchControls.js does)' );
+			this.held.drag( x, y );
+		}
+		release() {
+			for( let name in this.inks ) this.inks[name].release();
+			this.held = null;
+		}
+	}
+
 	return {
 		FloorPaint: FloorPaint,
+		Pens: Pens,
 	};
 });

@@ -34,7 +34,7 @@ Module.add('boxes',function() {
 				{ name: 'spider', kind: 'cave spider', at: [7,12,0], activity: 'stand' },
 				{ name: 'slug', kind: 'giant slug', at: [8,12,0], activity: 'stand' },
 				{ name: 'snake', kind: 'water snake', at: [9,12,0], activity: 'stand' },
-				{ name: 'ooze', kind: 'sewer ooze', at: [10,12,0], activity: 'stand' },
+				{ name: 'ooze', kind: 'sewer ooze', at: [10,12,0], activity: 'stand', hang: false },
 			],
 			steps: [
 				{ expect: 'monsters.list.every( m => monsters.drawnTop( m.kind ) <= 0.8 )', say: 'every small kind draws under its crawling body\'s 0.8, so under a block' },
@@ -122,6 +122,325 @@ Module.add('boxes',function() {
 		// they can not escape"): a dead end a block wide, the rat in it, and one walks in. Its route out
 		// past one is barred (Ken, 2 Dec 2026: pathfinding "strongly resists" slipping past), so it backs
 		// to the end, cornered; one comes within a block, and it panics.
+		// Combat (Ken, 7 Dec 2026; design.md, "Combat"). The bare hand in Use mode punches for 1; a club
+		// strikes for 1.2, no oftener than every 0.625 s; the third blow kills a 3 HP kobold, its boxes flying.
+		'combat-club': {
+			monsterSpeed: 0.01,	// all but still, so what moves it is the blow
+			player: { at: [8,5], holding: 'club' },
+			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			watch: [ 'kob.hp', 'kob.pos.y', 'play.combat.bits.length' ],
+			steps: [
+				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
+				{ do: 'keep.y0 = kob.pos.y, play.setUse(true), aimAt(kob), play.held = null, play.tap( 0, 0 )' },
+				{ expect: 'kob.hp == 2', say: 'the bare hand punches for 1' },
+				{ expect: 'play.combat.shakeNow() > 0', say: 'the view shakes' },
+				{ run: 0.05 },
+				{ expect: 'play.combat.bits.length > 0', say: 'bits burst from where it was struck' },
+				{ do: 'play.held = play.thing( "club", 1 ), aimAt(kob), play.tap( 0, 0 )' },
+				{ expect: 'kob.hp == 2', say: 'too soon: no second blow within 0.625 s' },
+				{ run: 0.6 },
+				{ expect: 'kob.pos.y > keep.y0 + 0.8 && kob.body.onGround', say: 'knocked back a block, in a hop' },
+				{ do: 'aimAt(kob), play.tap( 0, 0 )' },
+				{ expect: 'Math.abs( kob.hp - 0.8 ) < 1e-6', say: 'a club strikes for 1.2, once 0.625 s are gone' },
+				{ run: 0.7 },
+				{ do: 'P.pos.y = kob.pos.y - 2, P.pos.x = kob.pos.x, aimAt(kob), play.tap( 0, 0 )' },
+				{ expect: 'kob.dead', say: 'the third blow kills it' },
+				{ run: 0.1 },
+				{ expect: 'play.combat.bits.length >= 8', say: 'its boxes fly apart' },
+				{ run: 12 },
+				{ expect: 'play.combat.bits.length == 0', say: 'and are gone' },
+			],
+		},
+		// A rat struck dead leaves food (Ken: "let the rat continue to turn into food"); a war hammer, 1.5.
+		'combat-rat-food': {
+			player: { at: [8,5], holding: 'war hammer' },
+			monsters: [ { name: 'rat', kind: 'giant rat', at: [8,7], activity: 'stand' } ],
+			steps: [
+				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
+				{ do: 'play.setUse(true), aimAt(rat), play.tap( 0, 0 )' },
+				{ expect: 'Math.abs( rat.hp - 1.5 ) < 1e-6', say: 'a war hammer strikes for 1.5' },
+				{ run: 0.7 },
+				{ do: 'P.pos.x = rat.pos.x, P.pos.y = rat.pos.y - 1.5, aimAt(rat), play.tap( 0, 0 )' },
+				{ expect: 'rat.dead', say: 'two blows kill it' },
+				{ expect: 'play.things.some( t => t.name == "food" )', say: 'it leaves food' },
+			],
+		},
+		// Townsfolk take no harm (Ken, d2), but are knocked back.
+		'combat-folk': {
+			player: { at: [8,5], holding: 'club' },
+			monsters: [ { name: 'man', kind: 'man', at: [8,7], activity: 'stand' } ],
+			steps: [
+				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
+				{ do: 'play.setUse(true), aimAt(man), play.tap( 0, 0 )' },
+				{ run: 0.6 },
+				{ expect: 'man.hp == 3 && !man.dead', say: 'no harm' },
+				{ expect: 'dist(man) > 2.6', say: 'but knocked back' },
+			],
+		},
+		// A goblin's swing lands (no block): the player hops back about a block, and the view shakes more.
+		'combat-goblin-swings': {
+			player: { at: [8,5] },
+			monsters: [ { name: 'gob', kind: 'goblin', at: [8,9] } ],
+			watch: [ 'gob.pos.y', 'P.pos.y', 'gob.strike && gob.strike.phase' ],
+			steps: [
+				{ until: 'gob.strike', max: 15 },
+				{ do: 'keep.y0 = P.pos.y' },
+				{ until: 'play.combat.shakeNow() > 0.05', max: 4 },
+				{ run: 0.5 },
+				{ expect: 'P.pos.y < keep.y0 - 0.5', say: 'knocked back' },
+			],
+		},
+		// An ooze isn't knocked back, and touching one trembles the view (Ken: "as long as that is happening
+		// you suffer camera shake").
+		'combat-ooze': {
+			monsterSpeed: 0.01,	// all but still: what moves it is the blow
+			player: { at: [8,5], holding: 'club' },
+			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,7], activity: 'stand', hang: false } ],
+			steps: [
+				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
+				{ do: 'keep.y0 = ooze.pos.y, play.setUse(true), aimAt(ooze), play.tap( 0, 0 )' },
+				{ run: 0.5 },
+				{ expect: 'Math.abs( ooze.pos.y - keep.y0 ) < 0.2', say: 'not knocked back' },
+				{ do: 'P.pos.y = ooze.pos.y - 0.5' },
+				{ run: 0.1 },
+				{ expect: 'play.combat.shakeNow() > 0', say: 'its touch shakes the view' },
+			],
+		},
+		// A fall of 5 blocks drops one to a crawl; a monster's fall of 5 costs it a point.
+		'combat-falls': {
+			size: [16,16,8],
+			terrain: [ { from: [0,0,0], to: [15,7,5], mat: 'WALL' } ],
+			player: { at: [8,4] },
+			monsters: [ { name: 'kob', kind: 'kobold miner', at: [3,4], activity: 'stand' } ],
+			steps: [
+				{ do: 'P.pos.y += 4, kob.pos.y += 4' },
+				{ until: 'P.onGround && P.pos.z < 7.5', max: 4 },
+				{ run: 0.3 },
+				{ expect: 'P.crawl', say: 'five blocks down, one sprawls' },
+				{ expect: 'kob.hp == 2', say: 'and a kobold loses a point' },
+			],
+		},
+		// A chomp (a giant slug, a beast: it fights once struck, panicked) is blocked by a tap while it
+		// shivers; unblocked, its dart bites, and one is knocked back.
+		'combat-chomp': {
+			player: { at: [8,5], holding: 'club' },
+			monsters: [ { name: 'slug', kind: 'giant slug', at: [8,7], activity: 'stand' } ],
+			watch: [ 'slug.strike && slug.strike.form+" "+slug.strike.phase', 'dist(slug)', 'slug.want && slug.want.doing' ],
+			every: 0.5,
+			steps: [
+				{ run: 0.2 },
+				{ do: 'play.setUse(true), aimAt(slug), play.tap( 0, 0 )' },
+				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "shiver"', max: 15 },
+				{ do: 'aimAt(slug), monsters.tap( 0, 0 )' },
+				{ expect: '!slug.strike && monsters.under( slug, "staggered", gameTime() )', say: 'a tap while it shivers blocks it' },
+				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "dart"', max: 15 },
+				{ until: 'play.combat.shakeNow() > 0.05', max: 1 },
+			],
+		},
+		// A charge (a cave bear, struck, panicked): its feint left and right, then its run; it knocks one
+		// down to a crawl (Ken: "if a charge hits you, and the monster is larger than small").
+		'combat-charge': {
+			player: { at: [8,3], holding: 'club' },
+			monsters: [ { name: 'bear', kind: 'cave bear', at: [8,5], activity: 'stand' } ],
+			watch: [ 'bear.strike && bear.strike.form+" "+bear.strike.phase', 'dist(bear)', 'bear.want && bear.want.doing' ],
+			every: 0.5,
+			steps: [
+				{ run: 0.2 },
+				{ do: 'play.setUse(true), aimAt(bear), play.tap( 0, 0 )' },
+				{ until: 'bear.strike && bear.strike.form == "charge"', max: 15 },
+				{ until: 'P.crawl', max: 5 },
+			],
+		},
+		// A jump at a monster, meeting it in the air, pushes it back two blocks (its kind's share), and
+		// one's own motion along the ground stops (Ken).
+		'combat-jump-bump': {
+			monsterSpeed: 0.01,
+			player: { at: [8,4] },
+			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,6], activity: 'stand' } ],
+			watch: [ 'kob.pos.y', 'P.pos.y', 'P.halt' ],
+			every: 0.1,
+			steps: [
+				{ run: 0.2 },
+				{ do: 'keep.y0 = kob.pos.y, P.yaw = 0, P.jump = true, P.forward = 1, P.sprint = true' },
+				{ until: 'P.halt', max: 1 },
+				{ do: 'P.forward = 0, P.sprint = false' },
+				{ until: 'P.onGround && kob.body.onGround', max: 2 },
+				{ expect: 'kob.pos.y > keep.y0 + 1.6', say: 'it is pushed back two blocks' },
+				{ expect: 'kob.pos.y - P.pos.y > 1.5', say: 'and one landed short of it' },
+			],
+		},
+		// A strike from a jump: 1.5 times the damage, two blocks of shove, and 0.3 s more before the next.
+		'combat-jump-strike': {
+			monsterSpeed: 0.01,
+			player: { at: [8,5], holding: 'war hammer' },
+			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'keep.y0 = kob.pos.y, P.jump = true' },
+				{ run: 0.1 },
+				{ do: 'play.setUse(true), aimAt(kob), play.tap( 0, 0 )' },
+				{ expect: 'Math.abs( kob.hp - 0.75 ) < 1e-6', say: '1.5 times 1.5' },
+				{ expect: 'Math.abs( play.combat.waitLeft() - 0.925 ) < 0.02', say: 'the next strike 0.3 s later' },
+				{ run: 1 },
+				{ expect: 'kob.pos.y > keep.y0 + 1.6', say: 'shoved two blocks' },
+			],
+		},
+		// Crawling, one strikes half as fast (Ken).
+		'combat-crawl-strike': {
+			monsterSpeed: 0.01,
+			player: { at: [8,5], holding: 'club' },
+			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'P.crawl = true, play.setUse(true), aimAt(kob), play.tap( 0, 0 )' },
+				{ expect: 'Math.abs( play.combat.waitLeft() - 1.25 ) < 0.02', say: 'the next strike 1.25 s later' },
+			],
+		},
+		// A cave spider climbs a wall four blocks up and waits; one below within four blocks, it leaps.
+		// The flags of Ken's 8 Dec 2026 list, on the monsters (Senses): up its wall, a spider struck
+		// anywhere falls off it (perch struckOff); a bat is stunned by a blow anywhere (stunnedAnywhere);
+		// ghouls and skeletons can't be stunned (unstunned); the ooze climbs any wall (climbs 'any': its
+		// Nav has holds up every wall's face), and a rock thrown into it sticks there (engulfs).
+		'monster-flags': {
+			size: [16,16,7],
+			player: { at: [8,2] },
+			terrain: [ { from: [0,12,0], to: [15,15,6], mat: 'WALL' } ],
+			monsters: [ { name: 'sp', kind: 'cave spider', at: [8,10] }, { name: 'ooze', kind: 'sewer ooze', at: [3,8], activity: 'stand', hang: false }, { name: 'bat', kind: 'giant bat', at: [13,4], activity: 'stand' } ],
+			steps: [
+				{ expect: '!monsters.afflict( { kind: "ghoul", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "skeleton", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "skeleton warrior", conditions: {} }, "stunned" )', say: 'ghouls and skeletons can\'t be stunned' },
+				{ expect: 'ooze.nav.climbs === "any" && ooze.body.perks.climbAny && Array.from( ooze.nav.wallSide ).filter( k => k >= 0 ).length > 20', say: 'the ooze\'s routes hold to any wall: many holds up the walls\' faces' },
+				{ until: 'sp.perch && sp.perch.phase == "wait"', max: 20 },
+				{ do: 'monsters.struck( sp, 0.01, 0, [ sp.pos.x, sp.pos.y, sp.pos.z + 0.1 ] )' }, { run: 0.1 },
+				{ expect: '!sp.perch', say: 'a blow anywhere on the spider, up its wall, knocks it off' },
+				{ do: 'keep.rocks0 = ooze.stuck.filter( t => t.name == "rock" ).length' },
+				{ do: 'play.held = play.thing( "rock", 2 ), play.setUse( true ), keep.aim = (m,dz) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m.pos.x-e[0], m.pos.y-e[1], m.pos.z+dz-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, P.pos.x = ooze.pos.x, P.pos.y = ooze.pos.y - 3, keep.aim( ooze, 0.2 ), play.tap( 0, 0 )' }, { run: 1.5 },
+				{ expect: 'ooze.hp == 3 && ooze.stuck.filter( t => t.name == "rock" ).length == keep.rocks0 + 1 && play.stuck.includes( ooze.stuck[ ooze.stuck.length-1 ] )', say: 'a rock thrown into the ooze sticks in it, harming it not' },
+			],
+		},
+		// What a monster carries stuck in it, and how long it's stopped (Ken, 8 Dec 2026): half the oozes are
+		// made with a rock, gold, or rarely a tool stuck in their top half ("on their top half, not bottom");
+		// killed, all of it falls where it died, lying about ("not fly to pack"); struck up a wall, an ooze lets
+		// go half the time ("oozes also drop from the wall half the time when hit"); a bear's stun lasts half
+		// as long ("bear stun lasts half as long").
+		'monsters-carry': {
+			size: [16,16,4],
+			player: { at: [8,2] },
+			monsters: [0,1,2,3,4,5,6,7,8,9,10,11].map( i => ( { name: 'oz'+i, kind: 'sewer ooze', at: [ 2 + (i%6)*2, 8 + Math.floor(i/6)*3 ], activity: 'stand', hang: false } ) ).concat( [ { name: 'bear', kind: 'cave bear', at: [14,4], activity: 'stand' } ] ),
+			steps: [
+				{ do: 'keep.oz = monsters.list.filter( m => m.kind == "sewer ooze" ), keep.with = keep.oz.filter( m => m.stuck.length )' },
+				{ expect: 'keep.with.length >= 3 && keep.with.length <= 9 && keep.oz.every( m => m.stuck.length <= 1 )', say: 'about half are made with something stuck in them, one thing each' },
+				{ expect: 'keep.with.every( m => { let s = m.stuck[0].stuck; return s.in.local[2] >= 0.12 - 1e-9 && play.stuck.includes( m.stuck[0] ) && [ "rock", "gold", "wrench", "pickaxe", "hammer", "crowbar" ].includes( m.stuck[0].name ); } )', say: 'a rock, gold or a tool, in its top half (the blob is 0.24 high)' },
+				{ do: 'keep.m = keep.with[0], keep.t = keep.m.stuck[0], keep.pack = play.slots.filter( x => x ).length, monsters.burned( keep.m, 100, 0, 0, [ keep.m.pos.x, keep.m.pos.y, keep.m.pos.z ] )' }, { run: 1 },
+				{ expect: 'keep.m.dead && !play.stuck.includes( keep.t ) && play.things.includes( keep.t ) && !keep.t.flight && Math.hypot( keep.t.at[0] - keep.m.pos.x, keep.t.at[1] - keep.m.pos.y ) < 0.6 && play.slots.filter( x => x ).length == keep.pack', say: 'killed, what was stuck in it falls where it died, lying about, not into the pack' },
+				{ do: '( () => { keep.w = keep.oz.find( m => !m.dead ); keep.w.body.climb = { x: 1, y: 0 }; keep.n = 0; while( keep.w.body.climb && keep.n < 30 ) { monsters.struck( keep.w, 1, 0, [ keep.w.pos.x, keep.w.pos.y, keep.w.pos.z+0.1 ] ); ++keep.n; } } )()' },
+				{ expect: '!keep.w.body.climb && keep.n < 30', say: 'up a wall, struck, it lets go (half the time)' },
+				{ do: 'monsters.afflict( bear, "stunned" ), keep.t0 = gameTime()' },
+				{ until: '!monsters.under( bear, "stunned", gameTime() )', max: 3 },
+				{ expect: 'Math.abs( gameTime() - keep.t0 - 1 ) < 0.1', say: 'the bear comes to in a second, half the 2 s of a stun' },
+			],
+		},
+		// The ooze up a sheer wall, three high, to food on its top (Ken, 8 Dec 2026: "ooze can climb anything").
+		'ooze-climbs': {
+			size: [16,16,6],
+			player: { at: [2,2], food: 0 },
+			terrain: [ { from: [6,9,0], to: [10,13,2], mat: 'WALL' } ],
+			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,6], activity: 'stand', hang: false } ],
+			watch: [ 'ooze.pos.x.toFixed(2)+","+ooze.pos.y.toFixed(2)+","+ooze.pos.z.toFixed(2)', 'ooze.want && ooze.want.doing', 'ooze.body.climb' ],
+			every: 1,
+			steps: [
+				{ do: 'keep.f = play.thing( "food", 1 ), play.putDown( keep.f, play.fall( ( ([x,y,z]) => [ x+0.5, y+0.5, z+3.5 ] )( play.carving.worldPos( play.carving.boxCell( [ 8, 11, 0 ], "at" ) ) ) ) )' },
+				{ until: 'up( ooze ) >= 3', max: 25 },
+				{ expect: 'up( ooze ) >= 3', say: 'it climbs the sheer wall onto the top, to the food' },
+			],
+		},
+		'combat-spider-perch': {
+			size: [16,16,7],
+			player: { at: [8,2] },
+			terrain: [ { from: [0,12,0], to: [15,15,6], mat: 'WALL' } ],
+			monsters: [ { name: 'sp', kind: 'cave spider', at: [8,10] } ],
+			watch: [ 'sp.pos.x.toFixed(2)+","+sp.pos.y.toFixed(2)+","+sp.pos.z.toFixed(2)', 'sp.perch && sp.perch.phase', 'sp.strike && sp.strike.phase', 'sp.want && sp.want.doing' ],
+			every: 0.5,
+			steps: [
+				{ until: 'sp.perch && sp.perch.phase == "wait"', max: 20 },
+				{ expect: 'up(sp) >= 4', say: 'four blocks up its wall' },
+				{ do: 'P.pos.y = sp.pos.y - 3.5, P.pos.x = sp.pos.x' },
+				{ until: 'sp.strike && sp.strike.phase == "leap"', max: 6 },
+				{ until: 'play.combat.shakeNow() > 0.05', max: 3 },
+			],
+		},
+		// A weapon rack holding a club (Play.racksOf, as a dungeon's one armed rack): a tap within reach
+		// takes it into the hand; a tap again, the rack is empty.
+		'combat-rack': {
+			player: { at: [8,6] },
+			terrain: [ { from: [8,8,0], to: [8,8,1], mat: 'RACK' } ],
+			monsters: [],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'keep.at = [ Math.floor( P.pos.x ), Math.floor( P.pos.y ) + 2, Math.floor( P.pos.z + 0.01 ) ], keep.g = play.carving.grid' },
+				{ expect: 'play.world.getBlock( ...keep.at ) === BlockType.WEAPON_RACK && play.world.getBlock( keep.at[0], keep.at[1], keep.at[2]-1 ) !== BlockType.WEAPON_RACK', say: 'the rack\'s lower block, two ahead' },
+				{ do: 'play.racks[ (keep.at[0]+keep.g.x0)+","+(keep.at[1]+keep.g.y0)+","+(keep.at[2]+keep.g.z0) ] = { name: "club", at: keep.at, drawn: null }, play.debugName = () => {}, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ keep.at[0]+0.5-e[0], keep.at[1]+0.3-e[1], keep.at[2]+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
+				{ run: 1 },
+				{ expect: 'play.held && play.held.name == "club"', say: 'the club is in the hand' },
+				{ expect: 'Object.keys( play.racks ).length == 0', say: 'the rack holds nothing now' },
+				{ do: 'play.tap( 0, 0 )' },
+				{ expect: 'play.noticeEl.textContent.includes( "empty" )', say: 'a tap again: the rack is empty' },
+			],
+		},
+		// The ceiling ooze (Ken, 7 Dec 2026): it starts on the ceiling and never moves; its ceiling 6
+		// or less over one's feet, it drops the moment one is under it, "Squelch!", and lands on one.
+		'ooze-ceiling-near': {
+			player: { at: [8,4] },
+			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			watch: [ 'ooze.pos.z', '!!ooze.hang' ],
+			steps: [
+				{ do: 'keep.at = [ ooze.pos.x, ooze.pos.y, ooze.pos.z ]' },
+				{ expect: 'ooze.hang && up(ooze) == 4', say: 'on the ceiling, 4 up' },
+				{ do: 'P.pos.x = ooze.pos.x + 1.2, P.pos.y = ooze.pos.y' },
+				{ run: 3 },
+				{ expect: 'ooze.hang && ooze.pos.x == keep.at[0] && ooze.pos.y == keep.at[1] && ooze.pos.z == keep.at[2]', say: 'a block off, it stays, unmoved' },
+				{ do: 'P.pos.x = ooze.pos.x + 0.2' },
+				{ run: 0.05 },
+				{ expect: '!ooze.hang', say: 'under it, it drops' },
+				{ until: 'ooze.body.onGround', max: 2 },
+				{ run: 0.1 },
+				{ expect: 'play.combat.shakeNow() > 0', say: 'onto one: its touch trembles the view' },
+				{ expect: 'ooze.hp == 3', say: 'its fall harms it not' },
+			],
+		},
+		// Higher than 6 over one's feet, it drops once one looks toward where it would land, 2 blocks or
+		// more ahead: one sees it fall. Looking away, or under it, it stays.
+		'ooze-ceiling-high': {
+			size: [16,16,9],
+			player: { at: [8,3] },
+			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			steps: [
+				{ expect: 'ooze.hang && up(ooze) == 9', say: 'on the ceiling, 9 up' },
+				{ do: 'P.yaw = Math.PI, P.pitch = 0' },
+				{ run: 1 },
+				{ expect: 'ooze.hang', say: 'looking away, it stays' },
+				{ do: 'P.pos.x = ooze.pos.x, P.pos.y = ooze.pos.y, P.yaw = 0, P.pitch = 1.5' },
+				{ run: 1 },
+				{ expect: 'ooze.hang', say: 'under it, 9 up, it stays' },
+				{ do: 'P.pos.y = ooze.pos.y - 6, P.yaw = 0, P.pitch = Math.atan2( 4.5 - P.getEyeHeight(), 6 )' },
+				{ run: 0.05 },
+				{ expect: '!ooze.hang', say: 'looking where it would land, it drops' },
+			],
+		},
+		// Struck on its ceiling, it may drop (Ken, 8 Dec 2026, d9: "50% chance"; Senses ceiling.struckDrops),
+		// though no weapon hurts it (Ken, 7 Dec 2026: "no weapon hurts ooze, nor hands. it's response is to
+		// bobble its top a bit, and it is never knocked back"; Senses shrugs): struck till it drops, it
+		// does within a few blows, unharmed by any.
+		'ooze-ceiling-struck': {
+			player: { at: [8,8], holding: 'club' },
+			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'P.pos.y = ooze.pos.y - 1.2, play.setUse(true), aimAt(ooze), play.tap( 0, 0 ), keep.blows = 1' },
+				{ expect: 'ooze.hp == 3 && ooze.bobbleAt > 0', say: 'struck, unharmed, its top bobbling' },
+				{ do: '( () => { while( ooze.hang && keep.blows < 20 ) { monsters.struck( ooze, 1, 0, [ ooze.pos.x, ooze.pos.y, ooze.pos.z ] ); keep.blows += 1; } } )()' },
+				{ expect: 'ooze.hp == 3 && !ooze.hang && keep.blows < 20', say: 'struck again till it drops, it drops within 20 blows (half of them, on the whole), still unharmed' },
+			],
+		},
 		'rat-cornered': {
 			terrain: [
 				{ from: [7,9,0], to: [7,15,3], mat: 'WALL' },
@@ -357,7 +676,7 @@ Module.add('boxes',function() {
 				{ do: 'play.noticeEl.textContent = "", play.tap( 0, 0 )' },
 				{ expect: '/moving/.test( play.noticeEl.textContent ) && play.world.getBlock( 9, 9, 6 ) === BlockType.PORTCULLIS_MOVING', say: 'a tap while it rises lets it rise' },
 				{ until: 'play.world.getBlock( 9, 9, 6 ) === BlockType.PORTCULLIS_UP_X', max: 1.5 },
-				{ expect: 'play.world.getBlock( 9, 9, 5 ) === BlockType.AIR && play.world.getBlock( 9, 9, 6 ).passable && Math.abs( play.liftOf( play.portcullises[0], performance.now()/1000 ) - ( 2 - 3/16 ) ) < 1e-9', say: 'up: risen through the wall over it, its points hanging under the lintel, the doorway passable' },
+				{ expect: 'play.world.getBlock( 9, 9, 5 ) === BlockType.AIR && play.world.getBlock( 9, 9, 6 ).passable && Math.abs( play.liftOf( play.portcullises[0], gameTime() ) - ( 2 - 3/16 ) ) < 1e-9', say: 'up: risen through the wall over it, its points hanging under the lintel, the doorway passable' },
 				{ do: 'P.forward = 1' },
 				{ until: 'P.pos.y > 11.5', max: 3 },
 				{ do: 'P.forward = 0' },
@@ -420,7 +739,7 @@ Module.add('boxes',function() {
 				{ do: 'play.take( play.things.find( t => t.name == "dead flesh" ), 0 )' },
 				{ expect: 'play.slots[0] && play.slots[0].name == "dead flesh" && play.landing[0] == 1', say: 'the flesh goes to the pack\'s first slot, flying' },
 				{ expect: 'play.target !== play.menu.button && play.target.dataset.place == "0"', say: 'with the pack open, it flies to its own square' },
-				{ expect: '!play.packRoot.querySelector( \'[data-place="0"]\' ).title', say: 'the square is empty till it lands' },
+				{ expect: 'play.packRoot.querySelector( \'[data-place="0"]\' ).title != "dead flesh"', say: 'the square is empty till it lands (its title the slot\'s hint)' },
 				{ do: 'play.flown.shift()()' },
 				{ expect: 'play.packRoot.querySelector( \'[data-place="0"]\' ).title == "dead flesh"', say: 'landed, the square shows it' },
 				{ do: 'play.menu.close(), delete play.fly, delete play.packTarget, play.food = 99' },
@@ -452,16 +771,16 @@ Module.add('boxes',function() {
 				{ expect: 'play.held && play.held.name == "dead flesh" && !play.slots[0]', say: 'let go toward the hand, it\'s taken into the hand' },
 				{ expect: 'play.flown.length == 1 && play.flown[0].x == 80 && play.flown[0].y == 160-64 && play.flown[0].scale == 1', say: 'it flies to the hand from where it was drawn (at the last move)' },
 				{ expect: 'play.dragEl.style.display == "none" && play.dragId === null', say: 'and the dragged picture is gone' },
-				{ do: 'play.menu.close(), play.dragHeld( { x: 300, y: 300, t: performance.now() }, 304, 302, 4 )' },
+				{ do: 'play.menu.close(), play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 304, 302, 4 )' },
 				{ expect: 'play.dragId === null', say: 'a few px from the hand is a tap so far: nothing drawn' },
-				{ do: 'play.dragHeld( { x: 300, y: 300, t: performance.now() }, 200, 200, 4 )' },
+				{ do: 'play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 200, 200, 4 )' },
 				{ expect: 'play.dragId === 4 && play.dragPos.y == 200-64 && play.dragPos.scale == 1', say: 'dragged quick from the hand toward the pack, it draws 48 px across' },
 				{ do: 'play.toPack( play.dragFrom() ), play.dragHide()' },
 				{ expect: '!play.held && play.slots[0] && play.slots[0].name == "dead flesh" && play.flown[1].x == 200 && play.flown[1].y == 136', say: 'stowed, it flies to the pack from where it was drawn' },
 				{ expect: 'document.querySelectorAll(".playFly").length == 1', say: 'one element for every drag, kept' },
 				{ do: 'play.held = play.slots[0], play.slots[0] = null, play.dragAt( "deadFlesh", 10, 10, 48, 5 ), play.ev( play.handEl, "pointerdown", 300, 300 ), play.ev( play.handEl, "pointercancel", 300, 300 )' },
 				{ expect: 'play.dragId === null && play.dragEl.style.display == "none"', say: 'a cancelled drag\'s picture is gone' },
-				{ expect: '( () => { try { play.dragHeld( { x: 300, y: 300, t: performance.now() }, 300, 500, 4 ); } catch( e ) { return /no canvas/.test( e.message ); } } )()', say: 'dragged away from the pack, Node has no view to size it by, and says so' },
+				{ expect: '( () => { try { play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 300, 500, 4 ); } catch( e ) { return /no canvas/.test( e.message ); } } )()', say: 'dragged away from the pack, Node has no view to size it by, and says so' },
 				{ do: 'delete play.fly, delete play.ev, delete play.flown, delete play.slotEl' },
 			],
 		},
@@ -646,6 +965,7 @@ Module.add('boxes',function() {
 			steps: [
 				{ expect: 'areas.current.spec.kind == "town" && areas.list.length == 1 && play.carving.town.gates.map( g => g.plan ).join() == "crypt,sewer,cistern,cave,mines"', say: 'in the town, alone: no dungeon made yet; its five gates, one of each theme' },
 				{ expect: 'play.carving.town.gates.every( g => play.world.getBlock( ...play.carving.worldPos( g.at ) ) === BlockType.TELEPORTER_BLUE )', say: 'each gate a blue teleporter' },
+				{ expect: '( l => l.length >= 4 && l.length == play.carving.town.lanterns.length && l.every( t => t.lit && play.world.getBlock( ...t.glowAt ) === BlockType.LANTERN_GLOW ) )( play.things.filter( t => t.name == "lantern" ) )', say: 'lanterns lying lit by the doorways, each shining (Ken, 9 Dec 2026: "a bunch of lanterns just sitting around")' },
 				{ do: '( g => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; } )( play.carving.town.gates[0] )' },
 				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
 				{ do: 'P.forward = 0' },
@@ -653,6 +973,7 @@ Module.add('boxes',function() {
 				{ expect: '( s => Math.hypot( P.pos.x - s[0] - 0.5, P.pos.y - s[1] - 0.5 ) < 0.6 )( play.carving.worldPos( play.carving.spawn ) )', say: 'arrived at the crypt\'s spawn' },
 				{ expect: 'areas.previous === areas.list[0] && areas.previous.world !== play.world && P.areaUid == areas.current.uid && monsters.list.length > 0 && monsters.list.every( m => m.areaUid == areas.current.uid )', say: 'the town kept, its own world; the player and the crypt\'s monsters know the crypt\'s area' },
 				{ expect: 'play.townSpot.gate == "crypt" && play.townSpot.town.seed == 1', say: 'the spot before the crypt gate kept' },
+				{ expect: 'play.render.drawThings && play.render.drawShapes && play.things.some( t => t.name == "key" )', say: 'the crypt\'s things lying about drawn: its key on its plinth (Play.hookRender; Ken, 9 Dec 2026: "keys no longer appear on their plinths")' },
 				{ run: 1 },
 				{ expect: '( (c,t) => t.room == c.story.entry.id && t.blocks.every( b => play.world.getBlock( ...c.worldPos( b ) ) === BlockType.TELEPORTER_BLUE ) )( play.carving, play.carving.townDoor )', say: 'the crypt\'s entry room has a blue teleporter, two high, in its wall' },
 				{ do: '( (c,t) => { let f = t.facing, [x,y,z] = c.worldPos( [ t.at[0]+f.x, t.at[1]+f.y, t.at[2] ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -f.x, -f.y ); P.forward = 1; } )( play.carving, play.carving.townDoor )' },
@@ -671,6 +992,52 @@ Module.add('boxes',function() {
 				{ expect: 'areas.current === areas.list[1] && play.world.getBlock( ...play.carving.worldPos( play.carving.home.at ) ) === BlockType.TELEPORTER', say: 'the crypt\'s purple way home, off its climax, still goes to its spawn, in the crypt' },
 			],
 		},
+		// The fetch quest (Ken, 9 Dec 2026; js/quests.js, Mechanics.md "The loop: the first quest"). In the
+		// home town its people stand about; a plain tap on one gives the quest (made 3 honey through the
+		// crypt gate here); another has nothing to give; the giver asks "Do you have 3 honey?", and No
+		// shuts it. The compass points to the gate, then hides in the crypt till one carries enough,
+		// then points home; the honey lies in three rooms, not the entry's; back in town it points to
+		// the giver, and Yes takes the honey and pays 10 gold. A golden beast is laid as one; the quest
+		// is kept in the save.
+		'quest-fetch': {
+			area: { kind: 'town', plan: 'crypt', seed: 1 },
+			monsters: [],
+			steps: [
+				{ expect: '( f => f.length == 8 && f.every( m => Senses[m.kind].folk && m.person.job != "child" ) )( monsters.list.filter( m => m.person ) )', say: 'eight of the town\'s grown-ups stand about, each its household\'s folk' },
+				{ do: 'keep.f = monsters.list.filter( m => m.person ), keep.g = keep.f[0], P.pos.x = keep.g.pos.x - 2, P.pos.y = keep.g.pos.y, P.pos.z = keep.g.pos.z, play.setUse(false), aimAt(keep.g), play.tap( 0, 0 )' },
+				{ expect: 'play.quests.quest && /Fetch me/.test( play.quests.line ) && play.quests.panelEl.style.display == "block"', say: 'a plain tap on one in reach: they give a quest, "Fetch me ..."' },
+				{ do: 'keep.g = keep.f.find( m => m.person.h == play.quests.quest.giver[0] && m.person.p == play.quests.quest.giver[1] ), keep.o = keep.f.find( m => m !== keep.g ), play.quests.choose( "I\'ll go" ), Object.assign( play.quests.quest, { thing: "honey", count: 3, gate: "crypt" } ), keep.gold = play.gold' },
+				{ run: 0.1 },
+				{ expect: '( (t,g) => play.quests.compassShown && t && Math.abs( t[0] - g[0] - 0.5 ) < 0.01 && Math.abs( t[1] - g[1] - 0.5 ) < 0.01 )( play.quests.target(), play.carving.worldPos( play.carving.town.gates.find( g => g.plan == "crypt" ).front ) )', say: 'the compass shows, pointing to the crypt gate' },
+				{ do: 'play.quests.talk( keep.o )' },
+				{ expect: '/errand already/.test( play.quests.line ) && play.quests.quest.giver[0] == keep.g.person.h', say: 'another has nothing more to give: one errand at a time' },
+				{ do: 'play.quests.choose( "OK" ), play.quests.talk( keep.g )' },
+				{ expect: 'play.quests.line == "The "+keep.g.person.job+": \\"Do you have 3 honey?\\"" && play.quests.choices.map( c => c[0] ).join() == "Yes,No"', say: 'the giver again: "Do you have 3 honey?", Yes or No' },
+				{ do: 'play.quests.choose( "No" )' },
+				{ expect: 'play.quests.quest && play.quests.panelEl.style.display == "none"', say: 'No: it shuts, the quest still open' },
+				{ do: 'areas.throughGate( play.carving.town.gates.find( g => g.plan == "crypt" ) )' },
+				{ run: 0.1 },
+				{ expect: '( h => h.length == 3 && new Set( h.map( t => t.at.join() ) ).size == 3 && h.every( t => !play.world.getBlock( ...t.at.map( Math.floor ) ).isFluid && !play.world.getBlock( Math.floor(t.at[0]), Math.floor(t.at[1]), Math.floor(t.at[2])-1 ).passable ) )( play.things.filter( t => t.name == "honey" ) ) && play.carving.questLaid == play.quests.quest.id', say: 'through the crypt gate: three honey lie on its floors' },
+				{ expect: '!play.quests.compassShown', say: 'the compass hides in the crypt while one carries too few' },
+				{ do: 'play.things.filter( t => t.name == "honey" ).forEach( t => play.take( t, gameTime() ) )' },
+				{ run: 0.1 },
+				{ expect: 'play.carriedCount( "honey" ) == 3 && play.quests.compassShown', say: 'all three taken: the compass shows, pointing home' },
+				{ do: 'areas.toTown(), areas.throughGate( play.carving.town.gates.find( g => g.plan == "crypt" ) )' },
+				{ run: 0.1 },
+				{ expect: 'play.things.filter( t => t.name == "honey" ).length == 0', say: 'the crypt kept, entered again: the honey isn\'t laid twice' },
+				{ do: 'areas.toTown()' },
+				{ run: 0.1 },
+				{ expect: '( (t,g) => t && t[0] == g.pos.x && t[1] == g.pos.y )( play.quests.target(), play.quests.giverHere() ) && play.quests.giverHere().person.h == keep.g.person.h', say: 'back in town, carrying enough: the compass points to the giver' },
+				{ do: 'play.quests.talk( play.quests.giverHere() ), play.quests.choose( "Yes" )' },
+				{ expect: 'play.gold == keep.gold + 10 && play.carriedCount( "honey" ) == 0 && play.quests.quest === null && /My thanks/.test( play.quests.line )', say: 'Yes: the honey taken, 10 gold paid, the quest done' },
+				{ run: 0.1 },
+				{ expect: '!play.quests.compassShown', say: 'no quest: no compass' },
+				{ do: 'play.quests.choose( "OK" ), play.quests.talk( keep.f[2] ), play.quests.choose( "I\'ll go" ), keep.q = play.quests.toSave(), play.quests.fromSave( JSON.parse( JSON.stringify( keep.q ) ) )' },
+				{ expect: 'JSON.stringify( play.quests.toSave() ) == JSON.stringify( keep.q ) && keep.q.giver[0] == keep.f[2].person.h', say: 'anyone gives the next; the quest kept in the save as it was' },
+				{ do: 'areas.throughGate( play.carving.town.gates.find( g => g.plan == "sewer" ) ), keep.n = play.things.length, play.quests.lay( "golden owl", 1 )' },
+				{ expect: 'play.things.length == keep.n + 1 && play.things[ keep.n ].name == "golden owl" && play.things[ keep.n ].count == 1', say: 'a golden beast laid as one' },
+			],
+		},
 		// The area left last goes on (Ken, 3 Dec 2026: "the players last area keeps ticking, then
 		// their current area ticks as expected"; js/areas.js, stepPrevious). In the home town, before
 		// the crypt gate, food lies two blocks before one, within a rat's keep (4), so the rat won't
@@ -684,21 +1051,21 @@ Module.add('boxes',function() {
 			steps: [
 				{ do: '( (g,c) => { let f = g.face, at = (k) => [ g.front[0]+f[0]*k, g.front[1]+f[1]*k, g.front[2] ]; let [x,y,z] = c.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( f[0], f[1] ); let rat = monsters.add( "giant rat", at(8), "wander" ); let [fx,fy,fz] = c.worldPos( at(2) ); rat.boxFood = play.thing( "food", 1, [ fx+0.5, fy+0.5, fz ] ); play.things.push( rat.boxFood ); } )( play.carving.town.gates[0], play.carving )' },
 				{ run: 3 },
-				{ expect: '( r => !r.eating && play.things.includes( r.boxFood ) && Math.hypot( r.pos.x - P.pos.x, r.pos.y - P.pos.y ) > 3 )( areas.list[0].monsters.list[0] )', say: 'in town: the food lies within the rat\'s keep of one, so it doesn\'t come for it' },
-				{ do: '( r => { r.boxMark = [ r.pos.x, r.pos.y ]; } )( areas.list[0].monsters.list[0] ), P.yaw += Math.PI, P.forward = 1' },
+				{ expect: '( r => !r.eating && play.things.includes( r.boxFood ) && Math.hypot( r.pos.x - P.pos.x, r.pos.y - P.pos.y ) > 3 )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'in town: the food lies within the rat\'s keep of one, so it doesn\'t come for it' },
+				{ do: '( r => { r.boxMark = [ r.pos.x, r.pos.y ]; } )( areas.list[0].monsters.list.find( m => m.boxFood ) ), P.yaw += Math.PI, P.forward = 1' },
 				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
 				{ do: 'P.forward = 0' },
-				{ expect: 'areas.previous === areas.list[0] && P.areaUid == areas.list[1].uid && areas.list[0].monsters.list[0].areaUid == areas.list[0].uid && !play.things.includes( areas.list[0].monsters.list[0].boxFood )', say: 'in the crypt: the town is the area left last, the rat its own; the town\'s food isn\'t among the crypt\'s things' },
+				{ expect: 'areas.previous === areas.list[0] && P.areaUid == areas.list[1].uid && areas.list[0].monsters.list.find( m => m.boxFood ).areaUid == areas.list[0].uid && !play.things.includes( areas.list[0].monsters.list.find( m => m.boxFood ).boxFood )', say: 'in the crypt: the town is the area left last, the rat its own; the town\'s food isn\'t among the crypt\'s things' },
 				{ run: 5 },
-				{ expect: '( r => r.eating && r.eating.thing === r.boxFood && Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 )( areas.list[0].monsters.list[0] )', say: 'meanwhile in town, unseen: the rat went to the food and is eating it' },
-				{ do: 'areas.list[0].monsters.list[0].eating.until -= 118' },	// its two minutes of eating (EatTime), shortened for the box
+				{ expect: '( r => r.eating && r.eating.thing === r.boxFood && Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'meanwhile in town, unseen: the rat went to the food and is eating it' },
+				{ do: 'areas.list[0].monsters.list.find( m => m.boxFood ).eating.until -= 118' },	// its two minutes of eating (EatTime), shortened for the box
 				{ run: 1 },
-				{ expect: '( r => !r.eating && !areas.list[0].state.things.includes( r.boxFood ) )( areas.list[0].monsters.list[0] )', say: 'its meal over, it has eaten it up: gone from the town\'s things, not the crypt\'s' },
+				{ expect: '( r => !r.eating && !areas.list[0].state.things.includes( r.boxFood ) )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'its meal over, it has eaten it up: gone from the town\'s things, not the crypt\'s' },
 				{ do: 'monsters.list.forEach( m => { m.body.pos.x = P.pos.x; m.body.pos.y = P.pos.y; m.body.pos.z = P.pos.z; m.angry = { at: null, calm: 1e9 }; } )' },
 				{ until: 'monsters.list.some( m => m.strike )', max: 3 },
 				{ do: 'play.boxHits = 0, ( n => { play.notice = (t) => { if( /Struck|Bitten/.test( t ) ) ++play.boxHits; n( t ); }; } )( play.notice ), play.toTown()' },
 				{ expect: 'areas.previous === areas.list[1] && areas.list[1].monsters.list.every( m => !m.strike )', say: 'back in town: the crypt is the area left last, and every blow at one there ended as one left' },
-				{ expect: '( r => Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 && !play.things.includes( r.boxFood ) )( areas.list[0].monsters.list[0] )', say: 'the town as it went on: the rat elsewhere, the food gone' },
+				{ expect: '( r => Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 && !play.things.includes( r.boxFood ) )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'the town as it went on: the rat elsewhere, the food gone' },
 				{ run: 5 },
 				{ expect: 'play.boxHits == 0 && areas.list[1].monsters.list.every( m => !m.strike && !m.seeing ) && Math.hypot( P.pos.x - play.townSpot.at[0], P.pos.y - play.townSpot.at[1] ) < 0.01', say: 'the crypt\'s monsters, angry where one stood in the crypt, don\'t see, strike or push one in town' },
 			],
@@ -785,7 +1152,7 @@ Module.add('boxes',function() {
 				{ expect: 'play.sun === null && play.things.some( t => t.name == \'town sun\' && !t.hang )', say: 'put down under the roof 3 high: it lies dark, too low to hoist' },
 				{ do: 'play.take( play.things.find( t => t.name == \'town sun\' ), 0 )' },
 				{ expect: 'play.held && play.held.name == \'town sun\' && !play.things.length', say: 'taken up again' },
-				{ do: 'play.launch( play.fromHand(), [ P.pos.x + 4, P.pos.y + 2, P.pos.z ] )' },
+				{ do: 'play.launch( play.fromHand(), [ P.pos.x + 4, P.pos.y + 2, P.pos.z ], null )' },
 				{ run: 1 },
 				{ expect: 'sun && sun.model == \'town sun\' && sun.x == Math.floor( P.pos.x + 4 ) + 0.5 && sun.y == Math.floor( P.pos.y + 2 ) + 0.5 && sun.height < 0.01 && sun.open > 0 && sun.open < 0.2 && !play.things.length', say: 'thrown into the open at noon: it hangs over where it landed, on the ground, its cover coming off' },
 				{ run: 125 },
@@ -1067,31 +1434,33 @@ Module.add('boxes',function() {
 				{ do: 'P.forward = 0' },
 				{ expect: 'traps.list[0].clicks == 1 && play.world.getBlock( traps.list[0].x, traps.list[0].y, traps.list[0].z ) === BlockType.PLATE_DOWN', say: 'stepped on: Click!, the plate down an eighth' },
 				{ expect: 'traps.list[0].flaming && play.world.getBlock( traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ) === BlockType.GOUT_LIGHT', say: 'the flame shoots up, its light over the nozzle' },
-				{ expect: 'P.burns == 1 && traps.recoils == 1 && P.leap && P.leap.vy < 0', say: 'burned, the player is thrown back the way they came' },
+				{ expect: 'P.burns == 1 && traps.recoils == 1 && P.leap && P.leap.vy < 0 && play.hp == 4.5', say: 'lit on them: half a point at once, and the player is thrown back the way they came (Ken, 8 Dec 2026: "when a gout first turns on, it does half a point right away")' },
 				{ expect: 'traps.dips == 1 && traps.dipAt == traps.list[0].litAt && traps.eyeDip < 0.01', say: 'the plate clicked under the player: the view starts to dip' },
 				{ until: 'traps.eyeDip > 0.12', max: 0.15 },
-				{ expect: 'Math.abs( performance.now()/1000 - traps.dipAt - 0.08 ) < 0.03 && traps.eyeDip <= 0.125', say: 'dipped an eighth of a block in about 0.08 s' },
+				{ expect: 'Math.abs( gameTime() - traps.dipAt - 0.08 ) < 0.03 && traps.eyeDip <= 0.125', say: 'dipped an eighth of a block in about 0.08 s' },
 				{ until: 'traps.eyeDip == 0', max: 0.5 },
-				{ expect: 'Math.abs( performance.now()/1000 - traps.dipAt - 0.33 ) < 0.03', say: 'eased back over about 0.25 s: the view is at the eye again' },
+				{ expect: 'Math.abs( gameTime() - traps.dipAt - 0.33 ) < 0.03', say: 'eased back over about 0.25 s: the view is at the eye again' },
 				{ until: '!P.leap && P.onGround', max: 1.5 },
 				{ expect: 'Math.abs( Math.hypot( P.pos.x - traps.recoilFromX, P.pos.y - traps.recoilFromY ) - 1.4 ) < 0.25 && P.pos.y < traps.list[0].y - 1 && Math.abs( P.pos.x - traps.list[0].x - 0.5 ) < 0.05', say: 'landed about 1.4 blocks back, off the plate, on the side they came from' },
-				{ expect: '!traps.list[0].pressed && traps.list[0].flaming && P.burns == 1', say: 'off it: the plate is up, the flame burns on, no second burn' },
+				{ expect: '!traps.list[0].pressed && traps.list[0].flaming && P.burns == 1 && play.hp == 4.5', say: 'off it: the plate is up, the flame burns on; the throw carried them out unburned' },
 				{ shot: 'flame' },	// from where they landed: the flame over the plate's nozzle
 				{ run: 1 },
-				{ expect: 'traps.list[0].flaming && performance.now()/1000 - traps.list[0].leftAt > 1.5', say: 'still burning 1.5 s after the weight left' },
+				{ expect: 'traps.list[0].flaming && gameTime() - traps.list[0].leftAt > 1.5', say: 'still burning 1.5 s after the weight left' },
 				{ until: '!traps.list[0].flaming', max: 1 },
-				{ expect: 'Math.abs( performance.now()/1000 - traps.list[0].leftAt - 2 ) < 0.1 && play.world.getBlock( traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ) === BlockType.AIR', say: 'out 2 s after, its light gone' },
+				{ expect: 'Math.abs( gameTime() - traps.list[0].leftAt - 2 ) < 0.1 && play.world.getBlock( traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ) === BlockType.AIR', say: 'out 2 s after, its light gone' },
 				{ do: 'P.pos.y = traps.list[0].y - 6.5' },	// back, so the rat doesn't flee
 				{ do: 'rat.pos.x = traps.list[0].x + 0.5, rat.pos.y = traps.list[0].y + 0.5, rat.home = [ traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ]' },
 				{ run: 0.1 },
 				{ expect: 'traps.on( traps.list[0], rat.body )', say: 'the rat stands on the plate (it ambles off soon after)' },
 				{ expect: '!traps.list[0].pressed && !traps.list[0].flaming && traps.list[0].clicks == 1', say: 'the rat is too small: nothing' },
 				{ do: 'rat.pos.x -= 4, rat.home = [ rat.home[0]-4, rat.home[1], rat.home[2] ]' },
-				{ do: 'ghoul.pos.x = traps.list[0].x + 0.5, ghoul.pos.y = traps.list[0].y + 0.5, ghoul.home = [ traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ]' },
-				{ run: 0.3 },
-				{ expect: 'traps.on( traps.list[0], ghoul.body ) && traps.list[0].pressed && traps.list[0].clicks == 2 && traps.list[0].flaming', say: 'the ghoul, tall, fires it: Click!, the flame' },
-				{ run: 1.5 },
-				{ expect: 'ghoul.body.burns >= 2 && traps.inFlame( traps.list[0], ghoul.body ) && traps.list[0].flaming && traps.recoils == 1', say: 'the ghoul stays in the flame and burns, once a second; it is not thrown back' },
+				{ do: 'ghoul.pos.x = traps.list[0].x + 0.5, ghoul.pos.y = traps.list[0].y + 0.5, ghoul.home = [ traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ], ghoul.hp = 8' },
+				{ until: 'traps.list[0].clicks == 2', max: 0.5 }, 
+				{ expect: 'traps.on( traps.list[0], ghoul.body ) && traps.list[0].pressed && traps.list[0].flaming && ghoul.hp == 7.5 && ghoul.body.burns == 1', say: 'the ghoul, tall, fires it: Click!, the flame; half a point as it lights' },
+				{ run: 0.5 },
+				{ expect: 'ghoul.hp == 7.5', say: 'spared its burning a moment, as one thrown back would be' },
+				{ do: 'ghoul.hp = 1000, keep.hp = ghoul.hp' }, { run: 1 },	// it would die in under a second: hardy, to watch the rate and keep the plate down
+				{ expect: 'Math.abs( keep.hp - ghoul.hp - 10 ) <= 0.5 && traps.inFlame( traps.list[0], ghoul.body ) && traps.list[0].flaming && traps.recoils == 1', say: 'the ghoul stays in the flame and burns, 10 hp a second; it is not thrown back' },
 				{ shot: 'ghoul' },
 				{ expect: 'traps.dips == 1', say: 'the ghoul\'s Click doesn\'t dip the player\'s view' },
 				// The rat has a mind (Ken, 2 Dec 2026: "creatures with minds prioritize the flame and run from it").
@@ -1103,8 +1472,72 @@ Module.add('boxes',function() {
 				{ do: 'rat.pos.x = traps.list[0].x - 2.5, rat.pos.y = traps.list[0].y + 0.5, rat.home = [ traps.list[0].x + 3, traps.list[0].y, traps.list[0].z+1 ], play.food = 0' },	// home past the flame; no food to draw it to the player instead
 				{ until: 'traps.inFlame( traps.list[0], rat.body ) || Math.hypot( rat.pos.x - traps.list[0].x - 3.5, rat.pos.y - traps.list[0].y - 0.5 ) < 0.7', max: 8 },	// stops the moment it's in the flame, if ever
 				{ expect: '!traps.inFlame( traps.list[0], rat.body ) && Math.hypot( rat.pos.x - traps.list[0].x - 3.5, rat.pos.y - traps.list[0].y - 0.5 ) < 0.7 && !rat.fire && traps.list[0].flaming', say: 'home past the burning flame: the rat\'s route went round it, never into it, and never took fright' },
-				{ expect: 'ghoul.body.burns >= 4 && traps.inFlame( traps.list[0], ghoul.body )', say: 'the ghoul, mindless, still stands in it and burns' },
-				{ expect: 'play.noticeEl.textContent == \'Burned!\'', say: 'its burns tell no one (Ken: "anyone can look over and see the x being burned"): the last notice is still the player\'s' },
+				{ do: 'ghoul.hp = 2' }, { until: 'ghoul.dead', max: 0.3 },
+				{ expect: 'ghoul.dead', say: 'the ghoul, mindless, stood in it and burned till it died' },
+				{ expect: 'play.noticeEl.textContent == \'The ghoul is dead\'', say: 'its burns tell no one (Ken: "anyone can look over and see the x being burned"): the last notice is its death' },
+			],
+		},
+		// What weighs the wall spear's button down (Ken, 8 Dec 2026: "filled flasks weigh 4 gold, so not enough
+		// to trigger the spear trap. empty flasks are one gold"): all lying on it together, in gold.
+		'spear-weights': {
+			size: [16,16,6],
+			terrain: [ { from: [6,4,0], to: [6,15,5], mat: 'WALL' }, { from: [10,4,0], to: [10,15,5], mat: 'WALL' } ],
+			player: { at: [8,3], food: 0 },
+			monsters: [],
+			things: [ { trap: 'wall spear', at: [8,10], wall: [2,0] } ],
+			steps: [
+				{ do: 'window.onButton = (name,n) => play.putDown( play.thing( name, n ), [ traps.list[0].x+0.5, traps.list[0].y+0.5, traps.list[0].z+1 ] )' },
+				{ do: 'onButton( "flask of water", 1 )' }, { run: 0.6 },
+				{ expect: '!traps.list[0].out', say: 'a full flask, 4 gold\'s weight: not enough' },
+				{ do: 'onButton( "empty flask", 5 )' }, { run: 0.6 },
+				{ expect: '!traps.list[0].out', say: 'and five empty, 5 more: 9, not enough' },
+				{ do: 'onButton( "gold", 1 )' }, { run: 0.6 },
+				{ expect: 'traps.list[0].out', say: 'a gold piece more, 10: the spears shoot out' },
+			],
+		},
+		// What weighs the button down is taken back while the spears are out (Ken, 8 Dec 2026: "I put a heavy
+		// object on the trigger for a spear trap, and then I could no longer remove that heavy object ... you
+		// need to be able to pick up whatever it is that's on the spear trap trigger").
+		'spear-take': {
+			size: [16,16,6],
+			terrain: [ { from: [6,4,0], to: [6,15,5], mat: 'WALL' }, { from: [10,4,0], to: [10,15,5], mat: 'WALL' } ],
+			player: { at: [8,8], face: 0, food: 0 },
+			monsters: [],
+			things: [ { trap: 'wall spear', at: [8,10], wall: [2,0] } ],
+			steps: [
+				{ do: 'keep.food = play.thing( "food", 2 ), play.putDown( keep.food, [ traps.list[0].x+0.5, traps.list[0].y+0.5, traps.list[0].z+1 ] )' }, { run: 0.6 },
+				{ expect: 'traps.list[0].out', say: 'two food on the button: the spears shoot out' },
+				{ do: 'play.debugName = () => {}, play.rayAt = () => { let b = P, e = [ b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight() ], c = play.middle( keep.food, gameTime() ), d = [ c[0]-e[0], c[1]-e[1], c[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
+				{ run: 0.5 },
+				{ expect: '!play.things.includes( keep.food )', say: 'tapped from beside the spears, the food is taken' },
+				{ do: 'play.putDown( keep.food = play.thing( "food", 2 ), [ traps.list[0].x+0.5, traps.list[0].y+0.5, traps.list[0].z+1 ] ), play.food = 0, ( ([wx,wy,wz]) => { P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); } )( play.carving.worldPos( play.carving.boxCell( [ 7, 6, 0 ], \'at\' ) ) )' }, { run: 0.6 },
+				{ do: 'play.tap( 0, 0 )' }, { run: 1.2 },
+				{ do: 'play.tap( 0, 0 )' }, { run: 0.5 },
+				{ expect: '!play.things.includes( keep.food )', say: 'from four blocks off and to the side: a leap beside the spears, then a tap takes it' },
+				{ run: 1.6 },
+				{ expect: '!traps.list[0].out', say: 'and the spears go back in' },
+			],
+		},
+		// A gout already burning (Ken, 8 Dec 2026: "if you walk into or jump over a gout that is ALREADY on you
+		// do not jump back, but it does 10 damage a second in 0.05 second increments. deadly. jumping over a
+		// gout that is on does move the player through the damage area above it"): lit by no one, walked
+		// into, it burns and doesn't throw; leapt over, it burns for the time one's in its flame.
+		'gout-on': {
+			player: { at: [8,4], face: 0, food: 0 },
+			monsters: [],
+			things: [ { trap: 'fire gout', at: [8,8] } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'window.light = () => { let tr = traps.list[0], pl = tr.plates[0]; tr.kind.press( traps, tr, pl, false, gameTime() ); }, light()' }, { run: 0.1 },
+				{ expect: 'traps.list[0].flaming && P.burns == 0 && play.hp == 5', say: 'lit, no one in it' },
+				{ do: 'P.pos.x = traps.list[0].x + 0.5, P.pos.y = traps.list[0].y - 0.45, P.forward = 1, keep.r = traps.recoils' },
+				{ until: 'traps.inFlame( traps.list[0], P )', max: 1 }, { do: 'keep.in = gameTime(), keep.hp = play.hp' },
+				{ run: 0.2 },
+				{ expect: 'traps.recoils == keep.r && !P.leap && Math.abs( ( keep.hp - play.hp ) - 10*( gameTime() - keep.in ) ) <= 0.6 && play.hp < 3.5', say: 'walked into it: no throw back, 10 hp a second, in pieces' },
+				{ do: 'P.forward = 0, play.hp = play.healTo = 5, P.pos.y = traps.list[0].y - 1.6, P.velocity = new Vector( 0, 0, 0 ), light()' }, { run: 0.3 },
+				{ do: 'keep.hp = play.hp, keep.r = traps.recoils, P.leapTo( 0, 3.2, 0 )' },
+				{ until: '!P.leap && P.onGround', max: 2 },
+				{ expect: 'P.pos.y > traps.list[0].y + 1 && traps.recoils == keep.r && play.hp < keep.hp && play.hp > 0', say: 'leapt over it, through its flame: burned for the time in it, not thrown back' },
 			],
 		},
 		// A patch of gout plates, 3 by 3 (Ken, 2 Dec 2026, t13: "no, just the triggered one flames"):
@@ -1156,7 +1589,7 @@ Module.add('boxes',function() {
 				{ name: 'ghoul', kind: 'ghoul', at: [2,9], activity: 'stand' },
 				{ name: 'rat', kind: 'giant rat', at: [14,9], activity: 'stand' },
 			],
-			things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1] } ],
+			things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' } ],
 			watch: [ 'traps.list[0].awake', 'traps.list[0].shots', 'traps.list[0].hits', 'P.burns', 'ghoul.body.burns', 'rat.body.burns' ],
 			steps: [
 				{ run: 0.1 },
@@ -1278,8 +1711,8 @@ Module.add('boxes',function() {
 				{ expect: 'traps.eyeShake == 0', say: 'the shake has died away' },
 				{ do: 'P.pos.y = traps.list[0].y - 3' },	// off the button
 				{ until: '!traps.list[0].out', max: 1.5 },
-				{ expect: 'Math.abs( performance.now()/1000 - traps.list[0].leftAt - 1 ) < 0.1 && !traps.bars.has( traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ) && !traps.list[0].down', say: 'the spears go back 1 s after the weight left' },
-				{ do: 'traps.gold = play.thing( \'gold\', 10 ), play.launch( traps.gold, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ] )' },
+				{ expect: 'Math.abs( gameTime() - traps.list[0].leftAt - 1 ) < 0.1 && !traps.bars.has( traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ) && !traps.list[0].down', say: 'the spears go back 1 s after the weight left' },
+				{ do: 'traps.gold = play.thing( \'gold\', 10 ), play.launch( traps.gold, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ], null )' },
 				{ until: 'traps.list[0].out', max: 3 },
 				{ expect: 'traps.list[0].springs == 2 && Math.floor( traps.gold.at[0] ) == traps.list[0].x && Math.floor( traps.gold.at[1] ) == traps.list[0].y', say: 'ten gold thrown onto the button: Click!, the spears out' },
 				{ run: 3 },
@@ -1318,7 +1751,7 @@ Module.add('boxes',function() {
 				{ do: 'P.pos.x = traps.list[0].x + 0.5, P.pos.y = traps.list[0].y - 1.5, P.yaw = 0, P.forward = 1' },
 				{ run: 0.6 },
 				{ expect: 'Math.abs( P.pos.y - ( traps.list[0].y - 0.3 ) ) < 0.01 && !P.speared && P.stabs == 1', say: 'walking at the spears: stopped flush against them, not struck' },
-				{ do: 'P.forward = 0, traps.food = play.thing( \'food\', 1 ), play.launch( traps.food, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ] )' },
+				{ do: 'P.forward = 0, traps.food = play.thing( \'food\', 1 ), play.launch( traps.food, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ], null )' },
 				{ run: 1.5 },
 				{ expect: 'Math.floor( traps.food.at[0] ) == traps.list[0].x && Math.floor( traps.food.at[1] ) == traps.list[0].y && !( traps.food.flight && traps.food.flight.drop )', say: 'food thrown into the spears isn\'t stopped: it lands on the button' },
 				{ do: 'P.pos.x = traps.list[0].x - 4.5, P.pos.y = traps.list[0].y - 6' },	// out of the corridor
@@ -1339,7 +1772,7 @@ Module.add('boxes',function() {
 				{ expect: 'Math.floor( traps.food.at[0] ) == traps.list[0].x && Math.floor( traps.food.at[1] ) == traps.list[0].y && traps.food.count == 1', say: 'the owl gone, the spears go back: one food on the button doesn\'t hold it' },
 				{ do: 'P.pos.x = traps.list[0].x + 0.5, P.pos.y = traps.list[0].y - 3' },	// back in the hall, to throw
 				{ run: 0.1 },
-				{ do: 'traps.food2 = play.thing( \'food\', 1 ), play.launch( traps.food2, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ] )' },
+				{ do: 'traps.food2 = play.thing( \'food\', 1 ), play.launch( traps.food2, [ traps.list[0].x + 0.5, traps.list[0].y + 0.5, traps.list[0].z + 1 ], null )' },
 				{ until: 'traps.list[0].springs == 5', max: 3 },
 				{ expect: 'traps.list[0].out && traps.list[0].down', say: 'a second food thrown onto the first: a pile of two food sets them off' },
 				// Plugs (Ken, 2 Dec 2026: "you can plug the spear holes with the same set of objects, but
@@ -1363,7 +1796,7 @@ Module.add('boxes',function() {
 				{ until: 'traps.list[0].springs == 6', max: 1 },
 				{ expect: 'traps.list[0].out && !traps.list[0].plugged && !play.stuck.length && play.things.includes( traps.owl ) && play.things.includes( traps.plug2 )', say: 'the player on the button: the spears still shoot out, and push both plugs out, things lying about' },
 				{ run: 1.5 },
-				{ expect: '[ traps.owl, traps.plug2 ].every( t => Math.floor( t.at[0] ) == traps.list[0].wx - 1 && Math.floor( t.at[1] ) == traps.list[0].wy && Math.abs( t.at[2] - traps.list[0].wz ) < 0.01 && !( t.flight && play.flying( t.flight, performance.now()/1000 ) ) ) && P.stabs == traps.mark + 1', say: 'both dropped to the floor by the wall; the player on the button struck' },
+				{ expect: '[ traps.owl, traps.plug2 ].every( t => Math.floor( t.at[0] ) == traps.list[0].wx - 1 && Math.floor( t.at[1] ) == traps.list[0].wy && Math.abs( t.at[2] - traps.list[0].wz ) < 0.01 && !( t.flight && play.flying( t.flight, gameTime() ) ) ) && P.stabs == traps.mark + 1', say: 'both dropped to the floor by the wall; the player on the button struck' },
 			],
 		},
 		// A ghost's incorporeal movement (Ken, 3 Dec 2026: "they pass through closed doors ... primarily
@@ -1475,7 +1908,7 @@ Module.add('boxes',function() {
 			player: { at: [3,8] },
 			monsters: [ { name: 'rat', kind: 'giant rat', at: [7,8], activity: 'stand' } ],
 			steps: [
-				{ do: 'play.debugName = () => {}, play.fly = (sprite,from,to,k,done) => done(), play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], performance.now()/1000 ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }' },
+				{ do: 'play.debugName = () => {}, play.fly = (sprite,from,to,k,done) => done(), play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], gameTime() ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }' },
 				{ do: 'play.nameAt( 0, 0 )' },
 				{ expect: 'play.tapped == "giant rat"', say: 'the rat in front of the food: the rat is named, not the food or the floor' },
 				{ do: 'rat.name = "Squeaky", play.nameAt( 0, 0 )' },
@@ -1484,7 +1917,7 @@ Module.add('boxes',function() {
 				{ expect: 'play.tapped == "food ×3"', say: 'the rat out of the way: the food, and how many' },
 				{ do: 'play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ 0, 0, -1 ] ], play.nameAt( 0, 0 )' },
 				{ expect: '/^[A-Z_]+ \\(\\d+,\\d+,\\d+\\)$/.test( play.tapped )', say: 'the floor: the block\'s type and where, as before' },
-				{ do: 'P.pos.x = play.things[0].at[0] - 1.5, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], performance.now()/1000 ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
+				{ do: 'P.pos.x = play.things[0].at[0] - 1.5, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], gameTime() ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
 				{ expect: 'play.tapped == "food ×3" && play.held && play.held.name == "food" && !play.things.length', say: 'a tap within reach names the food and still takes it' },
 			],
 		},
@@ -1687,11 +2120,25 @@ Module.add('boxes',function() {
 				{ run: 1.5 },
 				{ expect: 'render.chunkStats.skippedAll > skipped', say: 'the chunks behind one a torch lit for a moment were dropped from the queue unredrawn, back as they were' },
 				{ expect: 'render.world.renderQueue.every( c => c.queued ) && render.chunks.every( c => !c.dirty || c.queued )', say: 'every chunk still to redraw is in the queue, and every one in it knows it' },
-				{ do: 'play.menu.show( "main" ), window.lanternEl = play.packRoot.querySelector( \'[data-place="lantern"]\' ), lanternEl.dispatchEvent( new document.defaultView.Event( "pointerup" ) )' },
-				{ expect: '!play.lantern.lit && !lanternEl.classList.contains( "lit" )', say: 'its own slot in the pack, a tap puts it out' },
-				{ run: 0.2 },
-				{ expect: 'here() == 0 && play.world.lantern === null', say: 'put out, its light is gone' },
-				{ expect: 'play.toSave().lantern.lit === false', say: 'the saved game keeps it out' },
+				// The light slot (Ken, 7 Dec 2026: "a regular inventory slot that only light giving objects can
+				// occupy. Therefore it is holdable in hand"): a tap on the light slot puts it out, and lights it
+				// again, where it is (Ken, 8 Dec 2026: "tapping a lantern in the light slot toggles its litstate,
+				// but only a swipe moves it to hand"); a swipe (takeFromPack) takes it into the hand, still lit;
+				// a tap on its slot then puts it out; stowed, it goes back to the light slot.
+				{ do: 'play.menu.show( "main" ), window.tapEl = (el) => { for( let type of [ "pointerdown", "pointerup" ] ) { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: 5, clientY: 5, pointerId: 9, pointerType: "touch" } ); el.dispatchEvent( e ); } }, window.lightEl = () => play.packRoot.querySelector( ".packLight" ), keep.slot = +lightEl().dataset.place' },
+				{ expect: 'lightEl().classList.contains( "lit" ) && play.slots[keep.slot] === play.lantern', say: 'the lantern in the light slot, its rim gold, lit' },
+				{ do: 'tapEl( lightEl() )' }, { run: 0.3 },
+				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && !play.lantern.lit && here() == 0', say: 'a tap on the light slot puts it out, there: it stays in its slot' },
+				{ do: 'tapEl( lightEl() )' }, { run: 0.3 },
+				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && play.lantern.lit && here() == 8', say: 'another lights it again, still in its slot' },
+				{ do: 'play.takeFromPack( keep.slot, lightEl() )' }, { run: 0.6 },
+				{ expect: 'play.held === play.lantern && play.lantern.lit && !play.slots[keep.slot] && here() == 8', say: 'a swipe takes it into the hand, still lit, still shining' },
+				{ do: 'tapEl( lightEl() )' }, { run: 0.2 },
+				{ expect: '!play.lantern.lit && here() == 0 && play.world.lantern === null', say: 'a tap on its slot again puts it out, its light gone' },
+				{ expect: 'play.toSave().held.lit === false', say: 'the saved game keeps it out' },
+				{ do: 'play.toPack()' }, { run: 0.6 },
+				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held', say: 'stowed, it goes back to the light slot' },
+				{ expect: '( () => { let t = play.thing( "rock", 1 ); play.held = t; let plan = play.packPlan( t ); play.held = null; return !plan.some( ([i]) => i == keep.slot ); } )()', say: 'a rock never goes in the light slot' },
 				{ shot: 'out' },
 			],
 		},
@@ -1789,6 +2236,133 @@ Module.add('boxes',function() {
 		],
 	};
 
+	// The light's falloff (js/world.js, LightCurve; Ken, 7 Dec 2026: "a range 3 light start at brightness
+	// 5, and a range 7 at 10, and like that, with non linear falloff from the center"; "a scalar that can
+	// make even a 3 range light start at 1.0 in its center", Renderer.lightGain): in an unlit hall, white
+	// lights of range 3, 7 and 15 on the floor, far enough apart that none reaches another's; each seen
+	// as the curve has it, then with the lights' gain at its most, then with the unlit black (Renderer.unlit).
+	TestBoxes['light-falloff'] = {
+		size: [88,9,4], light: 0, monsters: [],
+		player: { at: [4,1], face: [4,4], pitch: -30 },
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.look = (x,y,pitch) => { let [wx,wy] = at( x, y, 0 ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
+			{ do: 'window.lights = [ [ 4, 3 ], [ 15, 7 ], [ 40, 15 ] ], lights.forEach( ([x,l]) => { let i = play.world.index( ...at( x, 4, 0 ) ); play.world.light.carried.set( i, [ l, l, l ] ); play.world.relight( i ); } ), ( (i) => { play.world.light.carried.set( i, [ 15, 12, 7 ] ); play.world.relight( i ); } )( play.world.index( ...at( 71, 4, 0 ) ) )' },	// and a warm one, a large font's colour
+			{ expect: 'lights.every( ([x,l]) => play.world.levelAt( 0, ...at( x, 4, 0 ) ) == l && play.world.levelAt( 0, ...at( x+l, 4, 0 ) ) == 0 )', say: 'each light its range: its level in its cell, none at its range\'s end' },
+			// How a level shows on the screen, as BrightenSource has it, at the default brightness, with the lights' gain and the unlit as shown.
+			{ do: 'window.shown = (light,gain=1,unlit=LightUnlit) => brightenShown( light, { brightness: LightBrightness, lightGain: gain, unlit: unlit }, [0,0,0] ), window.show = (l,gain,unlit) => shown( [ LightCurve[l], LightCurve[l], LightCurve[l] ], gain, unlit )[0], window.way = (l,gain) => ( show(l,gain) - show(0,1) ) / ( 1 - show(0,1) )' },
+			{ expect: 'Math.abs( show(0,1) - ( LightFloor + (1-LightFloor)*LightAmbient ) ) < 1e-9 && Math.abs( show(15,1) - 1 ) < 1e-9', say: 'unlit shows as it did; a range 15 light\'s middle full' },
+			{ expect: 'way(3,1) > 0.3 && way(3,1) < 0.45 && way(7,1) > 0.55 && way(7,1) < 0.7', say: 'a range 3 light\'s middle about a third of the way from unlit to full, a range 7\'s about two thirds' },
+			{ expect: '[...Array(15).keys()].every( l => show(l+1,1) > show(l,1) ) && show(1,1) - show(0,1) > show(15,1) - show(14,1)', say: 'brighter each level up, and it falls faster toward a light\'s edge than near its middle' },
+			{ expect: 'show(3,LightGainMost) > 0.999 && show(3,LightGainMost,0) > 0.999 && show(2,LightGainMost,0) < 0.999 && Math.abs( show(0,LightGainMost) - show(0,1) ) < 1e-9', say: 'at the gain\'s most a range 3 light\'s middle shows full, even with the unlit black, and the unlit as it was' },
+			{ expect: 'Math.abs( show(0,1) - LightUnlit ) < 1e-9 && Math.abs( show(0,1,0.1) - 0.1 ) < 1e-9 && show(0,1,0) == 0 && show(7,1,0) > 0.65 && show(15,1,0) > 0.9', say: 'the unlit shows as set (0.35 as it was, 0.1, black), and with it black a range 7 light\'s middle keeps most of its brightness, a range 15\'s nearly full' },
+			// A light keeps its colour to its edge (lightOfLevels; Ken, 7 Dec 2026, d2), and the gain keeps it too (d1).
+			{ do: 'window.warm = d => lightOfLevels( ...[ 15, 12, 7 ].map( l => Math.max( 0, l-d ) ), [0,0,0] ), window.hue = c => ( c[1]-LightCurve[0] )/( c[0]-LightCurve[0] )' },
+			{ expect: '[ 0, 4, 8, 12 ].every( d => Math.abs( hue( warm(d) ) - hue( warm(0) ) ) < 1e-9 ) && play.world.levelAt( 2, ...at( 71+8, 4, 0 ) ) == 0', say: 'a warm light\'s green to its red the same at its middle and 4, 8 and 12 blocks out, where its blue no longer reaches' },
+			{ expect: '( c => c[0] > 0.999 && c[1] < 0.99 && c[2] < c[1] )( shown( warm(4), LightGainMost ) )', say: 'at the gain\'s most the warm light\'s red is full and its green and blue stay under it: not yellow' },
+			{ do: 'look( 4, 1, -30 )' }, { shot: 'range-3' },
+			{ do: 'look( 15, 0, -25 )' }, { shot: 'range-7' },
+			{ do: 'look( 40, 0, -20 )' }, { shot: 'range-15' },
+			{ do: 'render.lightGain = LightGainMost, look( 4, 1, -30 )' }, { shot: 'range-3-most' },
+			{ do: 'look( 15, 0, -25 )' }, { shot: 'range-7-most' },
+			{ do: 'look( 40, 0, -20 )' }, { shot: 'range-15-most' },
+			{ do: 'look( 71, 0, -20 )' }, { shot: 'warm-most' },
+			{ do: 'render.lightGain = 1' }, { shot: 'warm' },
+			{ do: 'render.unlit = 0, look( 4, 1, -30 )' }, { shot: 'range-3-black' },
+			{ do: 'look( 15, 0, -25 )' }, { shot: 'range-7-black' },
+			{ do: 'look( 40, 0, -20 )' }, { shot: 'range-15-black' },
+			{ do: 'render.unlit = LightUnlit' },
+		],
+	};
+
+	// The bees (js/bees.js; js/oilLights.js, its hives; Ken, 7 Dec 2026: "make the bees"; "lets make the bees
+	// bigger, baseball or softball sized. bigger hives too. seeing a floor to ceiling hive on a wall would
+	// be cool"), in a dark box, a glowing mushroom the only light: a hive of one block hung under the
+	// ceiling and one three blocks long, as a cave's (Carving.hangHives); one on the back wall from the
+	// floor to the ceiling, facing out; a town park's kept hive, two high (Town.shells); and a hive hung
+	// under a low roof, in reach. Checks each block is its piece's, that every hive's bees are drawn
+	// when one looks, that every bee keeps within its hive's reach all along its path and a wall's
+	// hive's in front of its wall, and that one walks under the hung hive; then combs taken one tap
+	// each (Play.takeComb; Ken: "1 wax and 1 honey per comb, and the comb changes visuals but doesn't
+	// vanish"), the low hive's three and a comb of the wall's foot, the bees still round them; shots.
+	let HiveB = (key,side) => OilBlocks[ key.replace( /([A-Z])/g, '_$1' ).toUpperCase() ][ side || 'FRONT' ];
+	TestBoxes['bees'] = {
+		size: [14,10,5], light: 1, monsters: [],
+		player: { at: [7,1], face: [7,6], pitch: 8 },
+		terrain: [
+			{ from: [4,6,4], mat: HiveB( 'hiveHang' ) },
+			{ from: [7,4,4], mat: HiveB( 'hiveHangTop' ) }, { from: [7,4,3], mat: HiveB( 'hiveHangMid' ) }, { from: [7,4,2], mat: HiveB( 'hiveHangFoot' ) },
+			{ from: [10,9,0], mat: HiveB( 'hiveWallFoot' ) }, { from: [10,9,1], to: [10,9,3], mat: HiveB( 'hiveWallMid' ) }, { from: [10,9,4], mat: HiveB( 'hiveWallTop' ) },
+			{ from: [12,6,0], mat: KeptHive.cells[0].blocks.FRONT }, { from: [12,6,1], mat: KeptHive.cells[1].blocks.FRONT },
+			{ from: [2,8,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT },
+			{ from: [11,1,3], to: [13,3,3], mat: 'WALL' },		// a low roof, a hive under it in reach
+			{ from: [12,2,2], mat: HiveB( 'hiveHang' ) },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.look = (x,y,pitch,yaw) => { let [wx,wy] = at( x, y, 0 ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = yaw || 0; P.pitch = pitch*Math.PI/180; }, window.hiveB = (key,side) => OilBlocks[ key.replace( /([A-Z])/g, "_$1" ).toUpperCase() ][ side || "FRONT" ]' },
+			{ expect: 'blockAt( 4, 6, 4 ) == hiveB( "hiveHang" ) && blockAt( 7, 4, 3 ) == hiveB( "hiveHangMid" ) && blockAt( 10, 9, 0 ) == hiveB( "hiveWallFoot" ) && blockAt( 10, 9, 2 ) == hiveB( "hiveWallMid" ) && blockAt( 10, 9, 4 ) == hiveB( "hiveWallTop" ) && blockAt( 12, 6, 1 ) == KeptHive.cells[1].blocks.FRONT', say: 'the hung hives, the wall\'s from floor to ceiling, the kept hive two high' },
+			{ shot: 'hives' },
+			{ expect: 'play.world.bees.hives.length == 11 && play.world.bees.drawn == 120', say: 'every hive block\'s bees drawn: the hung ones\' 18 and 9+9+12, the wall\'s 8 a block, the kept one\'s 14, the low one\'s 18' },
+			{ do: 'window.beesFar = ( () => { let b = play.world.bees, out = [ 0, 0, 0 ], worst = 0, behind = 0; for( let h of b.hives ) for( let k=0 ; k<h.bees.n ; ++k ) for( let t=0 ; t<600 ; t+=0.37 ) { b.place( h, k, t, out ); let c = [ h.x + h.bees.at[0]/16, h.y + h.bees.at[1]/16, h.z + h.bees.at[2]/16 ]; worst = Math.max( worst, Math.hypot( out[0]-c[0], out[1]-c[1] ) - h.bees.reach, Math.abs( out[2]-c[2] ) - h.bees.reach ); if( h.bees.out && ( out[0]-c[0] )*h.bees.out[0] + ( out[1]-c[1] )*h.bees.out[1] < -1e-6 ) behind++; } return [ worst, behind ]; } )()' },
+			{ expect: 'beesFar[0] <= 0.3', say: 'every bee keeps within its hive\'s reach (a wobble\'s more at most) all along its path, ten minutes of it' },
+			{ expect: 'beesFar[1] == 0', say: 'a wall hive\'s bees keep to the room\'s side of it, never in the rock behind' },
+			{ do: 'look( 10, 4, 18 )' }, { shot: 'wall' },
+			{ do: 'look( 6, 1, 22 )' }, { shot: 'hung' },
+			{ do: 'look( 12, 3, -2 )' }, { shot: 'kept' },
+			// under the hung hive: it's passable, four blocks up, over one's head
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.PI/2; P.pitch = 0; P.forward = 1; } )( at( 2, 6, 0 ) )' },
+			{ until: 'P.pos.x > at( 6, 6, 0 )[0] + 0.5', max: 3 },
+			{ do: 'P.forward = 0' },
+			{ expect: 'P.pos.z < at( 2, 6, 0 )[2] + 0.1', say: 'walked under the hung hive, on the floor all the way' },
+			// the low hive's combs, tapped from beside it
+			{ do: 'play.fly = (sprite,from,to,k,done) => done(), window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aim = (x,y,z) => { play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = at( x, y, z ), d = [ m[0]+0.5-e[0], m[1]+0.5-e[1], m[2]+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (a,t) => a + t.count, 0 ), stand( 12, 1 ), aim( 12, 2, 2 )' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 12, 2, 2 ) == hiveB( "hiveHangTwo" ) && has( "wax" ) == 1 && has( "honey" ) == 1', say: 'a tap takes a comb: a wax and a honey, and the hive has two full combs left, the taken one drawn emptied' },
+			{ do: 'play.tap( 0, 0 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 12, 2, 2 ) == hiveB( "hiveHangEmpty" ) && has( "wax" ) == 3 && has( "honey" ) == 3', say: 'three taps, three combs: three wax and three honey, every comb emptied and still there' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'has( "wax" ) == 3 && has( "honey" ) == 3 && play.noticeEl.textContent == "The combs are emptied"', say: 'an emptied hive gives nothing more, and says so' },
+			{ expect: 'play.world.bees.hives.some( h => h.x == at( 12, 2, 2 )[0] && h.y == at( 12, 2, 2 )[1] )', say: 'its bees go on round it, harmless' },
+			// a comb of the wall's hive, its foot, from in front of it
+			{ do: 'stand( 10, 7 ), aim( 10, 9, 0 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 10, 9, 0 ) == hiveB( "hiveWallFootTwo" ) && blockAt( 10, 9, 1 ) == hiveB( "hiveWallMid" ) && has( "wax" ) == 4 && has( "honey" ) == 4', say: 'a tap on the wall\'s hive takes a comb of the block tapped, still facing out from the wall; the block over it keeps its combs' },
+			{ do: 'look( 9, 3, 22, Math.PI/2 )' }, { shot: 'taken' },
+			{ do: 'look( 10, 6, -10 )' }, { shot: 'wall-foot' },
+		],
+	};
+
+	// A hive hidden in the rock (js/play.js, Hidden; Carving.hangHives; Ken, 7 Dec 2026: "an opening into
+	// a wall, and you see bees go in and out. if you tap the wall, it crumbles away revealing hive. for
+	// now that just means it vanishes"): a wall of rock across the back, and in it a column five high
+	// that hides a wall hive, its face the rock's but for the bees' hole a block up. Checks the hole and
+	// its bees, which go in and out of it and keep in front of the wall; a tap on the rock over it, in
+	// reach, crumbles the whole column away to the hive behind, the hole's bees gone and the hive's
+	// come; a tap then takes a comb as on any hive. Shots before and after.
+	TestBoxes['bee-hole'] = {
+		size: [9,6,5], light: 1, monsters: [],
+		player: { at: [4,1], face: [4,4], pitch: 5 },
+		terrain: [
+			{ from: [0,5,0], to: [8,5,4], mat: 'WALL' },
+			{ from: [4,5,1], mat: HiveB( 'hiveHole' ) },
+			{ from: [1,4,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT },
+		],
+		hidden: [ { what: 'a wild hive', cells: [ 0, 1, 2, 3, 4 ].map( z => ( { at: [ 4, 5, z ], block: HiveB( z == 0 ? 'hiveWallFoot' : z == 4 ? 'hiveWallTop' : 'hiveWallMid' ) } ) ) } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.hiveB = (key,side) => OilBlocks[ key.replace( /([A-Z])/g, "_$1" ).toUpperCase() ][ side || "FRONT" ], window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = 0; P.pitch = 0.1; }, window.aim = (x,y,z) => { play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = at( x, y, z ), d = [ m[0]+0.5-e[0], m[1]+0.5-e[1], m[2]+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (a,t) => a + t.count, 0 ), play.fly = (sprite,from,to,k,done) => done()' },
+			{ expect: 'blockAt( 4, 5, 1 ) == hiveB( "hiveHole" ) && blockAt( 4, 5, 2 ) == blockAt( 3, 5, 2 ) && blockAt( 4, 5, 0 ) == blockAt( 3, 5, 0 )', say: 'the hole in the rock, and over and under it the wall\'s own rock' },
+			{ shot: 'hole' },
+			{ expect: 'play.world.bees.hives.length == 1 && play.world.bees.drawn == 7', say: 'the hole\'s bees drawn' },
+			{ do: 'window.doorWay = ( () => { let b = play.world.bees, h = b.hives[0], out = [ 0, 0, 0 ], c = [ h.x + h.bees.at[0]/16, h.y + h.bees.at[1]/16, h.z + h.bees.at[2]/16 ], least = 9, most = 0, behind = 0; for( let k=0 ; k<h.bees.n ; ++k ) for( let t=0 ; t<300 ; t+=0.13 ) { b.place( h, k, t, out ); let d = Math.hypot( out[0]-c[0], out[1]-c[1], out[2]-c[2] ); least = Math.min( least, d ); most = Math.max( most, d ); if( ( out[0]-c[0] )*h.bees.out[0] + ( out[1]-c[1] )*h.bees.out[1] < -1e-6 ) behind++; } return [ least, most, behind ]; } )()' },
+			{ expect: 'doorWay[0] < 0.1 && doorWay[1] > 1.2 && doorWay[1] <= 2.4*1.2 && doorWay[2] == 0', say: 'its bees go into the hole and out of it, out over a block from it, and never into the rock' },
+			{ do: 'stand( 4, 3 ), aim( 4, 5, 2 ), play.tap( 0, 0 )' },
+			{ expect: '[ 0, 1, 2, 3, 4 ].every( z => blockAt( 4, 5, z ) == hiveB( z == 0 ? "hiveWallFoot" : z == 4 ? "hiveWallTop" : "hiveWallMid" ) ) && play.noticeEl.textContent == "The rock crumbles away: a wild hive"', say: 'a tap on the rock crumbles the whole column away: the hive behind it, floor to ceiling, the hole gone too' },
+			{ expect: 'has( "wax" ) == 0 && !Object.keys( play.hiddenAt ).length', say: 'finding it takes nothing, and nothing is hidden there now' },
+			{ do: 'P.yaw = 0, P.pitch = 0.15' }, { shot: 'revealed' },
+			{ expect: 'play.world.bees.hives.length == 5 && play.world.bees.drawn == 40', say: 'the hive\'s bees, round each of its blocks; the hole\'s are gone with it' },
+			{ do: 'aim( 4, 5, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 4, 5, 1 ) == hiveB( "hiveWallMidTwo" ) && has( "wax" ) == 1 && has( "honey" ) == 1', say: 'a tap then takes a comb, as on any hive' },
+		],
+	};
+
 	// The oils as matter (Ken, 6 Dec 2026: "a block of oil is much like a block of water - one can swim
 	// in it, but its fog hues motor oil amber, at its own 3 block configurable fog distance. this is
 	// Naphtha. also there is dark black oil ... a configurable fog distance of 1 block, called Pitch ...
@@ -1796,6 +2370,501 @@ Module.add('boxes',function() {
 	// Naphtha burns full torch bright ... Pitch half as bright"): a naphtha pool two deep (x 2..5), a
 	// water one (x 7..8) for its sheen, a pitch pool two deep (x 10..13), a lantern hung over each oil;
 	// along y 8 a strip of burning naphtha and one of burning pitch, a block deep.
+	// Lamps (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's a candle or something
+	// else, always puts it out or relights it"; js/oilLights.js, Lamps): candles, a font on the wall, a
+	// lantern hung and a bowl, each tapped out and lit again; a vent and the glowing mushrooms aren't
+	// lamps. Light 0: the lamps' own light is all there is.
+	TestBoxes['lamps'] = {
+		size: [12,10,5], light: 0, monsters: [],
+		player: { at: [6,3], face: 0, food: 0 },
+		terrain: [ { from: [1,7,0], to: [10,7,4], mat: 'WALL' },
+			{ from: [2,5,0], mat: OilPieces.candles.cells[0].blocks.FRONT }, { from: [6,6,1], mat: OilPieces.oilFontSmall.cells[0].blocks.FRONT },
+			{ from: [8,4,2], mat: OilPieces.oilLantern.cells[0].blocks.FRONT }, { from: [10,3,0], mat: OilPieces.oilBowl.cells[0].blocks.FRONT },
+			{ from: [10,6,1], mat: OilPieces.ventAmberUp.cells[0].blocks.FRONT }, { from: [9,5,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ), window.aim = (x,y,z) => { let b = blockAt( x, y, z ), n = b.tapBox || [ 0, 1, 0, 1, 0, 1 ], m = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+(n[2]+n[3])/2-e[0], m[1]+(n[4]+n[5])/2-e[1], m[2]+(n[0]+n[1])/2-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.lightAt = (x,y,z) => play.world.levelAt( 0, ...at( x, y, z ) ), window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			// a plain tap passes a lamp by (Ken, 8 Dec 2026: "a regular tap just isn't the right idea")
+			{ do: 'stand( 3, 3 ), keep.lit = lightAt( 2, 5, 0 ), aim( 2, 5, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
+			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candles.cells[0].blocks.FRONT', say: 'a plain tap on the candles: still lit' },
+			{ do: 'stand( 3, 3 ), play.setUse( true ), aim( 2, 5, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
+			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candlesSpent.cells[0].blocks.FRONT && !blockAt( 2, 5, 0 ).light && /put out the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) < keep.lit', say: 'candles tapped: put out, spent candles, the place darker' },
+			{ do: 'play.tap( 0, 0 )' }, { run: 0.5 },
+			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candles.cells[0].blocks.FRONT && /light the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) == keep.lit', say: 'tapped again: lit, as bright as before' },
+			{ do: 'stand( 6, 4 ), aim( 6, 6, 1 ), play.tap( 0, 0 )' },
+			{ expect: '!blockAt( 6, 6, 1 ).light && !blockAt( 6, 6, 1 ).flames && blockAt( 6, 6, 1 ).relightsTo == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'the font on the wall: out, no flame' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 6, 6, 1 ).id == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'and lit' },
+			{ do: 'stand( 7, 3 ), aim( 8, 4, 2 ), play.tap( 0, 0 )' },
+			{ expect: '!blockAt( 8, 4, 2 ).light && !blockAt( 8, 4, 2 ).glowMask && /lantern/.test( play.noticeEl.textContent )', say: 'the lantern hung over one: out, its glass dark' },
+			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.tap( 0, 0 )' },
+			{ expect: '!blockAt( 10, 3, 0 ).light && blockAt( 10, 3, 0 ).relightsTo == OilPieces.oilBowl.cells[0].blocks.FRONT', say: 'the bowl: out' },
+			{ do: 'stand( 10, 4 ), aim( 10, 6, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 10, 6, 1 ).id != OilPieces.ventAmberUp.cells[0].blocks.FRONT && !blockAt( 10, 6, 1 ).fire && /Put out/.test( play.noticeEl.textContent )', say: 'a vent isn\'t a lamp, but the hand puts it out, as a fire' },
+			{ do: 'stand( 8, 3 ), aim( 9, 5, 0 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 9, 5, 0 ).id == OilPieces.glowshroom.cells[0].blocks.FRONT && blockAt( 9, 5, 0 ).light', say: 'nor the glowing mushrooms' },
+			// out of reach: too far, as any use
+			{ do: 'stand( 2, 1 )' }, { run: 0.3 },
+			{ do: 'keep.was = blockAt( 8, 4, 2 ).id, aim( 8, 4, 2 ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 8, 4, 2 ).id == keep.was && /Too far/.test( play.noticeEl.textContent )', say: 'the lantern hung, from afar: too far' },
+		],
+	};
+
+	// Oil thrown (Ken, 8 Dec 2026): a flask of naphtha or pitch on an open fire bursts out in a gout, from the
+	// fire's middle toward where it met it (a candle, the bowl, lava; never the lantern, behind its glass);
+	// on a monster it soaks it, harming nothing, and soaked, touching a flame, it burns 6 s for 2 points.
+	TestBoxes['oil'] = {
+		size: [16,12,5], monsterSpeed: 0.01,
+		player: { at: [3,2], face: 0, food: 0 },
+		terrain: [ { from: [1,9,0], to: [14,9,4], mat: 'WALL' },
+			{ from: [3,6,0], mat: OilPieces.candles.cells[0].blocks.FRONT }, { from: [8,6,0], mat: OilPieces.oilBowl.cells[0].blocks.FRONT },
+			{ from: [12,6,2], mat: OilPieces.oilLantern.cells[0].blocks.FRONT } ],
+		monsters: [ { name: 'r1', kind: 'giant rat', at: [6,7], activity: 'stand' }, { name: 'r2', kind: 'giant rat', at: [9,3], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ), window.aim = (x,y,z) => { let b = blockAt( x, y, z ), n = b.tapBox || [ 0, 1, 0, 1, 0, 1 ], m = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+(n[2]+n[3])/2-e[0], m[1]+(n[4]+n[5])/2-e[1], m[2]+(n[0]+n[1])/2-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, keep.gouts = 0, ( g0 => { play.fire.gout = (w,a,d) => { keep.gouts += 1; keep.way = d; return g0( w, a, d ); }; } )( play.fire.gout.bind( play.fire ) )' },
+			{ do: 'stand( 3, 2 ), play.held = play.thing( "flask of naphtha", 3 ), play.setUse( true ), aim( 3, 6, 0 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'play.held.count == 2 && keep.gouts == 0', say: 'thrown at the candles in Use mode: one flask in the air' },
+			{ run: 1.2 },
+			{ expect: 'keep.gouts == 1 && keep.way[1] < -0.5 && /bursts into flame/.test( play.noticeEl.textContent ) && !play.things.some( t => t.name == "flask of naphtha" ) && blockAt( 3, 6, 0 ).light', say: 'a gout out of the candles, back toward where it met them, the flask gone, the candles still lit' },
+			{ do: 'keep.hp = r1.hp, play.fire.gout( play.world, ( c => [ c[0]+0.5, c[1]+0.5, c[2]+0.3 ] )( at( 4, 7, 0 ) ), [ 1, 0, 0 ] )' }, { run: 0.6 },
+			{ expect: 'r1.hp == keep.hp - 0.5 && !play.fire.goutsLive', say: 'a gout passing through a rat burns it once, as burning oil does; half a second, and it\'s gone' },
+			{ do: 'stand( 9, 1 ), play.held = play.thing( "flask of pitch", 2 ), keep.hp2 = r2.hp, keep.col = monsters.boxesOf( r2 )[0].color[0], aimAt( r2 ), play.tap( 0, 0 )' }, { run: 0.8 },
+			{ expect: 'r2.conditions.oiled !== undefined && r2.hp == keep.hp2 && play.held.count == 1 && /soaking it/.test( play.noticeEl.textContent )', say: 'pitch on a rat: it\'s soaked, unharmed' },
+			{ expect: '( u => { delete r2.conditions.oiled; let c = monsters.boxesOf( r2 )[0].color[0]; r2.conditions.oiled = u; return monsters.boxesOf( r2 )[0].color[0] < 0.6 * c; } )( r2.conditions.oiled )', say: 'and drawn darker' },
+			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) )' }, { run: 0.2 },
+			{ expect: 'r2.conditions.burning !== undefined && r2.conditions.oiled === undefined && monsters.aflame.includes( r2 ) && /catches fire/.test( play.noticeEl.textContent )', say: 'soaked, at the bowl\'s flame: it catches' },
+			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 10, 3, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 6.3 },
+			{ expect: 'Math.abs( r2.hp - ( keep.hp2 - 2 ) ) < 1e-9 && monsters.aflameNow( gameTime() ).length == 0', say: 'six seconds burning: two points, then out' },
+			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 1 },
+			{ expect: 'r2.conditions.burning === undefined || gameTime() > r2.conditions.burning', say: 'unsoaked, a flame doesn\'t light it again' },
+			// The lantern: its flame behind glass. Thrown at by hand (a drag), the flask lands whole.
+			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 14, 3, 0 ) ) ), play.setUse( false ), stand( 12, 3 ), play.held = play.thing( "flask of naphtha", 1 ), aim( 12, 6, 2 ), play.throwAt( 0, 0 )' }, { run: 1.5 },
+			{ expect: 'keep.gouts == 2 && play.things.some( t => t.name == "flask of naphtha" )', say: 'at the lantern: no gout, the flask lies whole' },
+			{ do: 'stand( 8, 3 ), play.held = play.thing( "flask of naphtha", 1 ), aim( 8, 6, 0 ), play.throwAt( 0, 0 )' }, { run: 2.5 },
+			{ expect: 'keep.gouts == 3', say: 'thrown by hand at the bowl: a gout' },
+			{ do: '( ([x,y,z]) => play.world.setBlock( x, y, z-1, BlockType.LAVA ) )( at( 5, 3, 0 ) ), stand( 3, 1 ), play.held = play.thing( "flask of naphtha", 1 ), aim( 5, 3, -1 ), play.throwAt( 0, 0 )' }, { run: 2.5 },
+			{ expect: 'keep.gouts == 4 && keep.way[2] > 0', say: 'thrown into lava: a gout, up out of it' },
+		],
+	};
+
+	// Empty flasks lying about (Ken, 8 Dec 2026: "make them something that appears both on tables and
+	// bookshelves"): in a crypt with bookcases, some on a bookcase's upper shelf, resting on it, inside its cell;
+	// and lanterns (Ken, 9 Dec 2026), a fifth of what's on shelves.
+	TestBoxes['flasks-found'] = {
+		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, monsters: [],
+		steps: [
+			{ do: 'keep.shelf = play.things.filter( t => ( t.name == "empty flask" || t.name == "lantern" ) && play.world.getBlock( ...t.at.map( Math.floor ) ).rests ), keep.table = play.things.filter( t => t.name == "empty flask" && t.pose && t.pose.flat ), play.notice( "shelves "+keep.shelf.length+", tables "+keep.table.length+", bookcases "+Object.values( play.carving.layout.rooms ).reduce( (n,r) => n + r.dress.props.filter( p => p.name == "BOOKSHELF" ).length, 0 ) )' },
+			{ expect: 'keep.shelf.length > 0 && keep.shelf.every( t => Math.abs( t.at[2] - Math.floor( t.at[2] ) - 8.5/16 ) < 1e-6 )', say: 'flasks and lanterns on bookcases, each on its upper shelf' },
+		],
+	};
+
+	// The gout and a monster burning, as they show (shots), in Ocular.
+	TestBoxes['oil-look'] = {
+		size: [12,12,5], monsterSpeed: 0.01, light: 4,
+		player: { at: [6,2], face: 0, food: 0, pitch: -10 },
+		terrain: [ { from: [1,9,0], to: [10,9,4], mat: 'WALL' }, { from: [6,7,0], mat: OilPieces.oilBowl.cells[0].blocks.FRONT } ],
+		monsters: [ { name: 'rat', kind: 'giant rat', at: [3,6], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), keep.burst = null, ( g0 => { play.fire.gout = (w,a,d) => { keep.burst = gameTime(); return g0( w, a, d ); }; } )( play.fire.gout.bind( play.fire ) )' },
+			{ do: '( m => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+0.5-e[0], m[1]+0.3-e[1], m[2]+0.7-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; } )( at( 6, 7, 0 ) ), play.held = play.thing( "flask of naphtha", 1 ), play.throwAt( 0, 0 )' },
+			{ until: 'keep.burst', max: 3 }, { run: 0.2 },
+			{ shot: 'gout' },
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+3.5, y+0.5, z ); P.yaw = -Math.PI/2; } )( at( 6, 6, 0 ) ), play.held = play.thing( "flask of naphtha", 1 ), play.throwAt( 0, 0 ), keep.burst = null' },
+			{ until: 'keep.burst', max: 3 }, { run: 0.15 },
+			{ shot: 'gout-side' },
+			{ do: 'rat.hp = 10, monsters.afflict( rat, "oiled" ), monsters.ignite( rat ), P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y )' }, { run: 1 },
+			{ shot: 'burning' },
+		],
+	};
+
+	// Salt (Ken, 8 Dec 2026): in Use mode on a slug or an ooze, three points over three seconds, half a
+	// point each half second, no knock back, little cubes rising off it; on a rat, nothing, the salt kept.
+	// And gold found is salt half the time (SaltForGold): here, always (salt: 100), a crate's and bones'.
+	TestBoxes['salt'] = {
+		monsterSpeed: 0.01, salt: 100,
+		player: { at: [8,5], food: 0 },
+		monsters: [ { name: 'slug', kind: 'giant slug', at: [8,7], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [5,7], activity: 'stand' } ],
+		things: [ { crate: [12,5] } ],
+		steps: [
+			{ run: 0.2 },
+			{ do: 'play.held = play.thing( "salt", 3 ), play.setUse( true ), keep.hp = slug.hp = 10, keep.at = [ slug.pos.x, slug.pos.y ], aimAt( slug ), play.tap( 0, 0 )' },
+			{ expect: 'play.held.count == 2 && /burns the giant slug/.test( play.noticeEl.textContent ) && slug.hp == 10', say: 'salt on the slug: one spent, no harm at once' },
+			{ run: 0.55 },
+			{ expect: 'slug.hp == 9.5 && play.combat.bits.some( q => q.rise )', say: 'half a second: half a point, and cubes rising off it' },
+			{ run: 2.6 },
+			{ expect: 'slug.hp == 7 && Math.hypot( slug.pos.x - keep.at[0], slug.pos.y - keep.at[1] ) < 0.3', say: 'three seconds: three points in all, and never knocked back' },
+			{ run: 1 },
+			{ expect: 'slug.hp == 7', say: 'and no more' },
+			{ do: 'P.pos.x = rat.pos.x, P.pos.y = 5.5' }, { run: 0.2 },
+			{ do: 'keep.rhp = rat.hp, aimAt( rat ), play.tap( 0, 0 )' }, { until: '/does nothing to the giant rat/.test( play.noticeEl.textContent )', max: 1 },
+			{ expect: 'play.held.count == 1 && !rat.conditions.salted', say: 'a rat: thrown at it (not its head), the salt does nothing, and is spent' },
+			{ run: 1 },
+			{ expect: 'rat.hp == keep.rhp', say: 'nor harms it after' },
+			{ do: 'play.setUse( false ), P.pos.x = 12.5, P.pos.y = 4.5, play.held = null' }, { run: 0.2 },
+			{ do: '( ([x,y,z]) => play.open( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) } ) )( play.carving.worldPos( play.carving.boxCell( [ 12, 5, 0 ], "at" ) ) )' }, { run: 1 },
+			{ expect: 'play.carried().some( t => t.name == "salt" ) && /salt/.test( play.noticeEl.textContent )', say: 'the crate\'s gold: salt instead' },
+		],
+	};
+
+	// Salt thrown and drawn (Ken, 8 Dec 2026): at a kobold's head, it's blinded 5 s, seeing nothing, and holds
+	// its hands over its eyes 2 s, stopped; at a skeleton's, nothing (Ken, 9 Dec: "they detect you by noticing
+	// your life force"); short of anyone, a patch of salt on the floor, which bars a slug's way; a line of salt
+	// drawn across a gap in a wall bars it too, and so does salt lying in it. A kobold, with hands; a goblin has none.
+	TestBoxes['salt-throw'] = {
+		size: [18,12,4], monsterSpeed: 0.01, light: 15,
+		player: { at: [6,2], face: 0, food: 0 },
+		terrain: [ { from: [0,6,0], to: [17,6,3], mat: 'WALL' }, { from: [14,6,0], to: [14,6,1], mat: 'OPEN' } ],
+		monsters: [ { name: 'gob', kind: 'kobold miner', at: [6,5], activity: 'stand' }, { name: 'skel', kind: 'skeleton', at: [3,4], activity: 'stand' }, { name: 'slug', kind: 'giant slug', at: [14,9], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.aimAt3 = (q) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ q[0]-e[0], q[1]-e[1], q[2]-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.path = () => { let g = play.carving.grid, n = slug.nav, w = at( 14, 3, 0 ); return n.path( n.near( slug.pos.x+g.x0, slug.pos.y+g.y0, slug.pos.z+g.z0 ), n.near( w[0]+0.5+g.x0, w[1]+0.5+g.y0, w[2]+g.z0 ), monsters.inTheWay( slug ) ); }' },
+			{ run: 0.3 },
+			{ expect: '!!path()', say: 'the slug has a way through the gap in the wall' },
+			{ do: 'play.held = play.thing( "salt", 6 ), play.setUse( true ), aimAt3( monsters.headAt( gob ) ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'monsters.under( gob, "blinded", gameTime() ) && monsters.stopped( gob, gameTime() ) && play.held.count == 5 && /in the kobold miner\'s eyes/.test( play.noticeEl.textContent )', say: 'salt thrown at a kobold\'s head: in its eyes, blinded, holding them, one salt spent' },
+			{ run: 0.4 },
+			{ expect: '!gob.seeing', say: 'blinded, it doesn\'t see one before it in the light' },
+			{ run: 2 },
+			{ expect: '!monsters.stopped( gob, gameTime() ) && monsters.under( gob, "blinded", gameTime() ) && !gob.seeing', say: 'two seconds: its hands down, still blind' },
+			{ run: 2.6 },
+			{ expect: '!monsters.under( gob, "blinded", gameTime() ) && gob.seeing', say: 'five seconds: it sees again' },
+			{ do: 'aimAt3( monsters.headAt( skel ) ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'skel.conditions.blinded === undefined && play.held.count == 4 && /does nothing to the skeleton/.test( play.noticeEl.textContent )', say: 'at a skeleton\'s head: nothing (it has only eye sockets)' },
+			{ do: 'keep.floor = at( 9, 2, 0 ), aimAt3( [ keep.floor[0]+0.5, keep.floor[1]+0.5, keep.floor[2] ] ), play.setUse( false ), play.throwAt( 0, 0 )' }, { run: 1.5 },
+			{ expect: 'play.held.count == 3 && play.saltPaint.bars( ...keep.floor ) && play.saltPaint.at( keep.floor[0]+0.5, keep.floor[1]+0.5, keep.floor[2]-1 ) > 0.9 && !play.things.some( t => t.name == "salt" ) && /scatters/.test( play.noticeEl.textContent )', say: 'thrown by hand at the floor: a patch of salt where it came down, the cell barred, nothing left lying' },
+			{ do: 'play.setUse( true ), keep.dot = at( 7, 2, 0 ), aimAt3( [ keep.dot[0]+0.5, keep.dot[1]+0.5, keep.dot[2] ] ), play.tap( 0, 0 )' },
+			{ expect: 'play.held.count == 2 && play.saltPaint.bars( ...keep.dot ) && play.saltPaint.at( keep.dot[0]+0.5, keep.dot[1]+0.5, keep.dot[2]-1 ) > 0.9 && play.saltPaint.at( keep.dot[0]+0.58, keep.dot[1]+0.5, keep.dot[2]-1 ) == 0', say: 'tapped at the floor in Use mode, no one there: a dot of salt, as bone meal\'s (a salt\'s worth of dust paid)' },
+			// A line of salt drawn across the gap, as bone meal draws (js/floorPaint.js).
+			{ do: 'keep.gap = at( 14, 6, 0 ), P.pos = new Vector( keep.gap[0]+0.5, keep.gap[1]-1.5, keep.gap[2] ), keep.ray = (x,y) => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ x-e[0], y-e[1], keep.gap[2]-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }' },
+			{ expect: 'play.pens.active() && play.pens.pen() === play.saltPaint', say: 'salt in Use mode: the touches are its pen\'s' },
+			{ do: 'play.saltPaint.pressRay( ...keep.ray( keep.gap[0]+0.1, keep.gap[1]+0.5 ) ), play.saltPaint.dragRay( ...keep.ray( keep.gap[0]+0.9, keep.gap[1]+0.5 ) ), play.saltPaint.release()' },
+			{ expect: 'play.saltPaint.bars( ...keep.gap ) && play.held.count == 2 && play.paint.masks.size == 0', say: 'a line of salt across the gap, from the dust paid for: its cell barred, no bone meal' },
+			{ run: 0.3 },
+			{ expect: '!path()', say: 'the slug has no way through now' },
+			{ do: 'play.saltPaint.remove( play.saltPaint.masks.get( play.saltPaint.key( keep.gap[0], keep.gap[1], keep.gap[2]-1, 4 ) ) )' }, { run: 0.3 },
+			{ expect: '!play.saltPaint.bars( ...keep.gap ) && !!path()', say: 'swept away (its dust gone), the way is open again' },
+			{ do: 'play.putDown( play.thing( "salt", 1 ), [ keep.gap[0]+0.5, keep.gap[1]+0.5, keep.gap[2] ] )' }, { run: 0.3 },
+			{ expect: 'monsters.salty( ...keep.gap )', say: 'salt lying in the gap bars it' }, { expect: '!path()', say: 'the slug has no way through' },
+		],
+	};
+
+	// Fire and water (Ken, 8 Dec 2026; 9 Dec: "go build it all"): a rat alight runs to the pool, gets under
+	// and is put out, and climbs out; a cultist oiled goes to wash it off, four seconds under, and out; a goblin
+	// oiled doesn't bother, and lit with no water near, comes for one faster; a kobold lit with no water near
+	// rolls, stopped, burning at half; a skeleton just burns. A spider in a deep pit can't get out: its
+	// breath runs out, bubbles rise, it drowns. A blow on a slug under water knocks its breath to 5 s, ten
+	// bubbles; water washes its salt off. A flask of water thrown on one alight puts it out.
+	TestBoxes['fire-water'] = {
+		size: [20,14,5], light: 1,	// dark, so the goblin and the kobold, hostile, don't see one from afar
+		player: { at: [10,13], face: 0, food: 0 },
+		terrain: [ { from: [2,9,-1], to: [4,11,-1], mat: 'WATER' }, { from: [15,9,-3], to: [16,10,-1], mat: 'WATER' } ],
+		monsters: [ { name: 'rat', kind: 'giant rat', at: [3,6], activity: 'stand' }, { name: 'cult', kind: 'cultist', at: [7,7], activity: 'stand' },
+			{ name: 'gob', kind: 'goblin', at: [19,1], activity: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [11,1], activity: 'stand' },
+			{ name: 'skel', kind: 'skeleton', at: [8,2], activity: 'stand' }, { name: 'spider', kind: 'cave spider', at: [1,1], activity: 'stand' },
+			{ name: 'slug', kind: 'giant slug', at: [12,6], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (m,x,y,z) => { let [wx,wy,wz] = at( x, y, z ); m.body.pos = new Vector( wx+0.5, wy+0.5, wz ); m.body.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), monsters.afflict( rat, "oiled" ), monsters.ignite( rat )' },
+			{ expect: 'rat.wet && rat.wet.why == "fire" && rat.wet.phase == "to"', say: 'a rat alight, a pool in reach: it makes for the water' },
+			{ until: '!monsters.under( rat, "burning", now() )', max: 5 },
+			{ expect: 'rat.body.inFluid && rat.wet && rat.wet.phase == "out" && monsters.aflameNow( now() ).indexOf( rat ) < 0', say: 'under the water, long before its six seconds: put out, and getting out' },
+			{ until: '!rat.wet', max: 8 },
+			{ expect: '!rat.body.inFluid && rat.hp > 0', say: 'out of the water, on the floor again' },
+			{ do: 'monsters.afflict( cult, "oiled" ), keep.t0 = now()' }, { run: 0.5 },
+			{ expect: 'cult.wet && cult.wet.why == "oil"', say: 'a cultist oiled goes to wash it off' },
+			{ until: 'cult.conditions.oiled === undefined', max: 14 },
+			{ expect: 'now() - keep.t0 >= 4 && cult.wet && cult.wet.phase == "out" && cult.body.crawl', say: 'the oil washed off, four seconds under, crawling in the shallow pool' },
+			{ until: '!cult.wet', max: 8 },
+			{ expect: '!cult.body.inFluid && !cult.body.crawl', say: 'out, and standing again' },
+			{ do: 'monsters.afflict( gob, "oiled" )' }, { run: 1 },
+			{ expect: '!gob.wet', say: 'a goblin oiled doesn\'t bother washing' },
+			{ do: 'monsters.ignite( gob )' }, { run: 0.5 },
+			{ expect: '!gob.wet && gob.want.doing == "Coming for you, alight" && Math.abs( gob.body.pace - 1.3*MonsterSpeed.scale ) < 1e-9', say: 'lit, no water within reach: it comes for one, faster' },
+			{ do: 'monsters.burnOut( gob ), gob.angry = null, gob.seenAt = null, gob.body.pos = new Vector( gob.home[0]+0.5, gob.home[1]+0.5, gob.home[2] ), keep.khp = kob.hp, monsters.afflict( kob, "oiled" ), monsters.ignite( kob )' },
+			{ expect: '!kob.wet && monsters.under( kob, "rolling", now() ) && monsters.stopped( kob, now() )', say: 'a kobold lit with no water within reach: it drops and rolls, stopped' },
+			{ run: 6.5 },
+			{ expect: 'Math.abs( kob.hp - ( keep.khp - 1 ) ) < 1e-9 && !monsters.under( kob, "rolling", now() ) && !monsters.under( kob, "burning", now() )', say: 'six seconds rolling: half the burning\'s harm, a point, then up' },
+			{ do: 'monsters.afflict( skel, "oiled" ), monsters.ignite( skel )' }, { run: 0.5 },
+			{ expect: '!skel.wet && !monsters.under( skel, "rolling", now() ) && skel.want.doing != "Running about, alight"', say: 'a skeleton alight just burns' },
+			{ do: 'play.held = play.thing( "flask of water", 1 ), play.setUse( true ), P.pos = new Vector( skel.pos.x, skel.pos.y + 3, skel.pos.z ), aimAt( skel ), play.tap( 0, 0 )' }, { run: 0.8 },
+			{ expect: '!monsters.under( skel, "burning", now() ) && /putting it out/.test( play.noticeEl.textContent )', say: 'a flask of water thrown on it: put out' },
+			// The deep pit: three deep, its sides the floor's rock. The spider sinks, and can't get out.
+			{ do: 'put( spider, 15, 9, -3 ), spider.air = 2, keep.bubbles = 0' }, { run: 0.5 },
+			{ expect: 'spider.body.inFluid && spider.wet && spider.wet.phase == "out" && !spider.body.atSurface', say: 'a spider in the deep pit: under, trying to get out' },
+			{ until: 'spider.air == 0', max: 3 },
+			{ expect: 'play.combat.bits.some( q => q.top !== undefined )', say: 'its breath running out, bubbles rise' },
+			{ until: 'spider.dead', max: 6 },
+			{ expect: '/drowned/.test( play.noticeEl.textContent )', say: 'with none left, it drowns' },
+			{ do: 'monsters.afflict( slug, "salted" ), put( slug, 16, 10, -3 ), slug.air = 15' }, { run: 0.3 },
+			{ expect: 'slug.conditions.salted === undefined', say: 'a salted slug in water: the salt washed off' },
+			{ do: 'keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, keep.air = slug.air, monsters.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ] )' },
+			{ expect: 'Math.abs( slug.air - 5 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == Math.round( keep.air - 5 )', say: 'struck under water: its breath down to 5 s, a bubble for each second lost' },
+			{ do: 'slug.air = 3, keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, monsters.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ] )' },
+			{ expect: 'Math.abs( slug.air - 2 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == 1', say: 'with less than 5, it loses one, one bubble' },
+			{ do: 'slug.air = 10, keep.n = 0, keep.was = monsters.bubbles, monsters.bubbles = (m,n) => { if( m === slug ) keep.n += n; keep.was.call( monsters, m, n ); }' }, { run: 3.5 },
+			{ expect: 'keep.n == 3 && Math.abs( slug.air - 6.5 ) < 0.1', say: 'under water, a bubble for each second of breath let go: three in 3.5 s' },
+			{ do: 'slug.air = 0.5, keep.n = 0' }, { run: 2 },
+			{ expect: 'keep.n == 1 && slug.air == 0', say: 'its last breath a last bubble; none left, none rise' },
+		],
+	};
+
+	// The look of it (shots), in Ocular: a cultist blinded, its eyes X's, its hand over them; a kobold rolling;
+	// a rat under the water, a bubble rising.
+	TestBoxes['fire-water-look'] = {
+		size: [12,10,4], monsterSpeed: 0.01, light: 15, lantern: true,
+		player: { at: [6,2], face: 0, food: 0, pitch: -5 },
+		terrain: [ { from: [8,6,-2], to: [10,8,-1], mat: 'WATER' } ],
+		monsters: [ { name: 'cult', kind: 'cultist', at: [6,4], activity: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [3,5], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,8], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), rat.body.pos = new Vector( ...( ([x,y,z]) => [ x+0.5, y+0.5, z ] )( at( 9, 7, -2 ) ) )' },
+			{ run: 0.3 },
+			{ do: 'cult.body.yaw = Math.atan2( P.pos.x - cult.pos.x, P.pos.y - cult.pos.y ), monsters.afflict( cult, "blinded" ), monsters.afflict( cult, "clutching" ), P.pos.y = cult.pos.y - 1.4, P.yaw = 0, P.pitch = 0' },
+			{ run: 0.3 },
+			{ shot: 'blind' },
+			{ do: 'P.pos.y = cult.pos.y - 3.2, P.yaw = -0.35, P.pitch = -0.3, monsters.afflict( kob, "rolling", 6 )' },
+			{ run: 0.4 },
+			{ shot: 'roll' },
+			{ do: 'P.pitch = -0.6, P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y ), monsters.bubbles( rat, 6 )' }, { run: 0.5 },
+			{ shot: 'bubbles' },
+		],
+	};
+
+	// Oil sprayed from a vent put out (Ken, 9 Dec 2026: "stopping the flame of a naphtha or pitch wild vent, to me
+	// seems like it will then spray out in a fan across perhaps 3 blocks distance. anyone in the spray gets covered
+	// in oil"): a naphtha vent put out sprays; a rat in its fan is soaked, one beyond its reach and one off to its
+	// side aren't; a gas vent put out only goes cold; lit again, it stops. The player, in a pitch vent's spray, is
+	// soaked; touching fire, catches and burns 2 hp over 6 s; under water, the fire's out at once, the oil off in 4 s.
+	// A floor's crack sprays all round, a block and a half.
+	TestBoxes['vent-spray'] = {
+		size: [16,12,5], light: 15, monsterSpeed: 0.01,
+		player: { at: [8,2], face: 0, food: 0 },
+		terrain: [
+			{ from: [0,10,0], to: [15,10,4], mat: 'WALL' },
+			{ from: [4,9,0], mat: OilBlocks.VENT_AMBER_UP.FRONT }, { from: [7,9,0], mat: OilBlocks.VENT_BLUE_UP.FRONT }, { from: [11,9,0], mat: OilBlocks.VENT_PITCH.FRONT },
+			{ from: [3,2,0], mat: OilBlocks.FLOOR_VENT_AMBER.FRONT },
+			{ from: [12,1,-3], to: [14,3,-1], mat: 'WATER' },
+		],
+		monsters: [ { name: 'rat', kind: 'giant rat', at: [4,7], activity: 'stand' }, { name: 'far', kind: 'giant rat', at: [4,4], activity: 'stand' },
+			{ name: 'side', kind: 'giant rat', at: [1,8], activity: 'stand' }, { name: 'by', kind: 'giant rat', at: [4,2], activity: 'stand' }, { name: 'off', kind: 'giant rat', at: [6,2], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), window.oiled = (m) => monsters.under( m, "oiled", now() ), window.drops = () => play.combatNow().bits.filter( q => q.splat ).length' },
+			{ do: 'play.fire.douse( ...at( 4, 9, 0 ) )' }, { run: 0.5 },
+			{ expect: 'play.fires.sprays.size == 1 && drops() > 5', say: 'a naphtha vent put out: its oil sprays, drops flying' },
+			{ expect: 'oiled( rat ) && !oiled( far ) && !oiled( side )', say: 'a rat two blocks before it soaked; one four off, and one off to its side, not' },
+			{ do: 'play.fire.douse( ...at( 7, 9, 0 ) )' }, { run: 0.2 },
+			{ expect: 'play.fires.sprays.size == 1', say: 'a gas vent put out only goes cold' },
+			{ do: 'play.fire.light( ...at( 4, 9, 0 ) ), play.combatNow().bits = []' }, { run: 0.3 },
+			{ expect: 'play.fires.sprays.size == 0 && drops() == 0', say: 'lit again, it burns its oil: no spray' },
+			{ do: 'play.fire.douse( ...at( 11, 9, 0 ) ), put( 11, 7, 0 )' }, { run: 0.3 },
+			{ expect: 'play.oiledNow( now() ) && /soaked in oil/.test( play.noticeEl.textContent ) && play.skinEl.className == "oiled"', say: 'the player in a pitch vent\'s spray: soaked, the view\'s edges dark' },
+			{ do: 'put( 4, 9, 0 )' }, { run: 0.3 },
+			{ expect: 'play.burningNow( now() ) && !play.oiledNow( now() ) && play.skinEl.className == "burning"', say: 'soaked, touching a vent\'s flame: one catches fire' },
+			{ do: 'put( 8, 4, 0 ), keep.hp = play.hp, keep.left = play.burnsLeft' }, { run: 6.5 },
+			{ expect: 'Math.abs( keep.hp - play.hp - keep.left*0.25 ) < 1e-6 && keep.left >= 7 && play.burnsLeft == 0 && !play.burningNow( now() ) && play.skinEl.className == ""', say: 'burning, a quarter point each three quarters of a second, till its six seconds are out (2 in all)' },
+			{ do: 'play.oil( now() ), play.ignite( now() ), put( 13, 2, -3 )' }, { run: 0.3 },
+			{ expect: '!play.burningNow( now() ) && /puts you out/.test( play.noticeEl.textContent )', say: 'burning, wholly under water: put out at once' },
+			{ do: 'play.oil( now() ), keep.t0 = now()' },
+			{ until: '!play.oiledNow( now() )', max: 6 },
+			{ expect: 'now() - keep.t0 >= 4 && /washes off/.test( play.noticeEl.textContent )', say: 'soaked, four seconds under: the oil washed off' },
+			{ do: 'play.fire.douse( ...at( 3, 2, 0 ) )' }, { run: 0.5 },
+			{ expect: 'oiled( by ) && !oiled( off ) && drops() > 5', say: 'a floor\'s crack put out sprays all round: a rat beside it soaked, one three off not' },
+		],
+	};
+
+	// Its look (a shot): a naphtha vent put out, spraying across the floor.
+	TestBoxes['vent-spray-look'] = {
+		size: [10,10,5], light: 15, lantern: true,
+		player: { at: [2,3], face: [5,8], pitch: -10 },
+		monsters: [],
+		terrain: [ { from: [0,9,0], to: [9,9,4], mat: 'WALL' }, { from: [5,8,0], mat: OilBlocks.VENT_AMBER_UP.FRONT }, { from: [7,8,0], mat: OilBlocks.VENT_PITCH.FRONT } ],
+		steps: [
+			{ do: '( ([x,y,z]) => play.fire.douse( x, y, z ) )( play.carving.worldPos( play.carving.boxCell( [ 5, 8, 0 ], "at" ) ) ), ( ([x,y,z]) => play.fire.douse( x, y, z ) )( play.carving.worldPos( play.carving.boxCell( [ 7, 8, 0 ], "at" ) ) )' },
+			{ run: 1 },
+			{ shot: 'spray' },
+		],
+	};
+
+	// Lanterns to be found (Ken, 9 Dec 2026): in every third crate, out; a lantern hung in a room, or on a mine's
+	// or cave's wall on its bracket, taken down by a tap in reach, lit as it was (the wall's leaving its bracket);
+	// one hung out of reach passed by; in Use mode, a tap still puts one out.
+	TestBoxes['lanterns-found'] = {
+		size: [12,10,5], light: 15,
+		player: { at: [5,2], face: 0, food: 0 },
+		terrain: [
+			{ from: [0,9,0], to: [11,9,4], mat: 'WALL' },
+			{ from: [1,1,0], to: [11,1,0], mat: 'CRATE' },
+			{ from: [5,5,1], mat: OilBlocks.OIL_LANTERN.FRONT }, { from: [8,8,1], mat: OilBlocks.OIL_LANTERN_WALL.FRONT },
+			{ from: [3,5,4], mat: OilBlocks.OIL_LANTERN.FRONT }, { from: [10,6,1], mat: OilBlocks.OIL_LANTERN.FRONT },
+		],
+		monsters: [],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.lanterns = () => play.carried().filter( t => t.name == "lantern" )' },
+			{ do: 'keep.n = ( ([wx,wy,wz]) => Array.from( { length: 300 }, (_,x) => play.crateLantern( { x: wx+x, y: wy+(x%7), z: wz } ) ).filter( t => t ).length )( at( 1, 1, 0 ) )' },
+			{ expect: 'keep.n > 0.25*300 && keep.n < 0.42*300', say: 'about a third of crates hold a lantern' },
+			{ do: 'keep.x = [ 1,2,3,4,5,6,7,8,9,10,11 ].find( x => { let [wx,wy,wz] = at( x, 1, 0 ); return play.crateLantern( { x: wx, y: wy, z: wz } ); } ), put( keep.x, 2 ), keep.c = lanterns().length, aimCell( keep.x, 1, 0, 0.4 ), play.tap( 0, 0 )' }, { run: 1.5 },
+			{ expect: 'keep.x !== undefined && lanterns().length == keep.c + 1 && lanterns().some( t => !t.lit && t !== play.slots[ play.slots.length - 1 ] )', say: 'a crate with one: the lantern, out, taken with what else it held' },
+			{ do: 'play.held = null, put( 5, 4 ), keep.c = lanterns().length, aimCell( 5, 5, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 5, 5, 1 ) == "AIR" && lanterns().length == keep.c + 1 && play.held && play.held.name == "lantern" && play.held.lit && /take down the lantern/.test( play.noticeEl.textContent )', say: 'a hung lantern, tapped in reach: taken down, lit, into the hand' },
+			{ do: 'play.held = null, put( 8, 7 ), aimCell( 8, 8, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 8, 8, 1 ) == OilBlocks.LANTERN_BRACKET.FRONT && play.held && play.held.name == "lantern" && play.held.lit', say: 'a lantern on a wall\'s bracket: taken, its bracket left' },
+			{ do: 'play.held = null, put( 3, 3 ), aimCell( 3, 5, 4, 0.4 ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 3, 5, 4 ) == OilBlocks.OIL_LANTERN.FRONT && !play.held', say: 'one hung out of reach: the tap passes it by' },
+			{ do: 'play.held = null, play.showHand(), put( 10, 5 ), play.setUse( true ), aimCell( 10, 6, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 10, 6, 1 ) == OilBlocks.OIL_LANTERN_OUT.FRONT', say: 'in Use mode, the bare hand puts it out, as before' },
+			{ do: 'play.setUse( false ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 10, 6, 1 ) == "AIR" && play.held && play.held.name == "lantern" && !play.held.lit', say: 'out, taken down out' },
+		],
+	};
+
+	// Its look (a shot): a town's lantern lying lit by a doorway.
+	TestBoxes['town-lantern-look'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1 }, monsters: [],
+		steps: [
+			{ do: '( t => { P.pos = new Vector( t.at[0] - 2.2, t.at[1] - 2.2, t.at[2] ); P.yaw = Math.atan2( t.at[0] - P.pos.x, t.at[1] - P.pos.y ); P.pitch = -0.35; } )( play.things.find( t => t.name == "lantern" ) )' },
+			{ run: 0.5 },
+			{ shot: 'doorway' },
+		],
+	};
+
+	// Bears and honey (Ken, 9 Dec 2026: "bears are attracted to and eat honey that you drop on the floor or might
+	// be in crates and so on just like food for other creatures"): honey one carries draws a bear; dropped, it goes
+	// for it and eats it; a crate of honey it sniffs round; a rat, which likes food only, pays honey no heed.
+	TestBoxes['bear-honey'] = {
+		size: [18,14,4], light: 15,
+		player: { at: [2,2], face: 0, food: 0 },
+		things: [ { crate: [15,12], honey: true } ],
+		monsters: [ { name: 'bear', kind: 'cave bear', at: [9,9], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [3,12], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) )' },
+			{ expect: 'monsters.crates.length == 1 && monsters.crates[0].holds == "honey"', say: 'a crate of honey, which a monster may smell' },
+			{ run: 1 },
+			{ expect: 'bear.want.doing == "Sniffing round a crate" && rat.want.doing != "Sniffing round a crate"', say: 'the bear smells the honey in the crate, and sniffs round it; the rat doesn\'t' },
+			{ do: 'play.open( ( ([x,y,z]) => ( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) } ) )( at( 15, 12, 0 ) ) )' }, { run: 1.5 },
+			{ expect: 'play.carried().some( t => t.name == "honey" ) && /honey/.test( play.noticeEl.textContent )', say: 'the crate opened: honey, not gold, into the hand' },
+			{ expect: 'play.held && play.held.name == "honey" && bear.want.doing == "Drawn to your honey" && !/honey/.test( rat.want.doing || "" )', say: 'honey in one\'s hand draws the bear (the crate gone)' },
+			{ do: 'play.held.count = 2' },
+			{ do: 'keep.h = play.held, play.held = null, play.showHand(), play.putDown( keep.h, ( ([x,y,z]) => [ x+0.5, y+0.5, z ] )( at( 6, 4, 0 ) ) )' }, { run: 0.5 },
+			{ expect: 'bear.want.doing == "Going for the honey" && rat.want.doing != "Going for the honey"', say: 'dropped on the floor: the bear goes for it, the rat doesn\'t' },
+			{ until: 'bear.eating && bear.eating.thing === keep.h', max: 15 }, { run: 0.3 },
+			{ expect: 'bear.want.doing == "Eating the honey"', say: 'and eats it' },
+			{ do: 'bear.eating.until = gameTime()' }, { run: 0.3 },
+			{ expect: '!play.things.includes( keep.h )', say: 'eaten, it\'s gone' },
+		],
+	};
+
+	// Marsh gas (Ken, 9 Dec 2026; js/gas.js): a wrench takes a green gas lantern off its pipe, and gas hisses out
+	// into the room; it fills it from the ceiling down, none on the floor; a shut door holds it, an open one lets it
+	// spill into the room past it; the wrench shuts the pipe; it fades. A gas vent put out leaks, lit again stops.
+	// Gas down to a block over the floor, lit by a candle, goes up: a crate in it breaks; a kobold soaked in oil on a
+	// step, its head in it, is burned and catches; a rat under it, and the player crawling under it, unhurt, their
+	// ears ringing (the rat deaf, the player hearing nothing but ringing), and a rat past a shut door 8 blocks off, a
+	// little, the ringing as long as the blast was strong and near. Again, standing in it: burned. A lantern carried
+	// in it doesn't set it off (its flame is behind glass). A leak outside any room fills a box round it (12 across).
+	TestBoxes['gas'] = {
+		size: [24,10,5], light: 15, monsterSpeed: 0.01,
+		rooms: [ { id: 'a', from: [0,0], to: [13,9] }, { id: 'b', from: [15,0], to: [23,7] } ],	// y 8 and 9 past the wall, in no room
+		player: { at: [4,2], face: 0, food: 0, holding: 'wrench' },
+		terrain: [
+			{ from: [4,4,3], mat: OilBlocks.GAS_LANTERN_GREEN.FRONT },
+			{ from: [12,9,0], mat: OilBlocks.VENT_GREEN_UP.FRONT },
+			{ from: [8,6,0], mat: 'WALL' },
+			{ from: [10,4,1], mat: 'CRATE' }, { from: [14,0,0], to: [14,9,4], mat: 'WALL' }, { from: [14,5,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [14,5,1], mat: 'PLAIN_DOOR' },
+		],
+		monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,6], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,6], activity: 'stand' }, { name: 'far', kind: 'giant rat', at: [22,5], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.gasAt = (x,y,z) => play.gas.at( ...at( x, y, z ) ), window.g = () => play.gas.now(), window.now = () => gameTime(), window.room = (id) => play.gas.room( g(), id ), window.fill = (z) => { let v = room( "a" ), from = at( 0, 0, z )[2]; v.amount = 0; for( let k=from ; k<=v.z1 ; ++k ) v.amount += v.layer[ k - v.z0 ]; v.settle(); }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }' },
+			{ do: 'play.setUse( true ), aimCell( 4, 4, 3, 0.5 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE.FRONT && play.carried().some( t => t.name == "gas lantern" ) && g().leaks.size == 1 && [ ...g().leaks.values() ][0].vol.id == "a" && /hisses out/.test( play.noticeEl.textContent )', say: 'the wrench takes the gas lantern off its pipe: carried, the pipe leaking into its room' },
+			{ run: 25 },
+			{ expect: 'gasAt( 4, 4, 4 ) && gasAt( 12, 8, 4 ) && !gasAt( 4, 4, 3 ) && !gasAt( 4, 4, 0 ) && !gasAt( 16, 5, 4 ) && room( "a" ).amount > 15', say: 'it fills the room from its ceiling down, all across it; none on the floor; a shut door holds it' },
+			{ do: 'play.held = play.carried().find( t => t.name == "wrench" ) || play.held, play.setUse( true ), aimCell( 4, 4, 3, 0.7 ), play.tap( 0, 0 ), keep.sum = room( "a" ).amount' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_SHUT.FRONT && g().leaks.size == 0', say: 'the wrench again: the pipe shut, its leak stopped' },
+			{ run: 10 },
+			{ expect: '( r => r > 0.85 && r < 0.95 )( room( "a" ).amount / keep.sum )', say: 'it fades, about a tenth in ten seconds (a third in a hundred)' },
+			{ do: 'fill( 1 ), keep.sum = room( "a" ).amount, play.world.setBlock( ...at( 14, 5, 0 ), BlockType.AIR ), play.world.setBlock( ...at( 14, 5, 1 ), BlockType.AIR )' }, { run: 2 },
+			{ expect: 'room( "b" ).amount > 0.3 && room( "a" ).amount < keep.sum*0.98 && gasAt( 16, 5, 4 )', say: 'down past the doorway\'s top, the door open: it spills into the room beyond' },
+			{ do: 'play.world.setBlock( ...at( 14, 5, 0 ), BlockType.PLAIN_DOOR_LATCH ), play.world.setBlock( ...at( 14, 5, 1 ), BlockType.PLAIN_DOOR ), room( "b" ).amount = 0, room( "b" ).settle(), keep.sum = room( "a" ).amount' }, { run: 1 },
+			{ expect: 'room( "b" ).amount == 0 && room( "a" ).amount > keep.sum*0.98', say: 'shut again, it holds' },
+			{ do: 'play.fire.douse( ...at( 12, 9, 0 ) )' },
+			{ expect: 'g().leaks.size == 1', say: 'a green vent put out leaks its gas' },
+			{ do: 'play.fire.light( ...at( 12, 9, 0 ) )' },
+			{ expect: 'g().leaks.size == 0', say: 'lit again, it stops' },
+			{ do: 'play.fire.douse( ...at( 12, 9, 0 ) ), g().leaks.clear(), fill( 0 ), play.held = play.thing( "lantern", 1 ), play.held.lit = true, P.pos.z += 1' }, { run: 1 },
+			{ expect: 'room( "a" ).amount > 100 && !g().blasts.length', say: 'a lantern carried in it, its flame behind glass, doesn\'t set it off (d2)' },
+			// Gas from z 1 up, the kobold's head in it (it stands on a block), the rat's and the crawling player's under it.
+			{ do: 'fill( 1 ), P.crawl = true, ( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; } )( at( 6, 4, 0 ) ), monsters.afflict( kob, "oiled" ), kob.hp = keep.khp = 20, keep.rhp = rat.hp, keep.hp = play.hp, play.world.setBlock( ...at( 4, 4, 3 ), BlockType[ OilBlocks.GAS_PIPE.FRONT ] ), play.gas.placed( ...at( 4, 4, 3 ) ), play.fire.light( ...at( 12, 9, 0 ) ), play.fire.douse( ...at( 12, 9, 0 ) ), keep.leaks = g().leaks.size, play.world.setBlock( ...at( 2, 2, 1 ), BlockType[ OilBlocks.CANDLES.FRONT ] )' },
+			{ run: 1.2 },
+			{ expect: 'room( "a" ).amount < 1 && blockAt( 10, 4, 1 ) != "CRATE"', say: 'a candle in it: it goes up, all of it (but a wisp the vent and pipe leaked before it reached them), and the crate in it breaks' },
+			{ expect: 'kob.hp < keep.khp && monsters.under( kob, "burning", now() )', say: 'the kobold, its head in it, burned, and soaked in oil, alight' },
+			{ expect: 'rat.hp == keep.rhp && ( s => s > 4 && s < 20 )( rat.conditions.deafened - now() )', say: 'the rat, under it, unhurt, deaf a while' },
+			{ expect: '( s => s >= 1 && s < 3 )( far.conditions.deafened - now() ) && !monsters.under( far, "stunned", now() )', say: 'the rat past the door, 8 blocks from it, deaf a second or two, not stunned' },
+			{ expect: 'kob.conditions.deafened - now() > rat.conditions.deafened - now()', say: 'the kobold, in it, deaf longer than the rat under it' },
+			{ expect: 'play.hp == keep.hp && ( s => s > 4 && s < 20 )( play.deafUntil - now() )', say: 'the player crawling under it: unhurt, ears ringing (its *Ringing* above: in Node animations end at once, so the word is gone)' },
+			{ do: 'keep.n = play.soundEl.children.length, play.sound( "Squeak" )' },
+			{ expect: 'play.soundEl.children.length == keep.n', say: 'no other sound comes through' },
+			{ expect: 'keep.leaks == 2 && g().leaks.size == 0 && blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_LIT.FRONT && blockAt( 12, 9, 0 ) == OilBlocks.VENT_GREEN_UP.FRONT', say: 'the blast lit what leaked (Ken: "the blast lights whatever is leaking"): the open pipe burns, the vent burns again' },
+			{ do: 'play.held = null, play.setUse( true ), aimCell( 4, 4, 3, 0.4 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE.FRONT && g().leaks.size == 1 && /hisses out/.test( play.noticeEl.textContent )', say: 'the burning pipe put out by hand: it leaks again' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_LIT.FRONT && g().leaks.size == 0', say: 'lit by hand: it burns, leaking none' },
+			{ do: 'play.held = play.thing( "wrench", 1 ), play.tap( 0, 0 )' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_SHUT.FRONT && g().leaks.size == 0', say: 'the wrench shuts the burning pipe' },
+			{ do: 'P.crawl = false, play.deafUntil = 0, fill( 1 ), keep.hp = play.hp' },
+			{ run: 1.2 },
+			{ expect: 'room( "a" ).amount == 0 && play.hp < keep.hp && play.deafUntil > now()', say: 'standing, one\'s head in it: burned, and ears ringing' },
+			{ do: 'play.gas.leak( g(), play.world.index( ...at( 20, 9, 2 ) ), 1 )' },
+			{ expect: ( 'g().volumes.some( v => v.kind == "box" && v.x1 - v.x0 <= 11 && v.has( ...at( 20, 9, 2 ) ) )' ), say: 'a leak in no room fills a box round it, at most 12 across' },
+		],
+	};
+
+	// Its look (shots): gas down from a room's ceiling, its green underside seen from below; from in it, the haze;
+	// and a box of gas (a leak in no room) seen from outside, its six faces.
+	TestBoxes['gas-look'] = {
+		size: [16,10,5], light: 12, monsterSpeed: 0.01,
+		rooms: [ { id: 'a', from: [0,0], to: [7,9] } ],
+		terrain: [ { from: [8,0,0], to: [8,9,4], mat: 'WALL' } ],
+		player: { at: [2,2], face: [6,8], pitch: 10 },
+		monsters: [],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), ( v => { v.amount = v.layer[ v.layer.length-1 ]*2.5; v.settle(); } )( play.gas.room( play.gas.now(), "a" ) )' },
+			{ run: 0.1 },
+			{ shot: 'under' },
+			{ do: 'P.pos.z += 1.2, P.pitch = 0' }, { run: 0.1 },
+			{ shot: 'in' },
+			{ do: '( g => { let v = play.gas.box( g, ...at( 14, 5, 0 ), true ); v.amount = v.cap*0.6; v.settle(); } )( play.gas.now() ), ( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; } )( at( 10, 1, 0 ) ), P.yaw = Math.atan2( 4, 4 ), P.pitch = 0' }, { run: 0.1 },
+			{ shot: 'box' },
+		],
+	};
+
+	// A gas zone in a chasm (Ken, 9 Dec 2026: "we put one such zone in every canyon just so I can see it ... it touches the
+	// canyon bottom, and we can see the volume from above"): a dungeon with a chasm, its zone's box full, resting on the
+	// chasm's floor, no open flame in it; seen from above.
+	TestBoxes['gas-zone'] = {
+		area: { kind: 'dungeon', plan: 'sewer', seed: 4 }, monsters: [], lantern: true,
+		steps: [
+			{ expect: 'play.carving.rift', say: 'the dungeon has a chasm' },
+			{ expect: '( z => z && z.amount == z.cap && z.steady )( play.gas.now().volumes.find( v => v.kind == "box" && v.steady ) )', say: 'its zone: a box, full, kept full by its seep' },
+			{ expect: '( (g,w) => g.volumes.filter( v => v.steady ).every( v => { for( let i of v.cells ) { let b = BlockList[ w.cells[i] ]; if( b.flameAt || b.fire ) return false; } return true; } ) )( play.gas.now(), play.world )', say: 'no open flame in any zone (its lights made glow sticks, its vents put out)' },
+			{ do: 'window.zone = play.gas.now().volumes.filter( v => v.steady ).pop(), window.over = (up,dx,dy,pitch) => { let w = play.world, cx = ( zone.x0 + zone.x1 + 1 )/2, cy = ( zone.y0 + zone.y1 + 1 )/2, x = Math.floor( cx + dx ), y = Math.floor( cy + dy ), z = zone.z1 + 1; while( z < zone.z1 + up && w.getBlock( x, y, z+1 ).passable && w.getBlock( x, y, z+2 ).passable ) ++z; P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.yaw = dx || dy ? Math.atan2( -dx, -dy ) : 0; P.pitch = pitch*Math.PI/180; return [ z - zone.z1, play.gas.haze( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) ]; }, keep.o = over( 6, 0, 0, -80 )' },
+			{ expect: 'keep.o[0] > 2 && keep.o[1] == 0', say: 'a place over it, out of the gas, to look down from' },
+			{ run: 0.05 }, { do: 'over( 6, 0, 0, -80 )' }, { run: 0.05 }, { shot: 'above' },
+			{ do: 'play.carving.rift.alongX ? over( 4, -12, 0, -20 ) : over( 4, 0, -12, -20 )' }, { run: 0.05 }, { shot: 'along' },
+			{ do: '( ([i,q]) => { let [x,y,z] = play.gas.coords( play.world, i ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.pitch = -15*Math.PI/180; } )( [ ...play.gas.now().leaks ].find( ([i,q]) => q.vol !== zone ) )' }, { run: 0.3 },
+			{ expect: 'play.gas.haze( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) > 0', say: 'at a hall\'s seep, in its gas' },
+			{ shot: 'hall' },
+		],
+	};
+
+	// Salt's fizz as it shows (shots), in Ocular: a slug salted, a second on.
+	TestBoxes['salt-look'] = {
+		monsterSpeed: 0.01, light: 15, lantern: true,
+		player: { at: [8,4], food: 0, face: 'slug', pitch: -25 },
+		monsters: [ { name: 'slug', kind: 'giant slug', at: [8,6], activity: 'stand' } ],
+		steps: [
+			{ run: 0.2 },
+			{ do: 'play.held = play.thing( "salt", 3 ), play.setUse( true ), slug.hp = 10, aimAt( slug ), play.tap( 0, 0 )' },
+			{ run: 1 },
+			{ shot: 'fizz' },
+		],
+	};
+
 	TestBoxes['oil-pools'] = {
 		size: [16,10,5], light: 1, monsters: [],
 		player: { at: [8,0], face: [8,5], pitch: -18 },
@@ -1836,6 +2905,766 @@ Module.add('boxes',function() {
 			{ expect: 'P.inFluid && render.underwater === BlockType.PITCH && render.fogNow() === render.fluidFogs.pitch && render.fogNow().far == 1', say: 'in the pitch: its black fog at a block' },
 			{ expect: 'play.world.getBlock( ...play.lanternCell ) === BlockType.PITCH && play.world.lantern.reach.filter( e => e > 0 ).length == 1', say: 'the lantern carried down into the pitch lights only its own block: smothered' },
 			{ do: 'play.lantern.lit = false' }, { run: 0.1 },
+		],
+	};
+
+	// Fire (Ken, 7 Dec 2026; js/fire.js; design.md, "Fire"): against a wall (y 8), a blue vent (4,7) and
+	// a cold one (12,7); on the floor, an amber vent (8,4); a naphtha pool (x 2..5, y 1..2) a block
+	// deep, cold. One walks into the floor vent: burned, hopped away. The bare hand in Use mode puts
+	// each out, and lights nothing; the lantern held in Use mode, out, lights nothing but catches
+	// light from a fire; lit, it lights the blue one blue again, the cold one amber, and the pool. Oil
+	// under oil, no air over it, won't light. The pool's fire spreads till all of it burns; one block
+	// put out, it catches again. A kobold set in the vent is burned, and its routes go round a vent.
+	TestBoxes['fire'] = {
+		size: [16,10,5], light: 2, monsterSpeed: 0.01,
+		player: { at: [8,1], face: [8,5] },
+		monsters: [ { name: 'kob', kind: 'kobold miner', at: [11,4], activity: 'stand' } ],
+		terrain: [
+			{ from: [1,8,0], to: [14,8,4], mat: 'WALL' },
+			{ from: [4,7,0], mat: OilBlocks.VENT_BLUE_UP.FRONT }, { from: [12,7,0], mat: OilBlocks.VENT_DRY.FRONT },
+			{ from: [8,4,0], mat: OilBlocks.FLOOR_VENT_AMBER.FRONT },
+			{ from: [2,1,-1], to: [5,2,-1], mat: 'NAPHTHA' },
+			{ from: [14,2,-2], to: [14,2,-1], mat: 'NAPHTHA' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y,dx,dy) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5+dx, wy+0.5+dy, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+0.6-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.tapCell = (x,y,z) => { aimCell( x, y, z ); play.tap( 0, 0 ); }, window.burning = () => { let n = 0; for( let x=2 ; x<=5 ; ++x ) for( let y=1 ; y<=2 ; ++y ) n += blockAt( x, y, -1 ) == \'NAPHTHA_BURNING\'; return n; }' },
+			// the lantern, out of its slot, held or not (hold)
+			{ do: 'keep.lan = play.lantern, play.slots[ play.slots.indexOf( keep.lan ) ] = null, window.hold = (on) => { play.held = on ? keep.lan : null; play.setUse( true ); }' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_AMBER.FRONT && play.fires.active.size == 0 && keep.lan && !keep.lan.lit', say: 'the vents laid; nothing that spreads burns yet; the lantern out (a box\'s is)' },
+			// burned
+			{ do: 'put( 8, 4, 0, 0.3 ), keep.y0 = P.pos.y' }, { run: 0.05 },
+			{ expect: 'play.noticeEl.textContent == \'Burned!\' && play.combat.shakeNow() > 0', say: 'walking into the vent burns one: a notice, the view shaken' },
+			{ run: 0.6 },
+			{ expect: 'P.pos.y - keep.y0 > 0.2 && P.onGround', say: 'hopped away from it, about 0.3 blocks' },
+			// put out, and lit
+			{ do: 'put( 8, 2, 0, 0 ), hold( false ), tapCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && play.noticeEl.textContent == \'Put out\'', say: 'the bare hand in Use mode puts the floor vent out' },
+			{ do: 'tapCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && /hand can only put out/.test( play.noticeEl.textContent )', say: 'the bare hand lights nothing' },
+			{ do: 'hold( true ), tapCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && /lantern is out/.test( play.noticeEl.textContent )', say: 'the lantern held out, it won\'t light' },
+			{ do: 'put( 4, 5, 0, 0 ), tapCell( 4, 7, 0 )' },
+			{ expect: 'keep.lan.lit && blockAt( 4, 7, 0 ) == OilBlocks.VENT_BLUE_UP.FRONT && /catches light/.test( play.noticeEl.textContent )', say: 'held to the blue vent\'s fire, the lantern catches light' },
+			{ do: 'put( 8, 2, 0, 0 ), tapCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_AMBER.FRONT', say: 'the lantern lit, it lights the floor vent again, amber as it was' },
+			{ do: 'put( 4, 5, 0, 0 ), hold( false ), tapCell( 4, 7, 0 )' },
+			{ expect: 'blockAt( 4, 7, 0 ) == OilBlocks.VENT_DRY.FRONT', say: 'the blue wall vent put out' },
+			{ do: 'hold( true ), tapCell( 4, 7, 0 )' },
+			{ expect: 'blockAt( 4, 7, 0 ) == OilBlocks.VENT_BLUE_UP.FRONT', say: 'and lit blue again' },
+			{ do: 'put( 12, 5, 0, 0 ), tapCell( 12, 7, 0 )' },
+			{ expect: 'blockAt( 12, 7, 0 ) == OilBlocks.VENT_AMBER_UP.FRONT', say: 'a vent found cold lights amber' },
+			{ do: 'hold( false ), tapCell( 12, 7, 0 ), hold( true ), tapCell( 12, 7, 0 )' },
+			{ expect: 'blockAt( 12, 7, 0 ) == OilBlocks.VENT_AMBER_UP.FRONT', say: 'put out and lit again, amber still' },
+			// a monster
+			{ do: '( ([x,y,z]) => { kob.pos.x = x+0.5; kob.pos.y = y+0.8; kob.pos.z = z; } )( at( 8, 4, 0 ) ), keep.ky = kob.pos.y' }, { run: 0.05 },
+			{ expect: 'Math.abs( kob.hp - 2.5 ) < 1e-6', say: 'a kobold in the vent is burned for 0.5' },
+			{ run: 0.6 },
+			{ expect: 'kob.pos.y - keep.ky > 0.15 && !kob.angry', say: 'hopped away from it, and angry at no one' },
+			{ do: 'window.route = (avoid) => { let g = play.carving.grid, nav = kob.nav, w = (x,y) => { let [a,b,c] = at( x, y, 0 ); return nav.near( a+g.x0+0.5, b+g.y0+0.5, c+g.z0 ); }; let p = nav.path( w( 8, 6 ), w( 8, 2 ), avoid ? monsters.inTheWay( kob ) : null ); return p.map( q => { let [x,y,z] = nav.coords(q); return [ x-g.x0, y-g.y0, z-g.z0 ]; } ); }, window.through = (path) => { let v = at( 8, 4, 0 ); return path.some( c => c[0] == v[0] && c[1] == v[1] && c[2] == v[2] ); }' },
+			{ expect: 'through( route( false ) ) && !through( route( true ) )', say: 'the straight route goes through the vent; the monster\'s own goes round it (FireBurden)' },
+			// the oil
+			{ expect: '!play.fire.light( ...at( 14, 2, -2 ) ) && blockAt( 14, 2, -2 ) == \'NAPHTHA\'', say: 'oil with oil over it, no air, won\'t light' },
+			{ do: 'put( 3, 4, 0, 0 ), tapCell( 3, 2, -1 )' },
+			{ expect: 'blockAt( 3, 2, -1 ) == \'NAPHTHA_BURNING\' && play.fires.active.size == 1', say: 'the lantern lights the pool where tapped' },
+			{ do: 'hold( false ), tapCell( 3, 2, -1 )' },
+			{ expect: 'blockAt( 3, 2, -1 ) == \'NAPHTHA\' && play.fires.active.size == 0', say: 'the bare hand puts it out' },
+			{ do: 'hold( true ), tapCell( 3, 2, -1 )' },
+			{ run: 400 },
+			{ expect: 'burning() == 8 && play.fires.active.size == 0', say: 'the fire spread, 3% a second, till the whole pool burns; nothing left to catch, it rolls no more' },
+			{ do: 'hold( false ), tapCell( 4, 2, -1 )' },
+			{ expect: 'burning() == 7 && play.fires.active.size >= 2', say: 'a block put out: the fires beside it may spread to it again' },
+			{ run: 400 },
+			{ expect: 'burning() == 8', say: 'and it catches again' },
+		],
+	};
+
+	// What blows break (Ken, 7 Dec 2026: "whacking a wooden (stalk) door with a weapon does regular
+	// damage and doors have 5 hp. chests, crates, etc all have 1.5 hp ... all yield their treasure when
+	// destroyed, as if you had tapped them"; js/dataBlocks.js, Breakables; js/play.js, blow): in a row
+	// at y 5, a chest, a barrel, a crate, a sack, an urn and a bone pile; a weapon rack at the wall
+	// (y 10), holding a war hammer; a plain door in it. A club (1.2 a blow) breaks each in two blows,
+	// the door in five; each gives what a tap would, bits bursting where struck and its pieces flying.
+	// The furniture and its things (Ken, 8 Dec 2026): a bookcase holds a book, a tap takes it and empties it
+	// ("tapping a book case also picks up the book, and the book case visual changes"); its shelves are
+	// real, and a thing dropped on one rests there, drawn smaller to fit ("if I drop an item on one, it
+	// scales down a bit so that it vertically fits on the shelf"); a thing lies flat on a table, not
+	// spinning, tappable; stalk furniture takes 5 hp and breaks into five stalk planks, what lay on it or
+	// in it falling to the floor ("not into the pack"); a blow or a throw finds what's hidden in a wall
+	// ("striking the wall with any tool, or basically for any damage like a rock or thrown spear, also
+	// reveals whatever is hidden inside"); a spear in a rack; a rock or a spear breaks apart on a wall or
+	// a head half the time, on the rest of a monster a tenth (breakRoll set for each).
+	TestBoxes['furniture'] = {
+		size: [16,14,4], light: 15,
+		player: { at: [6,5], face: [6,9], food: 0 },
+		monsters: [ { name: 'rat', kind: 'giant rat', at: [12,3], activity: 'stand' } ],
+		terrain: [
+			{ from: [0,10,0], to: [15,10,3], mat: 'WALL' },
+			{ from: [4,9,0], to: [4,9,1], mat: 'BOOKSHELF' }, { from: [6,9,0], to: [6,9,1], mat: 'BOOKSHELF_EMPTY' }, { from: [8,9,0], to: [8,9,1], mat: 'BOOKSHELF' },
+			{ from: [14,9,0], to: [14,9,1], mat: 'RACK' }, { from: [10,6,0], mat: 'TABLE' },
+		],
+		hidden: [ { what: 'a cache', cells: [ { at: [ 12, 10, 0 ], block: 'AIR' } ] }, { what: 'a hollow', cells: [ { at: [ 1, 10, 1 ], block: 'AIR' } ] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3,fx=0.5) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+fx-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.lying = (name) => play.things.filter( t => t.name == name && !t.flight ), window.inCell = (t,x,y,z) => { let c = at( x, y, z ); return Math.floor( t.at[0] ) == c[0] && Math.floor( t.at[1] ) == c[1] && Math.floor( t.at[2] + 1e-6 ) == c[2]; }, play.fly = (sprite,from,to,k,done) => done()' },
+			{ expect: 'blockAt( 4, 9, 0 ) == "BOOKCASE_FRONT" && blockAt( 4, 9, 1 ) == "BOOKCASE_FRONT" && blockAt( 6, 9, 0 ) == "BOOKCASE_EMPTY_FRONT" && BlockType.BOOKCASE_FRONT.breaks.hp == 5 && BlockType.TABLE.breaks.hp == 5', say: 'the bookcases stand with their backs to the wall, full and emptied; furniture takes 5' },
+			// the book
+			{ do: 'put( 4, 7 ), hit( 4, 9, 0, 0.3 )' }, { run: 0.1 },
+			{ expect: 'has( "book" ) == 1 && blockAt( 4, 9, 0 ) == "BOOKCASE_EMPTY_FRONT" && blockAt( 4, 9, 1 ) == "BOOKCASE_EMPTY_FRONT"', say: 'a tap takes its one book, and the whole bookcase is emptied' },
+			{ do: 'hit( 4, 9, 1, 0.3 )' }, { run: 0.1 },
+			{ expect: 'has( "book" ) == 1 && play.noticeEl.textContent == "The shelves are empty"', say: 'a tap again: empty' },
+			// a thing dropped onto a shelf
+			{ do: 'put( 6, 5 ), play.held = play.thing( "gold", 1 ), aimCell( 6, 9, 0, 0.7 ), play.throwAt( 0, 0 )' }, { run: 2 },
+			{ do: 'keep.s = lying( "gold" )[0]' },
+			{ expect: 'keep.s && inCell( keep.s, 6, 9, 0 ) && Math.abs( keep.s.at[2] - at( 6, 9, 0 )[2] - 8.5/16 ) < 1e-6', say: 'gold thrown into the bookcase rests on its middle shelf (salt, thrown, would scatter)' },
+			{ expect: 'play.sizeOf( keep.s, gameTime() ) < 0.5 && play.sizeOf( keep.s, gameTime() ) > 0.25 && play.middle( keep.s, gameTime() )[2] + play.sizeOf( keep.s, gameTime() )/2 < at( 6, 9, 0 )[2] + 15/16', say: 'drawn smaller, to fit the gap under the shelf over it' },
+			// a thing flat on a table
+			{ do: '( ([x,y,z]) => { keep.t = play.thing( "rock", 1, [ x+0.5, y+0.5, z+14/16+0.01 ] ); keep.t.pose = { c: keep.t.at, turn: 0.4, tilt: 0, size: 0.5, flat: true }; play.things.push( keep.t ); } )( at( 10, 6, 0 ) ), put( 10, 4 ), play.frame()' },
+			{ expect: 'play.drawList.find( d => d.c === keep.t.at ).flat && play.middle( keep.t, 1 ) === play.middle( keep.t, 5 )', say: 'lying flat on the table, not spinning nor bobbing' },
+			{ do: 'aimCell( 10, 6, 0, 14/16 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'has( "rock" ) == 1 && !play.things.includes( keep.t )', say: 'tappable as ever' },
+			{ do: '( ([x,y,z]) => { keep.t = play.thing( "salt", 1, [ x+0.5, y+0.5, z+14/16+0.01 ] ); keep.t.pose = { c: keep.t.at, turn: 0.4, tilt: 0, size: 0.5, flat: true }; play.things.push( keep.t ); } )( at( 10, 6, 0 ) ), keep.salt = has( "salt" )' },
+			// stalk furniture broken
+			{ do: 'play.setUse( true ), play.held = play.thing( "club", 1 ), hit( 10, 6, 0, 0.3 )' }, { run: 0.8 }, { do: 'hit( 10, 6, 0, 0.3 )' }, { run: 0.8 }, { do: 'hit( 10, 6, 0, 0.3 )' }, { run: 0.8 }, { do: 'hit( 10, 6, 0, 0.3 )' }, { run: 0.8 },
+			{ expect: 'blockAt( 10, 6, 0 ) == "TABLE"', say: 'four blows of the club, 4.8: the table stands' },
+			{ do: 'hit( 10, 6, 0, 0.3 )' }, { run: 1 },
+			{ expect: 'blockAt( 10, 6, 0 ) == "AIR" && lying( "stalk plank" ).length == 1 && lying( "stalk plank" )[0].count == 4', say: 'the fifth: it breaks into the stalk planks it\'s built of, four (js/dataBlocks.js, Buildables)' },
+			{ expect: 'play.things.includes( keep.t ) && !keep.t.pose && Math.abs( keep.t.at[2] - at( 10, 6, 0 )[2] ) < 1e-6 && has( "salt" ) == keep.salt', say: 'the salt on it fell to the floor, not into the pack' },
+			{ do: '( ([x,y,z]) => { play.blow( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) }, 5, [ x+0.5, y+0.5, z+0.5 ], 0 ); play.blow( { x: x+2, y: y, z: z, block: play.world.getBlock( x+2, y, z ) }, 5, [ x+2.5, y+0.5, z+0.5 ], 0 ); } )( at( 6, 9, 0 ) )' }, { run: 1 },
+			{ expect: 'blockAt( 6, 9, 0 ) == "AIR" && blockAt( 6, 9, 1 ) == "AIR" && blockAt( 8, 9, 1 ) == "AIR" && !keep.s.pose && Math.abs( keep.s.at[2] - at( 6, 9, 0 )[2] ) < 1e-6 && play.fitOf( keep.s ) == 1', say: 'the bookcases broken: the salt on a shelf falls to the floor, full size again' },
+			{ expect: 'lying( "book" ).length == 1 && inCell( lying( "book" )[0], 8, 9, 0 ) && lying( "stalk plank" ).length == 3', say: 'the full one\'s book falls to the floor, and each leaves its planks' },
+			// what's hidden, found by a blow and by a throw
+			{ do: 'put( 12, 8 ), hit( 12, 10, 0, 0.5 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 12, 10, 0 ) == "AIR" && /crumbles away: a cache/.test( play.noticeEl.textContent )', say: 'a blow of the club on the wall finds the cache in it' },
+			{ do: 'put( 3, 6 ), play.held = play.thing( "rock", 1 ), aimCell( 1, 10, 1, 0.5 ), play.tap( 0, 0 )' }, { run: 2 },
+			{ expect: 'blockAt( 1, 10, 1 ) == "AIR" && /crumbles away: a hollow/.test( play.noticeEl.textContent )', say: 'a rock thrown at the wall finds the hollow' },
+			// breaking apart
+			{ do: 'play.breakRoll = () => 0, keep.bits = play.combat.bits.length, keep.rocks = lying( "rock" ).length, put( 3, 6 ), play.held = play.thing( "rock", 1 ), play.setUse( true ), aimCell( 3, 10, 1, 0.5 ), play.tap( 0, 0 )' }, { run: 2 },
+			{ expect: 'lying( "rock" ).length == keep.rocks && play.combat.bits.length > keep.bits && /The rock breaks apart/.test( play.noticeEl.textContent )', say: 'a rock against the wall, broken apart, its bits lying' },
+			{ do: 'play.breakRoll = () => 30' },
+			{ expect: 'play.breaks( "spear", true ) && !play.breaks( "spear", false ) && play.breaks( "rock", true ) && !play.breaks( "rock", false )', say: 'a head or a wall breaks it half the time, the rest of a monster a tenth' },
+			{ do: 'rat.hp = 50, put( 12, 7 ), play.held = play.thing( "spear", 1 ), play.setUse( true ), aimAt( rat ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'rat.stuck.some( t => t.name == "spear" )', say: 'a spear into the rat\'s body, at 30: it sticks' },
+			{ do: 'play.breakRoll = () => 5, keep.n = rat.stuck.length, play.held = play.thing( "spear", 1 ), play.setUse( true ), aimAt( rat ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'rat.stuck.length == keep.n && !lying( "spear" ).length && /The spear breaks apart/.test( play.noticeEl.textContent )', say: 'at 5: it breaks apart on the rat' },
+			// a spear in a rack
+			{ do: 'play.breakRoll = () => 100, play.setUse( false ), put( 14, 7 ), ( ([x,y,z]) => { play.racks[ play.gridKey( { x: x, y: y, z: z } ) ] = { name: "spear", at: [ x, y, z ], drawn: null, pose: { c: [ x+0.5, y+0.5, z+1 ], turn: 0, tilt: Math.PI/4, size: 1.1 } }; } )( at( 14, 9, 0 ) ), play.frame()' },
+			{ expect: 'play.drawList.some( d => d.sprite == "spear" && d.size == 1.1 )', say: 'a spear stands in the rack' },
+			{ do: 'hit( 14, 9, 0, 0.6 )' }, { run: 0.1 },
+			{ expect: 'has( "spear" ) == 1 && /sticks in what it strikes/.test( play.noticeEl.textContent )', say: 'a tap takes it, saying what it is' },
+		],
+	};
+
+	// How the furniture looks (Ken, 8 Dec 2026): bookcases with real shelves, one full, one emptied, things
+	// dropped on their shelves drawn smaller to fit; the key's plinth shaped as the obelisk's base; salt
+	// lying flat on a table; a spear standing in a rack.
+	TestBoxes['furniture-look'] = {
+		size: [12,10,4], light: 15, monsters: [],
+		player: { at: [5,4], face: 0, pitch: -12 },
+		terrain: [
+			{ from: [0,8,0], to: [11,8,3], mat: 'WALL' },
+			{ from: [3,7,0], to: [3,7,1], mat: 'BOOKSHELF' }, { from: [4,7,0], to: [4,7,1], mat: 'BOOKSHELF_EMPTY' },
+			{ from: [6,6,0], mat: 'PLINTH' }, { from: [8,6,0], mat: 'TABLE' }, { from: [9,7,0], to: [9,7,1], mat: 'RACK' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) )' },
+			{ do: '( ([x,y,z]) => { for( let [n,dx,h] of [ [ "gold", 0.6, 1/16 ], [ "salt", 0.3, 8.5/16 ], [ "flask of naphtha", 0.7, 1+1/16 ] ] ) play.things.push( play.thing( n, 1, [ x+1+dx, y+0.45, z+h ] ) ); } )( at( 3, 7, 0 ) )' },
+			{ do: '( ([x,y,z]) => play.things.push( play.thing( "key", 1, [ x+0.5, y+0.5, z+12/16 ] ) ) )( at( 6, 6, 0 ) )' },
+			{ do: '( ([x,y,z]) => { let t = play.thing( "salt", 1, [ x+0.5, y+0.5, z+14/16+0.01 ] ); t.pose = { c: t.at, turn: 0.5, tilt: 0, size: 0.5, flat: true }; play.things.push( t ); } )( at( 8, 6, 0 ) )' },
+			{ do: '( ([x,y,z]) => { play.racks[ play.gridKey( { x: x, y: y, z: z } ) ] = { name: "spear", at: [ x, y, z ], drawn: null, pose: { c: [ x+0.5, y+0.5, z+1 ], turn: 0, tilt: Math.PI/4, size: 1.1 } }; } )( at( 9, 7, 0 ) )' },
+			{ run: 0.3 },
+			{ do: 'P.pos.x = at( 6, 1, 0 )[0]+0.5, P.pos.y = at( 6, 1, 0 )[1]+0.5, P.yaw = 0, P.pitch = -0.3' }, { run: 0.2 },
+			{ shot: 'room' },
+			{ do: 'P.pos.x = at( 4, 4, 0 )[0], P.pos.y = at( 4, 4, 0 )[1] + 0.5, P.yaw = 0, P.pitch = -0.25' }, { run: 0.2 },
+			{ shot: 'shelves' },
+			{ do: 'P.pos.x = at( 6, 4, 0 )[0]+0.5, P.pos.y = at( 6, 4, 0 )[1]+0.3, P.yaw = 0, P.pitch = -0.6' }, { run: 0.2 },
+			{ shot: 'plinth' },
+		],
+	};
+
+	// Building with a hammer (Ken, 8 Dec 2026: "if holding a hammer ... in use mode, and I tap a floor
+	// location, a grid of buildables shows up on screen ... four stalk are always required ... except chest
+	// and barrel require six ... a door requires a two high space, and a solid block below ... Anything
+	// requiring a skilled trade to use requires ten planks. all such objects, when destroyed, yield the same
+	// plank count required to build them"). A low place (a roof one block up) at x 11..15.
+	TestBoxes['build'] = {
+		size: [16,12,4], light: 15, monsters: [],
+		player: { at: [6,3], face: 0, food: 0, holding: 'hammer' },
+		terrain: [ { from: [11,0,1], to: [15,11,3], mat: 'WALL' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.lying = (name) => play.things.filter( t => t.name == name && !t.flight ), window.can = (name) => play.buildState( name ).can' },
+			{ do: 'play.setUse( true ), put( 9, 3 ), aimCell( 11, 3, 1, 0.5 ), play.tap( 0, 0 ), put( 6, 3 )' },
+			{ expect: '!play.building && /Tap the floor/.test( play.noticeEl.textContent )', say: 'the hammer on a wall\'s face, not a floor: it says where to tap' },
+			{ do: 'aimCell( 6, 5, -1, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'play.building && play.building.side == "FRONT" && play.buildEl.style.display == "block" && play.buildEl.querySelectorAll( ".playBuildCell" ).length == Object.keys( Buildables ).length', say: 'the hammer on the floor: the grid of every buildable, facing one' },
+			{ expect: 'Object.keys( Buildables ).every( n => can( n ) == "planks" ) && play.buildEl.querySelectorAll( ".playBuildCell.planks" ).length == Object.keys( Buildables ).length', say: 'no planks: every one faded' },
+			{ do: 'play.slots[0] = play.thing( "stalk plank", 15 ), play.slots[1] = play.thing( "stalk plank", 3 )' },
+			{ expect: 'can( "table" ) == "yes" && can( "chest" ) == "yes" && can( "workbench" ) == "yes" && Buildables.chest.planks == 6 && Buildables.barrel.planks == 6 && Buildables.table.planks == 4 && Buildables.workbench.planks == 10 && Buildables.easel.planks == 10', say: '18 planks: a table (4), a chest (6), a workbench (10) can' },
+			{ do: 'play.build( "table" )' },
+			{ expect: 'blockAt( 6, 5, 0 ) == "TABLE" && has( "stalk plank" ) == 14 && !play.building && /Built a table/.test( play.noticeEl.textContent )', say: 'a table built, four planks spent, the grid shut' },
+			// a chest, built empty
+			{ do: 'aimCell( 4, 5, -1, 1 ), play.tap( 0, 0 ), play.build( "chest" )' },
+			{ expect: 'blockAt( 4, 5, 0 ) == "CHEST" && has( "stalk plank" ) == 8', say: 'a chest, six' },
+			{ do: 'play.setUse( false ), aimCell( 4, 5, 0, 0.4 ), keep.gold = play.gold, play.tap( 0, 0 )' }, { run: 0.2 },
+			{ expect: 'play.gold == keep.gold && /empty/.test( play.noticeEl.textContent )', say: 'built, it holds nothing' },
+			// no room
+			{ do: 'play.setUse( true ), put( 10, 5 ), aimCell( 11, 5, -1, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'play.building && can( "door" ) == "room" && can( "bookcase" ) == "room" && can( "brewing vat" ) == "room" && can( "crate" ) == "yes" && play.buildEl.querySelectorAll( ".playBuildCell.room" ).length >= 3', say: 'under a roof a block up: a door, a bookcase, a brewing vat, two high, red; a crate can' },
+			{ do: 'play.build( "door" )' },
+			{ expect: 'play.building && blockAt( 11, 5, 0 ) == "AIR" && /No room/.test( play.noticeEl.textContent )', say: 'a door there refused, saying why' },
+			{ do: 'play.closeBuild(), put( 6, 3 ), aimCell( 6, 3, -1, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'can( "table" ) == "room" && /standing/.test( play.buildState( "table" ).why )', say: 'where one stands: red' },
+			{ do: 'play.closeBuild(), aimCell( 8, 5, -1, 1 ), play.tap( 0, 0 ), play.build( "door" )' },
+			{ expect: 'blockAt( 8, 5, 0 ) == "PLAIN_DOOR_LATCH" && blockAt( 8, 5, 1 ) == "PLAIN_DOOR" && has( "stalk plank" ) == 4', say: 'a door, two high, in the open' },
+			{ do: 'put( 3, 2 ), aimCell( 2, 5, -1, 1 ), play.tap( 0, 0 )' },
+			{ expect: 'can( "workbench" ) == "planks" && can( "table" ) == "yes"', say: 'four planks left: a workbench (10) faded, a table can' },
+			{ do: 'play.closeBuild(), play.slots[2] = play.thing( "stalk plank", 10 ), aimCell( 2, 5, -1, 1 ), play.tap( 0, 0 ), play.build( "writing desk" )' },
+			{ expect: 'blockAt( 2, 5, 0 ).startsWith( "PIECE_WRITING_DESK" ) && blockAt( 2, 4, 0 ).startsWith( "PIECE_WRITING_DESK" ) && has( "stalk plank" ) == 4', say: 'a writing desk, a trade\'s: ten planks, its stool before it, toward one' },
+			// broken, each gives its planks back
+			{ do: '( ([x,y,z]) => play.blow( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) }, 5, [ x+0.5, y+0.5, z+0.5 ], 0 ) )( at( 2, 4, 0 ) )' }, { run: 1 },
+			{ expect: 'blockAt( 2, 5, 0 ) == "AIR" && blockAt( 2, 4, 0 ) == "AIR" && lying( "stalk plank" ).some( t => t.count == 10 )', say: 'the desk struck at its stool: the whole of it broken, ten planks' },
+			{ do: '( ([x,y,z]) => play.blow( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) }, 5, [ x+0.5, y+0.5, z+0.5 ], 0 ) )( at( 8, 5, 1 ) )' }, { run: 1 },
+			{ expect: 'blockAt( 8, 5, 0 ) == "AIR" && lying( "stalk plank" ).filter( t => t.count == 4 ).length == 1', say: 'the door: four' },
+			{ do: '( ([x,y,z]) => play.blow( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) }, 5, [ x+0.5, y+0.5, z+0.5 ], 0 ) )( at( 4, 5, 0 ) )' }, { run: 1 },
+			{ expect: 'blockAt( 4, 5, 0 ) == "AIR" && lying( "stalk plank" ).some( t => t.count == 6 )', say: 'the chest: six' },
+			{ do: 'play.held = play.thing( "club", 1 )' }, { run: 0.1 },
+			{ expect: '!play.building', say: 'the grid shuts once the hammer isn\'t held' },
+		],
+	};
+	// The build grid as it shows (shots), in Ocular: some can be built, some lacking planks, some with no room.
+	TestBoxes['build-look'] = {
+		size: [12,10,4], light: 15, monsters: [],
+		player: { at: [5,4], face: 0, food: 0, holding: 'hammer' },
+		terrain: [ { from: [0,6,1], to: [11,9,3], mat: 'WALL' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), play.slots[0] = play.thing( "stalk plank", 6 ), play.setUse( true ), P.pitch = -0.35' },
+			{ do: '( ([wx,wy,wz]) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+1-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; } )( at( 5, 6, -1 ) ), play.tap( 0, 0 )' },
+			{ run: 0.3 },
+			{ expect: 'play.building && play.buildState( "chest" ).can == "yes" && play.buildState( "door" ).can == "room" && play.buildState( "workbench" ).can == "planks"', say: 'under a roof one up: the low things can, the tall red, the costly faded' },
+			{ shot: 'grid' },
+		],
+	};
+
+	// The pack's page (Ken, 8 Dec 2026): settings' button at the top right of the pack's own; food,
+	// gold, keys, the light slot, then the bags carried, in the order they came, no empty frame for
+	// one not carried; under them the ordinary slots, four tall; under the pack, Look at, Places to see,
+	// Debug. The bags have their own places (BagSlots) and take no ordinary slot.
+	TestBoxes['pack-bags'] = {
+		size: [10,8,4], light: 15, monsters: [],
+		player: { at: [4,3], face: 0, food: 0 },
+		steps: [
+			{ do: 'window.pack = () => Array.from( play.packRoot.querySelector( ".packCounts" ).children ).map( el => el.dataset.place ), window.bags = () => Array.from( play.packRoot.querySelectorAll( ".packBag" ) ).map( el => play.slots[ +el.dataset.place ].name ), window.ordinary = () => play.packRoot.querySelectorAll( ".packSlots > div" ).length, play.menu.show( "main" )' },
+			{ expect: 'bags().length == 0 && pack().length == 4 && ordinary() == 4 && play.menu.besideEl.querySelector( ".packGear" ) && !play.packRoot.querySelector( ".packGear" )', say: 'no bags: food, gold, keys, the light slot, no empty frame; four ordinary slots; settings at the top' },
+			{ do: 'play.held = play.thing( "sack", 1 ), play.toPack(), play.held = play.thing( "backpack", 1 ), play.toPack(), play.menu.show( "main" )' }, { run: 1 },
+			{ expect: 'bags().join() == "sack,backpack" && play.capacity() == 10 && ordinary() == 10 && play.slots.slice( 0, 10 ).every( t => !t )', say: 'a sack, then a backpack: right of the light slot in that order; ten ordinary slots, all free' },
+			{ do: 'play.slots[0] = play.thing( "rock", 1, null, 0 ), play.menu.show( "main" ), ( (i) => play.takeFromPack( i, play.packRoot.querySelector( \'[data-place="\'+i+\'"]\' ) ) )( play.slots.findIndex( t => t && t.name == "sack" ) )' }, { run: 1 },
+			{ expect: 'play.held.name == "sack" && bags().join() == "backpack" && play.capacity() == 8', say: 'the sack taken out: the backpack moves up, no frame left' },
+			{ do: 'play.toPack(), play.menu.show( "main" )' }, { run: 1 },
+			{ expect: 'bags().join() == "backpack,sack"', say: 'put back: after the backpack, the order they came' },
+			{ do: 'play.held = play.thing( "sack", 1 )' },
+			{ expect: 'play.packPlan( play.held ) == "twice"', say: 'a second sack: one at most' },
+			// a game saved before bags had places (8 Dec 2026): a backpack in an ordinary slot moves to its place
+			{ do: 'keep.store = window.localStorage, keep.saved = JSON.stringify( Object.assign( play.toSave(), { held: null, slots: [ { name: "rock", count: 2, slot: 0 }, null, { name: "backpack", count: 1, slot: 2 }, null, null, null, null, null, null, null, { name: "lantern", count: 1, slot: 10, lit: true } ] } ) ), keep.boxed = play.carving.boxed, play.carving.boxed = null, window.localStorage = { getItem: () => keep.saved, setItem: () => {} }, play.load(), play.carving.boxed = keep.boxed, window.localStorage = keep.store' },
+			{ expect: 'play.slots[2] === null && play.slots[11].name == "backpack" && play.slots[11].slot == 11 && play.slots[0].name == "rock" && play.capacity() == 8', say: 'an old save\'s backpack, in ordinary slot 2: moved to its place' },
+		],
+	};
+	// The same, laid out, in Ocular: where each part sits on the screen.
+	TestBoxes['pack-look'] = {
+		size: [10,8,4], light: 15, monsters: [],
+		player: { at: [4,3], face: 0, food: 0 },
+		steps: [
+			{ do: 'play.slots[0] = play.thing( "rock", 3, null, 0 ), play.held = play.thing( "backpack", 1 ), play.toPack(), play.menu.show( "main" )' }, { run: 1 },
+			{ do: 'window.box_ = (el) => el.getBoundingClientRect(), keep.gear = box_( play.menu.besideEl.querySelector( ".packGear" ) ), keep.button = box_( play.menu.button ), keep.light = box_( play.packRoot.querySelector( ".packLight" ) ), keep.bag = box_( play.packRoot.querySelector( ".packBag" ) ), keep.slots = Array.from( play.packRoot.querySelectorAll( ".packSlots > div" ) ).map( box_ ), keep.looks = box_( play.menu.items.querySelector( "select" ) )' },
+			{ expect: 'Math.abs( keep.gear.top - keep.button.top ) < 6 && keep.gear.left > keep.button.right', say: 'settings at the top, right of the pack\'s button' },
+			{ expect: 'Math.abs( keep.bag.top - keep.light.top ) < 1 && keep.bag.left > keep.light.right', say: 'the backpack right of the light slot' },
+			{ expect: 'keep.slots.length == 8 && new Set( keep.slots.map( r => Math.round( r.top ) ) ).size == 4 && new Set( keep.slots.map( r => Math.round( r.left ) ) ).size == 2 && keep.slots[0].top > keep.light.bottom', say: 'eight ordinary slots: four tall, two across, under them' },
+			{ expect: 'keep.looks.top > Math.max( ...keep.slots.map( r => r.bottom ) )', say: 'Look at under the slots' },
+			{ expect: '( (kids) => kids.indexOf( play.packRoot ) == 0 && kids[1].tagName == "SELECT" && /Places to see/.test( kids[2].textContent ) && /Debug/.test( kids[3].textContent ) )( Array.from( play.menu.items.children ) )', say: 'under the pack: Look at, Places to see, Debug (index.html adds them; Node\'s boxes have none)' },
+
+			{ shot: 'pack' },
+		],
+	};
+
+	TestBoxes['breaking'] = {
+		size: [16,14,4], light: 15, monsters: [],
+		player: { at: [8,2], face: [8,5], holding: 'club', food: 0 },
+		terrain: [
+			{ from: [0,10,0], to: [15,10,3], mat: 'WALL' },
+			{ from: [11,10,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [11,10,1], mat: 'PLAIN_DOOR' },
+			{ from: [5,9,0], to: [5,9,1], mat: 'RACK' },
+			{ from: [2,5,0], mat: 'CHEST' }, { from: [4,5,0], mat: 'BARREL' }, { from: [6,5,0], mat: 'CRATE' },
+			{ from: [8,5,0], mat: 'SACK' }, { from: [10,5,0], mat: 'URN' }, { from: [12,5,0], mat: 'BONEPILE' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), play.setUse( true )' },
+			{ expect: '[ "CHEST", "BARREL", "CRATE", "SACKS", "URN", "BONE_PILE" ].every( (id,i) => blockAt( 2+2*i, 5, 0 ) == id && BlockType[id].breaks.hp == 1.5 ) && BlockType.PLAIN_DOOR.breaks.hp == 5', say: 'the six laid; each takes 1.5, a door 5' },
+			// the chest
+			{ do: 'put( 2, 3 ), keep.n = play.carried().length' }, { run: 0.1 }, { do: 'hit( 2, 5, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 2, 5, 0 ) == "CHEST"', say: 'one blow: it stands' },
+			{ expect: 'Object.values( play.dents ).length == 1 && Math.abs( Object.values( play.dents )[0] - 0.3 ) < 1e-6', say: '0.3 left' },
+			{ expect: 'play.combat.bits.length > 0', say: 'bits bursting where it was struck' },
+			{ run: 0.6 }, { do: 'hit( 2, 5, 0 )' }, { run: 0.05 },
+			{ expect: 'play.combat.bits.length >= 8', say: 'the second: broken, its pieces flying' },
+			{ run: 1 },
+			{ expect: 'blockAt( 2, 5, 0 ) == "AIR" && Object.keys( play.dents ).length == 0', say: 'gone, its dents forgotten' },
+			{ expect: 'play.carried().length > keep.n || play.gold > 0', say: 'and what it held taken, as a tap would' },
+			// the barrel, the crate, the sack, the urn
+			{ do: 'put( 4, 3 )' }, { run: 0.1 }, { do: 'hit( 4, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 4, 5, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 4, 5, 0 ) == "AIR" && play.food == 1', say: 'the barrel broken: a food' },
+			{ do: 'put( 6, 3 ), keep.g = play.gold, keep.f = has( "dead flesh" )' }, { run: 0.1 }, { do: 'hit( 6, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 6, 5, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 6, 5, 0 ) == "AIR" && ( play.gold > keep.g || has( "dead flesh" ) > keep.f )', say: 'the crate broken: its gold, or dead flesh' },
+			{ do: 'put( 8, 3 )' }, { run: 0.1 }, { do: 'hit( 8, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 8, 5, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 8, 5, 0 ) == "AIR" && has( "sack" ) == 1', say: 'the sack broken: the sack' },
+			// the urn, the pack full: what it held lies on the floor
+			{ do: 'put( 10, 3 ), keep.full = [], ( () => { for( let i=0 ; i<play.capacity() ; ++i ) if( !play.slots[i] ) { play.slots[i] = play.thing( "rock", 20, null, i ); keep.full.push(i); } } )()' },
+			{ do: 'hit( 10, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 10, 5, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 10, 5, 0 ) == "AIR" && play.things.some( t => t.name == "bone meal" && !t.flight && Math.floor( t.at[0] ) == at( 10, 5, 0 )[0] )', say: 'the urn broken, the pack full: its bone meal lies where it stood' },
+			{ do: '( () => { for( let i of keep.full ) play.slots[i] = null; } )()' },
+			// the bone pile
+			{ do: 'put( 12, 3 )' }, { run: 0.1 }, { do: 'hit( 12, 5, 0, 0.2 )' }, { run: 0.7 }, { do: 'hit( 12, 5, 0, 0.2 )' }, { run: 1 },
+			{ expect: 'blockAt( 12, 5, 0 ) == "AIR" && play.searched[ play.gridKey( { x: at( 12, 5, 0 )[0], y: at( 12, 5, 0 )[1], z: at( 12, 5, 0 )[2] } ) ]', say: 'the bone pile broken: searched, as a tap does' },
+			// the rack
+			{ do: '( ([x,y,z]) => { play.racks[ play.gridKey( { x: x, y: y, z: z } ) ] = { name: "war hammer", at: [ x, y, z ], drawn: null }; } )( at( 5, 9, 0 ) ), put( 5, 7 ), keep.wh = has( "war hammer" )' }, { run: 0.1 }, { do: 'hit( 5, 9, 1, 0.5 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 5, 9, 1 ) == "WEAPON_RACK" && Object.keys( play.dents ).length == 1', say: 'the rack struck high: it stands' }, { run: 0.6 }, { do: 'hit( 5, 9, 0, 0.8 )' }, { run: 0.7 }, { do: 'hit( 5, 9, 0, 0.8 )' }, { run: 1 },
+			{ expect: 'blockAt( 5, 9, 0 ) == "AIR" && blockAt( 5, 9, 1 ) == "AIR" && has( "war hammer" ) == keep.wh + 1 && Object.keys( play.racks ).length == 0', say: 'the rack broken, both its blocks: its war hammer taken' },
+			// the door: five blows
+			{ do: 'put( 11, 8 )' }, { run: 0.1 },
+			{ do: 'hit( 11, 10, 0, 0.8 )' }, { run: 0.7 }, { do: 'hit( 11, 10, 0, 0.8 )' }, { run: 0.7 }, { do: 'hit( 11, 10, 1, 0.5 )' }, { run: 0.7 }, { do: 'hit( 11, 10, 0, 0.8 )' }, { run: 0.7 },
+			{ expect: 'blockAt( 11, 10, 0 ) == "PLAIN_DOOR_LATCH" && blockAt( 11, 10, 1 ) == "PLAIN_DOOR"', say: 'four blows (4.8): the door stands, struck high and low' },
+			{ expect: 'Object.keys( play.dents ).length == 1 && Math.abs( Object.values( play.dents )[0] - 0.2 ) < 1e-6', say: 'one door, one hp: 0.2 left' },
+			{ do: 'hit( 11, 10, 1, 0.5 )' }, { run: 1 },
+			{ expect: 'blockAt( 11, 10, 0 ) == "AIR" && blockAt( 11, 10, 1 ) == "AIR" && Object.keys( play.dents ).length == 0', say: 'the fifth: the door breaks apart, both its blocks gone' },
+					],
+	};
+
+	// Rocks (Ken, 7 Dec 2026: "a new object called a Rock. tap to pick up, piles of 20, appears in sacks
+	// and when i hit a wall with a pick axe ... when wielded, and tap at a distance of up to 10, it is
+	// thrown like any item to the spot, same arc and everything, but it does 1 damage with all the
+	// usual effects. a rock can plug a wall shooter ... a rock csn plug it [a gout] as well ... Throwing
+	// a rock into a pluggable hole works"): a pickaxe on the wall chips one off; a rock thrown at a
+	// kobold hurts it for 1; two at a crate six off break it; one thrown at a shooter's nozzle, and
+	// one onto a gout's plate, plug them; a tap on the plate takes its rock back.
+	TestBoxes['rocks'] = {
+		size: [16,14,4], light: 15, monsterSpeed: 0.01,
+		player: { at: [12,3], face: [12,8], holding: 'pickaxe' },
+		monsters: [ { name: 'kob', kind: 'kobold miner', at: [6,7], activity: 'stand' } ],
+		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [11,13,0], to: [13,13,3], mat: 'CLIMB' }, { from: [10,9,0], mat: 'CRATE' } ],
+		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,8] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), window.lying = () => play.things.filter( t => t.name == "rock" && !t.flight ).length, play.setUse( true )' },
+			// the pickaxe
+			{ do: 'put( 12, 11 )' }, { run: 0.1 },
+			{ expect: 'play.world.getBlock( ...at( 12, 13, 1 ) ).chips == "rock" && !play.world.getBlock( ...at( 6, 13, 1 ) ).chips', say: 'the climbable stone is a rock\'s to chip; the brick wall isn\'t (Ken, d2)' },
+			{ do: 'keep.wall = blockAt( 12, 13, 1 ), hit( 12, 13, 1, 0.5 )' }, { run: 1 },
+			{ expect: 'blockAt( 12, 13, 1 ) == keep.wall && has( "rock" ) == 1', say: 'the pickaxe chips a rock off it, the wall unharmed' },
+			{ expect: '( () => { let n = 0; for( let i=0 ; i<60 ; ++i ) n += !!play.sackRocks( { x: i, y: 3, z: 1 } ); return n > 10 && n < 40; } )()', say: 'about four sacks in ten have rocks in them (SackRocks)' },
+			// at a kobold
+			{ do: 'play.held = play.thing( "rock", 5 ), put( 6, 3 )' }, { run: 0.1 },
+			{ do: 'aimAt( kob ), play.tap( 0, 0 )' },
+			{ expect: 'play.held.count == 4 && play.things.some( t => t.name == "rock" && t.flight && t.flight.hurt )', say: 'one rock thrown, the rest still held' },
+			{ run: 1.5 },
+			{ expect: 'Math.abs( kob.hp - 2 ) < 1e-6 && kob.angry', say: 'it hit the kobold for 1, and it\'s angry' },
+			{ expect: 'lying() == 1', say: 'the rock lies where it fell' },
+			// at a crate, six off
+			{ do: 'put( 10, 3 )' }, { run: 0.1 },
+			{ do: 'hit( 10, 9, 0 )' }, { run: 1.5 },
+			{ expect: 'blockAt( 10, 9, 0 ) == "CRATE" && Object.values( play.dents ).length == 1', say: 'a rock at a crate six off: struck, it stands' },
+			{ do: 'hit( 10, 9, 0 )' }, { run: 1.5 },
+			{ expect: 'blockAt( 10, 9, 0 ) == "AIR"', say: 'a second: broken' },
+			// a shooter's nozzle, from out of its lane
+			{ do: 'put( 11, 9 )' }, { run: 0.1 },
+			{ do: 'keep.n = play.held.count, hit( 8, 13, 1, 0.5 )' }, { run: 1.5 },
+			{ expect: 'trap( "fireball shooter" ).plug && trap( "fireball shooter" ).plug.name == "rock" && play.held.count == keep.n - 1 && play.noticeEl.textContent == "Plugged!"', say: 'a rock thrown at the shooter\'s nozzle plugs it' },
+			// a gout's plate
+			{ do: 'put( 3, 4 ), keep.lying = lying()' }, { run: 0.1 },
+			{ do: 'hit( 3, 8, -1, 1 )' }, { run: 1.5 },
+			{ expect: 'trap( "fire gout" ).plates[0].plug && trap( "fire gout" ).plates[0].plug.name == "rock" && lying() == keep.lying', say: 'one thrown onto the gout\'s plate plugs it, no longer lying about' },
+			{ do: 'play.held = null, play.setUse( false ), keep.r = has( "rock" ), put( 3, 7 )' }, { run: 0.1 },
+			{ do: 'aimCell( 3, 8, -1, 1 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: '!trap( "fire gout" ).plates[0].plug && has( "rock" ) == keep.r + 1', say: 'a tap on the plate takes its rock back' },
+			{ shot: 'thrown' },
+		],
+	};
+
+	// The wrench (Ken, 7 Dec 2026: "add a new tool called a wrench. this is the key tool for gnomish
+	// activities. using it on any trap disassembles it. gouts and wall shooter yield a flask of naphtha.
+	// spear trap yields five throwable spears ... the disassembled spear trap also yields a rock. The
+	// wall holes and also the floor button disappear"): a shooter's nozzle in the wall at y 13, a gout
+	// at 3,8, a wall spear in a hall of its own (x 11 to 13), its holed wall in the wall at y 13. Each
+	// taken apart with a tap: gone from the traps, every block it made back as it was, its yield in
+	// the pack. A tap on a plain wall says what a wrench is for.
+	TestBoxes['wrench'] = {
+		size: [16,14,4], light: 15, monsters: [],
+		player: { at: [8,3], face: [8,8], holding: 'wrench' },
+		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [10,6,0], to: [10,12,3], mat: 'WALL' }, { from: [14,6,0], to: [14,12,3], mat: 'WALL' } ],
+		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,8] }, { trap: 'wall spear', at: [12,11], wall: [0,2] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'keep.p = {}, traps.list.forEach( t => keep.p[t.kindName] = t.parts.slice() ), window.restored = (kind) => keep.p[kind].length > 0 && keep.p[kind].every( ([x,y,z,b]) => play.world.getBlock( x, y, z ) === b && b.id.indexOf( "SPEAR" ) < 0 && b.id.indexOf( "PLATE" ) < 0 && b.id.indexOf( "NOZZLE" ) < 0 )' },
+			{ expect: 'traps.list.length == 3 && play.held.name == "wrench"', say: 'three traps, the wrench in hand' },
+			// the shooter
+			{ do: 'put( 8, 10 )' }, { run: 0.1 }, { do: 'hit( 8, 13, 1, 0.5 )' }, { run: 0.3 },
+			{ expect: '!trap( "fireball shooter" ) && restored( "fireball shooter" ) && has( "flask of naphtha" ) == 1 && play.held.name == "wrench"', say: 'the shooter taken apart: its nozzle wall again, a flask of naphtha' },
+			// the gout
+			{ do: 'put( 3, 6 )' }, { run: 0.1 }, { do: 'hit( 3, 8, -1, 1 )' }, { run: 0.3 },
+			{ expect: '!trap( "fire gout" ) && restored( "fire gout" ) && has( "flask of naphtha" ) == 2', say: 'the gout taken apart: its plate floor again, a second flask' },
+			// the wall spear
+			{ do: 'put( 12, 10 )' }, { run: 0.1 }, { do: 'hit( 12, 13, 1, 0.5 )' }, { run: 0.3 },
+			{ expect: '!trap( "wall spear" ) && restored( "wall spear" ) && has( "spear" ) == 5 && has( "rock" ) == 1 && traps.list.length == 0', say: 'the wall spear taken apart: its holes and its button gone, five spears and a rock' },
+			{ do: 'put( 5, 10 )' }, { run: 0.6 }, { do: 'play.noticeEl.textContent = "", hit( 5, 13, 1, 0.5 )' }, { run: 0.1 },
+			{ expect: '/A wrench can only/.test( play.noticeEl.textContent )', say: 'on a plain wall it says what it\'s for' },
+		],
+	};
+
+	// Bulky things and shields, hp, and what flies (Ken, 8 Dec 2026): the wrench takes a door off its
+	// hinges, into the hand (bulky: the pack won't take it, so it's set down ahead; crawling drops it),
+	// and a chest's lid off; held, each is a shield toward a blow (the door all of it, "Thud!"; the lid
+	// half). A spear thrown at a wall lodges in it at the angle it flew; a rock in water sinks, in pitch
+	// floats; a throw goes through a portcullis. Hit to no hp, one drops what's held, the hand rimmed
+	// red, and a thing one would take is tossed up and lands where it lay; healing waits 10 s, then
+	// comes 20% each 2 s. A flask plugging a gout breaks as it's weighed: naphtha flares it, wide and fierce.
+	TestBoxes['bulky'] = {
+		size: [16,16,4], light: 15,
+		player: { at: [8,10], face: [8,13], holding: 'wrench' },
+		monsters: [ { name: 'gob', kind: 'goblin', at: [14,3], activity: 'stand' } ],
+		terrain: [
+			{ from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [8,13,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [8,13,1], mat: 'PLAIN_DOOR' },
+			{ from: [3,10,0], mat: 'CHEST' },
+			{ from: [11,5,-1], to: [13,7,-1], mat: 'WATER' }, { from: [2,5,-1], to: [4,7,-1], mat: 'PITCH' },
+			{ from: [0,1,0], to: [5,1,3], mat: 'WALL' }, { from: [2,1,0], mat: 'PORTCULLIS_TEETH_X' }, { from: [2,1,1], mat: 'PORTCULLIS_X' },
+		],
+		things: [ { trap: 'fire gout', at: [12,10] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'keep.sounds = [], keep.snd = play.sound.bind( play ), play.sound = (w) => { keep.sounds.push( w ); keep.snd( w ); }, window.blowFrom = (m) => monsters.hitPlayer( m, Math.atan2( P.pos.x - m.pos.x, P.pos.y - m.pos.y ) )' },
+			// the door
+			{ do: 'hit( 8, 13, 0, 0.8 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 8, 13, 0 ) == "PLAIN_DOOR_LATCH" && play.held.name == "wrench"', say: 'shut, the door\'s hinges are out of the wrench\'s reach (Ken: "wrench only works on open doors")' },
+			{ do: 'play.swingOpen( ...at( 8, 13, 0 ) )' }, { run: 0.3 },
+			{ do: 'keep.leaf = at( 8, 13, 0 ), aimPoint( [ keep.leaf[0] + 0.06, keep.leaf[1] + 0.5, keep.leaf[2] + 0.8 ] ), play.tap( 0, 0 )' }, { run: 0.6 },	// its leaf, against the jamb at x-
+			{ expect: 'blockAt( 8, 13, 0 ) == "AIR" && blockAt( 8, 13, 1 ) == "AIR" && play.held.name == "door" && has( "wrench" ) == 1', say: 'open, the wrench takes it off its hinges: in the hand; the wrench to the pack' },
+			// held to the left (Ken: "if it comes from zero degrees, straight ahead, the shield would not actually catch it.
+			// but if I rotate look to the right appropriately, then the shield would catch it")
+			{ do: 'keep.hp = play.hp, gob.pos.x = P.pos.x, gob.pos.y = P.pos.y + 1.5, gob.body.lastUpdate = null, P.yaw = 0, blowFrom( gob )' },
+			{ expect: 'play.hp == keep.hp - 1 && !keep.sounds.includes( "Thud" ) && !play.shieldHit', say: 'a blow from straight ahead misses the door, held to the left: one hp gone (Ken: "all monsters now do one damage on hit")' },
+			{ do: 'keep.hp = play.hp, P.yaw = 50*Math.PI/180, P.velocity = new Vector( 0, 0, 0 ), blowFrom( gob )' },
+			{ expect: 'play.hp == keep.hp && keep.sounds.includes( "Thud" ) && play.shieldHit.size == 2', say: 'turned 50° right, the door meets it: Thud!, no harm; it shivers, as big as the blow' },
+			{ do: 'P.yaw = -60*Math.PI/180, P.velocity = new Vector( 0, 0, 0 ), blowFrom( gob )' },
+			{ expect: 'play.hp == keep.hp - 1', say: 'turned left, it lands' },
+			{ do: 'monsters.list = monsters.list.filter( m => m !== gob ), put( 8, 10 ), P.yaw = 0, play.toPack()' }, { run: 0.3 },
+			{ expect: '!play.held && play.things.some( t => t.name == "door" ) && !play.slots.some( t => t && t.name == "door" )', say: 'the pack won\'t take the door: it\'s set down ahead' },
+			{ do: 'play.take( play.things.find( t => t.name == "door" ), gameTime() )' }, { run: 0.6 },
+			{ expect: 'play.held && play.held.name == "door"', say: 'taken up again, into the hand' },
+			{ do: 'P.crawl = true' }, { run: 0.1 },
+			{ expect: '!play.held && play.things.some( t => t.name == "door" )', say: 'crawling drops it' },
+			{ do: 'P.crawl = false, play.held = play.thing( "wrench", 1 ), play.setUse( true ), put( 3, 8 )' }, { run: 0.2 }, { do: 'hit( 3, 10, 0, 0.4 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 3, 10, 0 ) == "CHEST_TOPLESS" && play.held.name == "chest lid"', say: 'the wrench on a chest: its lid in the hand, the chest topless' },
+			{ do: 'keep.hp = play.hp, gob.pos.x = P.pos.x, gob.pos.y = P.pos.y + 1.5, P.yaw = 45*Math.PI/180, blowFrom( gob )' },
+			{ expect: 'Math.abs( play.hp - ( keep.hp - 0.5 ) ) < 1e-9', say: 'turned right to it, the lid takes half a blow' },
+			{ do: 'P.crawl = true' }, { run: 0.3 },
+			{ expect: 'play.held && play.held.name == "chest lid"', say: 'the lid, but not the door, can be crawled with' },
+			{ do: 'P.lastDrop = 5, P.falls += 1' }, { run: 0.1 },
+			{ expect: '!play.held && play.things.some( t => t.name == "chest lid" ) && P.crawl && P.downed', say: 'forced down (a hard fall, as a knock-down), it\'s dropped; the posture button red (downed)' },
+			{ do: 'P.crawl = false, play.held = play.thing( "chest lid", 1 )' }, { run: 0.1 },
+			{ expect: '!P.downed', say: 'up again, the posture button is itself' },
+			{ do: 'play.held = null, play.setUse( false ), put( 3, 8 )' }, { run: 0.6 }, { do: 'keep.n = play.noticeEl.textContent, hit( 3, 10, 0, 0.4 )' }, { run: 0.6 },
+			{ expect: 'play.noticeEl.textContent != keep.n && blockAt( 3, 10, 0 ) == "CHEST_TOPLESS"', say: 'topless, still a chest: a tap opens it' },
+			// what flies
+			{ do: 'put( 6, 10 ), play.held = play.thing( "spear", 1 ), aimCell( 6, 13, 1, 0.5 ), play.throwAt( 0, 0 )' }, { run: 1 },
+			{ expect: '( (t) => t && t.pose && !t.flight && Math.abs( t.pose.tilt ) > 0.1 && t.at[1] > at( 6, 12, 0 )[1] + 0.3 )( play.things.find( t => t.name == "spear" ) )', say: 'a spear thrown at the wall lodges in it, at the angle it flew' },
+			{ do: 'keep.sp = play.things.find( t => t.name == "spear" ), play.take( keep.sp, gameTime() )' }, { run: 0.6 },
+			{ expect: 'has( "spear" ) == 1 && !keep.sp.pose', say: 'a tap takes it back out' },
+			{ do: 'put( 12, 3 ), play.held = play.thing( "rock", 1 ), aimCell( 12, 6, -1, 0.9 ), play.throwAt( 0, 0 )' }, { run: 2 },
+			{ do: 'put( 3, 3 ), play.held = play.thing( "rock", 1 ), aimCell( 3, 6, -1, 0.9 ), play.throwAt( 0, 0 )' }, { run: 2 },
+			{ do: 'keep.rw = play.things.find( t => t.name == "rock" && Math.floor( t.at[0] ) == at( 12, 6, 0 )[0] ), keep.rp = play.things.find( t => t.name == "rock" && Math.floor( t.at[0] ) == at( 3, 6, 0 )[0] )' },
+			{ expect: 'keep.rw && keep.rp && !keep.rw.flight && !keep.rp.flight && keep.rw.at[2] <= at( 12, 6, -1 )[2] + 1e-6 && keep.rp.at[2] > at( 3, 6, -1 )[2] + 0.3', say: 'a rock thrown into water sinks to its bottom; one into pitch floats at its top' },
+			{ do: 'keep.f = play.arc( [ at( 2, 3, 0 )[0]+0.5, at( 2, 3, 0 )[1]+0.5, at( 2, 3, 0 )[2]+1.2 ], [ at( 2, 0, 0 )[0]+0.5, at( 2, 0, 0 )[1]+0.5, at( 2, 0, 0 )[2] ], 0 ), keep.g = play.arc( [ at( 4, 3, 0 )[0]+0.5, at( 4, 3, 0 )[1]+0.5, at( 4, 3, 0 )[2]+1.2 ], [ at( 4, 0, 0 )[0]+0.5, at( 4, 0, 0 )[1]+0.5, at( 4, 0, 0 )[2] ], 0 )' },
+			{ expect: '!keep.f.hit && keep.g.hit', say: 'a throw goes through the portcullis; at the wall beside it, it stops' },
+			// no hp
+			{ do: 'put( 8, 6 ), play.held = play.thing( "rock", 1 ), keep.r = play.thing( "rock", 1 ), play.putDown( keep.r, play.fall( [ at( 8, 8, 0 )[0]+0.5, at( 8, 8, 0 )[1]+0.5, at( 8, 8, 0 )[2]+0.5 ] ) ), keep.r0 = keep.r.at.slice(), play.hurt( 10 ), keep.t0 = gameTime()' }, { run: 0.1 },
+			{ expect: 'play.hp == 0 && !play.held && play.handEl.classList.contains( "off" ) && play.hpEl.classList.contains( "shown" )', say: 'no hp: what\'s held dropped, the hand rimmed red, the bar shown' },
+			{ do: 'keep.flash = 0, keep.anim = play.handEl.animate, play.handEl.animate = (k,o) => { if( /230,40,40/.test( k[0].backgroundColor ) ) ++keep.flash; return keep.anim ? keep.anim.call( play.handEl, k, o ) : null; }, play.take( keep.r, gameTime() ), play.setUse( true )' }, { run: 0.1 },
+			{ expect: 'keep.r.flight && !play.useMode && play.things.includes( keep.r ) && keep.flash == 2 && /Too hurt/.test( play.noticeEl.textContent )', say: 'a thing one would take is tossed up, and Use mode refused, the hand flashing red each time and saying why' },
+			{ run: 0.6 },
+			{ expect: '!keep.r.flight && Math.hypot( ...keep.r.at.map( (v,i) => v - keep.r0[i] ) ) < 1e-6', say: 'it lands where it lay' },
+			// The red is one's hp (Ken, 8 Dec 2026: "the actual health is what the red bar shows"): a heal shows
+			// green first and the red rises to it; a hurt halts it ("progress towards green is halted if any yellow appears").
+			{ until: 'play.healTo > 0', max: 13 },
+			{ expect: 'play.hp < play.healTo && Math.abs( gameTime() - keep.t0 - 12 ) < 0.2', say: 'the first heal, 12 s after the hurt: green to 20% at once, the red only beginning to rise' },
+			{ until: 'play.hp >= play.healTo', max: 1 },
+			{ expect: 'Math.abs( play.hp - 1 ) < 1e-9 && !play.handEl.classList.contains( "off" )', say: 'the red rises to it: hp 1, the hand of use again' },
+			{ until: 'play.healTo > play.hp', max: 3 }, { run: 0.2 },
+			{ expect: 'play.hp > 1 && play.hp < 2 && play.healTo == 2', say: 'the next pulse: green to 40%, the red on its way' },
+			{ do: 'keep.h = play.hp, play.hurt( 0.1 ), keep.t0 = gameTime()' }, { run: 0.5 },
+			{ expect: 'Math.abs( play.hp - ( keep.h - 0.1 ) ) < 1e-9 && play.healTo == play.hp', say: 'a hurt halts it: the green gone, the red where the hurt left it' },
+			{ until: 'play.hp >= 5', max: 25 },
+			{ expect: 'Math.abs( gameTime() - keep.t0 - 18.6 ) < 0.2 && play.hpEl.classList.contains( "shown" )', say: 'healing again 12 s on, full in four more pulses of 20% each 2 s; the bar still shown' },
+			{ run: 3.2 },
+			{ expect: '!play.hpEl.classList.contains( "shown" )', say: 'hidden 3 s after it\'s full' },
+			// a flask in a gout
+			{ do: 'put( 12, 9 ), play.setUse( false ), play.held = play.thing( "flask of naphtha", 1 )' }, { run: 0.1 }, { do: 'hit( 12, 10, -1, 1 )' }, { run: 0.2 },
+			{ expect: 'traps.list[0].plates[0].plug && traps.list[0].plates[0].plug.name == "flask of naphtha"', say: 'a flask of naphtha plugs the gout' },
+			{ do: 'keep.hp = play.hp, keep.sounds = [], put( 12, 10 )' }, { run: 0.3 },
+			{ expect: 'keep.sounds.includes( "Smash" ) && !traps.list[0].plates[0].plug && traps.list[0].flaming && traps.flaring( traps.list[0].plates[0], gameTime() ) && Math.abs( play.hp - ( keep.hp - 1 ) ) < 1e-9', say: 'weighed, it breaks: Smash!, and the gout flares: lit, it burns for twice its half point' },
+			{ run: 1 },
+			{ expect: '!traps.flaring( traps.list[0].plates[0], gameTime() )', say: 'its flare is over in a second' },
+		],
+	};
+
+	// How they look (Ken, 8 Dec 2026): a chest opened, its lid swung back; a door held, see-through,
+	// before one; a spear lodged in a wall at the angle it flew; the jammed portcullis's brass wedge.
+	TestBoxes['bulky-look'] = {
+		size: [12,12,4], light: 15, monsters: [],
+		player: { at: [6,4], face: [6,9] },
+		terrain: [
+			{ from: [0,9,0], to: [11,9,3], mat: 'WALL' }, { from: [4,7,0], mat: 'CHEST' }, { from: [8,7,0], mat: 'CHEST' },
+			{ from: [6,9,0], mat: 'PORTCULLIS_TEETH_X' }, { from: [6,9,1], mat: 'PORTCULLIS_X' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }' },
+			{ do: 'put( 4, 5 ), P.yaw = 0' }, { run: 0.3 }, { do: 'hit( 4, 7, 0, 0.5 )' }, { run: 0.6 },
+			{ expect: '/CHEST_OPEN/.test( play.world.getBlock( ...at( 4, 7, 0 ) ).id )', say: 'opened, the chest stays, its lid swung back' },
+			{ do: 'play.jam( { x: at( 6, 9, 0 )[0], y: at( 6, 9, 0 )[1], z: at( 6, 9, 0 )[2], block: play.world.getBlock( ...at( 6, 9, 0 ) ) } ), put( 2, 7 ), play.held = play.thing( "spear", 2 ), aimCell( 2, 9, 1, 0.6 ), play.throwAt( 0, 0 )' }, { run: 1 },
+			{ do: 'play.held = play.thing( "spear", 1 ), aimCell( 3, 9, 0, 0.3 ), play.throwAt( 0, 0 )' }, { run: 1 },
+			{ do: 'put( 6, 4 ), P.yaw = 0, P.pitch = -0.2, play.held = play.thing( "door", 1 ), play.hurt( 2 )' }, { run: 0.8 },
+			{ shot: 'held door' },
+			{ do: 'play.shieldStruck( 1 )' }, { run: 0.03 },
+			{ shot: 'door shivers, least' },
+			{ do: 'play.shieldStruck( 2 )' }, { run: 0.03 },
+			{ shot: 'door shivers, more' },
+			{ do: 'play.held = play.thing( "chest lid", 1 )' }, { run: 0.2 },
+			{ shot: 'held lid' },
+			{ do: 'play.held = null, put( 3, 5 ), P.yaw = 0.25, P.pitch = -0.15' }, { run: 0.3 },
+			{ shot: 'chest and spears' },
+		],
+	};
+
+	// A shield meets a fireball, not a gout (Ken, 8 Dec 2026: "shield blocks fireballs, but not floor gouts");
+	// a shooter in an alcove shoots straight out of its hole, not at one ("when in an alcove/niche, it
+	// always shoots straight ahead from its hole, not at the player").
+	TestBoxes['shield-fire'] = {
+		size: [16,16,4], light: 15, monsters: [],
+		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' } ],
+		player: { at: [8,6], face: 0 },
+		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,4] } ],
+		steps: [
+			{ do: 'keep.sounds = [], keep.snd = play.sound.bind( play ), play.sound = (w) => { keep.sounds.push( w ); keep.snd( w ); }, play.held = play.thing( "door", 1 ), P.yaw = 50*Math.PI/180' },
+			{ until: 'traps.list[0].hits == 1', max: 3 },
+			{ expect: 'play.hp == 5 && keep.sounds.includes( "Thud" ) && !P.leap && play.shieldHit', say: 'the door held toward it: Thud!, no harm, no throw' },
+			{ do: 'play.held = play.thing( "chest lid", 1 ), P.yaw = 45*Math.PI/180' },
+			{ until: 'traps.list[0].hits == 2', max: 4 },
+			{ expect: 'play.hp == 4.5 && P.leap', say: 'the lid: half the harm, and half the throw' },
+			{ until: '!P.leap && P.onGround', max: 1.5 },
+			{ do: 'play.hp = play.healTo = 5, play.held = play.thing( "door", 1 ), P.pos.x = traps.list[1].plates[0].x + 0.5, P.pos.y = traps.list[1].plates[0].y - 0.45, P.yaw = 0, P.forward = 1' },
+			{ until: 'traps.list[1].flaming', max: 1 }, { do: 'P.forward = 0' },
+			{ expect: 'play.hp == 4.5', say: 'a gout lighting under one: the shield does nothing' },
+			{ until: '!P.leap && P.onGround', max: 1.5 },
+			// Straight ahead from an alcove's: one off its line isn't aimed at
+			{ do: 'traps.list[0].aims = "ahead", P.pos.x = traps.list[0].x + 1.5, P.pos.y = traps.list[0].y - 5.5, play.held = null, traps.mark = traps.list[0].shots' },
+			{ until: 'traps.list[0].shots > traps.mark', max: 4 },
+			{ expect: 'traps.balls.some( b => b.live && b.dx == 0 && b.dy == -1 )', say: 'from an alcove, it shoots straight out of its hole' },
+		],
+	};
+
+	// The wrench on a portcullis (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis.
+	// monsters capable of manipulating doors can not move a jammed portcullis"): the portcullis box's
+	// doorway; jammed shut, a ghoul smelling dead flesh this side can't lift it, nor can one; freed,
+	// the ghoul lifts it and comes through. And the sewer ooze (Ken: "oozes go right through any closed
+	// portcullis"), beyond it, smelling food this side, seeps through it shut and jammed.
+	TestBoxes['wrench-jam'] = {
+		terrain: [
+			{ from: [0,8,0], to: [15,8,3], mat: 'WALL' },
+			{ from: [8,8,0], mat: 'PORTCULLIS_TEETH_X' },
+			{ from: [8,8,1], mat: 'PORTCULLIS_X' },
+		],
+		player: { at: [8,5], face: [8,12], holding: 'wrench', food: 0 },
+		monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], activity: 'stand' }, { name: 'ooze', kind: 'sewer ooze', at: [3,11], activity: 'stand', hang: false } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'aimCell( 8, 8, 0, 0.5 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 8, 8, 0 ) == "PORTCULLIS_TEETH_JAMMED_X" && blockAt( 8, 8, 1 ) == "PORTCULLIS_JAMMED_X" && play.world.getBlock( ...at( 8, 8, 0 ) ).jammed', say: 'a tap with the wrench jams it, a wedge under its points' },
+			{ do: 'play.setUse( false ), play.held = null, aimCell( 8, 8, 1, 0.5 ), play.noticeEl.textContent = "", play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 8, 8, 1 ) == "PORTCULLIS_JAMMED_X" && play.portcullises.length == 0', say: 'jammed, a tap won\'t lift it' },
+			{ do: 'play.putDown( play.thing( "dead flesh", 1 ), at( 8, 6, 0 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) )' },
+			{ run: 8 },
+			{ expect: 'ghoul.pos.y > at( 8, 9, 0 )[1] && blockAt( 8, 8, 1 ) == "PORTCULLIS_JAMMED_X"', say: 'the ghoul, smelling the flesh, can\'t lift it' },
+			{ do: 'play.held = play.thing( "wrench", 1 ), play.setUse( true ), aimCell( 8, 8, 0, 0.5 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 8, 8, 0 ) == "PORTCULLIS_TEETH_X" && blockAt( 8, 8, 1 ) == "PORTCULLIS_X"', say: 'a second tap frees it' },
+			// Its wedge tapped, bare-handed (Ken, 8 Dec 2026: "tapping the wedge unjams it")
+			{ do: 'play.tap( 0, 0 )' }, { run: 0.1 },
+			{ do: 'play.setUse( false ), play.held = null, aimCell( 8, 8, 0, 0.6 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 8, 8, 0 ) == "PORTCULLIS_TEETH_JAMMED_X" && /tap the brass wedge/.test( play.noticeEl.textContent )', say: 'jammed again, a tap on its grate says to tap the wedge' },
+			{ do: 'aimCell( 8, 8, 0, 0.06 ), play.tap( 0, 0 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 8, 8, 0 ) == "PORTCULLIS_TEETH_X" && blockAt( 8, 8, 1 ) == "PORTCULLIS_X"', say: 'a tap on the wedge knocks it out: freed' },
+			{ do: 'put( 2, 3 )' },
+			{ until: 'ghoul.pos.y < at( 8, 8, 0 )[1]', max: 30 },
+			{ expect: 'true', say: 'freed, the ghoul lifts it and comes through' },
+		],
+	};
+
+	// The ooze seeps through what doesn't fill its block (Ken, 7 Dec 2026: "oozes go right through any
+	// closed portcullis. They also walk through the door adjacent timbers. things that do not actually
+	// fully fill their space as a block are basically walkable by ooze"; js/dataBlocks.js, fillsCell,
+	// seepable): a wall at y 8 with a shut portcullis in it; food this side; the ooze beyond comes
+	// through it, a rat beyond can't. A crate is no wall to it either, but it stands on one's top.
+	TestBoxes['ooze-seeps'] = {
+		terrain: [
+			{ from: [0,8,0], to: [15,8,3], mat: 'WALL' },
+			{ from: [8,8,0], mat: 'PORTCULLIS_TEETH_X' },
+			{ from: [8,8,1], mat: 'PORTCULLIS_X' },
+		],
+		player: { at: [2,2], food: 0 },
+		monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,11], activity: 'stand', hang: false }, { name: 'rat', kind: 'giant rat', at: [12,11], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ expect: '!BlockType.PORTCULLIS_X.fillsCell && BlockType.PORTCULLIS_X.seepable && BlockType.MINE_TIMBER.seepable && BlockType.STONE.fillsCell && !BlockType.STONE.seepable && !BlockType.BRIDGE.fillsCell', say: 'a portcullis and a timber don\'t fill their blocks, stone does (fillsCell)' },
+			{ do: 'play.putDown( play.thing( "food", 3 ), at( 8, 6, 0 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) )' },
+			{ until: 'ooze.pos.y < at( 8, 8, 0 )[1]', max: 20 },
+			{ expect: 'blockAt( 8, 8, 0 ) == "PORTCULLIS_TEETH_X" && rat.pos.y > at( 8, 9, 0 )[1]', say: 'the ooze seeps through the shut portcullis; the rat stays beyond' },
+		],
+	};
+
+	// Thrown (Ken, 7 Dec 2026: "spear trap yields five throwable spears, like rocks but they just look
+	// different, and does no damage to skeletons ... spears that hit stick in their target at the point
+	// of impact and do no knockback. rocks that hit also do no knockback, but an hit on the 'head' ...
+	// stuns eligible monsters for two seconds"): a spear at a cultist sticks in it, goes where it
+	// goes, and falls when it dies; one at a skeleton glances off unharmed; a rock at another's head
+	// hurts it for 1, unmoved, and stuns it two seconds.
+	TestBoxes['thrown'] = {
+		size: [16,14,4], light: 15, monsterSpeed: 0.01,
+		player: { at: [8,2], face: [8,8] },
+		monsters: [ { name: 'cult', kind: 'cultist', at: [5,8], activity: 'stand' }, { name: 'sk', kind: 'skeleton', at: [11,8], activity: 'stand' }, { name: 'cult2', kind: 'cultist', at: [8,9], activity: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'play.held = play.thing( "spear", 5 ), keep.hp = cult.hp, keep.sk = sk.hp, keep.knocks = 0, keep.knock = monsters.knock, monsters.knock = function(...a) { keep.knocks += 1; return keep.knock.apply( this, a ); }' }, { run: 0.1 },
+			{ do: 'aimAt( cult ), play.tap( 0, 0 )' }, { run: 1.5 },
+			{ expect: 'cult.hp == keep.hp - 1 && play.held.count == 4', say: 'a spear hurts the cultist for 1' },
+			{ expect: 'play.stuck.some( t => t.name == "spear" && t.stuck.in && t.stuck.in.m === cult ) && !play.things.some( t => t.name == "spear" )', say: 'and sticks in it' },
+			{ expect: 'keep.knocks == 0 && !cult.conditions.stunned', say: 'no knock back, no stun' },
+			{ do: 'keep.c0 = play.stuck.find( t => t.stuck.in ).stuck.c[0], keep.x0 = cult.pos.x, cult.pos.x += 1' }, { run: 0.1 },
+			{ expect: 'Math.abs( play.stuck.find( t => t.stuck.in ).stuck.c[0] - keep.c0 - ( cult.pos.x - keep.x0 ) ) < 0.1 && cult.pos.x - keep.x0 > 0.9', say: 'it goes where the cultist goes' },
+			{ do: 'monsters.struck( cult, 10, 0, [ cult.pos.x, cult.pos.y, cult.pos.z + 1 ] )' }, { run: 1 },
+			{ expect: 'cult.dead && !play.stuck.some( t => t.stuck.in ) && play.things.some( t => t.name == "spear" && !t.flight )', say: 'dead, the spear falls where it was' },
+			{ do: 'aimAt( sk ), play.tap( 0, 0 )' }, { run: 1.5 },
+			{ expect: 'sk.hp == keep.sk && play.things.filter( t => t.name == "spear" && !t.flight ).length == 2 && !play.stuck.some( t => t.stuck.in )', say: 'one at the skeleton passes through it as if it weren\'t there, unharmed, onto the floor beyond (Hurled, passes)' },
+			{ do: 'play.held = play.thing( "rock", 3 ), keep.hp2 = cult2.hp, aimPoint( monsters.headAt( cult2 ) ), play.tap( 0, 0 )' }, { run: 1.2 },
+			{ expect: 'cult2.hp == keep.hp2 - 1 && monsters.under( cult2, "stunned", gameTime() ) && keep.knocks == 0', say: 'a rock on the head hurts it for 1, stuns it, knocks it not back' },
+			{ run: 1.5 },
+			{ expect: '!monsters.under( cult2, "stunned", gameTime() )', say: 'two seconds later it comes to' },
+			{ expect: '!monsters.afflict( { kind: "ghost", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "sewer ooze", conditions: {} }, "stunned" )', say: 'a ghost can\'t be stunned, nor an ooze, which has no head' },
+		],
+	};
+
+	// The empty flask and the lantern on the ground (Ken, 7 Dec 2026: "there is an item Empty Vial. Use
+	// mode on naptha, pitch, or water removes said block ... and give a Vial of X"; d4: "a lantern
+	// not in hand or the light slot can be lit, but in ordinary slots it is always both put out and
+	// can not be lit"): pools of naphtha, pitch and water a block deep; a flask filled from each,
+	// the block gone. A lit lantern put down glows where it lies; stowed in a plain slot, it's out.
+	TestBoxes['vials'] = {
+		size: [16,12,4], light: 15, monsters: [],
+		player: { at: [8,2], face: [8,6] },
+		terrain: [
+			{ from: [3,6,-1], to: [4,7,-1], mat: 'NAPHTHA' }, { from: [7,6,-1], to: [8,7,-1], mat: 'PITCH' }, { from: [11,6,-1], to: [12,7,-1], mat: 'WATER' },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'play.held = play.thing( "empty flask", 3 ), put( 3, 4 )' }, { run: 0.1 }, { do: 'hit( 3, 6, -1, 0.8 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 3, 6, -1 ) == "AIR" && has( "flask of naphtha" ) == 1 && has( "empty flask" ) == 2', say: 'naphtha: the block taken, a flask of naphtha' },
+			{ do: 'put( 7, 4 )' }, { run: 0.6 }, { do: 'hit( 7, 6, -1, 0.8 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 7, 6, -1 ) == "AIR" && has( "flask of pitch" ) == 1', say: 'pitch: a flask of pitch' },
+			{ do: 'put( 11, 4 )' }, { run: 0.6 }, { do: 'hit( 11, 6, -1, 0.8 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 11, 6, -1 ) == "AIR" && has( "flask of water" ) == 1 && has( "empty flask" ) == 0 && play.held && play.held.name == "flask of water"', say: 'water: the last empty flask, in the hand, is the flask of water' },
+			// the lantern
+			{ do: 'put( 8, 3 ), play.held = play.thing( "lantern", 1 ), play.held.lit = true' }, { run: 0.1 },
+			{ do: 'keep.l = play.held, play.held = null, play.putDown( keep.l, at( 6, 3, 0 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) )' }, { run: 0.5 },
+			{ expect: 'keep.l.lit && blockAt( 6, 3, 0 ) == "LANTERN_GLOW"', say: 'a lit lantern put down glows where it lies' },
+			{ do: 'play.take( keep.l )' }, { run: 1 },
+			{ expect: 'blockAt( 6, 3, 0 ) == "AIR" && keep.l.lit && ( play.held === keep.l || play.slots.includes( keep.l ) )', say: 'taken up, its glow gone with it, still lit' },
+			{ do: '( play.held === keep.l ? ( play.held = null ) : ( play.slots[ keep.l.slot ] = null ) ), keep.l.slot = null, keep.l.lit = true, keep.free = play.slots.findIndex( (s,i) => !s && i < play.capacity() ), play.stow( keep.l, [ [ keep.free, 1 ] ] )' },
+			{ expect: 'keep.free >= 0 && play.slots[ keep.free ] === keep.l && !keep.l.lit', say: 'stowed in a plain slot, it\'s out' },
+		],
+	};
+
+	// Hidden in pitch (Ken, 7 Dec 2026: "a player in a two high set of pitch blocks can not be seen by
+	// anyone. a crawling player in a single ... pitch block also can not be seen ... all light levels
+	// outside are, for rendering purposes, reduced by four"): a pit of pitch two deep, a shelf of it
+	// one deep; a hostile kobold watching. In the two deep, hidden, unseen, the world dimmed four;
+	// out, seen; in the one deep standing, seen; crawling, hidden.
+	TestBoxes['pitch-hide'] = {
+		size: [16,12,4], light: 15, monsterSpeed: 0.01,
+		player: { at: [8,2], face: [8,9] },
+		monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,9], activity: 'stand' } ],
+		terrain: [ { from: [7,4,-2], to: [9,5,-1], mat: 'PITCH' }, { from: [3,4,-1], to: [4,5,-1], mat: 'PITCH' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
+			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
+			{ do: 'kob.homeYaw = kob.body.yaw = Math.atan2( P.pos.x - kob.pos.x, P.pos.y - kob.pos.y )' }, { run: 0.5 },
+			{ expect: 'kob.seeing && !play.hidden', say: 'out in the open, the kobold sees one' },
+			{ do: 'P.pos = new Vector( ...at( 8, 4, -2 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) ), P.velocity = new Vector( 0, 0, 0 )' }, { run: 0.5 },
+			{ expect: 'play.hidden && !kob.seeing && play.render.dim == 4 && /Hidden/.test( play.noticeEl.textContent )', say: 'in the pitch two deep: hidden, unseen, the world four levels darker' },
+			{ do: 'P.pos = new Vector( ...at( 3, 4, -1 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) ), P.velocity = new Vector( 0, 0, 0 ), P.crawl = false, P.crouch = false' }, { run: 0.5 },
+			{ expect: '!play.hidden && play.render.dim == 0', say: 'standing in it a block deep: seen' },
+			{ do: 'P.crawl = true' }, { run: 0.3 },
+			{ expect: 'play.hidden', say: 'crawling in it: hidden' },
+		],
+	};
+
+	// The bat flies (Ken, 7 Dec 2026: "the bat should continuously fly, never pausing. a stunned bat
+	// falls from the air"; "a minimum bat height that, when below such, the bat rises. the bat is
+	// permitted to fly at any altitude"): a giant bat wandering rises to its least height and never
+	// stands; set higher, it stays there; stunned, it falls.
+	TestBoxes['bat-flies'] = {
+		size: [16,16,4], light: 15,
+		player: { at: [2,2], face: [8,8] },
+		monsters: [ { name: 'bat', kind: 'giant bat', at: [8,8], activity: 'wander' } ],
+		watch: [ 'bat.lift', 'bat.mem.until' ],
+		steps: [
+			{ expect: 'bat.lift == 0', say: 'it starts on the floor' },
+			{ run: 0.5 },
+			{ expect: 'bat.lift > 0.2 && bat.lift < 1.2', say: 'moving, it climbs, a little at a time' },
+			{ run: 2 },
+			{ expect: 'Math.abs( bat.lift - 1.2 ) < 1e-6', say: 'at its least height, it climbs no more' },
+			{ do: 'bat.lift = 1.8' }, { run: 1 },
+			{ expect: 'Math.abs( bat.lift - 1.8 ) < 1e-6', say: 'higher, it keeps its height' },
+			{ do: 'keep.still = 0, keep.last = [ bat.pos.x, bat.pos.y ]' },
+			{ run: 6 },
+			{ expect: '!bat.mem.until || bat.mem.until <= gameTime()', say: 'it never pauses between spots (Pauses: null)' },
+			{ do: 'monsters.afflict( bat, "stunned" )' }, { run: 0.6 },
+			{ expect: 'bat.lift == 0', say: 'stunned, it falls from the air' },
+		],
+	};
+
+	// What the new things look like (Ken, 7 Dec 2026): a barrel opened, its lid askew (it doesn't
+	// vanish: Containers, opened); a niche's bones, the skull at its end looking out (p5: "niche bones
+	// ... an appropriate bone mix"); a portcullis jammed by the wrench, its wedge; six rocks, each its
+	// own two cubes by its id (Varies); a spear, a flask of naphtha, the flasks (Ken, 8 Dec 2026: "merge flasks and vials into glass flask only").
+	TestBoxes['looks-new'] = {
+		size: [14,12,4], light: 15, monsters: [],
+		player: { at: [6,1], face: [6,7], pitch: -32, food: 0 },
+		terrain: [ { from: [0,8,0], to: [13,8,3], mat: 'WALL' }, { from: [9,8,0], mat: 'PORTCULLIS_TEETH_X' }, { from: [9,8,1], mat: 'PORTCULLIS_X' }, { from: [3,6,0], mat: 'BARREL' } ],
+		things: [ { niche: [ [4,8,1], [5,8,1], [6,8,1] ] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.lay = (name,x,y,dx=0,dy=0) => play.putDown( play.thing( name, 1 ), at( x, y, 0 ).map( (v,i) => v + ( i == 0 ? 0.5+dx : i == 1 ? 0.5+dy : 0 ) ) )' },
+			{ do: 'keep.food = play.food, ( ([x,y,z]) => play.open( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ), t: 1 } ) )( at( 3, 6, 0 ) ), ( ([x,y,z]) => play.jam( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ), t: 1 } ) )( at( 9, 8, 0 ) )' }, { run: 0.2 },
+			{ expect: 'blockAt( 9, 8, 0 ) == "PORTCULLIS_TEETH_JAMMED_X"', say: 'the portcullis jammed' },
+			{ expect: 'blockAt( 6, 8, 1 ).indexOf( "BONES_SKULL" ) == 0 && blockAt( 5, 8, 1 ) == "BONES"', say: 'the niche: bones, the skull at its end' },
+			{ do: '[ [5,4,-0.25,0], [5,4,0.1,0.2], [6,4,-0.2,-0.1], [6,4,0.25,0.2], [7,4,0,0], [7,4,0.3,0.25] ].forEach( ([x,y,dx,dy]) => lay( "rock", x, y, dx, dy ) ), lay( "spear", 6, 3, 0, 0.2 ), lay( "flask of naphtha", 5, 3, -0.2 ), lay( "flask of naphtha", 5, 3, 0.25, -0.2 ), lay( "flask of pitch", 7, 3, -0.25, -0.2 ), lay( "empty flask", 7, 3, 0.1, 0.2 ), lay( "flask of water", 6, 3, 0.3, -0.3 ), lay( "wrench", 6, 3, -0.3, -0.3 )' },
+			{ run: 1 },
+			{ do: 'window.look = (x,y,pitch) => { let w = at( x, y, 0 ); P.yaw = Math.atan2( w[0]+0.5-P.pos.x, w[1]+0.5-P.pos.y ); P.pitch = pitch*Math.PI/180; }, look( 3, 6, -30 )' }, { run: 0.1 }, { shot: 'barrel' },
+			{ do: 'look( 9, 8, -5 )' }, { run: 0.1 }, { shot: 'portcullis' },
+			{ do: 'look( 6, 7, -32 )' }, { run: 0.1 },
+			{ expect: 'blockAt( 3, 6, 0 ) == "BARREL_OPEN" && play.emptied[ Object.keys( play.emptied )[0] ]', say: 'the barrel opened: a food, and it stands, its lid askew' },
+			{ expect: 'new Set( play.things.filter( t => t.name == "rock" ).map( t => t.id ) ).size == 6', say: 'six rocks, six ids' },
+			{ shot: 'things' },
 		],
 	};
 

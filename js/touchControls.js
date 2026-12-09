@@ -55,29 +55,49 @@ Module.add('touchControls',function() {
 		// leaves full screen if this put it there. A browser enters full screen only in answer to a
 		// touch, never to a turn, so it happens on the first touch after the turn: a touchend, the
 		// touch event browsers count as one. If the browser can't or won't, it says so once per turn.
+		// Until that touch, the screen is dimmed under a full screen icon (#fullScreenAsk), and the
+		// touch does nothing else, wherever it lands (Ken, 8 Dec 2026: "after turning the phone
+		// sideways the first tap no matter where it is should do nothing but make the screen full
+		// screen ... dim the screen and put one of those full screen icons on it centered, so the
+		// player knows that whatever they do it's going to just go full screen next"). Only with a
+		// touch screen: a computer's window is landscape too, and is left as it is.
 		fullScreenInLandscape() {
-			let landscape = window.matchMedia( '(orientation: landscape)' );
-			this.fullScreenTried = false;	// tried since the last turn: a refusal isn't retried each touch
+			let landscape = window.matchMedia( '(orientation: landscape)' ), touch = window.matchMedia( '(pointer: coarse)' );
+			this.fullScreenTried = false;	// refused since the last turn: not asked again until the next
 			this.fullScreenOurs = false;	// full screen because of this, so turning upright leaves it
+			let ask = document.createElement('div');
+			ask.id = 'fullScreenAsk';
+			ask.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg>';
+			document.body.appendChild( ask );
+			let show = () => { ask.style.display = landscape.matches && touch.matches && !document.fullscreenElement && !this.fullScreenTried ? 'flex' : 'none'; };
+			this.fullScreenAsk = ask;
 			landscape.addEventListener( 'change', () => {
 				this.fullScreenTried = false;
 				if( !landscape.matches && this.fullScreenOurs && document.fullscreenElement ) {
 					this.fullScreenOurs = false;
 					document.exitFullscreen().catch( (e) => window.voxShowError( 'Leaving full screen failed: '+e.message ) );
 				}
+				show();
 			} );
-			// The capture phase, since the buttons stop their touches from going on.
-			window.addEventListener( 'touchend', () => {
-				if( !landscape.matches || document.fullscreenElement || this.fullScreenTried ) return;
-				this.fullScreenTried = true;
+			touch.addEventListener( 'change', show );
+			// Left (the back gesture, say) while still on its side: asked again, the next touch full screen again.
+			document.addEventListener( 'fullscreenchange', () => { if( !document.fullscreenElement ) this.fullScreenOurs = false; show(); } );
+			// The asking touch goes no further: not to the world, the stick, the buttons, the hud.
+			let swallow = (e) => { e.preventDefault(); e.stopPropagation(); };
+			for( let type of [ 'touchstart', 'touchmove', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click' ] ) ask.addEventListener( type, swallow, { passive: false } );
+			ask.addEventListener( 'touchend', (e) => {
+				swallow( e );
 				if( !document.fullscreenEnabled ) {
+					this.fullScreenTried = true;
+					show();
 					window.voxShowError( 'This browser won\'t let the page go full screen (document.fullscreenEnabled is false): an app\'s web view must allow it (WebChromeClient.onShowCustomView), or open vox in Chrome.' );
 					return;
 				}
 				document.documentElement.requestFullscreen( { navigationUI: 'hide' } )
-					.then( () => { this.fullScreenOurs = true; } )
-					.catch( (e) => window.voxShowError( 'Going full screen failed: '+e.message ) );
-			}, true );
+					.then( () => { this.fullScreenOurs = true; show(); } )
+					.catch( (err) => { this.fullScreenTried = true; show(); window.voxShowError( 'Going full screen failed: '+err.message ); } );
+			}, { passive: false } );
+			show();
 		}
 
 		makeOverlay() {
@@ -130,6 +150,9 @@ Module.add('touchControls',function() {
 				if( this.stick ) this.endStick();
 				this.look = null;
 			}
+			// Forced down to a crawl (js/play.js, forceCrawl), the button is red till one's out of it.
+			let downed = this.body.downed === true;
+			if( downed !== this.downedShown ) { this.downedShown = downed; this.postureEl.classList.toggle( 'downed', downed ); }
 			let next = this.postureNext();
 			if( next == this.postureShown ) return;
 			this.postureShown = next;
@@ -148,7 +171,7 @@ Module.add('touchControls',function() {
 			c.addEventListener('touchstart', (event) => {
 				event.preventDefault();		// no synthetic click: a tap must not break a block
 				for( let t of event.changedTouches ) {
-					this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: performance.now() };
+					this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: wallTime()*1000 };
 					if( this.penOn() ) {
 						// The pen's, if it has no touch yet (one line at a time); a second may only tap.
 						if( this.penId === null && this.pen.press( t.clientX, t.clientY ) ) this.penId = t.identifier;
@@ -199,7 +222,7 @@ Module.add('touchControls',function() {
 				for( let t of event.changedTouches ) {
 					let tap = this.taps[t.identifier];
 					delete this.taps[t.identifier];
-					if( tap && event.type == 'touchend' && performance.now() - tap.t < TapTime ) this.onTap( tap.x, tap.y );
+					if( tap && event.type == 'touchend' && wallTime()*1000 - tap.t < TapTime ) this.onTap( tap.x, tap.y );
 					if( t.identifier === this.penId ) {
 						this.penId = null;
 						this.pen.release();

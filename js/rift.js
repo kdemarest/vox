@@ -13,7 +13,7 @@ Module.add('rift',function() {
 	// It is cut last, into the finished blocks, so rooms and their furnishing never need to know of
 	// it (Ken, 30 Nov 2026: "not making every furnishing chasm and river aware"). The walk check
 	// (Carving.check) follows; if it fails, the build throws, saying where, or the game shows it and
-	// plays on (Carving.build, lookAnyway).
+	// plays on (the Finish (js/finish.js), lookAnyway).
 
 	let { Mat, MatName, isOpen, hash100, bk, ck, Compass } = CarveParts;
 	let { abs, hypot, floor, max, min, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm, tools/voxload.js)
@@ -27,7 +27,7 @@ Module.add('rift',function() {
 	let ClimbableOf = new Uint8Array( MatName.length );	// the same, looked up (finish asks it per block)
 	for( let m of Climbable ) ClimbableOf[m] = 1;
 	// The grid's rock over its highest space and under its lowest, beyond its usual margin, for the
-	// rift's reach and its seal (Carving.build), in blocks.
+	// rift's reach and its seal (the Finish (js/finish.js)), in blocks.
 	let RiftMargin = 6;
 	let Opened = 32767;	// BlockGrid.cut for the blocks it opens: the overview never cuts round them
 
@@ -89,14 +89,14 @@ Module.add('rift',function() {
 			for( let k=0 ; k<opened.length ; k+=3 ) {
 				let x = opened[k], y = opened[k+1], z = opened[k+2];
 				if( x <= g.x0 || y <= g.y0 || z <= g.z0 || x >= g.x0+g.sx-1 || y >= g.y0+g.sy-1 || z >= g.z0+g.sz-1 ) throw new Error( 'Rift: open at ('+bk(x,y,z)+') reaches the edge of the grid' );
-				let i = g.index(x,y,z), style = g.style[i];
+				let i = g.index(x,y,z), look = g.look[i];
 				for( let o of near26 ) {
 					let n = i+o;
 					if( mat[n] != Mat.VOID ) continue;
 					// Outside the grid, above its top or below its bottom, is void (BlockGrid.get).
 					let up = n%sz == sz-1 ? Mat.VOID : mat[n+1], down = n%sz == 0 ? Mat.VOID : mat[n-1];
 					mat[n] = isOpen(up) ? Mat.FLOOR : isOpen(down) ? Mat.CEILING : Mat.WALL;
-					g.style[n] = style;
+					g.look[n] = look;
 				}
 			}
 			let near4 = Compass.map( d => (d.x*sy + d.y)*sz );
@@ -235,7 +235,7 @@ Module.add('rift',function() {
 			let frames = new Uint8Array( n.mat.length ), sz = g.sz;
 			for( let x=g.x0 ; x<g.x0+g.sx ; ++x ) for( let y=g.y0 ; y<g.y0+g.sy ; ++y ) {
 				let i = g.index(x,y,g.z0), [nx,ny] = this.at(x,y), j = n.index(nx,ny,g.z0);
-				for( let a of [ 'mat', 'cut', 'floor', 'style', 'flow' ] ) n[a].set( g[a].subarray( i, i+sz ), j );
+				for( let a of [ 'mat', 'cut', 'floor', 'look', 'flow' ] ) n[a].set( g[a].subarray( i, i+sz ), j );
 				frames.set( c.frames.subarray( i, i+sz ), j );
 			}
 			c.grid = this.g = n;
@@ -272,7 +272,7 @@ Module.add('rift',function() {
 						g.mat[i] = Mat.OPEN;
 						g.cut[i] = Opened;
 						g.floor[i] = z;
-						g.style[i] = s != Mat.VOID ? g.style[ g.index(sx,sy,z) ] : n != Mat.VOID ? g.style[ g.index(nx,ny,z) ] : 0;
+						g.look[i] = s != Mat.VOID ? g.look[ g.index(sx,sy,z) ] : n != Mat.VOID ? g.look[ g.index(nx,ny,z) ] : 0;
 						opened.push( x, y, z );
 					}
 				}
@@ -281,13 +281,13 @@ Module.add('rift',function() {
 			// beside the next column's blocks that didn't move, a room's air over the roof among them.
 			let mat = g.mat, sz = g.sz;
 			for( let i of rock ) {
-				let [x,y,z] = g.coords(i), style = -1;
-				for( let dx=-1 ; dx<=1 && style < 0 ; ++dx ) for( let dy=-1 ; dy<=1 && style < 0 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
-					if( isOpen( g.get(x+dx,y+dy,z+dz) ) ) { style = g.style[ g.index(x+dx,y+dy,z+dz) ]; break; }
+				let [x,y,z] = g.coords(i), look = -1;
+				for( let dx=-1 ; dx<=1 && look < 0 ; ++dx ) for( let dy=-1 ; dy<=1 && look < 0 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
+					if( isOpen( g.get(x+dx,y+dy,z+dz) ) ) { look = g.look[ g.index(x+dx,y+dy,z+dz) ]; break; }
 				}
-				if( style < 0 ) continue;
+				if( look < 0 ) continue;
 				mat[i] = isOpen( mat[i+1] ) ? Mat.FLOOR : isOpen( mat[i-1] ) ? Mat.CEILING : Mat.WALL;	// the gap is inside the grid's top and bottom
-				g.style[i] = style;
+				g.look[i] = look;
 			}
 			this.opened = opened.length/3;
 			this.keep = new Uint8Array( g.mat.length );	// finish's: nothing kept from the lining
@@ -314,11 +314,11 @@ Module.add('rift',function() {
 				let cut = sides.some( s => s != sides[0] );
 				let beside = d.cols.some( ([x,y]) => Compass.some( e => inGap( x+e.x, y+e.y ) ) );
 				if( !cut && !beside ) continue;
-				for( let [x,y,z,style] of d.blocks ) {
+				for( let [x,y,z,look] of d.blocks ) {
 					let i = g.index(x,y,z);
 					if( !c.frames[i] || isOpen( g.mat[i] ) ) throw new Error( 'Pull: '+d.hall+'\'s doorway into '+d.room+' at ('+bk(x,y,z)+') is '+MatName[ g.mat[i] ]+( c.frames[i] ? '' : ', unmarked' )+', not its lip or lintel (js/carve.js, hallDoorways; something after it changed it)' );
 					g.mat[i] = Mat.OPEN;
-					g.style[i] = style;
+					g.look[i] = look;
 					c.frames[i] = 0;
 				}
 				this.unframed.push( d.hall+' into '+d.room );
@@ -383,12 +383,12 @@ Module.add('rift',function() {
 		}
 		// A rib: the gap's edge column at x,y climbing stone from lo up to under the lining at z.
 		rib({ x, y, sx, sy, lo, z }) {
-			let g = this.g, style = g.style[ g.index(sx,sy,z) ];
+			let g = this.g, look = g.look[ g.index(sx,sy,z) ];
 			for( let zz=lo ; zz<z ; ++zz ) {
 				let i = g.index(x,y,zz);
 				if( g.mat[i] != Mat.OPEN || g.cut[i] != Opened ) throw new Error( 'Pull: a rib at ('+bk(x,y,zz)+') meets '+MatName[ g.mat[i] ]+', not the gap\'s open air' );
 				g.mat[i] = hash100( x, y, zz+1000 ) < RiftGlow ? Mat.CLIMB_GLOW : Mat.CLIMB;
-				g.style[i] = style;
+				g.look[i] = look;
 			}
 			this.ribbed.push( [ x, y, lo, z-1 ] );
 		}

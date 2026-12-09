@@ -42,8 +42,8 @@ Module.add('story',function() {
 	// entry, climax, key (a spur's end holding a key), treasure (a spur's end holding treasure), home
 	// (the climax's spur's end, holding the teleporter home: always a foyer, set for every theme
 	// below, HomePurposes), or its difficulty. Each is { purpose: weight }; the story picks one per room, not repeating one on
-	// the main path while another is left. A purpose's shapes, features and lights are in
-	// RoomThemes.<theme>.purposes, its dressing in DressThemes, its blocks in CarvePalettes.
+	// the main path while another is left. This is the theme's recipe: what each purpose is (its
+	// shapes, features, lights and dressing) is the one Purposes table's (js/purposes.js), its blocks in CarvePalettes.
 	let StoryLevel = 3;	// blocks between one story level's floor and the next (beat.feet)
 
 	let StoryPlans = {
@@ -58,6 +58,10 @@ Module.add('story',function() {
 			// Fallen into ruin (Ken, 29 Nov 2026): lights out, more cracked stone, rubble along the
 			// walls, burial niches broken open. index.html and map.html take ?dilapidated=1.
 			dilapidated:	false,
+			// Who built it and who dwell in it now (Styles, js/purposes.js; Ken, 9 Dec 2026, d3: "mines
+			// dwarven-built, the rest human-built"): their blocks, rooms, stairs and doors over the theme's.
+			builders:		'human',
+			dwellers:		'human',
 			// How many traps (Ken, 2 Dec 2026, t14: "themes can specify traps none, low (10%), medium
 			// (30%) or high (70%)"): null, each trap kind's own rates (js/traps.js, Traps.chance).
 			// index.html takes ?traps=, and tools/layout.js --traps.
@@ -67,7 +71,8 @@ Module.add('story',function() {
 				{ lock: 'locked door',			key: 'iron key' },
 				{ lock: 'rubble',				key: 'pickaxe' },
 				{ lock: 'jammed door',			key: 'hammer' },
-				{ lock: 'secret stone door',	key: 'pull tab' },
+				// No secret stone door (Ken, 7 Dec 2026: "remove the secret door tab from the game"): it was
+				// only a lock's name, a locked door like the rest, its pull tab a tool beside the key.
 			],
 			purposes: {
 				entry:		{ vestibule: 1 },
@@ -151,6 +156,7 @@ Module.add('story',function() {
 	// worked."): galleries cut by people, going deep, shored up with timber.
 	StoryPlans.mines = Object.assign( {}, StoryPlans.crypt, {
 		name:			'mines',
+		builders:		'dwarven',	// cut true in stone; kobolds and goblins dig in it now
 		pacing:			'EMEMH',
 		descend:		80,
 		climb:			55,

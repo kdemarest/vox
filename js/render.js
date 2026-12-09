@@ -8,18 +8,20 @@ Module.add('renderer',function(){
 	// ==========================================
 
 	// Shaders
+	let HotReachGl = HotReach.toFixed(6), HotCutGl = ( 1/( 1 + (HotReach/HotCore)*(HotReach/HotCore) ) ).toFixed(6);	// World's hot cores, for the lantern's
 	var blockVertexSource = `
 		uniform mat4 uProjMatrix;
 		uniform mat4 uViewMatrix;
 		uniform mat4 uModelMatrix;
 		attribute vec3 aPos;
-		attribute vec4 aColor;		// r, g, b, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into, as face/255 (bytes, normalized: World's Mesh)
+		attribute vec4 aColor;		// r, g, b, as the square root of their share of ColorMost, and the face (0..5), plus 8 where the block's texture says what glows (glowMask), plus 16 for water one sees into, as face/255 (bytes, normalized: World's Mesh)
 		attribute vec2 aTexCoord;
 		attribute vec3 aLight;		// which way the light comes from (World.lightDirection)
 		attribute float aLantern;	// which cells the vertex's light was read from, for the lantern's (World's QuadCode)
 		uniform sampler2D uLantern;	// the lantern's own flood (World.floodLantern): what's left of its most in each cell of its box, x + B*y across, z down
 		uniform vec4 uLanternAt;	// its box's low corner, in blocks; w 1 lit, 0 none
 		uniform vec4 uLanternLight;	// its r, g, b levels, and its most
+		uniform vec3 uTint;			// the light a shape lit apart from the world takes (the weapon in one's hand: js/combat.js); 1, 1, 1 for the rest
 		uniform vec3 uLanternMiddle;	// the middle of its block, for the way its light comes
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
@@ -35,7 +37,9 @@ Module.add('renderer',function(){
 			vec4 worldPos = uModelMatrix * vec4( aPos, 1.0 );
 			vec4 viewPos = uViewMatrix * worldPos;
 			gl_Position = uProjMatrix * viewPos;
-			vColor = aColor;
+			vec3 col = ${(ColorMost).toFixed(6)} * aColor.rgb * aColor.rgb;	// the light, past full where a light's hot core is (World's Mesh, ColorMost)
+			col *= uTint;
+			vColor = vec4( col, aColor.a );
 			vTexCoord = aTexCoord;
 			// The face and its flags (js/world.js, VertexBytes): the face 0..5, +8 glowMask, +16 water, +32
 			// the oils' gloss, +64 water's.
@@ -56,13 +60,22 @@ Module.add('renderer',function(){
 			if ( uLanternAt.w > 0.5 && aLantern > 0.5 && max( fromLantern.x, max( fromLantern.y, fromLantern.z ) ) < LanternB*0.5 + 1.0 ) {
 				float shade = f == 0 ? 1.0 : f == 1 ? 0.55 : f < 4 ? 0.7 : 0.8;	// vertexColor's
 				vec3 lan = lanternLight( aPos, faceN, aLantern, shade );
-				vColor.rgb = max( aColor.rgb, lan );
+				vColor.rgb = max( col, lan );
+				// Its hot core, as each light's in the chunks (World.lightDirection, HotPeak), where its flood reaches.
+				vec3 toLan = uLanternMiddle - aPos;
+				float ld = length( toLan );
+				if ( lan.r + lan.g + lan.b > 0.0 && ld < ${HotReachGl} ) {
+					float hc = ld / ${(HotCore).toFixed(6)};
+					float hot = ( 1.0 / ( 1.0 + hc*hc ) - ${HotCutGl} ) / ( 1.0 - ${HotCutGl} );
+					float square = ld > 0.0 ? 0.5 + 0.5 * max( 0.0, dot( toLan, faceN ) / ld ) : 1.0;	// half Lambert, as World's
+					vColor.rgb += hot * square * ${(HotPeak).toFixed(6)} * ( ${(HotFaint).toFixed(6)} + ${(1-HotFaint).toFixed(6)} * uLanternLight.a / 15.0 ) * uLanternLight.rgb / uLanternLight.a;
+				}
 				// Its relief's lean (B8): toward the lantern, by its share of the light here.
 				float lw = lan.r + lan.g + lan.b;
 				if ( lw > 0.0 ) {
 					vec3 d = uLanternMiddle - aPos;
 					vec3 toward = dot( d, faceN ) > 0.0 ? normalize( d ) : vec3( 0.0 );
-					light = mix( aLight, toward, lw / ( lw + aColor.r + aColor.g + aColor.b ) );
+					light = mix( aLight, toward, lw / ( lw + col.r + col.g + col.b ) );
 				}
 			}
 			vViewPos = viewPos.xyz;
@@ -78,12 +91,13 @@ Module.add('renderer',function(){
 		uniform sampler2D uSampler;
 		uniform sampler2D uNormals;	// the normal atlas: each texture's relief, where its colour is (x and y; BC5)
 		uniform float uRelief;		// how much the relief shows: 0 none, 1 all
+		uniform float uAlpha;		// how opaque it is drawn: 1 but for a held door, see-through (js/combat.js, Bulky's see)
 		uniform float uDarkSight;	// blocks round the eye seen in the dark (a golden owl: Renderer.darkSight), 0 none
 		uniform vec3 uFogColor;
 		uniform vec3 uEye;			// the camera, in the world: a sheen's view (Renderer.setCamera)
 		uniform vec2 uFogRange;		// fog begins at x and thickens evenly till it hides everything at y (linear)
 		uniform vec4 uWater;		// water's look (Renderer.water): clear, slant, hold, 1/(full-hold)
-		uniform vec2 uBright;		// brightness (Renderer.brightness): 1/brightness, and the light's floor
+		uniform vec4 uBright;		// brightness (World's setBright): 1/brightness, the light's floor, the unlit's light, the lights' gain
 		varying vec4 vColor;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
@@ -153,31 +167,64 @@ Module.add('renderer',function(){
 			float graze = pow( 1.0 - max( V.z, 0.0 ), 4.0 );
 			lit += gm * brighten( light, uBright ) * ( glint + 0.5 * graze );
 			color.a = max( color.a, gm * min( 1.0, glint ) );
-			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a );
+			gl_FragColor = vec4( mix( lit, uFogColor, fog ), color.a * uAlpha );
 		}
 	`;
 	// Brightness (Ken, 30 Nov 2026: "pretty much everything needs to be much brighter, but ambient
 	// should not get a lot brighter"): a light's brightness above the unlit floor (b.y, World's
 	// LightFloor) raised to the power b.x, 1/brightness: the floor stays where it is, full light
-	// stays full, and all between rises, the dim most. Shared by the things lying about (js/play.js).
+	// stays full, and all between rises, the dim most. Before that (Ken, 7 Dec 2026) the unlit's
+	// light (Unlit, World's LightCurve[0]) is set to b.z (Renderer.unlit's), what's darker than it
+	// (shade) in proportion, and what a light gives over it is added on, times the lights' gain (b.w,
+	// Renderer.lightGain): a darker unlit takes away only its own share, not the lights'. The gain is
+	// one for all three channels, no more than brings the brightest to full (Ken, 7 Dec 2026, d1:
+	// each channel stopping at full on its own turned warm lights yellow), so a light keeps its colour.
+	// Shared by the things lying about (js/play.js), bees, specks and paint.
+	// uDim: levels taken off every light shown (Ken, 7 Dec 2026: hidden in pitch, "the world camera still
+	// draws, but all light levels outside are, for rendering purposes, reduced by four"; setBright sets
+	// it from render.dim): the brightest channel's level found back through the flood's curve
+	// (lightCurveOf, js/world.js), less uDim, and the light scaled to that, its colour and shade kept.
 	let BrightenSource = `
-		vec3 brighten( vec3 light, vec2 b ) {
+		const float Unlit = ${LightCurve[0].toFixed(6)};
+		uniform float uDim;
+		float dimCurve( float l ) { return ${LightFloor.toFixed(6)} + ${(1-LightFloor).toFixed(6)} * pow( ${LightAmbient.toFixed(6)} + ${(1-LightAmbient).toFixed(6)} * pow( max( l, 0.0 )/15.0, ${LightShape.toFixed(6)} ), ${LightBrightness.toFixed(6)} ); }
+		float dimLevel( float v ) {
+			float u = max( ( v - ${LightFloor.toFixed(6)} ) / ${(1-LightFloor).toFixed(6)}, 0.0 );
+			float q = ( pow( u, ${(1/LightBrightness).toFixed(6)} ) - ${LightAmbient.toFixed(6)} ) / ${(1-LightAmbient).toFixed(6)};
+			return q <= 0.0 ? 0.0 : 15.0 * pow( q, ${(1/LightShape).toFixed(6)} );
+		}
+		vec3 dimmed( vec3 light ) {
+			if ( uDim <= 0.0 ) return light;
+			float l = dimLevel( max( light.r, max( light.g, light.b ) ) );
+			return light * ( dimCurve( max( l - uDim, 0.0 ) ) / max( dimCurve( l ), 0.0001 ) );
+		}
+		vec3 brighten( vec3 light, vec4 b ) {
+			light = dimmed( light );
+			vec3 over = light - Unlit;
+			float most = max( over.r, max( over.g, over.b ) );
+			float gain = most > 0.0 ? min( b.w, max( 1.0, ( 1.0 - b.z ) / most ) ) : b.w;
+			vec3 lit = min( b.z + gain * over, max( light, 1.0 ) );
+			light = mix( light * ( b.z / Unlit ), lit, step( Unlit, light ) );
 			vec3 above = clamp( ( light - b.y ) / ( 1.0 - b.y ), 0.0, 1.0 );
-			return mix( light, b.y + ( 1.0 - b.y ) * pow( above, vec3( b.x ) ), step( b.y, light ) );	// under the floor (shade, corners): as it was
+			return mix( light, b.y + ( 1.0 - b.y ) * pow( above, vec3( b.x ) ) + max( light - 1.0, vec3( 0.0 ) ), step( b.y, light ) );	// under the floor (shade, corners): as it was; past full (a hot core), as much past
 		}
 	`;
 	blockFragmentSource = blockFragmentSource.replace( 'void main() {', BrightenSource + SunLightSource + '\n\t\tvoid main() {' );	// SunLightSource: js/sun.js
 	// The lantern's light at a vertex, as World.vertexColor reads the flood's, from the lantern's own
 	// flood (uLantern) in the cells its code names (World's QuadCode): flat, its own cell; smooth, the
 	// average of the cells its mask names, shaded by their count (AoShade); each level by the flood's
-	// curve (World's LightCurve, lightAt).
+	// curve (World's LightCurve, lightCurveOf, lightAt), in the light's own colour (lightOfLevels).
 	let glslNum = (v) => v.toFixed(6);	// a number as GLSL's float
 	let LanternSource = `
 		const float LanternB = ${glslNum(LanternBox)};
-		float lanternCurve( float l ) { return ${glslNum(LightFloor)} + ${glslNum(1-LightFloor)} * pow( ${glslNum(LightStep)}, 15.0 - l ); }
+		float lanternCurve( float l ) { return ${glslNum(LightFloor)} + ${glslNum(1-LightFloor)} * pow( ${glslNum(LightAmbient)} + ${glslNum(1-LightAmbient)} * pow( l/15.0, ${glslNum(LightShape)} ), ${glslNum(LightBrightness)} ); }
 		float lanternAt( float level ) {
 			float l0 = floor( level );
 			return l0 >= 15.0 ? lanternCurve( 15.0 ) : mix( lanternCurve( l0 ), lanternCurve( l0 + 1.0 ), level - l0 );
+		}
+		vec3 lanternColor( vec3 v ) {	// World's lightOfLevels: the brightest channel's brightness, in the light's own colour
+			float m = max( v.r, max( v.g, v.b ) ), c0 = lanternCurve( 0.0 ), over = ( lanternAt( m ) - c0 ) / ( 1.0 - c0 );
+			return c0 + over * ( vec3( lanternAt( 15.0 - ( m - v.r ) ), lanternAt( 15.0 - ( m - v.g ) ), lanternAt( 15.0 - ( m - v.b ) ) ) - c0 );
 		}
 		vec3 lanternLevels( vec3 cell ) {
 			vec3 l = cell - uLanternAt.xyz;
@@ -190,7 +237,7 @@ Module.add('renderer',function(){
 				float h = code - ${glslNum(LanternFlat)};
 				vec3 hi = vec3( mod( h, 2.0 ), mod( floor( h/2.0 ), 2.0 ), floor( h/4.0 ) );
 				vec3 v = lanternLevels( floor( pos ) - hi );
-				return vec3( lanternAt( v.r ), lanternAt( v.g ), lanternAt( v.b ) ) * shade;
+				return lanternColor( v ) * shade;
 			}
 			vec3 an = abs( n );
 			vec3 t1 = an.x > 0.5 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );	// the tangents, x before y before z
@@ -210,7 +257,7 @@ Module.add('renderer',function(){
 			if ( count < 0.5 ) return vec3( 0.0 );
 			sum /= count;
 			float ao = count < 1.5 ? ${glslNum(AoShade[0])} : count < 2.5 ? ${glslNum(AoShade[1])} : count < 3.5 ? ${glslNum(AoShade[2])} : ${glslNum(AoShade[3])};
-			return vec3( lanternAt( sum.r ), lanternAt( sum.g ), lanternAt( sum.b ) ) * ao * shade;
+			return lanternColor( sum ) * ao * shade;
 		}
 	`;
 	blockVertexSource = blockVertexSource.replace( 'void main() {', LanternSource + '\n\t\tvoid main() {' );
@@ -334,6 +381,10 @@ Module.add('renderer',function(){
 			canvas.renderer = this;
 
 			this.pickBlock = new PickBlock(gl);
+			// Its parts' times each frame, in the performance log (js/perf.js): the chunks' solid and see-through
+			// faces, and each hook's draw.
+			this.perf = {};
+			for( let k of [ 'solid', 'trans', 'paint', 'things', 'specks', 'bees', 'monsters', 'combat', 'gas', 'sun', 'glows', 'held', 'shapes' ] ) this.perf[k] = Perf.section( 'draw.'+k );
 
 			// Load shaders
 			this.blockShaders =
@@ -365,6 +416,11 @@ Module.add('renderer',function(){
 				naphtha: { color: [ 0.42, 0.24, 0.05 ], near: 0, far: 3 },
 				pitch: { color: [ 0.03, 0.025, 0.02 ], near: 0, far: 1 } };
 			this.underwater = null;	// the fluid block the eye is in, or null (set each frame by the game: index.html)
+			// With the eye in marsh gas (js/gas.js, haze: how thick, 0..1, set each frame by the game), a green
+			// haze, nearer as it's thicker, from the usual far to gasFar.
+			this.gasHaze = 0;
+			this.gasFog = { color: [ 0.2, 0.4, 0.22 ], near: 0, far: 20 };
+			this.gasFar = 3;
 			this.aPos		= gl.getAttribLocation( program, "aPos" );
 			this.aColor		= gl.getAttribLocation( program, "aColor" );
 			this.aTexCoord	= gl.getAttribLocation( program, "aTexCoord" );
@@ -373,6 +429,8 @@ Module.add('renderer',function(){
 			this.uLantern	= gl.getUniformLocation( program, "uLantern" );
 			this.uLanternAt	= gl.getUniformLocation( program, "uLanternAt" );
 			this.uLanternLight	= gl.getUniformLocation( program, "uLanternLight" );
+			this.uTint			= gl.getUniformLocation( program, "uTint" );
+			this.uAlpha			= gl.getUniformLocation( program, "uAlpha" );
 			this.uLanternMiddle	= gl.getUniformLocation( program, "uLanternMiddle" );
 			this.uEye	= gl.getUniformLocation( program, "uEye" );
 			// The lantern's flood, as a texture (World.floodLantern's reach, a byte a cell), sent when
@@ -413,7 +471,13 @@ Module.add('renderer',function(){
 			this.sun = null;		// a town's magic sun (js/sun.js, MagicSun: x, y, z, strength, world), lighting its world; none in a dungeon
 			// How bright light looks (BrightenSource): 1 as the flood lights it; more lifts all but
 			// the unlit floor. The pack's settings set it (js/settings.js).
-			this.brightness = 2.2;	// Ken, 30 Nov 2026: "pretty much everything needs to be much brighter"
+			this.brightness = LightBrightness;	// Ken, 30 Nov 2026: "pretty much everything needs to be much brighter"; the light's curve is made for it (js/world.js)
+			// The lights' gain (BrightenSource): 1 as the curve has it, up to World's LightGainMost, where
+			// a range 3 light's middle shows full (Ken, 7 Dec 2026). The pack's settings set it.
+			this.lightGain = 1;
+			// How unlit stone shows, of full (BrightenSource): World's LightUnlit as the curve has it, 0
+			// black (Ken, 7 Dec 2026: d1, a slider to pull it down). The pack's settings set it.
+			this.unlit = LightUnlit;
 			// Water one sees into (the block shader): how much of its texture's alpha it keeps looking
 			// straight down (clear), how fast a slant thickens it (slant: 1 is thick at grazing, more
 			// sooner), and the distance in blocks it starts thickening at (hold) and is thick by (full).
@@ -442,11 +506,15 @@ Module.add('renderer',function(){
 			this.normalAtlas = null;
 			this.drawMonsters = null;	// draws the monsters, likewise (js/monsters.js); none until set
 			this.drawSpecks = null;		// draws the river's specks, likewise (js/specks.js); none until set
+			this.drawBees = null;		// draws the bees round their hives, likewise (js/bees.js); none until set
 			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
 			this.drawGlows = null;		// draws the flames, likewise, after the see-through blocks (js/flame.js); none until set
 			this.drawSun = null;		// draws a town's magic sun, likewise, before the flames (js/sun.js); none until set
 			this.drawPaint = null;		// draws the bone-meal dust on the floors, likewise, first (js/floorPaint.js); none until set
+			this.drawGas = null;		// draws the marsh gas's sheets, after the see-through blocks (js/gas.js); none until set
 			this.drawShapes = null;		// draws block shapes apart from the grid, moved (a portcullis lifted: js/play.js), with this program, after the solid blocks (drawShape); none until set
+			this.drawHeld = null;		// draws what's in one's hand (js/combat.js), with this program, over everything, the depth cleared first; none until set
+			this.drawCombat = null;		// draws the fight's flying bits (js/combat.js), its own program, with the monsters; none until set
 
 			// Create canvas used to draw name tags
 			var textCanvas = this.textCanvas = document.createElement( "canvas" );
@@ -562,10 +630,12 @@ Module.add('renderer',function(){
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
 			gl.uniform1f( this.uRelief, this.relief );
+			gl.uniform3f( this.uTint, 1, 1, 1 );
+			gl.uniform1f( this.uAlpha, 1 );
 			gl.uniform1f( this.uDarkSight, this.darkSight );
 			let w = this.water;
 			gl.uniform4f( this.uWater, w.clear, w.slant, w.hold, 1 / (w.full - w.hold) );
-			gl.uniform2f( this.uBright, 1 / this.brightness, LightFloor );
+			setBright( gl, this.uBright, this );
 			let sun = this.sun;
 			if( sun && sun.world === this.world ) gl.uniform4f( this.uSun, sun.x, sun.y, sun.z, sun.strength );
 			else gl.uniform4f( this.uSun, 0, 0, 0, 0 );		// none: a dungeon, or the overview's world
@@ -585,26 +655,30 @@ Module.add('renderer',function(){
 
 			if ( chunks != null )
 			{
+				Perf.start( this.perf.solid );
 				for ( var i = 0; i < chunks.length; i++ )
 				{
 					if ( chunks[i].bSolid != null && chunks[i].bSolid.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bSolid );
 				}
-				if( this.drawShapes ) this.drawShapes( this );	// blocks' shapes on the move, as solid blocks
+				Perf.stop( this.perf.solid );
+				if( this.drawShapes ) { Perf.start( this.perf.shapes ); this.drawShapes( this ); Perf.stop( this.perf.shapes ); }	// blocks' shapes on the move, as solid blocks
 
 				// The things lying about (js/play.js), after the solid blocks and before the
 				// see-through ones, so water in front of them covers them. They use their own
 				// program; this one's state comes back after.
-				if( this.drawPaint || this.drawThings || this.drawSpecks || this.drawMonsters ) {
+				if( this.drawPaint || this.drawThings || this.drawSpecks || this.drawBees || this.drawMonsters || this.drawCombat ) {
 					gl.disableVertexAttribArray( this.aPos );
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
 					gl.disableVertexAttribArray( this.aLight );
 					gl.disableVertexAttribArray( this.aLantern );
-					if( this.drawPaint ) this.drawPaint( this );
-					if( this.drawThings ) this.drawThings( this );
-					if( this.drawSpecks ) this.drawSpecks( this );
-					if( this.drawMonsters ) this.drawMonsters( this );
+					if( this.drawPaint ) { Perf.start( this.perf.paint ); this.drawPaint( this ); Perf.stop( this.perf.paint ); }
+					if( this.drawThings ) { Perf.start( this.perf.things ); this.drawThings( this ); Perf.stop( this.perf.things ); }
+					if( this.drawSpecks ) { Perf.start( this.perf.specks ); this.drawSpecks( this ); Perf.stop( this.perf.specks ); }
+					if( this.drawBees ) { Perf.start( this.perf.bees ); this.drawBees( this ); Perf.stop( this.perf.bees ); }
+					if( this.drawMonsters ) { Perf.start( this.perf.monsters ); this.drawMonsters( this ); Perf.stop( this.perf.monsters ); }
+					if( this.drawCombat ) { Perf.start( this.perf.combat ); this.drawCombat( this ); Perf.stop( this.perf.combat ); }
 					gl.useProgram( this.blockShaders.program );
 					gl.enableVertexAttribArray( this.aPos );
 					gl.enableVertexAttribArray( this.aColor );
@@ -622,11 +696,13 @@ Module.add('renderer',function(){
 				// where it meets air beside (Ken, 1 Dec 2026: "i still need to see the interface
 				// between the water i am in and the air above or nearby").
 				gl.disable( gl.CULL_FACE );
+				Perf.start( this.perf.trans );
 				for ( var i = 0; i < chunks.length; i++ )
 				{
 					if ( chunks[i].bTrans != null && chunks[i].bTrans.vertices > 0 )	// an empty chunk draws nothing
 						this.drawBuffer( chunks[i].bTrans );
 				}
+				Perf.stop( this.perf.trans );
 				gl.enable( gl.CULL_FACE );
 			}
 			
@@ -639,16 +715,35 @@ Module.add('renderer',function(){
 			gl.disableVertexAttribArray( this.aLight );
 			gl.disableVertexAttribArray( this.aLantern );
 
+			// The marsh gas (js/gas.js), after the see-through blocks: with gas in view it copies the screen as
+			// drawn so far and draws it again through the gas, rippled (texture units 3 and 4, left on 0); its own program.
+			if( this.drawGas ) {
+				Perf.start( this.perf.gas ); this.drawGas( this ); Perf.stop( this.perf.gas );
+				gl.useProgram( this.blockShaders.program );
+			}
 			// A town's magic sun (js/sun.js), over everything see-through; its own program.
 			if( this.drawSun ) {
-				this.drawSun( this );
+				Perf.start( this.perf.sun ); this.drawSun( this ); Perf.stop( this.perf.sun );
 				gl.useProgram( this.blockShaders.program );
 			}
 			// What glows through everything see-through, last: a fire gout's flame (js/flame.js),
 			// added to what's behind it, hiding nothing. Its own program; this one's comes back after.
 			if( this.drawGlows ) {
-				this.drawGlows( this );
+				Perf.start( this.perf.glows ); this.drawGlows( this ); Perf.stop( this.perf.glows );
 				gl.useProgram( this.blockShaders.program );
+			}
+			// What's in one's hand, over everything, the very last: nearer than any wall, it never
+			// goes into one. Its depth is cleared first, so anything drawn after it would show
+			// through walls (Ken, 8 Dec 2026: the flames did, when they came after it).
+			if( this.drawHeld && chunks != null ) {
+				for( let a of [ this.aPos, this.aColor, this.aTexCoord, this.aLight, this.aLantern ] ) gl.enableVertexAttribArray( a );
+				gl.activeTexture( gl.TEXTURE2 );
+				gl.bindTexture( gl.TEXTURE_2D, this.lanternTex );
+				gl.activeTexture( gl.TEXTURE0 );
+				gl.bindTexture( gl.TEXTURE_2D, this.colourAtlas );
+				gl.clear( gl.DEPTH_BUFFER_BIT );
+				Perf.start( this.perf.held ); this.drawHeld( this ); Perf.stop( this.perf.held );
+				for( let a of [ this.aPos, this.aColor, this.aTexCoord, this.aLight, this.aLantern ] ) gl.disableVertexAttribArray( a );
 			}
 		}
 
@@ -900,14 +995,14 @@ Module.add('renderer',function(){
 		// js/play.js): the faces of each of cells, [ x, y, z, block ], the block as given, not the
 		// grid's there now, lit by the world's light there now. freeShape frees it.
 
-		shapeBuffers( world, cells )
+		shapeBuffers( world, cells, shaded = false )
 		{
 			let gl = this.gl, vSolid = this.meshSolid, vTrans = this.meshTrans;
 			vSolid.reset(); vTrans.reset();
 			let lo = [ Infinity, Infinity, Infinity ], hi = [ -Infinity, -Infinity, -Infinity ];
 			for( let c of cells ) for( let i=0 ; i<3 ; ++i ) { lo[i] = Math.min( lo[i], c[i] ); hi[i] = Math.max( hi[i], c[i] ); }
 			world.chunkLights = world.lightsNear( lo[0], lo[1], lo[2], hi[0], hi[1], hi[2] );
-			for( let [x,y,z,block] of cells ) world.pushVertices( vSolid, vTrans, x, y, z, block );
+			for( let [x,y,z,block] of cells ) world.pushVertices( vSolid, vTrans, x, y, z, block, shaded );	// shaded: lit apart from the world (World.pushVertices; genuinely optional)
 			let buffer = (v) => {
 				let b = gl.createBuffer();
 				b.quads = v.quads;
@@ -935,6 +1030,28 @@ Module.add('renderer',function(){
 			gl.uniformMatrix4fv( this.uModelMat, false, this.modelMatrix );
 		}
 
+		// drawShapeAt( shape, matrix, tint, alpha )
+		//
+		// Draws a shape of shapeBuffers placed by matrix (a mat4), its light times tint ([r,g,b]): one
+		// made shaded, lit apart from the world, takes its light from tint (js/combat.js, the weapon in
+		// one's hand). alpha (optional, 1 by default: opaque) under 1 draws it see-through, a held door
+		// (Ken, 8 Dec 2026: "if the held door can be drawn slightly translucent, do it"): its far faces
+		// hidden by its near ones, as the depth is written. With this program (drawHeld, drawShapes).
+
+		drawShapeAt( shape, matrix, tint, alpha = 1 )
+		{
+			let gl = this.gl;
+			gl.uniformMatrix4fv( this.uModelMat, false, matrix );
+			gl.uniform3f( this.uTint, tint[0], tint[1], tint[2] );
+			gl.uniform1f( this.uAlpha, alpha );
+			if( shape.solid.vertices > 0 ) this.drawBuffer( shape.solid );
+			if( shape.trans.vertices > 0 ) { gl.disable( gl.CULL_FACE ); this.drawBuffer( shape.trans ); gl.enable( gl.CULL_FACE ); }
+			gl.uniform3f( this.uTint, 1, 1, 1 );
+			gl.uniform1f( this.uAlpha, 1 );
+			mat4.identity( this.modelMatrix );
+			gl.uniformMatrix4fv( this.uModelMat, false, this.modelMatrix );
+		}
+
 		freeShape( shape )
 		{
 			this.gl.deleteBuffer( shape.solid );
@@ -958,6 +1075,7 @@ Module.add('renderer',function(){
 
 		// The fog to draw with now: the fluid's with the eye in one (water's, naphtha's, pitch's), else the usual.
 		fogNow() {
+			if( !this.underwater && this.gasHaze > 0 ) { this.gasFog.far = this.fog.far + ( this.gasFar - this.fog.far )*this.gasHaze; return this.gasFog; }
 			if( !this.underwater ) return this.fog;
 			let name = this.underwater.fog || 'water', f = this.fluidFogs[name];	// a fluid that names none is water (BlockData fog)
 			if( !f ) throw new Error( 'Renderer.fogNow: '+this.underwater.id+'\'s fog is '+name+', none of Renderer.fluidFogs ('+Object.keys(this.fluidFogs).join(', ')+')' );

@@ -34,12 +34,9 @@ Module.add('dress',function() {
 	//     spur), share: % of those halls, each decided by the hall's own seed; water: 'channel',
 	//     a block deep down the middle, 'flooded', a block deep across the whole hall, or 'none'.
 	//     Either is on every level unit but the ends and pits; a hall no rule matches has none.
-	//   purposes: by room purpose (js/story.js, StoryPlans purposes): props, { prop: weight } along
-	//     its free walls, on % of each 3 blocks of them (walls); kinds, its monsters in place of the theme's; a runner
-	//     down its path (runner). Every purpose a theme's story names must be here.
-	// The way home's room, a foyer in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."; js/story.js,
-	// HomePurposes): a modest, tidy entrance hall, a bench or two and maybe a table, nothing to loot.
-	let Foyer = { props: { BENCH: 3, TABLE: 1 }, walls: 25 };
+	//   purposes: by room purpose, made from the one Purposes table (js/purposes.js, dress) after the
+	//     themes: props, { prop: weight } along its free walls, on % of each 3 blocks of them (walls);
+	//     kinds, its monsters in place of the theme's; a runner down its path (runner).
 	// What a stub is for (js/room.js, RoomThemes purposes stubs, placeStubs; Ken, 4 Dec 2026: "here's
 	// where bodies are dressed or here's where we store our linens or antiquities"): its props, and
 	// % of the blocks along its walls they stand on (full).
@@ -71,17 +68,6 @@ Module.add('dress',function() {
 			rubble:		30,							// % of 3 blocks of free wall with rubble, when dilapidated
 			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15, worked: true },
 			water:		[],
-			purposes: {
-				vestibule:	{ props: { URN: 1 }, walls: 30 },
-				ossuary:	{ props: { BONEPILE: 3, URN: 1, CRATE: 0.15 }, walls: 50, kinds: [ 'ghoul' ] },	// a crate rare, here and in a tomb (Ken, 1 Dec 2026: dead flesh for ghouls, js/play.js)
-				guardroom:	{ props: { RACK: 3, TABLE: 1, BARREL: 1 }, walls: 60 },
-				library:	{ props: { BOOKSHELF: 1 }, walls: 85, kinds: [ 'ghost' ] },
-				barracks:	{ props: { BED: 4, RACK: 1, BARREL: 1 }, walls: 70 },
-				shrine:		{ props: { ALTAR: 1, URN: 2 }, walls: 30, runner: true, kinds: [ 'ghoul', 'wraith' ] },
-				treasury:	{ props: { URN: 2, CRATE: 1 }, walls: 50 },
-				tomb:		{ props: { URN: 2, BONEPILE: 1, CRATE: 0.1 }, walls: 40, runner: true },
-				foyer:		Foyer,
-			},
 		},
 		sewer: {
 			niches:		{ hall: 0 },
@@ -93,16 +79,6 @@ Module.add('dress',function() {
 			rubble:		25,
 			halls:		{ arches: 4, tall: 10, wide: 5, colonnade: 0, pit: 10, worked: true },
 			water:		[ { water: 'channel' } ],
-			purposes: {
-				outfall:			{ props: { BARREL: 1 }, walls: 20 },
-				junction:			{ props: { BARREL: 1, CRATE: 1 }, walls: 25 },
-				sluice:				{ props: { BARREL: 1 }, walls: 20 },
-				'rat nest':			{ props: { NEST: 3, BONEPILE: 1 }, walls: 70, kinds: [ 'giant rat', 'giant rat', 'rat swarm' ] },
-				'smugglers\' den':	{ props: { CRATE: 3, BARREL: 2, SACK: 2, TABLE: 1 }, walls: 80, kinds: [ 'smuggler', 'cutthroat' ] },
-				storeroom:			{ props: { CRATE: 2, BARREL: 2, SACK: 1 }, walls: 75 },
-				lair:				{ props: { NEST: 2, BONEPILE: 1 }, walls: 50 },
-				foyer:				Foyer,
-			},
 		},
 		cistern: {
 			niches:		{ hall: 0 },
@@ -114,16 +90,6 @@ Module.add('dress',function() {
 			rubble:		25,
 			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5, worked: true },
 			water:		[ { water: 'channel' }, { share: 50, water: 'flooded' } ],
-			purposes: {
-				gatehouse:		{ props: { BARREL: 1 }, walls: 20 },
-				reservoir:		{ props: { URN: 1 }, walls: 15 },
-				'pump room':	{ props: { WHEEL: 2, BARREL: 1, CRATE: 1 }, walls: 60, kinds: [ 'drowned one', 'clockwork guardian' ] },
-				'filter beds':	{ props: { URN: 1, SACK: 1 }, walls: 25 },
-				shrine:			{ props: { ALTAR: 1, URN: 2 }, walls: 30, runner: true, kinds: [ 'drowned priest', 'drowned one' ] },
-				storeroom:		{ props: { CRATE: 2, BARREL: 2 }, walls: 70 },
-				'drowned hall':	{ props: { URN: 1 }, walls: 15 },
-				foyer:			Foyer,
-			},
 		},
 		cave: {
 			niches:		{ hall: 0 },
@@ -135,17 +101,6 @@ Module.add('dress',function() {
 			rubble:		45,
 			halls:		{ arches: 3, archShare: 50, tall: 35, wide: 40, colonnade: 0, pit: 25, worked: false },	// timber arches in half the halls (Ken, 2 Dec 2026, o10: "fifty fifty")
 			water:		[],
-			purposes: {
-				mouth:				{ props: { MUSHROOM: 1, BONEPILE: 1 }, walls: 25 },
-				grotto:				{ props: { MUSHROOM: 2, STALAGMITE: 2 }, walls: 40 },
-				'mushroom garden':	{ props: { MUSHROOM: 1 }, walls: 90, kinds: [ 'myconid', 'giant slug' ] },
-				'bat roost':		{ props: { BONEPILE: 1, STALAGMITE: 1 }, walls: 40, kinds: [ 'giant bat', 'giant bat', 'cave spider' ] },
-				camp:				{ props: { CRATE: 1, SACK: 2, BED: 2, BARREL: 1 }, walls: 70, kinds: [ 'goblin', 'goblin archer' ] },
-				'ore vein':			{ props: { ORE: 3, CRATE: 1 }, walls: 60, kinds: [ 'kobold miner', 'goblin' ] },
-				chasm:				{ props: { STALAGMITE: 1 }, walls: 30, kinds: [ 'giant bat', 'cave spider' ] },
-				den:				{ props: { BONEPILE: 2, NEST: 1 }, walls: 50 },
-				foyer:				Foyer,
-			},
 		},
 		// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
 		// worked."): a timber set every second unit of every hall's straight runs (arches with sets),
@@ -160,18 +115,11 @@ Module.add('dress',function() {
 			rubble:		40,
 			halls:		{ arches: 2, sets: true, tall: 10, wide: 15, colonnade: 0, pit: 20, worked: true },	// every hall timbered, no archShare
 			water:		[],
-			purposes: {
-				adit:				{ props: { CRATE: 1, BARREL: 1 }, walls: 25 },
-				gallery:			{ props: { ORE: 2, CRATE: 1, BARREL: 1 }, walls: 40 },
-				'tool store':		{ props: { RACK: 2, CRATE: 2, BARREL: 1, SACK: 1 }, walls: 75 },
-				'ore face':			{ props: { ORE: 3, CRATE: 1, SACK: 1 }, walls: 70, kinds: [ 'kobold miner', 'kobold miner', 'goblin' ] },
-				'winch room':		{ props: { WHEEL: 2, BARREL: 1, CRATE: 1 }, walls: 50 },
-				'miners\' bunks':	{ props: { BED: 4, TABLE: 1, BARREL: 1 }, walls: 70, kinds: [ 'goblin', 'kobold miner' ] },
-				'deep working':		{ props: { ORE: 2, BONEPILE: 1, CRATE: 1 }, walls: 50 },
-				foyer:				Foyer,
-			},
 		},
 	};
+	// Each theme's purposes (props, walls, kinds, runner by what a room is for) are the one Purposes
+	// table's (js/purposes.js), seen through the theme's recipe (StoryPlans purposes).
+	for( let name in DressThemes ) DressThemes[name].purposes = Purposes.view( name, 'dress' );
 
 	// What stands against a wall (js/carve.js names each block in its palette): its height in
 	// blocks; row: it fills all three blocks of the wall (a bookshelf), not one.
@@ -193,6 +141,22 @@ Module.add('dress',function() {
 		STALAGMITE:	{ tall: 2 },
 		ORE:		{ tall: 2 },
 	};
+
+	// What the one rack with a weapon holds (Dressing.racks), by weight: a club most often, else a war hammer,
+	// or a spear (Ken, 8 Dec 2026: "a spear may be found in a weapon rack").
+	let RackWeapons = { club: 50, 'war hammer': 25, spear: 25 };
+	// The furniture's own things (Dressing.furnish; Ken, 8 Dec 2026): BookcaseFull % of bookcases keep their
+	// book ("70% of book cases are empty"), the rest emptied; TableLaid % of tables have a thing lying on
+	// them ("50% of tables have something lying on them"), by weight ("10% a tool, 50% salt, and 40% a
+	// rock"), a tool one of TableTools.
+	// And empty flasks (Ken, 8 Dec 2026: "make them something that appears both on tables and bookshelves"):
+	// a fifth of what lies on tables, the rest as Ken weighed it; and on a shelf of ShelfLaid % of bookcases,
+	// by ShelfThings (js/play.js, liesOf: on its upper shelf, beside its books).
+	let BookcaseFull = 30, TableLaid = 50, ShelfLaid = 30;
+	// And lanterns (Ken, 9 Dec 2026: "perhaps we put a few on tables, in bookshelves"): a twelfth of what
+	// lies on tables, a fifth of what's on shelves, out.
+	let TableThings = { tool: 10, salt: 40, rock: 30, 'empty flask': 20, lantern: 9 }, TableTools = [ 'pickaxe', 'hammer', 'crowbar', 'wrench' ];
+	let ShelfThings = { 'empty flask': 80, lantern: 20 };
 
 	// Picks a key from { key: weight }.
 	let pickWeighted = (weights,rand) => {
@@ -228,12 +192,42 @@ Module.add('dress',function() {
 		build() {
 			let t0 = Date.now();
 			for( let id in this.layout.rooms ) this.dressRoom( this.layout.rooms[id] );
+			this.racks();
+			this.furnish();
 			// A hall's dressing is its own (js/hall.js, built by the carving); here only whether it is worked.
 			for( let id in this.layout.halls ) this.layout.halls[id].worked = this.hallWorked( this.layout.halls[id] );
 			this.ms = Date.now() - t0;
 			this.check();
 			this.interiors.dressed = this;
 			return this;
+		}
+
+		// Weapon racks (Ken, 7 Dec 2026: "I just feel like I see weapon racks all over the place. how about
+		// at most one room has weapon racks, and then only one of them has a weapon"): of the rooms
+		// dressed with racks, one, picked by the story's seed, keeps them; the others' are taken out,
+		// their places left clear. One of its racks holds a weapon (prop.weapon: js/play.js, racksOf),
+		// by RackWeapons.
+		racks() {
+			let rand = this.story.rng( 'racks' );
+			let ids = Object.keys( this.layout.rooms ).filter( id => this.layout.rooms[id].dress.props.some( p => p.name == 'RACK' ) );
+			if( !ids.length ) return;
+			let keep = ids[ rand.intRange( 0, ids.length ) ];
+			for( let id of ids ) if( id != keep ) { let d = this.layout.rooms[id].dress; d.props = d.props.filter( p => p.name != 'RACK' ); }
+			let racks = this.layout.rooms[keep].dress.props.filter( p => p.name == 'RACK' );
+			racks[ rand.intRange( 0, racks.length ) ].weapon = pickWeighted( RackWeapons, rand );
+		}
+		// The furniture's things, by the story's seed: each bookcase kept with its book or emptied (prop.look,
+		// the carving's material: BOOKSHELF or BOOKSHELF_EMPTY), maybe a thing on its shelf, and on a table,
+		// maybe, a thing lying (prop.lies: js/play.js, liesOf), by BookcaseFull, ShelfLaid, ShelfThings, TableLaid, TableThings.
+		furnish() {
+			let rand = this.story.rng( 'furnish' );
+			for( let id of Object.keys( this.layout.rooms ).sort() ) for( let prop of this.layout.rooms[id].dress.props ) {
+				if( prop.name == 'BOOKSHELF' && !rand.chance100( BookcaseFull ) ) prop.look = 'BOOKSHELF_EMPTY';
+				if( prop.name == 'BOOKSHELF' && rand.chance100( ShelfLaid ) ) prop.lies = pickWeighted( ShelfThings, rand );
+				if( prop.name != 'TABLE' || !rand.chance100( TableLaid ) ) continue;
+				let what = pickWeighted( TableThings, rand );
+				prop.lies = what == 'tool' ? TableTools[ rand.intRange( 0, TableTools.length ) ] : what;
+			}
 		}
 
 		// What a room or hall is, for the theme's tables: its role, or its difficulty.
@@ -371,7 +365,7 @@ Module.add('dress',function() {
 					let ends = [ r.blocks[i-1], r.blocks[i+blocks.length] ].filter( b => b );
 					if( !blocks.every( ([x,y],k) => ok(x,y) && !r.niche[i+k] ) || ends.some( ([x,y]) => used[ck(x,y)] !== undefined ) ) continue;
 					for( let [x,y] of blocks ) {
-						dress.props.push( { bx: x, by: y, name: name, tall: prop.tall } );
+						dress.props.push( { bx: x, by: y, name: name, tall: prop.tall, look: name, lies: null } );	// look, lies: furnish
 						take( x, y, r.d );
 					}
 					i += blocks.length;	// and the block clear after it
@@ -431,7 +425,7 @@ Module.add('dress',function() {
 					if( !rand.chance100( kind.full ) ) continue;
 					let name = pickWeighted( kind.props, rand ), prop = Props[name];
 					if( !prop ) throw new Error( 'Dressing: StubKinds.'+st.kind+' names prop '+name+', not in Props (js/dress.js)' );
-					dress.props.push( { bx: b[0], by: b[1], name: name, tall: prop.tall } );
+					dress.props.push( { bx: b[0], by: b[1], name: name, tall: prop.tall, look: name, lies: null } );	// look, lies: furnish
 				}
 			}
 		}

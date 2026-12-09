@@ -40,9 +40,9 @@ Module.add('oilLights',function() {
 	// its family, and toWorld turns a wall's to face out from its wall (Carving.wallSide).
 
 	let { b, T, round, Iron } = pieceParts;
-	let Brass = T('brass'), Wax = T('wax'), Oil = T('oil'), Wick = T('obsidian'), Crack = T('vent_crack'), Scorch = T('scorch');
+	let Brass = T('brass'), Wax = T('wax'), Oil = T('oil'), Wick = T('obsidian'), Crack = T('vent_crack'), Scorch = T('scorch'), Stain = T('algae_stone');
 	let Cap = T('glowcap'), Stem = T('mushroom_stem'), Glass = T('lantern_glass'), GlassGreen = T('lantern_glass_green');
-	let Stone = T('polished_andesite'), PitchSkin = T('pitch');
+	let Stone = T('polished_andesite'), PitchSkin = T('pitch'), Comb = T('honeycomb'), Emptied = T('honeycomb_empty'), Clay = T('clay'), CaveRock = T('rough_stone');
 
 	// The lights' colours (light, the flood's 0..15 per channel), by hue and how strong.
 	let Up = [ 0, 0, 1 ];
@@ -99,6 +99,20 @@ Module.add('oilLights',function() {
 		b( 13, 13.6, 5.5, 10.5, 7.5, 12.5, Iron ) ],				// its top
 		flames: [ { at: [ 8, 10, 6.5 ], dir: Up, long: 0.55, wide: 0.12, hue: 'green' } ] } ] };
 
+	// A gas lamp's pipe, its lamp taken off by the wrench (Wrenched): the wall lamp's plate and pipe, its nozzle
+	// open (dark inside), capped, or burning (its gas lit where it comes out: by a blast, js/gas.js, or a hand,
+	// Lamps); a hung lantern's, a pipe down from the block's top to an open end, a cap, or a flame. state:
+	// 'open', 'shut' or 'lit'.
+	let gasPipeWall = (state) => ( { cells: [ { at: [0,0,0], passable: true, ...( state == 'lit' ? { light: [ 5, 12, 7 ], flames: [ { at: [ 8, 10, 6.6 ], dir: Up, long: 0.5, wide: 0.12, hue: 'green' } ] } : {} ), parts: [
+		b( 0, 12, 6, 10, 15, 16, Brass ),
+		b( 3, 4.5, 7.25, 8.75, 9.5, 15, Brass ),					// the pipe
+		b( 4.5, 6.5, 7.3, 8.7, 9.3, 10.7, Brass ),				// the nozzle
+		state == 'shut' ? b( 6.5, 7.3, 7.1, 8.9, 9.1, 10.9, Iron ) : b( 6.5, 6.6, 7.6, 8.4, 9.6, 10.4, Wick ) ] } ] } );	// its cap, or its open end, dark
+	let gasPipe = (state) => ( { symmetric: true, cells: [ { at: [0,0,0], passable: true, ...( state == 'lit' ? { light: [ 5, 12, 7 ], flames: [ { at: [ 8, 8, 7.9 ], dir: [ 0, 0, -1 ], long: 0.45, wide: 0.12, hue: 'green' } ] } : {} ), parts: [
+		b( 9, 16, 7.3, 8.7, 7.3, 8.7, Brass ),					// the pipe, down from above
+		b( 8, 9, 7, 9, 7, 9, Brass ),							// its collar
+		state == 'shut' ? b( 7.3, 8, 7.1, 8.9, 7.1, 8.9, Iron ) : b( 7.9, 8, 7.6, 8.4, 7.6, 8.4, Wick ) ] } ] } );	// its cap, or its open end, dark
+
 	// ---- lanterns and pans, hung in mid air ----
 	// A lantern: an iron base, four corner posts round glowing panes, a lid tapering to a ring. Its
 	// flame is behind its glass, so the glass glows (glowMask) in place of a drawn flame.
@@ -121,10 +135,13 @@ Module.add('oilLights',function() {
 			{ at: [ 5, 9.5, 6.7 ], dir: Up, long: 0.4, wide: 0.12, hue: 'amber' },
 			{ at: [ 11, 6.5, 6.7 ], dir: Up, long: 0.45, wide: 0.12, hue: 'amber' } ] } ] };
 	// A mine's lantern on the wall: an iron arm out of the wall, the lantern hung under its end.
-	let lanternWall = { cells: [ { at: [0,0,0], passable: true, glowMask: true, light: [ 12, 10, 6 ], parts: [
+	let bracketParts = [
 		b( 8, 14, 7, 9, 15, 16, Iron ),							// its plate
 		b( 12.5, 14, 7.4, 8.6, 7, 15, Iron ),						// the arm
-		b( 11, 12.5, 7.6, 8.4, 7.6, 8.4, Iron ) ].concat( lanternParts( Glass, 1 ).slice( 0, -1 ) ) } ] };
+		b( 11, 12.5, 7.6, 8.4, 7.6, 8.4, Iron ) ];				// its hook
+	let lanternWall = { cells: [ { at: [0,0,0], passable: true, glowMask: true, light: [ 12, 10, 6 ], parts: bracketParts.concat( lanternParts( Glass, 1 ).slice( 0, -1 ) ) } ] };
+	// Its lantern taken down (Takeable): the bracket alone.
+	let lanternBracket = { cells: [ { at: [0,0,0], passable: true, parts: bracketParts } ] };
 
 	// ---- the standing bowl, in place of the brazier ----
 	// A stone foot, an iron shaft, and a wide brass bowl at the block's top, its oil burning across it.
@@ -154,6 +171,8 @@ Module.add('oilLights',function() {
 	};
 	let vent = (hue,dir) => ( { cells: [ { at: [0,0,0], passable: true, light: ventLight[hue], parts: crackOnWall, flames: [ jet( hue, dir ) ] } ] } );
 	let ventDry = { cells: [ { at: [0,0,0], passable: true, parts: crackOnWall } ] };
+	// Out (Ken, 7 Dec 2026: "hitting one with your Used open hand douses it"): a pitch vent with
+	// its run and no flame; a floor's crack, cold (js/dataBlocks.js, FireFamilies).
 	// A pitch vent (Ken, 6 Dec 2026: "sewer, pit and chasm get just a few Pitch vents"): pitch weeping
 	// from the crack, a black glossy run down the wall to a little pool at its foot, and burning at the
 	// crack, pale and half a naphtha flame's light (pitch's: js/dataBlocks.js, PITCH_BURNING).
@@ -168,6 +187,26 @@ Module.add('oilLights',function() {
 		b( 0, 0.2, 3.5, 12.5, 5, 12, Scorch ) ];
 	let floorVent = (hue) => ( { symmetric: true, cells: [ { at: [0,0,0], passable: true, light: ventLight[hue], parts: crackOnFloor,
 		flames: [ { at: [ 8, 8.3, 0.4 ], dir: Up, long: hue == 'blue' ? 1.1 : 0.8, wide: hue == 'blue' ? 0.1 : 0.17, hue: hue } ] } ] } );
+	let ventPitchDry = { cells: [ { at: [0,0,0], passable: true, parts: crackOnWall.concat( pitchRun ) } ] };
+	let floorVentDry = { symmetric: true, cells: [ { at: [0,0,0], passable: true, parts: crackOnFloor } ] };
+	// A seep of marsh gas (js/gas.js, zones): a crack in a floor, green-stained round it, leaking gas till it's lit
+	// (it burns as a green floor vent: js/dataBlocks.js, GasSeeps).
+	let gasSeep = { symmetric: true, cells: [ { at: [0,0,0], passable: true, parts: [
+		b( 0, 0.4, 5, 7, 7, 8.5, Crack ), b( 0, 0.4, 6.5, 9.5, 7.5, 9, Crack ), b( 0, 0.4, 9, 11, 8.5, 9.5, Crack ), b( 0, 0.4, 7.5, 8.5, 9, 11, Crack ),
+		b( 0, 0.15, 3, 13, 4.5, 12.5, Stain ) ] } ] };
+
+	// ---- glow sticks ----
+	// What lights a gas zone, in place of an open flame (Ken, 9 Dec 2026: "we make sure all lights in that volume
+	// are glow sticks or otherwise non-igniting"; js/gas.js, calmed): a tube of glowing green glass, cold, in an
+	// iron cup on a floor, hung on a cord, or in a clip on a wall (its plate on the wall, as a font's).
+	let stick = (z0,z1,x,y) => b( z0, z1, x-0.8, x+0.8, y-0.8, y+0.8, GlassGreen );
+	let StickLight = [ 3, 9, 5 ];
+	let glowStick = { symmetric: true, cells: [ { at: [0,0,0], passable: true, glowMask: true, light: StickLight, parts: [
+		b( 0, 1.5, 6.5, 9.5, 6.5, 9.5, Iron ), stick( 1, 8, 8, 8 ), stick( 0.5, 6, 6.2, 9.6 ) ] } ] };
+	let glowStickHung = { symmetric: true, cells: [ { at: [0,0,0], passable: true, glowMask: true, light: StickLight, parts: [
+		b( 12, 16, 7.8, 8.2, 7.8, 8.2, Wick ), b( 11.2, 12, 7.2, 8.8, 7.2, 8.8, Iron ), stick( 5, 11.4, 8, 8 ) ] } ] };
+	let glowStickWall = { cells: [ { at: [0,0,0], passable: true, glowMask: true, light: StickLight, parts: [
+		b( 4, 11, 7, 9, 15, 16, Iron ), b( 6, 7, 7, 9, 12.5, 15, Iron ), b( 9, 10, 7, 9, 12.5, 15, Iron ), stick( 4.5, 11.5, 8, 11.7 ) ] } ] };
 
 	// ---- glowing mushrooms ----
 	// A cap: a dome of three tiers, d across at its brim, its gills glowing (glowcap: its alpha says
@@ -184,19 +223,110 @@ Module.add('oilLights',function() {
 	let glowCluster = { symmetric: true, cells: [ { at: [0,0,0], glowMask: true, light: [ 3, 7, 10 ], parts: [].concat(
 		mushroom( 7, 8, 12, 4, 8 ), mushroom( 12, 12, 6, 2, 4 ), mushroom( 4, 12, 4, 2, 2.5 ), mushroom( 12, 4, 6, 2, 5 ) ) } ] };
 
+	// ---- the bees' hives ----
+	// The candles' wax is the bees' (Ken, 6 Dec 2026: "dark adapted, blue striped bees will exist"; 7 Dec:
+	// "make the bees"; "bigger hives too. seeing a floor to ceiling hive on a wall would be cool"). A
+	// cell's bees: { n, at: [x,y,z] in 16ths, the middle they fly round, reach: blocks they range from
+	// it, out: for a hive on a wall, the way out from the wall [x,y], so they keep to the room's side }
+	// (js/bees.js draws them; buildPiece turns at and out with the piece).
+	// A hive is a column of blocks, each three combs side by side, wax hexes (honeycomb), as wild bees
+	// build: hung from a cave's ceiling (Hang: one block, or a top, middles and a foot tapering to
+	// rounded ends, the middle comb longest), or on a wall from the floor to the ceiling (Wall: a
+	// foot rooted on the floor, middles, a top rooted on the rock above, each rooted on the wall, its
+	// combs sheets one before another along it, each a little narrower than the one behind, so the
+	// room sees a wall of comb). Each block's combs are taken one tap each (Ken, 7 Dec 2026: "1 wax
+	// and 1 honey per comb, and the comb changes visuals but doesn't vanish"; js/play.js, takeComb),
+	// drawn emptied: each block has four stages, by its full combs (3 to 0), the outer two taken first,
+	// the long middle one last; HiveNext names the block a comb taken leaves.
+	let combTex = (full,k) => full > [ 2, 0, 1 ][k] ? Comb : Emptied;	// comb k (0, 1, 2 across) full while more than this are
+	let CombAt = [ [ 2, 4.6 ], [ 6.9, 9.5 ], [ 11.4, 14 ] ];		// each comb's slab across the block, thin, in 16ths
+	// A comb hung from z1, tapering to a rounded foot at deep (or square at the bottom, deep null).
+	let combHung = (a0,a1,z1,deep,tex,across) => {
+		let box = (z0,zz,w0,w1) => across ? b( z0, zz, a0, a1, w0, w1, tex ) : b( z0, zz, w0, w1, a0, a1, tex );
+		if( deep === null ) return [ box( 0, z1, 1, 15 ) ];
+		return [ box( 11, z1, 1, 15 ), box( 7, 11, 2, 14 ), box( 3.5, 7, 3.5, 12.5 ), box( deep, 3.5, 5.5, 10.5 ) ];
+	};
+	let hang = (full,kind) => {
+		let top = kind == 'single' || kind == 'top', foot = kind == 'single' || kind == 'foot';
+		let z1 = top ? 15.4 : 16, parts = top ? [ b( 15.4, 16, 1, 15, 1, 15, Scorch ) ] : [];	// its root on the rock
+		CombAt.forEach( ([a0,a1],k) => parts.push( ...combHung( a0, a1, z1, foot ? ( k == 1 ? 0.5 : 2.5 ) : null, combTex( full, k ), false ) ) );
+		let bees = kind == 'single' ? { n: 18, at: [ 8, 8, 6 ], reach: 2.2 } : kind == 'foot' ? { n: 12, at: [ 8, 8, 4 ], reach: 2.2 } : { n: 9, at: [ 8, 8, 8 ], reach: 2 };
+		return { symmetric: true, cells: [ { at: [0,0,0], passable: true, combs: full, bees: bees, parts: parts } ] };
+	};
+	let wall = (full,kind) => {
+		let z0 = kind == 'foot' ? 0.6 : 0, z1 = kind == 'top' ? 15.4 : 16;
+		let parts = [ b( 0, 16, 1, 15, 15.2, 16, Scorch ) ];	// its root on the wall (y 16, behind)
+		if( kind == 'foot' ) parts.push( b( 0, 0.6, 1, 15, 2, 15.2, Scorch ) );		// on the floor
+		if( kind == 'top' ) parts.push( b( 15.4, 16, 1, 15, 2, 15.2, Scorch ) );	// on the rock above
+		// Back to front: the front sheet is taken first, the back one last.
+		[ [ 12.6, 15.2, 1, 15, 0 ], [ 9.4, 12, 1.8, 14.2, 1 ], [ 6.2, 8.8, 2.8, 13.2, 2 ] ].forEach( ([y0,y1,x0,x1,k]) => parts.push( b( z0, z1, x0, x1, y0, y1, full > k ? Comb : Emptied ) ) );
+		return { cells: [ { at: [0,0,0], combs: full, bees: { n: 8, at: [ 8, 5, 8 ], reach: 1.8, out: [ 0, -1 ] }, parts: parts } ] };
+	};
+	let HiveKinds = { hiveHang: [ hang, 'single' ], hiveHangTop: [ hang, 'top' ], hiveHangMid: [ hang, 'mid' ], hiveHangFoot: [ hang, 'foot' ], hiveWallTop: [ wall, 'top' ], hiveWallMid: [ wall, 'mid' ], hiveWallFoot: [ wall, 'foot' ] };
+	let StageWord = [ 'Empty', 'One', 'Two', '' ];	// hiveHang full, hiveHangOne... hiveHangEmpty
+	let HivePieces = {};
+	for( let key in HiveKinds ) for( let full=0 ; full<=3 ; ++full ) HivePieces[ key+StageWord[full] ] = HiveKinds[key][0]( full, HiveKinds[key][1] );
+	// A hive hidden in the rock (Ken, 7 Dec 2026: "an opening into a wall, and you see bees go in and
+	// out. if you tap the wall, it crumbles away revealing hive"): the wall's rough rock, and in its
+	// face a hole the bees use, dark inside; its bees fly out of it and back in (door). The rest of the
+	// hive behind the wall is the wall's own rock (Carving.hangHives; js/play.js, Hidden).
+	let hiveHole = { cells: [ { at: [0,0,0], bees: { n: 7, at: [ 8, 2, 8 ], reach: 2.4, out: [ 0, -1 ], door: true }, parts: [
+		b( 0, 16, 0, 16, 5, 16, CaveRock ),			// behind the hole: the rock, its back dark (below)
+		b( 0, 6, 0, 16, 0, 5, CaveRock ), b( 10, 16, 0, 16, 0, 5, CaveRock ),
+		b( 6, 10, 0, 6, 0, 5, CaveRock ), b( 6, 10, 10, 16, 0, 5, CaveRock ),
+		b( 6, 10, 6, 10, 4.8, 5, Scorch ) ] } ] };	// the dark inside
+	HivePieces.hiveHole = hiveHole;
+
+	// A kept hive, in a town (its park): a stone foot, and on it a clay hive of rings narrowing to a
+	// domed top, near two blocks high, the bees' door low at its front.
+	let ring = (z0,z1,w,more) => b( z0, z1, 8-w, 8+w, 8-w, 8+w, Clay, more );
+	let keptHive = { symmetric: true, cells: [
+		{ at: [0,0,0], parts: [ b( 0, 2, 1.5, 14.5, 1.5, 14.5, Stone ), ring( 2, 7, 6.5 ), ring( 7, 12, 6.8 ), ring( 12, 16, 6.3 ), b( 3, 5, 6.5, 9.5, 1.3, 1.5, Scorch ) ] },	// its door
+		{ at: [0,0,1], bees: { n: 14, at: [ 8, 8, 4 ], reach: 2.6 }, parts: [ ring( 0, 4, 5.8 ), ring( 4, 7.5, 4.8 ), ring( 7.5, 10, 3.5, { top: [ 6, 10, 6, 10 ] } ) ] } ] };
+
 	// The pieces, by key; OilBlocks names each family as a palette does (CANDLES, OIL_FONT_SMALL...).
 	let OilPieces = {
 		candles: candles( true ), candlesSpent: candles( false ),
 		oilFontSmall: fontSmall, oilFontLarge: fontLarge, oilFontDry: fontDry,
 		gasLampGreen: gasLamp,
+		gasPipe: gasPipe( 'open' ), gasPipeShut: gasPipe( 'shut' ), gasPipeLit: gasPipe( 'lit' ),
+		gasPipeWall: gasPipeWall( 'open' ), gasPipeWallShut: gasPipeWall( 'shut' ), gasPipeWallLit: gasPipeWall( 'lit' ),
 		oilLantern: lantern( Glass, [ 13, 11, 7 ] ), gasLanternGreen: lantern( GlassGreen, [ 5, 12, 7 ] ),
-		oilPan: pan, oilLanternWall: lanternWall,
+		oilPan: pan, oilLanternWall: lanternWall, lanternBracket: lanternBracket,
 		oilBowl: bowl( 'amber', [ 15, 13, 9 ] ), oilBowlGreen: bowl( 'green', [ 6, 13, 8 ] ), oilBowlDry: bowlDry,
 		ventAmberUp: vent( 'amber', Up45 ), ventAmberOut: vent( 'amber', Out ), ventPaleUp: vent( 'pale', Up45 ),
-		ventBlueUp: vent( 'blue', Up45 ), ventBlueOut: vent( 'blue', Out ), ventGreenUp: vent( 'green', Up45 ), ventDry: ventDry, ventPitch: ventPitch,
-		floorVentAmber: floorVent( 'amber' ), floorVentBlue: floorVent( 'blue' ), floorVentGreen: floorVent( 'green' ),
+		ventBlueUp: vent( 'blue', Up45 ), ventBlueOut: vent( 'blue', Out ), ventGreenUp: vent( 'green', Up45 ), ventDry: ventDry, ventPitch: ventPitch, ventPitchDry: ventPitchDry,
+		floorVentAmber: floorVent( 'amber' ), floorVentBlue: floorVent( 'blue' ), floorVentGreen: floorVent( 'green' ), floorVentDry: floorVentDry,
+		gasSeep: gasSeep, glowStick: glowStick, glowStickHung: glowStickHung, glowStickWall: glowStickWall,
 		glowshroom: glowshroom, glowCluster: glowCluster,
+		...HivePieces,
 	};
+	// The lamps (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's a candle or something
+	// else, always puts it out or relights it"): each lit piece by key, its name in what a tap says, and
+	// the piece it is put out: named (the candles' spent ones), or, null, one made from it here (lampOut:
+	// its parts as they are, no flame, no light, a lantern's glass not glowing), keyed <key>Out. Each
+	// block of a lamp gets snuffsTo, the block it's put out to, its out one relightsTo, and both a
+	// lampName and a tapBox (the box a tap meets it in: its parts and its flames', js/play.js, castRay).
+	// Not lamps: the vents and burning oil (hazards, their own rules: js/fire.js, the hand and the lantern
+	// in Use mode), a fuel gone dry (oilFontDry, oilBowlDry: nothing left to burn), the glowing mushrooms;
+	// and the town's forges and furnaces (js/dataPieces.js), fires of a trade, not lamps.
+	let Lamps = {
+		candles: [ 'candles', 'candlesSpent' ],
+		oilFontSmall: [ 'oil font', null ], oilFontLarge: [ 'oil font', null ],
+		gasLampGreen: [ 'gas lamp', null ],
+		oilLantern: [ 'lantern', null ], gasLanternGreen: [ 'gas lantern', null ], oilLanternWall: [ 'lantern', null ],
+		oilPan: [ 'pan of oil', null ],
+		oilBowl: [ 'bowl of oil', null ], oilBowlGreen: [ 'bowl of gas', null ],
+		gasPipeLit: [ 'gas pipe', 'gasPipe' ], gasPipeWallLit: [ 'gas pipe', 'gasPipeWall' ],	// a pipe left open, burning: put out, it leaks (Wrenched)
+	};
+	let lampOut = (p,key) => Object.assign( {}, p, { cells: p.cells.map( c => { let o = Object.assign( {}, c, { outOf: key } ); delete o.light; delete o.flames; delete o.glowMask; return o; } ) } );
+	for( let key in Lamps ) {
+		if( !OilPieces[key] ) throw new Error( 'Lamps (js/oilLights.js): '+key+' is no piece of OilPieces' );
+		if( Lamps[key][1] !== null ) continue;
+		if( OilPieces[key+'Out'] ) throw new Error( 'Lamps: '+key+'Out is a piece already' );
+		OilPieces[key+'Out'] = lampOut( OilPieces[key], key );
+		Lamps[key][1] = key+'Out';
+	}
 	let OilBlocks = {};
 	for( let key in OilPieces ) {
 		let p = buildPiece( 'OilPieces', key, OilPieces[key] );
@@ -205,8 +335,94 @@ Module.add('oilLights',function() {
 		OilBlocks[NAME] = p.symmetric ? { FRONT: blocks.FRONT, BACK: blocks.FRONT, LEFT: blocks.FRONT, RIGHT: blocks.FRONT, symmetric: true } : Object.assign( { symmetric: false }, blocks );
 	}
 
+	// Each lamp's blocks linked, lit and out, facing the same way; each a box a tap meets it in.
+	let tapBox = (def) => {
+		let lo = [ 1, 1, 1 ], hi = [ 0, 0, 0 ];	// x, y, z in blocks
+		let grow = (x,y,z) => { for( let [i,v] of [ [0,x], [1,y], [2,z] ] ) { lo[i] = Math.min( lo[i], v ); hi[i] = Math.max( hi[i], v ); } };
+		for( let q of def.parts ) { let n = q.indent; grow( n[2], n[4], n[0] ); grow( n[3], n[5], n[1] ); }
+		for( let f of def.flames || [] ) {
+			let l = Math.hypot( ...f.dir );
+			grow( f.at[0]/16 + f.dir[0]/l*f.long, f.at[1]/16 + f.dir[1]/l*f.long, f.at[2]/16 + f.dir[2]/l*f.long );
+		}
+		let pad = (v,d) => Math.max( 0, Math.min( 1, v+d ) ), P = 1.5/16;	// a little round it, for a finger
+		return [ pad( lo[2], -P ), pad( hi[2], P ), pad( lo[0], -P ), pad( hi[0], P ), pad( lo[1], -P ), pad( hi[1], P ) ];
+	};
+	let NAMEof = (key) => key.replace( /([A-Z])/g, '_$1' ).toUpperCase();
+	for( let key in Lamps ) {
+		let [ name, out ] = Lamps[key], lit = OilBlocks[ NAMEof( key ) ], dark = OilBlocks[ NAMEof( out ) ];
+		if( !dark ) throw new Error( 'Lamps.'+key+': put out it\'s '+out+', no piece of OilPieces' );
+		for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+			let a = PieceBlocks[ lit[side] ], z = PieceBlocks[ dark[side] ];
+			if( !a.light || z.light ) throw new Error( 'Lamps.'+key+': '+lit[side]+' must shine and '+dark[side]+', put out, not' );
+			if( ( a.snuffsTo && a.snuffsTo != dark[side] ) || ( z.relightsTo && z.relightsTo != lit[side] ) ) throw new Error( 'Lamps.'+key+': '+lit[side]+' or '+dark[side]+' is another lamp\'s block already (two pieces of one shape)' );
+			Object.assign( a, { snuffsTo: dark[side], lampName: name, tapBox: tapBox( a ) } );
+			Object.assign( z, { relightsTo: lit[side], lampName: name, tapBox: tapBox( a ) } );	// out, it's met where it was lit
+		}
+	}
+
+	// The lamps one takes down and carries (Ken, 9 Dec 2026: "maybe some hanging from mine or cave walls. I don't
+	// know if the hanging world lanterns are capable but they should be"): by key, the thing it's taken as (js/play.js,
+	// Things), and the piece it leaves (null: nothing). Each block of it, lit and out, gets takesAs and takenTo;
+	// a tap in reach takes it, lit or out as it was (js/play.js, takeLamp). The green gas lanterns are fed from
+	// the marsh gas, and stay.
+	let Takeable = { oilLantern: { as: 'lantern', leaves: null }, oilLanternWall: { as: 'lantern', leaves: 'lanternBracket' } };
+	for( let key in Takeable ) {
+		let { as, leaves } = Takeable[key];
+		if( !Lamps[key] ) throw new Error( 'Takeable (js/oilLights.js): '+key+' is no lamp of Lamps' );
+		if( leaves !== null && !OilBlocks[ NAMEof( leaves ) ] ) throw new Error( 'Takeable.'+key+' leaves '+leaves+', no piece of OilPieces' );
+		for( let k of [ key, Lamps[key][1] ] ) for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+			Object.assign( PieceBlocks[ OilBlocks[ NAMEof( k ) ][side] ], { takesAs: as, takenTo: leaves === null ? 'AIR' : OilBlocks[ NAMEof( leaves ) ][side] } );
+		}
+	}
+
+	// The gas lamps a wrench takes off their pipes (Ken, 9 Dec 2026: "using a wrench on the green gas lanterns does
+	// take them down, but then green [gas] sprays out, and spreads"; d3: the wrench shuts it again): by key, the
+	// thing one gets (null: none) and the pipe it leaves, open, leaking GasLeak blocks of gas a second (js/gas.js);
+	// a wrench on an open pipe, or a burning one, shuts it (Pipes: its cap on), on a shut one opens it. Each
+	// block, lit and out. An open pipe lit (Ken, 9 Dec 2026: "the blast lights whatever is leaking": js/gas.js;
+	// or by hand, as a lamp: Lamps) burns its gas as it comes out, and leaks none; put out, it leaks again.
+	let GasLeak = 1;
+	let Wrenched = { gasLanternGreen: { gives: 'gas lantern', leaves: 'gasPipe' }, gasLampGreen: { gives: null, leaves: 'gasPipeWall' } };
+	let Pipes = { gasPipe: 'gasPipeShut', gasPipeWall: 'gasPipeWallShut' };
+	let PipesLit = { gasPipeLit: 'gasPipeShut', gasPipeWallLit: 'gasPipeWallShut' };
+	let blocksOf = (key) => { let f = OilBlocks[ NAMEof( key ) ]; if( !f ) throw new Error( 'js/oilLights.js: '+key+' is no piece of OilPieces' ); return f; };
+	for( let key in Wrenched ) {
+		let { gives, leaves } = Wrenched[key], to = blocksOf( leaves );
+		if( !Lamps[key] ) throw new Error( 'Wrenched (js/oilLights.js): '+key+' is no lamp of Lamps' );
+		for( let k of [ key, Lamps[key][1] ] ) for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) Object.assign( PieceBlocks[ blocksOf( k )[side] ], { wrenchTo: to[side], wrenchGives: gives } );
+	}
+	for( let open in Pipes ) {
+		let a = blocksOf( open ), z = blocksOf( Pipes[open] );
+		for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+			Object.assign( PieceBlocks[ a[side] ], { wrenchTo: z[side], leaks: GasLeak } );
+			Object.assign( PieceBlocks[ z[side] ], { wrenchTo: a[side] } );
+		}
+	}
+	for( let lit in PipesLit ) {
+		let a = blocksOf( lit ), z = blocksOf( PipesLit[lit] );
+		for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) PieceBlocks[ a[side] ].wrenchTo = z[side];
+	}
+
+	// The kept hive, two blocks high, so no light (each of those one block): built on its own; its
+	// cells' blocks (KeptHive.cells[k].blocks.FRONT, from its foot up) the town lays (js/town.js).
+	buildPiece( 'KeptHive', 'keptHive', keptHive );
+
+	// Each hive block's next stage, a comb taken (js/play.js, takeComb): by block name, the block with one
+	// full comb fewer, facing the same way; an emptied one none.
+	let HiveNext = {};
+	for( let key in HiveKinds ) for( let full=1 ; full<=3 ; ++full ) {
+		let from = OilBlocks[ ( key+StageWord[full] ).replace( /([A-Z])/g, '_$1' ).toUpperCase() ], to = OilBlocks[ ( key+StageWord[full-1] ).replace( /([A-Z])/g, '_$1' ).toUpperCase() ];
+		if( !from || !to ) throw new Error( 'HiveNext: '+key+' has no stage with '+( from ? full-1 : full )+' full combs (OilBlocks)' );
+		for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+			if( PieceBlocks[ from[side] ].combs !== full || PieceBlocks[ to[side] ].combs !== full-1 ) throw new Error( 'HiveNext: '+key+'\'s stages have the wrong full combs ('+from[side]+', '+to[side]+')' );
+			HiveNext[ from[side] ] = to[side];
+		}
+	}
+
 	return {
 		OilPieces: OilPieces,
 		OilBlocks: OilBlocks,
+		HiveNext: HiveNext,
+		KeptHive: keptHive,
 	};
 });

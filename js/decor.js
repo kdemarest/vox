@@ -7,7 +7,7 @@ Module.add('decor',function() {
 	// and right of every door and every entrance where feasible").
 	//
 	//   Decor.place( carving )	every kind's pieces into the carving's blocks, as materials (Mat,
-	//							js/carve.js); Carving.build calls it once the blocks are cut and before
+	//							js/carve.js); the Finish (js/finish.js) calls it once the blocks are cut and before
 	//							the walk check, so the check walks round them. Returns carving.decor.
 	//   Decor.text( decor )		a line for the carving's summary
 	//
@@ -26,7 +26,7 @@ Module.add('decor',function() {
 	//   band   optional, for a set kind: true when a set is a run of blocks each fine alone (a cornice),
 	//          so a kept block (Decor.dress) drops only that block, not the set.
 	//
-	// Order with the traps: decor first. The traps are placed last of all (Carving.build, trapSites)
+	// Order with the traps: decor first. The traps are placed last of all (the Finish (js/finish.js), trapSites)
 	// and a plate needs plain floor under open air (js/traps.js, plateable), so a fire gout's patch in
 	// front of a door simply has no plate under an obelisk.
 	//

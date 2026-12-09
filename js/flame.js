@@ -27,16 +27,21 @@ Module.add('flame',function() {
 	// span in SpearOut s, as far as its reach (2.8 blocks across a three wide hall), lit by the
 	// light at its button.
 
+	let FlameLight = new Float32Array(3);	// the light over a spear's button (World.cellLight)
 	let Quads = 3;			// crossed about the axis, 60 degrees apart
 	let HalfWidth = 0.45;	// blocks from the axis to a quad's side
 	let RiseTime = 0.15;	// seconds a flame takes to shoot up to its full height
 	let Floats = 4;			// a corner's x, y across (blocks from the axis), u and v (0..1 across and up)
+	let AflameOver = 0.35;	// blocks a burning monster's flame rises over its head
+	let AflameWide = 1.6;	// a burning monster's flame's half width, times its body's
+	let GoutFade = 0.4;		// the share of a gout's time, at its end, it narrows away over
 	let BallDrawn = 1.6;	// a fireball is drawn this much bigger than it hits: its ragged rim is mostly dark
 
 	let vertex = `
 		uniform mat4 uProjMatrix;
 		uniform mat4 uViewMatrix;
 		uniform vec3 uBase;		// the nozzle: the middle of the plate's top
+		uniform vec3 uAxis;		// the way it burns, a unit vector: up, but a gout out of an open fire (js/fire.js)
 		uniform float uHigh;	// blocks tall now
 		uniform float uWide;	// times the quads' width (a fireball's is its own)
 		attribute vec4 aCorner;	// x, y across; u, v
@@ -44,7 +49,10 @@ Module.add('flame',function() {
 		varying float vSeed;
 		varying float vDist;
 		void main() {
-			vec3 p = uBase + vec3( aCorner.xy * uWide, aCorner.w * uHigh );
+			// Across it: for one burning up, x and y as they are; else two ways square to its axis.
+			vec3 s = abs( uAxis.z ) > 0.999 ? vec3( 1.0, 0.0, 0.0 ) : normalize( vec3( -uAxis.y, uAxis.x, 0.0 ) );
+			vec3 t = cross( uAxis, s );
+			vec3 p = uBase + ( s * aCorner.x + t * aCorner.y ) * uWide + uAxis * aCorner.w * uHigh;
 			vec4 viewPos = uViewMatrix * vec4( p, 1.0 );
 			gl_Position = uProjMatrix * viewPos;
 			vDist = length( viewPos.xyz );
@@ -184,7 +192,7 @@ Module.add('flame',function() {
 				let s = spears[i];
 				if( !s.out ) continue;
 				let k = world.index( s.x, s.y, s.z+1 );	// the light over its button
-				gl.uniform3f( this.uLight, lightAt( world.levelAtIndex( 0, k ) ), lightAt( world.levelAtIndex( 1, k ) ), lightAt( world.levelAtIndex( 2, k ) ) );	// the flood's and the lantern's
+				gl.uniform3fv( this.uLight, world.cellLight( k, FlameLight ) );	// the flood's and the lantern's
 				gl.uniform3f( this.uFace, s.wx + 0.5 + s.fx*0.5, s.wy + 0.5 + s.fy*0.5, s.wz );
 				gl.uniform2f( this.uOut, s.fx, s.fy );
 				gl.uniform1f( this.uExt, Math.min( 1, ( t - s.outAt ) / SpearOut ) );
@@ -383,7 +391,7 @@ Module.add('flame',function() {
 			let gl = this.gl = render.gl;
 			this.shaders = new ShaderSet().fetch( vertex, gl.VERTEX_SHADER ).fetch( fragment, gl.FRAGMENT_SHADER ).link();
 			let p = this.shaders.program;
-			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uBase', 'uHigh', 'uWide', 'uBall', 'uTime', 'uFogColor', 'uFogRange' ] ) this[u] = gl.getUniformLocation( p, u );
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uBase', 'uAxis', 'uHigh', 'uWide', 'uBall', 'uTime', 'uFogColor', 'uFogRange' ] ) this[u] = gl.getUniformLocation( p, u );
 			this.aCorner = gl.getAttribLocation( p, 'aCorner' );
 			// The crossed quads, two triangles each, about the axis at 0,0.
 			let d = new Float32Array( Quads*6*Floats ), k = 0;
@@ -403,10 +411,12 @@ Module.add('flame',function() {
 		}
 
 		draw(render) {
-			let lit = this.traps.lit, balls = this.traps.balls, gl = this.gl, t = performance.now()/1000;
+			let lit = this.traps.lit, balls = this.traps.balls, gl = this.gl, t = gameTime();
 			this.spears.draw( render, this.world, this.traps.spears, t );	// solid, so first, writing depth
 			this.oil.draw( render, t );
-			if( !lit.length && !this.traps.flying ) return;	// nothing burning, nothing in flight
+			let fire = this.traps.play.fire, ms = this.traps.monsters, aflame = ms ? ms.aflameNow( t ) : null;
+			if( !fire ) throw new Error( 'FlameDraw: play has no fire (js/fire.js): new Fire( play ) makes it, before the flames are drawn' );
+			if( !lit.length && !this.traps.flying && !fire.goutsLive && !( aflame && aflame.length ) ) return;	// nothing burning, nothing in flight
 			gl.useProgram( this.shaders.program );
 			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
 			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
@@ -420,17 +430,41 @@ Module.add('flame',function() {
 			gl.blendFunc( gl.ONE, gl.ONE );		// added: light, not paint
 			gl.depthMask( false );
 			gl.disable( gl.CULL_FACE );			// seen from either side
-			// Each burning plate's flame, rising from its nozzle.
+			// Each burning plate's flame, rising from its nozzle; flared, twice as wide (js/traps.js, Flare).
 			gl.uniform1f( this.uBall, 0 );
-			gl.uniform1f( this.uWide, 1 );
+			gl.uniform3f( this.uAxis, 0, 0, 1 );
 			for( let i=0 ; i<lit.length ; ++i ) {
 				let plate = lit[i];
+				gl.uniform1f( this.uWide, this.traps.flaring( plate, t ) ? this.traps.flareWide : 1 );
 				let rise = Math.min( 1, ( t - plate.litAt ) / RiseTime );
 				let top = plate.down ? plate.z + 1 - 2/16 : plate.z + 1;	// the plate's top, down an eighth while weighed
 				gl.uniform3f( this.uBase, plate.x + 0.5, plate.y + 0.5, top );
 				gl.uniform1f( this.uHigh, plate.high * rise );
 				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
 			}
+			// Each monster burning (js/monsters.js, Conditions aflame): a flame from its feet a little over its head, as wide as it.
+			if( aflame ) for( let i=0 ; i<aflame.length ; ++i ) {
+				let b = aflame[i].body;
+				gl.uniform3f( this.uBase, b.pos.x, b.pos.y, b.pos.z + 0.05 );
+				gl.uniform1f( this.uHigh, b.getHeadHeight() + AflameOver );
+				gl.uniform1f( this.uWide, b.halfWidth() * AflameWide / HalfWidth );
+				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			}
+			// Each gout out of an open fire (js/fire.js, gout): along its way, shooting out in Gout.rise s,
+			// narrowing away over its last part.
+			let G = fire.gout_;
+			if( fire.goutsLive ) for( let g of fire.gouts ) {
+				if( !g.live || g.world !== this.world ) continue;
+				let age = t - g.t0;
+				if( age >= G.seconds ) continue;
+				let fade = Math.min( 1, ( G.seconds - age ) / ( G.seconds * GoutFade ) );
+				gl.uniform3f( this.uAxis, g.dx, g.dy, g.dz );
+				gl.uniform3f( this.uBase, g.x, g.y, g.z );
+				gl.uniform1f( this.uHigh, g.long * Math.min( 1, age / G.rise ) );
+				gl.uniform1f( this.uWide, G.wide * fade );
+				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
+			}
+			gl.uniform3f( this.uAxis, 0, 0, 1 );
 			// Each fireball in flight: the same quads, a ball's height and width, round (uBall).
 			gl.uniform1f( this.uBall, 1 );
 			for( let i=0 ; i<balls.length ; ++i ) {

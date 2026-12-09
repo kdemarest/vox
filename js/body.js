@@ -12,6 +12,7 @@ Module.add('body',function(){
 		sprint: 6,
 		crouch: 1.3,			// crouching or crawling
 		swim: 1.3,
+		sink: 2,				// blocks a second a body that sinks (Body.sinks: a monster that can't swim) goes down through water
 		// The river's current (js/river.js, BlockGrid.flow), added to one's own swimming (Ken, 1 Dec
 		// 2026: "additive not multiplicative"): a level current's strength 1..7 in these blocks per
 		// second each, so the tunnel's 3 is a third of a swim (1.3): upstream 2/3 of it, downstream
@@ -55,11 +56,14 @@ Module.add('body',function(){
 	class Body {
 		constructor(owner) {
 			this.owner = owner;
-			this.burns = 0;			// times a trap's flame has burned it (js/traps.js); no health yet
-			this.burnedAt = -1e9;	// when last, in seconds
+			this.burns = 0;			// times a trap's fire has burned it (js/traps.js: each scorch, each piece of a roast)
+			this.sparedUntil = -1e9;	// s till a gout's flame doesn't burn it, thrown back as it lit (js/traps.js, scorch, roast)
+			this.roastNext = 0; this.roastLast = -1e9;	// in a gout's flame: s its next burn's due, and s it was last in one (roast)
 			this.stabs = 0;			// times a trap's spears have struck it (js/traps.js, strike)
 			this.stabbedAt = -1e9;	// when last
 			this.speared = false;	// its middle in a wall spear's speared blocks now (Physics.speared)
+			this.sinks = false;		// in water it sinks, at Physics.sink, and walks the bottom: a monster that doesn't swim (js/monsters.js, Senses swims)
+			this.seeps = false;		// it seeps through blocks that don't fill their cell (an ooze: js/monsters.js, Senses seeps; js/dataBlocks.js, seepable)
 		}
 		// setWorld( world )
 		//
@@ -74,6 +78,7 @@ Module.add('body',function(){
 			this.falling = false;
 			this.inFluid = false;
 			this.crawl = false;
+			this.downed = false;	// forced down to a crawl (js/play.js, forceCrawl), till out of it
 			this.crouch = false;
 			this.sprite = false;
 			this.climb = null;		// while climbing: the way into the wall, {x,y}, a compass step
@@ -104,6 +109,14 @@ Module.add('body',function(){
 			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
 			this.awry = 0;			// the chance a leap goes awry (leapTo): a disease sets it (js/play.js, Diseases)
 			this.jumped = false;	// in the air from a jump or a leap, till it lands or takes hold: reaching a climbable wall then takes hold (update)
+			this.halt = false;		// its way along the ground stopped till it lands (a jump into a monster: js/monsters.js, separate): it only falls
+			// Its falls (js/monsters.js and js/play.js read them: Ken, 7 Dec 2026, a fall of 5 blocks or
+			// more hurts a monster and drops one to a crawl): the highest its feet were since it left the
+			// ground (null on it, in a fluid or on a wall), and, on landing, falls counts one more and
+			// lastDrop is how far it came down, feet to feet.
+			this.fallTop = null;
+			this.falls = 0;
+			this.lastDrop = 0;
 			this.yaw = 0;
 			this.yawRate = Math.PI/100.0;
 			this.pitch = 0;
@@ -161,6 +174,18 @@ Module.add('body',function(){
 			this.onGround = false;
 			return true;
 		}
+		// A hop (Ken, 7 Dec 2026: knockback "should look like a hop and not like merely sliding"): thrown
+		// dx,dy along the ground, rise blocks up at its height, landing level (or falling on, past an
+		// edge), whatever the keys say meanwhile; walls stop it. Not a jump: nothing it reaches takes hold.
+		hop(dx,dy,rise) {
+			let v = Math.sqrt( -2*Physics.gravity*rise ), t = 2*v / -Physics.gravity;
+			this.climb = null;
+			this.slide = null;
+			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: false };
+			this.jumped = false;
+			this.velocity.z = v;
+			this.onGround = false;
+		}
 		// How high a jump rises, in blocks.
 		leapHeight() {
 			return Physics.jumpSpeed*Physics.jumpSpeed / (-2*Physics.gravity);
@@ -212,7 +237,7 @@ Module.add('body',function(){
 		// a jump on a stair fell out of the world). Walking into a one-block rise steps up onto it.
 		update()
 		{
-			let now = performance.now();
+			let now = gameTime()*1000;	// game time (js/time.js), in ms
 			if( this.lastUpdate == null ) {
 				this.lastUpdate = now;
 				return;
@@ -256,6 +281,7 @@ Module.add('body',function(){
 				velocity.x = this.leap.vx;
 				velocity.y = this.leap.vy;
 			}
+			if( this.halt ) { velocity.x = 0; velocity.y = 0; }	// stopped by what it jumped into: it only falls, till it lands
 			// A step to a spot on one's own block (slideTo) goes on at walking speed till it's there;
 			// a key or stick, a leap, or leaving the ground ends it where it is.
 			if( this.slide ) {
@@ -269,6 +295,8 @@ Module.add('body',function(){
 			}
 
 			if( this.climb && this.collide !== false ) {
+				this.fallTop = null;	// on a wall: a fall starts from where it lets go
+				this.halt = false;
 				this.updateClimb( delta, vx, vy, maxSpeed );
 				return;
 			}
@@ -290,7 +318,8 @@ Module.add('body',function(){
 			let eye = this.world.getBlock( Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z + this.getEyeHeight()) );
 			this.atSurface = !eye.isFluid;
 
-			if( this.inFluid ) {
+			if( this.inFluid && this.sinks ) velocity.z = Math.max( velocity.z + Physics.gravity*delta, -Physics.sink );	// it can't swim: down, slowly, to the bottom
+			else if( this.inFluid ) {
 				let look = this.forward * Math.sin( this.pitch ) * maxSpeed;	// swimming up or down the way one looks
 				if( this.jump ) velocity.z = this.atSurface ? Physics.swimOut : Physics.swimUp;
 				else if( Math.abs(look) > 0.01 ) velocity.z = look;
@@ -363,7 +392,13 @@ Module.add('body',function(){
 			}
 			this.onGround = landed || !this.boxFree( p.x, p.y, p.z - 0.02, h );
 			this.falling = !this.onGround;
-			if( this.onGround || this.inFluid ) this.jumped = false;
+			if( this.onGround || this.inFluid ) { this.jumped = false; this.halt = false; }
+			// Its fall (fallTop, falls, lastDrop): how far it came down, counted as it lands.
+			if( !this.onGround && !this.inFluid ) this.fallTop = this.fallTop === null ? p.z : Math.max( this.fallTop, p.z );
+			else {
+				if( this.fallTop !== null && this.onGround && this.fallTop > p.z ) { this.falls += 1; this.lastDrop = this.fallTop - p.z; }
+				this.fallTop = null;
+			}
 			// A leap ends on landing (or if, a few frames on, it never left the ground: a low ceiling).
 			if( this.leap && this.onGround && ( this.leap.frames++ > 0 && velocity.z <= 0 ) ) this.leap = null;
 			// Walking off an edge is a fall. In the air, wanting to move toward a climbable wall
@@ -444,9 +479,13 @@ Module.add('body',function(){
 			return stopped;
 		}
 
+		// The lowest block z a seeping body (seeps: an ooze) passes through what doesn't fill its cell:
+		// its feet's, and up. What's under its feet it stands on, a bridge or a crate's top as a floor.
+		seepsFrom() { return this.seeps ? Math.floor( this.pos.z + 1e-3 ) : Infinity; }
+
 		isSolid( x, y, z ) {
 			let block = this.world.getBlock( x, y, z );
-			return !block.passable && !block.isFluid;
+			return !block.passable && !block.isFluid && !( block.seepable && z >= this.seepsFrom() );
 		}
 
 		boxFree( x, y, z, h ) {
@@ -466,12 +505,12 @@ Module.add('body',function(){
 			let x0 = Math.floor(x-hw), x1 = Math.floor(x+hw);
 			let y0 = Math.floor(y-hw), y1 = Math.floor(y+hw);
 			let z0 = Math.floor(z), z1 = Math.floor(z+h-1e-6);
-			let best = ask == Meet.flush && s > 0 ? Infinity : -Infinity;
+			let best = ask == Meet.flush && s > 0 ? Infinity : -Infinity, seepZ = this.seepsFrom();
 			for( let bx=x0 ; bx<=x1 ; ++bx )
 				for( let by=y0 ; by<=y1 ; ++by )
 					for( let bz=z0 ; bz<=z1 ; ++bz ) {
 						let block = this.world.getBlock( bx, by, bz );
-						if( block.passable || block.isFluid ) continue;
+						if( block.passable || block.isFluid || ( block.seepable && bz >= seepZ ) ) continue;	// an ooze seeps through what doesn't fill its cell (js/dataBlocks.js, seepable)
 						let b = block.boxes, n = b ? b.length : 6;
 						for( let k=0 ; k<n ; k+=6 ) {
 							let lz = bz, hz = bz+1, lx = bx, hx = bx+1, ly = by, hy = by+1;

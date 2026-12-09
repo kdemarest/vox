@@ -88,9 +88,9 @@ Module.add('river',function() {
 	let KindOf = new Uint8Array( MatName.length );
 	for( let m of [ 'VOID', 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH', 'BRIDGE', 'RUNNER', 'CLIMB', 'CLIMB_GLOW', 'BONEWALL', 'SKULLBAND', 'SKULLS' ] ) KindOf[ Mat[m] ] = Rock;
 	for( let m of [ 'OPEN', 'CANDLE', 'FONT_SMALL', 'FONT_LARGE', 'FLOOR_VENT', 'BOWL_FLAME', 'FONT_DRY' ].concat( OilMats ) ) KindOf[ Mat[m] ] = Air;	// the oil lights in open air (js/oilLights.js)
-	for( let m of [ 'BOWL_DRY', 'BOWL', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'RACK', 'BED', 'TABLE', 'BENCH', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
+	for( let m of [ 'BOWL_DRY', 'BOWL', 'BONES', 'SHROUD', 'RUBBLE', 'SKULL', 'BOOKSHELF', 'BOOKSHELF_EMPTY', 'RACK', 'BED', 'TABLE', 'BENCH', 'ALTAR', 'BONEPILE', 'NEST', 'WHEEL', 'MUSHROOM', 'STALAGMITE', 'ORE' ] ) KindOf[ Mat[m] ] = Prop;
 	for( let m of [ 'CHEST', 'PLINTH', 'BARREL', 'CRATE', 'SACK', 'URN' ] ) KindOf[ Mat[m] ] = Note;	// Rift.notable's (js/rift.js)
-	for( let m of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH', 'PORTCULLIS_X', 'PORTCULLIS_TEETH_X', 'PORTCULLIS_Y', 'PORTCULLIS_TEETH_Y' ] ) KindOf[ Mat[m] ] = Door;
+	for( let m of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH', 'PORTCULLIS_X', 'PORTCULLIS_TEETH_X', 'PORTCULLIS_Y', 'PORTCULLIS_TEETH_Y', 'PORTCULLIS_JAMMED_X', 'PORTCULLIS_TEETH_JAMMED_X', 'PORTCULLIS_JAMMED_Y', 'PORTCULLIS_TEETH_JAMMED_Y' ] ) KindOf[ Mat[m] ] = Door;
 	KindOf[ Mat.WATER ] = Wet;
 	for( let m of OilFluidMats ) KindOf[ Mat[m] ] = Wet;	// the oils (js/oilLights.js, OilKinds): laid after the river, never met, but named
 	KindOf[ Mat.CALCITE ] = Rock;
@@ -118,7 +118,19 @@ Module.add('river',function() {
 			this.g = carving.grid;
 			// A doorway's lips and lintel (js/carve.js, hallDoorways) it leaves standing, as a door
 			// (Ken, 2 Dec 2026, d1: the chasm and the river respect doorways).
-			this.frame = (i) => carving.frames[i] && KindOf[ this.g.mat[i] ] == Rock;
+			// And a ledge up a room's wall (js/room.js, placeStubs: a loggia or a balcony; Carving.stubDoors,
+			// ledge): its ladder's column, from the floor under it to over its top, and the ledge's floor
+			// (long 1, 8 Dec 2026: the river took a balcony's ladder and floor, and none could reach it).
+			// Its water runs round them, as round a door. A stub on the floor it may flood, as the room's
+			// floor: one swims in, as into the room.
+			this.kept = new Set();
+			let g = this.g;
+			for( let id in carving.stubDoors ) for( let d of carving.stubDoors[id] ) if( d.ledge ) for( let z=d.feet-1 ; z<=d.top+1 ; ++z ) if( g.has( d.x, d.y, z ) ) this.kept.add( g.index( d.x, d.y, z ) );
+			for( let id in carving.columns ) for( let k in carving.columns[id] ) {
+				let c = carving.columns[id][k];
+				if( c.stub && c.stub.form == 'ledge' && g.has( c.x, c.y, c.feet-1 ) ) this.kept.add( g.index( c.x, c.y, c.feet-1 ) );
+			}
+			this.frame = (i) => ( carving.frames[i] && KindOf[ this.g.mat[i] ] == Rock ) || this.kept.has(i);
 			// And the floor one stands on in a doorway (ruined 9, 5 Dec 2026: a groove took the floor of a
 			// doorway two high, so one fell in, and none could jump it with no headroom): its water runs
 			// under, as under a hall's floor.
@@ -781,14 +793,14 @@ Module.add('river',function() {
 					if( k == Prop || ( k == Air && g.mat[i] != Mat.OPEN ) ) this.take( x, y, z );
 					if( !this.stepOf[i] ) this.opened.push( x, y, z );
 					this.stepOf[i] = this.step + 1;
-					g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
+					g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.look[i] = 0;
 					g.cut[i] = s+2; g.floor[i] = z;
 				}
 				let i = g.index(x,y,s+1);
 				if( g.mat[i] == Mat.VOID || this.stepOf[i] ) {
 					if( !this.stepOf[i] ) this.opened.push( x, y, s+1 );
 					this.stepOf[i] = this.step + 1;
-					g.mat[i] = Mat.SHEET; g.flow[i] = 0; g.style[i] = 0;
+					g.mat[i] = Mat.SHEET; g.flow[i] = 0; g.look[i] = 0;
 					g.cut[i] = s+2; g.floor[i] = s+1;
 				}
 			}
@@ -891,7 +903,7 @@ Module.add('river',function() {
 			// above, and leaves a dam beside it whole.
 			g.cut[i] = ( this.s === null ? z : min( z, this.s ) ) + 1;
 			g.floor[i] = z;
-			g.style[i] = 0;	// the theme's own blocks, as a hall's (Carving.styles[0])
+			g.look[i] = 0;	// the theme's own blocks, as a hall's (Carving.looks[0])
 			g.flow[i] = air ? 0 : flow;
 		}
 		// Air over its water in rock, as this river has it: none; a pocket every so far; all along;
@@ -973,7 +985,7 @@ Module.add('river',function() {
 				if( k == Prop || ( k == Air && g.mat[i] != Mat.OPEN ) ) this.take( x, y, z );
 				if( !this.stepOf[i] && !isOpen( g.mat[i] ) ) this.opened.push( x, y, z );
 				this.stepOf[i] = this.step + 1;
-				g.mat[i] = Mat.TELEPORT; g.flow[i] = 0; g.style[i] = 0; g.cut[i] = s+1; g.floor[i] = z;
+				g.mat[i] = Mat.TELEPORT; g.flow[i] = 0; g.look[i] = 0; g.cut[i] = s+1; g.floor[i] = z;
 			}
 			this.teleport = [ x, y, s+1 ];
 			this.waypoints = [ { at: [ x, y, s+1 ], what: 'the river\'s end' } ];
@@ -1020,7 +1032,7 @@ Module.add('river',function() {
 				let i = g.index(x,y,z);
 				if( isOpen( g.mat[i] ) && this.stepOf[i] ) continue;	// its river's, kept
 				g.mat[i] = Mat.OPEN; g.flow[i] = 0;
-				g.cut[i] = rv.floorZ+2; g.floor[i] = rv.floorZ; g.style[i] = 0;
+				g.cut[i] = rv.floorZ+2; g.floor[i] = rv.floorZ; g.look[i] = 0;
 				this.opened.push( x, y, z );
 			}
 		}
@@ -1071,7 +1083,7 @@ Module.add('river',function() {
 				for( let [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,-1]] ) {
 					let i = g.index( x+dx, y+dy, z+dz );
 					if( this.stepOf[i] || !isOpen( g.mat[i] ) ) continue;
-					g.mat[i] = Mat.CLIMB; g.style[i] = 0;
+					g.mat[i] = Mat.CLIMB; g.look[i] = 0;
 					this.stats.trough += 1;
 				}
 			}
@@ -1082,12 +1094,12 @@ Module.add('river',function() {
 			for( let k=0 ; k<o.length ; k+=3 ) {
 				let x = o[k], y = o[k+1], z = o[k+2];
 				if( x <= g.x0 || y <= g.y0 || z <= g.z0 || x >= g.x0+g.sx-1 || y >= g.y0+g.sy-1 || z >= g.z0+g.sz-1 ) throw new Error( 'River: water at ('+bk(x,y,z)+') reaches the edge of the grid' );
-				let style = g.style[ g.index(x,y,z) ];
+				let look = g.look[ g.index(x,y,z) ];
 				for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) {
 					let n = g.index( x+dx, y+dy, z+dz );
 					if( mat[n] != Mat.VOID ) continue;
 					mat[n] = isOpen( g.get(x+dx,y+dy,z+dz+1) ) ? Mat.FLOOR : isOpen( g.get(x+dx,y+dy,z+dz-1) ) ? Mat.CEILING : Mat.WALL;
-					g.style[n] = style;
+					g.look[n] = look;
 				}
 			}
 			this.line();
@@ -1116,7 +1128,7 @@ Module.add('river',function() {
 				// raised floor, the way to RV).
 				if( !Compass.some( d => !c.solid( x+d.x, y+d.y, z ) && !c.solid( x+d.x, y+d.y, z+1 ) && !c.solid( x+d.x, y+d.y, z+2 ) && c.solid( x-d.x, y-d.y, z ) ) ) continue;
 				if( !this.roomHolding( x, y, z+2 ) && !this.hallHolding( x, y, z+2 ) && !this.pieceHolding( x, y, z+2 ) ) continue;
-				g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
+				g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.look[i] = 0;
 				this.stats.restored += 1;
 			}
 			let cols = {};	// each column it opened → [ x, y, lowest z, highest z ] (an object, from when Flogue's js/map.js, since removed, took the name Map in the page)
@@ -1154,7 +1166,7 @@ Module.add('river',function() {
 						for( let z=from ; z<zt ; ++z ) {
 							let i = g.index( nx, ny, z );
 							if( c.climbable( nx, ny, z ) ) continue;
-							g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.style[i] = 0;
+							g.mat[i] = Mat.CALCITE; g.flow[i] = 0; g.look[i] = 0;
 							this.stats.lined += 1;
 							any = true;
 						}

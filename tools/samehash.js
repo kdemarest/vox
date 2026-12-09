@@ -3,7 +3,7 @@
 // move to the room plan in blocks, and every seed must build what it did before). Builds each seed of
 // each of the test's configurations (tools/layout.js --test's: five crypt shapes and the other
 // themes), chasm and river as each seed rolls them, and hashes what the game gets of it: the world's
-// blocks (material, style, flow, cut, floor), the markers and key items, the spawn, the lights,
+// blocks (material, look, flow, cut, floor), the markers and key items, the spawn, the lights,
 // niches, doorways, doors, decor, waypoints and trap sites. Nothing else: no text, no break tests.
 //
 //   node tools/samehash.js save [--seeds 40] [--name base]    builds and keeps the hashes (~/.cache/vox/)
@@ -18,7 +18,6 @@
 //
 // Exits 1 if anything differs.
 
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -36,39 +35,20 @@ for (let i = 1; i < args.length; i++) {
 if (seeds !== null && !(seeds > 0)) throw new Error('samehash.js: --seeds needs a count over 0');
 const file = path.join(os.homedir(), '.cache', 'vox', `samehash-${name}.json`);
 
-const h = (data) => crypto.createHash('sha1').update(data).digest('hex').slice(0, 16);
+const { hashCarving, diffHashes, dungeonConfigs } = require('./carvehash.js');
 
 // A worker builds and hashes the dungeons it is sent; the main thread deals them out and compares.
 const worker = () => {
 	const voxload = require('./voxload.js');
-	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
-	// The test's configurations, as tools/layout.js --test builds them (its shapes).
-	const crypt = vox.StoryPlans.crypt;
-	const configs = {
-		crypt: [crypt, 'crypt'],
-		long: [Object.assign({}, crypt, { pacing: 'EEMERMEHRH', keyLocks: 3, treasureSpurs: 2 }), 'crypt'],
-		short: [Object.assign({}, crypt, { pacing: 'MH', keyLocks: 1 }), 'crypt'],
-		deep: [Object.assign({}, crypt, { pacing: 'EEEEEEEEH', descend: 100, climb: 0 }), 'crypt'],
-		ruined: [Object.assign({}, crypt, { pacing: 'EMRMH', keyLocks: 2, treasureSpurs: 1, dilapidated: true }), 'crypt'],
-	};
-	for (const theme of Object.keys(vox.StoryPlans)) if (theme !== 'crypt') configs[theme] = [vox.StoryPlans[theme], theme];
+	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'compose.js', 'finish.js', 'organizers.js']);
+	const configs = dungeonConfigs(vox);	// the test's, as tools/layout.js --test builds them (tools/carvehash.js)
 	if (workerData.list) { parentPort.postMessage(Object.keys(configs)); return; }
 	const run = (config, seed) => {
 		const [sp, lp] = configs[config];
 		try {
-			const i = new vox.Interiors(vox.layDungeon(new vox.Story(seed, sp).build(), vox.LayoutPlans[lp].name)).build();
-			new vox.Dressing(i).build();
-			const c = new vox.Carving(i).build();
-			const g = c.grid, parts = {};
-			parts.frame = h(JSON.stringify([g.x0, g.y0, g.z0, g.sx, g.sy, g.sz]));
-			for (const k of ['style', 'flow', 'cut', 'floor']) parts[k] = h(Buffer.from(g[k].buffer));
-			const slab = g.sy * g.sz, mat = Buffer.from(g.mat.buffer);	// the grid is x-major (BlockGrid.index)
-			const slices = [];
-			for (let x = 0; x < g.sx; x++) slices.push(h(mat.subarray(x * slab, (x + 1) * slab)));
-			for (const k of ['palette', 'styles', 'lights', 'lightsOut', 'floorVents', 'unlit', 'niches', 'doorways', 'doors', 'home', 'hung', 'decor', 'spawn', 'spawnYaw', 'waypoints', 'townDoor', 'trapSites', 'problems'])
-				parts[k] = h(JSON.stringify(c[k] === undefined ? null : c[k]));
-			parts.markers = h(JSON.stringify(c.markers()));
-			parts.keyItems = h(JSON.stringify(c.keyItems()));
+			const c = vox.Compose.area({ organizer: 'blu', areaKind: vox.LayoutPlans[lp].name, seed, storyPlan: sp }, {}).carving;	// composed (js/compose.js)
+			const i = c.interiors;
+			const { parts, slices, x0 } = hashCarving(c);	// tools/carvehash.js
 			// What it covered: rooms by shape and recipe, features taken, districts, the chasm and the river.
 			const cover = {};
 			const tally = (k) => { cover[k] = (cover[k] || 0) + 1; };
@@ -80,7 +60,7 @@ const worker = () => {
 			}
 			if (c.rift) tally('chasm');
 			if (c.river) tally('river');
-			return { config, seed, parts, slices, x0: g.x0, cover };
+			return { config, seed, parts, slices, x0, cover };
 		} catch (e) {
 			return { config, seed, error: String(e && e.stack || e).split('\n').slice(0, 3).join(' | ') };
 		}
@@ -154,12 +134,7 @@ const main = () => {
 				if (said(a) !== said(b)) diffs.push(`${k}: ${a.error ? 'threw before: ' + a.error : 'built before'}; ${b.error ? 'throws now: ' + b.error : 'builds now'}`);
 				continue;
 			}
-			const what = Object.keys(a.parts).filter((p) => a.parts[p] !== b.parts[p]);
-			if (a.slices.length === b.slices.length && a.x0 === b.x0) {
-				const xs = [];
-				a.slices.forEach((s, x) => { if (s !== b.slices[x]) xs.push(a.x0 + x); });
-				if (xs.length) what.push(`blocks at x ${xs[0]}..${xs[xs.length - 1]} (${xs.length} slices)`);
-			} else what.push('blocks (the grid changed size)');
+			const what = diffHashes(a, b);
 			if (what.length) diffs.push(`${k}: ${what.join(', ')}`);
 		}
 		console.log(diffs.length ? `${diffs.length} of ${jobs.length} dungeons differ (${secs} s):\n  ${diffs.join('\n  ')}` : `identical: ${jobs.length} dungeons (${count} seeds of ${names.length} configurations) in ${secs} s`);

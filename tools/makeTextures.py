@@ -550,6 +550,23 @@ def make():
             x += w
     T['bookshelf'] = a
 
+    # book spines: a bookcase's row of books (js/dataBlocks.js, caseBooks), cropped to its box: spines
+    # of every colour and width, top to bottom, each with a lighter band near its head and its foot
+    r = rng('book_spines')
+    a = img((60, 40, 30))
+    x = 0
+    while x < N:
+        w = int(r.integers(2, 4)) * S // 2 + S
+        col = np.array(r.choice([(140, 40, 40), (50, 70, 140), (50, 110, 60), (150, 120, 60), (90, 50, 110), (120, 80, 50)])) * r.uniform(0.8, 1.1)
+        a[:, x:x + w, :3] = col
+        a[:, x:x + w, H] = 0.55
+        for b in (2 * S, N - 3 * S):
+            a[b:b + S, x:x + w, :3] = np.minimum(255, col * 1.5)
+        a[:, min(N - 1, x + w - 1), :3] *= 0.6               # a shadow between spines
+        a[:, min(N - 1, x + w - 1), H] = 0.35
+        x += w
+    T['book_spines'] = a
+
     # sponge: yellow with holes
     r = rng('sponge')
     a = speckle(r, (200, 190, 70), 10)
@@ -997,12 +1014,13 @@ def make():
     for y in (2, 12):
         a[y * S:(y + 1) * S, S:15 * S, :3] = wood
         a[y * S:(y + 1) * S, S:15 * S, 3] = 255
+    # Empty (Ken, 7 Dec 2026: racks "all over the place"; one holds a weapon, drawn standing in it:
+    # js/play.js, racksOf): pegs on the upper rail, a slotted lower rail, nothing hung.
     for x in (4, 7, 10):
-        a[S:14 * S, x * S:(x + 1) * S, :3] = (190, 194, 200)   # blades
-        a[S:14 * S, x * S, :3] = (225, 228, 232)               # their edge catches the light
-        a[S:14 * S, x * S:(x + 1) * S, 3] = 255
-        a[9 * S:10 * S, (x - 1) * S:(x + 2) * S, :3] = (90, 70, 40)   # hilts
-        a[9 * S:10 * S, (x - 1) * S:(x + 2) * S, 3] = 255
+        a[3 * S:5 * S, x * S:(x + 1) * S, :3] = (96, 68, 38)    # pegs under the upper rail
+        a[3 * S:5 * S, x * S:(x + 1) * S, 3] = 255
+        a[12 * S:13 * S, x * S:(x + 1) * S, :3] = (70, 50, 28)  # the lower rail's slots
+    a[..., :3] += noise(r, 4)
     a[..., H] = 0.6
     T['weapon_rack'] = a
 
@@ -1331,6 +1349,21 @@ def make():
     a[..., H] += 0.04 * weave
     T['linen'] = a
 
+    # bone (Ken, 7 Dec 2026: the bone piles "three actual cube based bone models", and a skull): old
+    # ivory, a faint grain along it and pits; and a socket's dark, the skull's eyes and nose and mouth
+    r = rng('bone')
+    a = img((214, 204, 176), height=0.4)
+    a[..., :3] *= (1 + 0.07 * smooth_noise(r, 6 * S))[..., None]
+    a[..., :3] += noise(r, 6)
+    pits = r.random((N, N)) < 0.03
+    a[pits, :3] *= 0.72
+    a[pits, H] -= 0.2
+    T['bone'] = a
+    r = rng('socket')
+    a = img((24, 20, 18), height=0.2)
+    a[..., :3] += noise(r, 4)
+    T['socket'] = a
+
     # a wool blanket: madder red, felted, a pair of cream stripes across it
     r = rng('blanket')
     a = speckle(r, (128, 52, 40), 8)
@@ -1468,6 +1501,49 @@ def make():
     a[..., :3] += noise(r, 3)
     a[..., H] += 0.06 * np.clip(streak, 0, 1)
     T['wax'] = a
+
+    # honeycomb: the wild bees' comb (Ken, 7 Dec 2026: "make the bees"), hexagonal cells of beeswax
+    # in rows, their walls proud and pale, most capped (honey-cream, a little domed), some open
+    # (deep amber honey, low, catching a glint); it tiles: the hexes repeat every N pixels
+    r = rng('honeycomb')
+    a = img((214, 168, 74), height=0.5)
+    yy, xx = np.mgrid[0:N, 0:N] + 0.5
+    cw = ch = N / 8                            # 8 cells across, 8 rows, every other row offset: it tiles
+    best = np.full((N, N), 1e9); second = np.full((N, N), 1e9); cid = np.zeros((N, N), int)
+    for row in range(8):
+        for col in range(8):
+            cx, cy = (col + 0.5 * (row % 2)) * cw, (row + 0.5) * ch
+            for ox in (-N, 0, N):
+                for oy in (-N, 0, N):
+                    d = np.hypot(xx - (cx + ox), (yy - (cy + oy)) * 1.15)
+                    closer = d < best
+                    second = np.where(closer, best, np.minimum(second, d))
+                    cid = np.where(closer, row * 8 + col + 1, cid)
+                    best = np.where(closer, d, best)
+    wall = (second - best) < 0.9
+    capped = (np.vectorize(lambda c: (c * 2654435761) % 100)(cid) < 70)
+    a[..., :3] = np.where(capped[..., None], np.array((226, 190, 112)), np.array((150, 84, 14)))
+    a[..., :3] *= (1 - 0.18 * np.clip(best / (cw * 0.6), 0, 1))[..., None] * np.where(capped, 1.0, 0.0)[..., None] + np.where(capped, 0.0, 1.0)[..., None]
+    a[wall, :3] = (238, 214, 150)
+    a[..., H] = np.where(wall, 0.85, np.where(capped, 0.55 + 0.15 * (1 - np.clip(best / (cw * 0.6), 0, 1)), 0.2))
+    glint = (~capped) & (~wall) & (best < 0.6)
+    a[glint, :3] = (255, 214, 120)
+    a[..., :3] += noise(r, 3)
+    T['honeycomb'] = a
+
+    # an emptied comb (Ken, 7 Dec 2026: taken, "the comb changes visuals but doesn't vanish"): the same
+    # hexes, every cap torn off and the honey gone, each cell an empty dark hollow in pale wax walls,
+    # some walls broken
+    r = rng('honeycomb_empty')
+    hollow = np.clip(1 - best / (cw * 0.6), 0, 1)
+    a = img((150, 116, 60), height=0.5)
+    a[..., :3] = np.array((96, 70, 34)) * (1 - 0.5 * hollow[..., None]) + np.array((40, 28, 14)) * 0.5 * hollow[..., None]
+    broken = r.random((N, N)) < 0.18
+    walls = wall & ~broken
+    a[walls, :3] = (212, 186, 128)
+    a[..., H] = np.where(walls, 0.8, 0.2 - 0.15 * hollow)
+    a[..., :3] += noise(r, 4)
+    T['honeycomb_empty'] = a
 
     # oil: dark amber-black, swirled, a dull sheen in streaks (its gloss is Phase 1's: design.md)
     r = rng('oil')

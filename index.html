@@ -13,6 +13,8 @@
 <script src="js/glMatrix-1.2.min.js" type="text/javascript"></script>
 <script src="js/utilModule.js" type="text/javascript"></script>
 <script src="js/utilities.js" type="text/javascript"></script>
+<script src="js/time.js" type="text/javascript"></script>
+<script src="js/perf.js" type="text/javascript"></script>
 <script src="js/utilTextMapParser.js" charset="utf-8"></script>
 <script src="js/utilRoller.js" charset="utf-8"></script>
 <script src="js/dataSeedTile.js" charset="utf-8"></script>
@@ -49,9 +51,13 @@
 <script src="js/player.js" type="text/javascript"></script>
 <script src="js/playerControls.js" type="text/javascript"></script>
 <script src="js/touchControls.js" type="text/javascript"></script>
+<script src="js/reloadOnReturn.js" type="text/javascript"></script>
+<script src="js/frameLag.js" type="text/javascript"></script>
 <script src="js/walkTest.js" type="text/javascript"></script>
 <script src="js/story.js" charset="utf-8"></script>
+<script src="js/purposes.js" charset="utf-8"></script>
 <script src="js/room.js" charset="utf-8"></script>
+<script src="js/planner.js" charset="utf-8"></script>
 <script src="js/roomDistricts.js" charset="utf-8"></script>
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
@@ -64,11 +70,22 @@
 <script src="js/townVenues.js" charset="utf-8"></script>
 <script src="js/town.js" charset="utf-8"></script>
 <script src="js/pit.js" charset="utf-8"></script>
+<script src="js/compose.js" charset="utf-8"></script>
+<script src="js/finish.js" charset="utf-8"></script>
+<script src="js/organizers.js" charset="utf-8"></script>
+<script src="js/cavern.js" charset="utf-8"></script>
+<script src="js/organizeTown.js" charset="utf-8"></script>
+<script src="js/organizeMassive.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/floorPaint.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
+<script src="js/quests.js" charset="utf-8"></script>
 <script src="js/specks.js" charset="utf-8"></script>
+<script src="js/bees.js" charset="utf-8"></script>
 <script src="js/monsters.js" charset="utf-8"></script>
+<script src="js/combat.js" charset="utf-8"></script>
+<script src="js/fire.js" charset="utf-8"></script>
+<script src="js/gas.js" charset="utf-8"></script>
 <script src="js/blockIndex.js" charset="utf-8"></script>
 <script src="js/traps.js" charset="utf-8"></script>
 <script src="js/flame.js" charset="utf-8"></script>
@@ -159,6 +176,11 @@ async function main(){
 	let query = location.search;
 	let asked = new URLSearchParams(query);
 	let resumed = !['seed','plan','frame','box','maker'].some( k => asked.has(k) );
+	// ?gen=2 asked for the new composition until the swap (M7, 9 Dec 2026); now every area is composed
+	// (js/compose.js), so ?gen=2 changes nothing and is let be in old addresses. ?gen=1, the old
+	// composition, was deleted: a loud error, not quietly another area than it meant.
+	if( asked.has('gen') && asked.get('gen') != '2' ) throw new Error( '?gen='+asked.get('gen')+': the old composition was deleted on 9 Dec 2026 (M7); every area is composed by js/compose.js. Take ?gen= out of the address.' );
+	if( asked.has('speed') ) GameTime.speed = Number( asked.get('speed') );	// slow motion: ?speed=0.25 a quarter as fast (js/time.js; a bad one is a loud error at the first tick)
 	if( resumed ) {
 		let area = Play.savedArea() || HomeTown;
 		query = '?'+areaQuery(area);
@@ -209,10 +231,13 @@ RoomBrush
 		// ?plan= the theme's cavern rock, a crypt if left out.
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
-		let town = new Town( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
+		// Composed (js/compose.js): the springs (js/organizeTown.js) in the cavern volume, then the Finish.
+		let comp = Compose.area( { organizer: 'town', areaKind: planName, seed: pseudoRandomSeed }, { lookAnyway: true } );
+		let town = comp.organizer;
+		window.comp = comp;
 		carving = town.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( town.text()+'\n(this one again: ?frame=town&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		console.log( town.text()+'\n'+comp.text()+'\n(this one again: ?frame=town&seed='+pseudoRandomSeed+'&plan='+planName+')' );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
@@ -230,13 +255,12 @@ RoomBrush
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
-		let story = new Story( pseudoRandomSeed, StoryPlans[planName] ).build();
-		let pit = new Pit( story, planName ).build();
-		let rooms = new Interiors( pit.layout ).build();
-		new Dressing( rooms ).build();
-		carving = new Carving( rooms ).build( { lookAnyway: true } );
+		let comp = Compose.area( { organizer: 'pit', areaKind: planName, seed: pseudoRandomSeed }, { lookAnyway: true } );
+		let { story, pit, interiors: rooms } = comp.organizer;
+		carving = comp.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( story.text()+'\n'+pit.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n(this one again: ?frame=pit&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		console.log( story.text()+'\n'+pit.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text()+'\n(this one again: ?frame=pit&seed='+pseudoRandomSeed+'&plan='+planName+')' );
+		window.comp = comp;
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
@@ -251,7 +275,10 @@ RoomBrush
 		let params = new URLSearchParams(query);
 		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js) or town (js/town.js), not "'+params.get('frame')+'"' );
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
-		let blu = new Massive( pseudoRandomSeed, planName ).build( { lookAnyway: true } );
+		// Composed (js/compose.js): the Massive's cluster (js/organizeMassive.js) in the cavern volume, then the Finish.
+		let comp = Compose.area( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed }, { lookAnyway: true } );
+		window.comp = comp;
+		let blu = comp.organizer;
 		carving = blu.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
 		console.log( blu.text()+'\n(this one again: ?frame=massive&seed='+pseudoRandomSeed+'&plan='+planName+')' );
@@ -278,21 +305,22 @@ RoomBrush
 		let ruined = params.get('dilapidated') == '1';
 		// ?traps=none|low|medium|high: the theme's level of traps, whatever its plan says (js/traps.js, Traps.chance).
 		let storyPlan = Object.assign( {}, StoryPlans[planName], ruined ? { dilapidated: true } : {}, params.get('traps') !== null ? { traps: params.get('traps') } : {} );
-		let story = new Story( pseudoRandomSeed, storyPlan ).build();
-		// Laid out by the blu (js/bluLayout.js: the straight spine, the real rooms), the only layout
-		// since 3 Dec 2026 (u2: the old grid layout, ?layout=old, was deleted). An old address that
-		// names a layout is a loud error, not quietly another dungeon than it meant.
-		if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu. Take ?layout= out of the address.' );
-		let layout = layDungeon( story, planName );
-		let rooms = new Interiors( layout ).build();
-		new Dressing( rooms ).build();
 		// ?chasm=1 or 0, ?river=1 or 0: has one or not, whatever the seed rolls (js/carve.js).
 		let meta = (name) => params.get(name) === null ? undefined : params.get(name) == '1';
 		// ?chasm=A or B: one, made by that method (js/carve.js, ChasmMethod).
 		let chasm = /^[AB]$/i.test( params.get('chasm') || '' ) ? params.get('chasm').toUpperCase() : meta('chasm');
-		carving = new Carving( rooms ).build( { lookAnyway: true, chasm: chasm, river: meta('river') } );
+		// Laid out by the blu (js/bluLayout.js: the straight spine, the real rooms), the only layout
+		// since 3 Dec 2026 (u2: the old grid layout, ?layout=old, was deleted). An old address that
+		// names a layout is a loud error, not quietly another dungeon than it meant.
+		if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu. Take ?layout= out of the address.' );
+		// Optional choices, said only when asked for (the Finish refuses an option it doesn't know).
+		let finishing = Object.assign( { lookAnyway: true }, chasm !== undefined ? { chasm: chasm } : {}, meta('river') !== undefined ? { river: meta('river') } : {} );
+		let comp = Compose.area( { organizer: 'blu', areaKind: planName, seed: pseudoRandomSeed, storyPlan: storyPlan }, finishing );
+		let { story, layout, interiors: rooms } = comp.organizer;
+		carving = comp.carving;
+		window.comp = comp;
 		if( carving.problems ) window.voxShowError( carving.problems+'\n(?at=problem in the address starts there)' );	// played anyway, to look at it
-		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text() );
+		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text() );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		// ?at=x,y,z starts there instead (Ken, 1 Dec 2026: "a url can put me at a position, so i
@@ -368,12 +396,14 @@ RoomBrush
 	// Playing (js/play.js): things to take, throw and use, chests and barrels, food, gold, the pack,
 	// statuses. The Wright builds no chests or keys, so it plays without.
 	let play = carving ? new Play( render, world, player.body, carving, menu ) : null;
+	if( play ) new Combat( render, play, player.body );	// the fight (js/combat.js): play.combat
 	if( carving && carving.river ) new Specks( render, world );	// specks drifting in the river (js/specks.js)
+	if( carving ) new Bees( render, world );	// the bees round their hives (js/bees.js)
 	let monsters = carving && new URLSearchParams(query).get('monsters') !== '0' ? new Monsters( render, world, carving, player.body, play ) : null;	// js/monsters.js; ?monsters=0 for none
 	window.monsters = monsters;
 	let traps = carving ? new Traps( world, player.body, monsters, play ) : null;	// js/traps.js
 	window.traps = traps;
-	// The dungeon's traps, where the carving put them (Carving.build, TrapKinds' sites). A Test Box
+	// The dungeon's traps, where the carving put them (the Finish (js/finish.js), TrapKinds' sites). A Test Box
 	// places its own (js/box.js); the blueprint's Massive (?frame=massive) places none yet.
 	if( traps && !boxSpec && !window.blu ) traps.placeAll( carving );
 	if( traps ) new FlameDraw( render, world, traps );	// js/flame.js: the gouts' flames, the fireballs and the spears, drawn
@@ -387,8 +417,12 @@ RoomBrush
 	// Either way, what the tap fell on is named at the top of the screen (js/play.js, tapName).
 	let tapWorld = (x,y) => { if( window.monsters && window.monsters.tap(x,y) ) { if( play ) play.nameAt(x,y); return; } if( play ) play.tap(x,y); };
 	let controls = new PlayerControls(canvas,player.body,tapWorld);
-	let touchControls = new TouchControls(canvas,player.body,tapWorld,play ? play.paint : null);	// play.paint: drawing on the floor with bone meal (js/floorPaint.js)
-	// Places to see (js/sights.js; Ken, 3 Dec 2026): a button in the pack, each sight of the area one is in a tap away.
+	let touchControls = new TouchControls(canvas,player.body,tapWorld,play ? play.pens : null);
+	// Returned to, the game reloads if its code changed meanwhile (js/reloadOnReturn.js); a Test Box never: it runs as it loaded.
+	if( !boxSpec ) window.reloadOnReturn = new ReloadOnReturn();	// play.pens: drawing on the floor with bone meal or salt (js/floorPaint.js)
+	// Under the pack, the debugging lines (Ken, 8 Dec 2026): the dropdown of dungeons to look at, Places to
+	// see (js/sights.js; Ken, 3 Dec 2026: each sight of the area one is in a tap away), Debug.
+	menu.looks( 'main' );
 	if( play ) Sights.menu( menu, play );
 	menu.link( 'main', 'Debug', 'debug' );
 	let overview = null;
@@ -412,10 +446,11 @@ RoomBrush
 			extras: (a) => {
 				new FlameDraw( render, a.world, a.traps );
 				if( a.carving.river ) new Specks( render, a.world );
+				new Bees( render, a.world );
 			},
 			show: (a) => {
 				render.setWorld( a.world, 8 );
-				touchControls.pen = play.paint;		// the area's own bone-meal dust (js/floorPaint.js)
+				touchControls.pen = play.pens;		// the area's own bone-meal and salt dust (js/floorPaint.js)
 				world = a.world; carving = a.carving; monsters = a.monsters; traps = a.traps;
 				Object.assign( window, { carving: a.carving, monsters: a.monsters, traps: a.traps, town: a.carving.town || null, sun: a.sun } );
 				if( overview ) {	// the overview looks over the area one is in
@@ -444,36 +479,48 @@ RoomBrush
 	};
 
 	let ChunkMs = 10;	// ms a frame redraws chunks for, at most
+	// The frame's sections in the performance log (js/perf.js): what the lag log tells a big lag's frames by.
+	let P = {};
+	for( let k of [ 'chunks', '#chunks', '#queue', 'overview', 'step', 'step.play', 'step.body', 'step.monsters', 'step.traps', 'step.previous', 'touch', 'draw' ] ) P[ k.replace( /^step\./, '' ) ] = Perf.section( k );	// P.play is step.play's
 	window.tickCall = function() {
-		var time = new Date().getTime() / 1000.0;
-		
 		// Redraw the chunks that changed, those in view first, for ChunkMs at most (js/render.js,
 		// buildChunksTimed; Ken, 6 Dec 2026: "we give this process a ms budget, say until about 10ms is consumed").
+		Perf.start( P.chunks );
 		render.buildChunksTimed( ChunkMs );
-		//render.buildWorld();
+		Perf.stop( P.chunks );
+		Perf.count( P['#chunks'], render.chunkStats.built ); Perf.count( P['#queue'], render.chunkStats.waiting );
 
 		if( overview && overview.on ) {
 			showReticle( 'hidden' );
+			Perf.start( P.overview );
 			overview.frame();
 			render.draw();
+			Perf.stop( P.overview );
 			return;
 		}
 
+		Perf.start( P.step );
 		stepGame();
+		Perf.stop( P.step );
+		Perf.start( P.touch );
 		touchControls.frame();
+		Perf.stop( P.touch );
 		let b = player.body;
 		showReticle( !b.climb ? '' : !b.climbByPush ? ( b.climbUp ? 'climbUp' : 'climbDown' ) : b.forward > 0 ? 'climbUp' : b.forward < 0 ? 'climbDown' : '' );
+		Perf.start( P.draw );
 		drawGame();
+		Perf.stop( P.draw );
 	}
 	// A step of the game: the player, the monsters, then the traps they stand on; then the area the
 	// player left last, which goes on unseen (js/areas.js, stepPrevious; a page with no Play, the
 	// Wright's, has no areas). A Test Box steps it too, js/box.js.
 	function stepGame() {
-		if( play ) play.frame();
-		player.body.update();
-		if( monsters ) monsters.frame();
-		if( traps ) traps.frame();
-		if( played.areas ) played.areas.stepPrevious();
+		GameTime.tick();	// game time moves on (js/time.js); not in the overview, where the game doesn't step
+		Perf.start( P.play ); if( play ) play.frame(); Perf.stop( P.play );
+		Perf.start( P.body ); player.body.update(); Perf.stop( P.body );
+		Perf.start( P.monsters ); if( monsters ) monsters.frame(); Perf.stop( P.monsters );
+		Perf.start( P.traps ); if( traps ) traps.frame(); Perf.stop( P.traps );
+		Perf.start( P.previous ); if( played.areas ) played.areas.stepPrevious(); Perf.stop( P.previous );
 	}
 	// Draw world. Under water (the eye in water, below its surface, drawn 0.8 up a top block:
 	// js/world.js), the water's fog (js/render.js, waterFog); never in the overview.
@@ -484,15 +531,34 @@ RoomBrush
 			eye.x += traps.eyeShake * Math.cos( Math.PI - player.body.yaw );
 			eye.y += traps.eyeShake * Math.sin( Math.PI - player.body.yaw );
 		}
+		// A blow shakes the view (js/combat.js, shakeNow): the eye thrown a little each way at random.
+		let angles = player.body.angles;
+		let shake = play ? play.combat.shakeNow() : 0;
+		if( shake ) {
+			eye.x += ( Random.True.randomFloat*2-1 )*shake; eye.y += ( Random.True.randomFloat*2-1 )*shake; eye.z += ( Random.True.randomFloat*2-1 )*shake;
+			angles = [ angles[0] + ( Random.True.randomFloat*2-1 )*shake*0.6, angles[1] + ( Random.True.randomFloat*2-1 )*shake*0.6, angles[2] ];
+		}
 		let ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
 		{ let at = world.getBlock(ex,ey,ez); render.underwater = !(overview && overview.on) && at.isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 ) ? at : null; }	// the fluid the eye is in: its fog (Renderer.fogNow)
-		render.setCamera( eye.toArray(), player.body.angles );
+		render.gasHaze = play && !render.underwater && !(overview && overview.on) ? play.gas.haze( eye.x, eye.y, eye.z ) : 0;	// the marsh gas the eye is in: its haze (js/gas.js; Renderer.fogNow)
+		render.setCamera( eye.toArray(), angles );
 		render.draw();
 		if( play ) play.throwShots();	// right after the frame draws, while the canvas still holds it (js/play.js)
 	}
 
-	window.tick = function() {
+	// How late the frames come, at the top right (js/frameLag.js), by each animation frame's stamp.
+	let frameLag = new FrameLag();
+	// When a frame lags badly, what's worth knowing of the game then, in the lag log (js/perf.js).
+	Perf.state = () => {
+		let b = player.body, s = { speed: GameTime.speed, overview: !!( overview && overview.on ), chunks: render.chunks ? render.chunks.length : 0 };
+		if( play ) Object.assign( s, { area: play.areas && play.areas.current.spec ? play.areas.current.spec : null, at: [ b.pos.x, b.pos.y, b.pos.z ].map( v => Math.round(v) ), monsters: monsters ? monsters.list.length : 0, things: play.things.length } );
+		return s;
+	};
+	window.tick = function(stamp) {
+		frameLag.frame( stamp );
+		Perf.frameStart();
 		window.tickCall();
+		Perf.frameEnd();
 		window.requestAnimationFrame(window.tick)
 	}
 

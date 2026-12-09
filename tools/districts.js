@@ -10,7 +10,7 @@
 // The footprint is a stand-in drawn from the seed, sized as js/room.js's shapes are. Exits 1 if
 // any seed in the run threw.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'roomDistricts.js']);
+const vox = voxload(['utilities.js', 'planner.js', 'roomDistricts.js']);
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf('--' + name); return i < 0 ? dflt : args[i + 1]; };

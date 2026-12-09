@@ -104,14 +104,9 @@ Module.add('areas',function() {
 		// its seed rolls). A broken one is said (voxShowError) and played anyway, as the page does.
 		static carve(spec,world) {
 			let carving;
-			if( spec.kind == 'town' ) carving = new Town( spec.seed, spec.plan ).build( { lookAnyway: true } ).carving;
-			else {
-				if( !StoryPlans[spec.plan] || !LayoutPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans, LayoutPlans)' );
-				let story = new Story( spec.seed, StoryPlans[spec.plan] ).build();
-				let rooms = new Interiors( layDungeon( story, spec.plan ) ).build();
-				new Dressing( rooms ).build();
-				carving = new Carving( rooms ).build( { lookAnyway: true } );
-			}
+			if( spec.kind == 'town' ) carving = Compose.area( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, { lookAnyway: true } ).carving;
+			else if( !StoryPlans[spec.plan] || !LayoutPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans, LayoutPlans)' );
+			else carving = Compose.area( { organizer: 'blu', areaKind: spec.plan, seed: spec.seed }, { lookAnyway: true } ).carving;	// composed (js/compose.js)
 			if( carving.problems ) window.voxShowError( carving.problems );
 			console.log( 'area: '+spec.kind+' '+spec.plan+', seed '+spec.seed+' (this one alone: ?'+queryOf(spec)+')' );
 			carving.toWorld( world, false );
@@ -179,7 +174,7 @@ Module.add('areas',function() {
 			play.areaSwap( a.state );
 			play.elsewhere = true;
 			try {
-				play.areaFrame( performance.now()/1000 );
+				play.areaFrame( gameTime() );
 				if( a.monsters ) a.monsters.frame();
 				a.traps.frame();
 			}

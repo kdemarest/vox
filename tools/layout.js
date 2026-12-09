@@ -32,7 +32,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'room.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'compose.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -62,7 +62,8 @@ const dungeon = (seed, sp = storyPlan, lp = layoutPlan) => { const i = new vox.I
 // dungeons in the game), so they are always tested; the break tests build without them, unless a
 // break needs the chasm, so a river doesn't carry the walk check round what they break.
 const both = { chasm: true, river: true }, neither = { chasm: false, river: false };
-const carve = (seed, sp = storyPlan, lp = layoutPlan, meta = both) => new vox.Carving(dungeon(seed, sp, lp)).build(meta);
+// Composed, as the game does (js/compose.js): the same story, layout, rooms and dressing as dungeon's, then the Finish.
+const carve = (seed, sp = storyPlan, lp = layoutPlan, meta = both) => vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, storyPlan: sp }, meta).carving;
 
 if (!test) {
 	for (const seed of nums.length ? nums : [1, 2, 3]) {
@@ -72,7 +73,7 @@ if (!test) {
 		console.log(layout.text());
 		console.log(rooms.text());
 		console.log(rooms.dressed.text());
-		if (blocks) console.log(new vox.Carving(rooms).build(said).text());
+		if (blocks) console.log(carve(seed, storyPlan, layoutPlan, said).text());
 		if (drawRooms) {
 			for (const id in layout.rooms) {
 				console.log(`\n  ${id} (${layout.rooms[id].plan.text})`);
@@ -235,7 +236,7 @@ else {
 		console.log('features held: ' + Object.entries(held).map(([k, n]) => `${k} ${n}`).join(', ') + '; dropped: ' + Object.entries(dropped).map(([k, n]) => `${k} ${n}`).join(', '));
 		console.log('rooms by purpose: ' + Object.entries(purposes).map(([k, n]) => `${k} ${n}`).join(', '));
 		for (const theme of Object.keys(vox.StoryPlans)) {
-			const twice = [0, 1].map(() => new vox.Carving(dungeon(42, vox.StoryPlans[theme], vox.LayoutPlans[theme])).build({ lookAnyway: true }).text().replace(/\d+ ms/g, ''));	// a failed walk check is the other tests' to report; this only compares
+			const twice = [0, 1].map(() => carve(42, vox.StoryPlans[theme], vox.LayoutPlans[theme], { lookAnyway: true }).text().replace(/\d+ ms/g, ''));	// a failed walk check is the other tests' to report; this only compares
 			if (twice[0] !== twice[1]) { failed++; console.log(`NOT DETERMINISTIC: ${theme} seed 42 built two ways`); }
 		}
 		console.log('the same seed builds the same way, in every theme');

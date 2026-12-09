@@ -19,18 +19,25 @@ Module.add('box',function() {
 	//   player:   { at, face: <name> | [x,y] | degrees, pitch: degrees, holding: <thing>,
 	//               food, gold, stomach, ills: { 'rat bite': { onset, left } } }
 	//   monsters: [ { name, kind, at | distance: d (ahead of the player), activity
-	//               (wander, stand, guard, patrol), route: [at, at] (patrol), set: { m's fields } } ]
+	//               (wander, stand, guard, patrol), route: [at, at] (patrol), set: { m's fields },
+	//               hang: false (one that starts on the ceiling, Senses ceiling, on the floor) } ]
 	//   things:   [ { bones: at }, { niche: [ [x,y,z]... ] } (a niche's dead: bones, the skull in the last
-	//               block; cut it into a wall yourself), { crate: at, flesh: true }, { torch: at },
+	//               block; cut it into a wall yourself), { crate: at, flesh: true } (or honey: true), { torch: at },
 	//               { urn: at }, { item: 'dead flesh', at, count: 1 },
 	//               { trap: 'fire gout', at, around: n } (js/traps.js: its plate the floor block under where
-	//               one stands at at; around, a patch of plates n blocks round it too, at its level), { trap: 'fireball shooter', at: [x,y,z], face: [dx,dy] } (its nozzle
+	//               one stands at at; around, a patch of plates n blocks round it too, at its level), { trap: 'fireball shooter', at: [x,y,z], face: [dx,dy], aims: 'target' | 'ahead' } (its nozzle
 	//               the block at, a wall's, shooting along face), { trap: 'wall spear', at, wall: [dx,dy] }
 	//               (its button the floor block under where one stands at at, its wall the block wall
 	//               off that place, 1 to 3 blocks along x or y, and the one over it, which must be a wall's; the spears cross
 	//               the row between, and on as far as their reach); expressions see the traps as traps,
 	//               traps.list in the box's order ]
-	//   lantern:  true		the player's lantern lit (js/play.js, Play.lanternFrame); out if left out, so a
+	//   monsterSpeed: 0.01..1	the settings' Monster speed (js/monsters.js, MonsterSpeed) in the box; 1 if left
+//               out, as the boxes were written before monsters slowed (Ken, 7 Dec 2026: 0.3 in the game)
+//   salt:     0..100	the share of gold found that's salt instead (js/play.js, goldFind); 0 if left out,
+	//               so a box's crates, chests and bones give gold as they were written to
+	//   breaks:   0..100 | null	the roll a thrown thing's breakage meets (Play.breakRoll): 100 if left out,
+	//               nothing breaks; null, the game's own chance
+//   lantern:  true		the player's lantern lit (js/play.js, Play.lanternFrame); out if left out, so a
 	//               box's light is as it says
 	//   clock:    { day: 1, hour: 8 }	the game's clock as the box starts (js/clock.js; day 1 if left
 	//               out); without it, a new game's (day 1, 08:00)
@@ -41,6 +48,7 @@ Module.add('box',function() {
 	//               expressions see the sun hanging in the box as sun (play.sun: none once taken; sun.hours
 	//               its schedule, to change as a council would), and sunOn(x,y), the light it adds to the
 	//               floor at place x,y
+	//   rooms:    [ { id, from: [x,y], to: [x,y] } ]	rooms, as a dungeon's (Carving.columns), floor to ceiling
 	//   area:     { kind: 'town' or 'dungeon', plan, seed }	no box: that area, as the game builds it
 	//               (js/areas.js), the player at its spawn; its gates lead on (Areas), every area made
 	//               boxed too. Nothing of the box's own in it (terrain, things, monsters, player.at).
@@ -85,48 +93,19 @@ Module.add('box',function() {
 		// world, lit as the box says.
 		static carve(world,spec) {
 			if( spec.area ) return TestBox.carveArea( world, spec );
-			let [w,d,h] = spec.size;
-			let c = Object.create( Carving.prototype );
-			let g = c.grid = new BlockGrid( 0, 0, 0, w+2, d+2, Below+h+1 );
-			g.forEach( (x,y,z) => {
-				let edge = x == 0 || y == 0 || x == w+1 || y == d+1;
-				g.set( x, y, z, z < Below ? Mat.FLOOR : z == Below+h ? Mat.CEILING : edge ? Mat.WALL : Mat.OPEN );
-			} );
-			c.boxCell = (at,what) => TestBox.cell( spec, at, what );
-			for( let t of spec.terrain || [] ) {
-				let m = Mat[t.mat];
-				if( m === undefined || m == Mat.VOID ) throw new Error( 'Test box '+spec.name+': terrain of '+t.mat+', which isn\'t one of the carving\'s materials (js/carve.js, Mat): '+CarveParts.MatName.slice(1).join(', ') );
-				let a = c.boxCell( t.from, 'terrain' ), b = c.boxCell( t.to || t.from, 'terrain' );
-				for( let x=Math.min(a[0],b[0]) ; x<=Math.max(a[0],b[0]) ; ++x ) for( let y=Math.min(a[1],b[1]) ; y<=Math.max(a[1],b[1]) ; ++y ) for( let z=Math.min(a[2],b[2]) ; z<=Math.max(a[2],b[2]) ; ++z ) g.set( x, y, z, m );
-			}
-			c.niches = [];		// the niches' dead (js/monsters.js, rise)
-			c.fleshIn = {};		// which crates hold dead flesh, as the box says (js/play.js, crateHasFlesh)
-			for( let t of spec.things || [] ) {
-				let put = (at,m,what) => { let [x,y,z] = at.length == 3 ? c.boxCell( at, what ) : TestBox.stand( c, spec, at, what ); g.set( x, y, z, m ); return x+','+y+','+z; };
-				if( t.bones ) put( t.bones, Mat.BONEPILE, 'bones' );
-				else if( t.niche ) c.niches.push( { blocks: t.niche.map( (at,k) => { let b = c.boxCell( at, 'a niche' ); g.set( ...b, k == t.niche.length-1 ? Mat.SKULL : Mat.BONES ); return b; } ), niche: {} } );
-				else if( t.crate ) c.fleshIn[ put( t.crate, Mat.CRATE, 'a crate' ) ] = !!t.flesh;
-				else if( t.torch ) put( t.torch, Mat.FONT_LARGE, 'a torch' );
-				else if( t.urn ) put( t.urn, Mat.URN, 'an urn' );
-				else if( !t.item && !t.trap ) throw new Error( 'Test box '+spec.name+': a thing must be bones, niche, crate, torch, urn, item or trap, not '+JSON.stringify(t) );
-			}
-			let player = spec.player || {};
-			c.spawn = TestBox.stand( c, spec, player.at || [ Math.floor(w/2), 1 ], 'the player' );
-			c.boxed = spec;		// Play neither loads nor saves the game (js/play.js)
-			c.story = { seed: spec.seed, plan: { name: 'box', dilapidated: false }, rng: () => { let r = new Random.PseudoGenerator(); r.seed( spec.seed ); return r; } };	// the chests' treasures (Play.chestTreasures)
-			c.layout = { plan_: { rooms: 'crypt' }, rooms: {}, halls: {} };
-			c.palette = CarvePalettes.crypt;
-			c.styles = [ c.resolve( { place: 'hall' } ) ];
-			Object.assign( c, { columns: {}, chasms: [], waypoints: [], doors: [], pull: null, river: null, rift: null, spawnYaw: 0, keyItems: () => [] } );
+			// Composed (js/compose.js): the box organizer lays it (lay) and the Finish walks it.
+			let c = Compose.area( { organizer: 'box', box: spec } ).carving;
 			c.toWorld( world, false );
 			// The traps' blocks, set before the box is lit (TestBox places the traps): a fire gout's
 			// plate under where one stands at at; a fireball shooter's nozzle the block at, facing face.
+			let g = c.grid;
 			c.boxTraps = [];
 			for( let t of spec.things || [] ) if( t.trap ) {
 				let site;
 				if( t.trap == 'fireball shooter' ) {
 					if( !Array.isArray( t.face ) || t.face.length != 2 ) throw new Error( 'Test box '+spec.name+': a fireball shooter needs face: [dx,dy], the way it shoots' );
-					site = { kind: t.trap, nozzle: c.worldPos( c.boxCell( t.at, 'the '+t.trap ) ), face: t.face };
+					if( !Traps.kind( t.trap ).aims.includes( t.aims ) ) throw new Error( 'Test box '+spec.name+': a fireball shooter needs aims: '+Traps.kind( t.trap ).aims.join( ' or ' )+' (at whom woke it, or straight out)' );
+					site = { kind: t.trap, nozzle: c.worldPos( c.boxCell( t.at, 'the '+t.trap ) ), face: t.face, aims: t.aims };
 				}
 				else if( t.trap == 'wall spear' ) {
 					if( !Array.isArray( t.wall ) || ( t.wall[0] && t.wall[1] ) || Math.abs( t.wall[0] ) + Math.abs( t.wall[1] ) < 1 || Math.abs( t.wall[0] ) + Math.abs( t.wall[1] ) > 3 ) throw new Error( 'Test box '+spec.name+': a wall spear needs wall: [dx,dy], from its button to its wall, 1 to 3 blocks along x or y' );
@@ -147,9 +126,64 @@ Module.add('box',function() {
 			// relights only from the torches round it (js/voxelLight.js, update), so it may darken.
 			let L = world.light.level, n = L[0].length;
 			for( let ch=0 ; ch<3 ; ++ch ) for( let i=0 ; i<n ; ++i ) if( L[ch][i] < spec.light ) L[ch][i] = spec.light;
-			c.walked = c.walkAll();
 			world.spawnPoint = new Vector( c.spawn[0]+0.5, c.spawn[1]+0.5, c.spawn[2] );
 			return c;
+		}
+		// The box's carving, laid (Organizers.box, js/organizers.js, and carve): a Carving (js/carve.js)
+		// with no layout, its grid the box, its terrain and things in it, the player's spawn; not yet in a
+		// world, or walked.
+		static lay(spec) {
+			let [w,d,h] = spec.size;
+			let c = Object.create( Carving.prototype );
+			let g = c.grid = new BlockGrid( 0, 0, 0, w+2, d+2, Below+h+1 );
+			g.forEach( (x,y,z) => {
+				let edge = x == 0 || y == 0 || x == w+1 || y == d+1;
+				g.set( x, y, z, z < Below ? Mat.FLOOR : z == Below+h ? Mat.CEILING : edge ? Mat.WALL : Mat.OPEN );
+			} );
+			c.boxCell = (at,what) => TestBox.cell( spec, at, what );
+			for( let t of spec.terrain || [] ) {
+				let m = Mat[t.mat];
+				if( m === undefined || m == Mat.VOID ) throw new Error( 'Test box '+spec.name+': terrain of '+t.mat+', which isn\'t one of the carving\'s materials (js/carve.js, Mat): '+CarveParts.MatName.slice(1).join(', ') );
+				let a = c.boxCell( t.from, 'terrain' ), b = c.boxCell( t.to || t.from, 'terrain' );
+				for( let x=Math.min(a[0],b[0]) ; x<=Math.max(a[0],b[0]) ; ++x ) for( let y=Math.min(a[1],b[1]) ; y<=Math.max(a[1],b[1]) ; ++y ) for( let z=Math.min(a[2],b[2]) ; z<=Math.max(a[2],b[2]) ; ++z ) g.set( x, y, z, m );
+			}
+			// What the box hides in its blocks (js/play.js, Hidden): each { what, cells: [ { at, block } ] }, at the box's.
+			c.hidden = ( spec.hidden || [] ).map( h => ( { what: h.what, cells: h.cells.map( q => ( { at: c.boxCell( q.at, 'hidden '+h.what ), block: q.block } ) ) } ) );
+			c.niches = [];		// the niches' dead (js/monsters.js, rise)
+			c.fleshIn = {};		// which crates hold dead flesh, as the box says (js/play.js, crateHasFlesh)
+			c.honeyIn = {};		// which hold honey (crateHasHoney)
+			for( let t of spec.things || [] ) {
+				let put = (at,m,what) => { let [x,y,z] = at.length == 3 ? c.boxCell( at, what ) : TestBox.stand( c, spec, at, what ); g.set( x, y, z, m ); return x+','+y+','+z; };
+				if( t.bones ) put( t.bones, Mat.BONEPILE, 'bones' );
+				else if( t.niche ) c.niches.push( { blocks: t.niche.map( (at,k) => { let b = c.boxCell( at, 'a niche' ); g.set( ...b, k == t.niche.length-1 ? Mat.SKULL : Mat.BONES ); return b; } ), niche: {} } );
+				else if( t.crate ) { let k = put( t.crate, Mat.CRATE, 'a crate' ); c.fleshIn[k] = !!t.flesh; c.honeyIn[k] = !!t.honey; }
+				else if( t.torch ) put( t.torch, Mat.FONT_LARGE, 'a torch' );
+				else if( t.urn ) put( t.urn, Mat.URN, 'an urn' );
+				else if( !t.item && !t.trap ) throw new Error( 'Test box '+spec.name+': a thing must be bones, niche, crate, torch, urn, item or trap, not '+JSON.stringify(t) );
+			}
+			let player = spec.player || {};
+			c.spawn = TestBox.stand( c, spec, player.at || [ Math.floor(w/2), 1 ], 'the player' );
+			c.boxed = spec;		// Play neither loads nor saves the game (js/play.js)
+			c.story = { seed: spec.seed, plan: { name: 'box', dilapidated: false }, rng: () => { let r = new Random.PseudoGenerator(); r.seed( spec.seed ); return r; } };	// the chests' treasures (Play.chestTreasures)
+			c.layout = { plan_: { rooms: 'crypt' }, rooms: {}, halls: {} };
+			c.palette = CarvePalettes.crypt;
+			c.looks = [ c.resolve( { place: 'hall' } ) ];
+			Object.assign( c, { columns: {}, chasms: [], waypoints: [], doors: [], pull: null, river: null, rift: null, spawnYaw: 0, keyItems: () => [] } );
+			// The box's rooms, as a dungeon's (Carving.columns: js/gas.js fills a room with its gas): each { id, from: [x,y],
+			// to: [x,y] }, its block columns, the box's floor to its ceiling.
+			for( let r of spec.rooms || [] ) {
+				let cols = c.columns[r.id] = {};
+				for( let x=Math.min(r.from[0],r.to[0]) ; x<=Math.max(r.from[0],r.to[0]) ; ++x ) for( let y=Math.min(r.from[1],r.to[1]) ; y<=Math.max(r.from[1],r.to[1]) ; ++y ) {
+					let [gx,gy,feet] = c.boxCell( [ x, y, 0 ], 'room '+r.id ), top = c.boxCell( [ x, y, h-1 ], 'room '+r.id )[2];
+					cols[gx+','+gy] = { x: gx, y: gy, feet: feet, top: top, floor: feet, stair: false };
+				}
+			}
+			return c;
+		}
+		// The box's inside, [x0,y0,z0,x1,y1,z1) of its grid's blocks: the air over its floor.
+		static inside(spec) {
+			let [w,d,h] = spec.size;
+			return [ 1, 1, Below, w+1, d+1, Below+h ];
 		}
 		// A box in an area (area: { kind, plan, seed }; js/areas.js): that town or dungeon, built as the
 		// game builds it, the player at its spawn. Its places aren't the box's, so it holds nothing of
@@ -190,8 +224,10 @@ Module.add('box',function() {
 			this.spec = spec;
 			this.game = game;
 			this.named = {};
+			this.kept = {};		// what a box's steps keep between them (keep.y0 = ...)
 			Random.Play = new Random.PseudoGenerator();	// the game's live chances, seeded (js/utilities.js)
 			Random.Play.seed( spec.seed );
+			MonsterSpeed.scale = spec.monsterSpeed === undefined ? 1 : spec.monsterSpeed;	// genuinely optional: full speed, as the boxes were written
 			let { play, monsters, carving } = game, b = game.player.body;
 			// A place's world position: where one stands there, in the middle of its block.
 			let world = (at,what,small) => { let [x,y,z] = carving.worldPos( TestBox.stand( carving, spec, at, what, small ) ); return [ x+0.5, y+0.5, z ]; };
@@ -201,10 +237,14 @@ Module.add('box',function() {
 			for( let t of spec.things || [] ) if( t.item ) play.things.push( play.thing( t.item, t.count || 1, world( t.at, 'the '+t.item ) ) );
 			if( carving.boxTraps.length && !game.traps ) throw new Error( 'Test box '+spec.name+': it has traps, but the game has no Traps (js/traps.js) to run them' );
 			for( let site of carving.boxTraps ) game.traps.place( site );
+			// Whether what's thrown breaks (Play.breakRoll; js/play.js, Hurled breaks): breaks, the roll it always
+			// gives, 0..100 (0: everything thrown breaks), or null, the game's own chance. Optional: unsaid, 100,
+			// nothing breaks, so a box's throws go as it means them; a box about breaking says.
+			if( spec.breaks !== null ) { let roll = spec.breaks === undefined ? 100 : spec.breaks; play.breakRoll = () => roll; }
 			let p = spec.player || {};
 			if( p.holding ) play.held = play.thing( p.holding, 1 );
 			for( let f of [ 'food', 'gold', 'stomach' ] ) if( p[f] !== undefined ) play[f] = p[f];
-			if( p.ills ) play.ills = JSON.parse( JSON.stringify( p.ills ) );
+			if( p.ills ) for( let name in p.ills ) play.ills[name] = play.illFrom( p.ills[name].onset, p.ills[name].left );	// as a save gives them (Play.fromSave)
 			// The clock (Play.load set a new game's), and the magic sun.
 			if( spec.clock ) clock.set( spec.clock.day === undefined ? 1 : spec.clock.day, spec.clock.hour );	// the day may be left out: the first
 			this.sun = null;
@@ -231,7 +271,7 @@ Module.add('box',function() {
 				let route = s.route ? s.route.map( r => world( r, what+'\'s route', small ) ) : null;
 				let g = carving.grid;
 				for( let [x,y,z] of [ at, ...( route || [] ) ] ) if( monsters.navFor( s.kind ).near( x+g.x0, y+g.y0, z+g.z0 ) < 0 ) throw new Error( 'Test box '+spec.name+': '+what+' at or going to ('+[x,y,z].map( v => Math.floor(v) )+') can\'t be walked to from the player\'s place by a '+monsters.navFor( s.kind ).size+' monster: the monsters know only where the player can walk to and back, with room for their size (Nav)' );
-				let m = monsters.add( s.kind, [ Math.floor(at[0]), Math.floor(at[1]), at[2] ], s.activity || 'wander', route );
+				let m = monsters.add( s.kind, [ Math.floor(at[0]), Math.floor(at[1]), at[2] ], s.activity || 'wander', route, { hang: s.hang } );
 				if( s.set ) Object.assign( m, s.set );
 				let name = s.name || s.kind.replace( /\W+/g, '_' );
 				if( this.named[name] ) throw new Error( 'Test box '+spec.name+': two monsters named '+name+': give each a name' );
@@ -249,11 +289,13 @@ Module.add('box',function() {
 		// An expression of the box's, as a function of nothing: its names in scope.
 		compile(expr) {
 			let names = Object.assign( {}, this.named, {
-				P: this.game.player.body, play: this.game.play, monsters: this.game.monsters, traps: this.game.traps, clock: clock, sun: this.game.play.sun, areas: this.game.areas,
+				keep: this.kept, P: this.game.player.body, play: this.game.play, monsters: this.game.monsters, traps: this.game.traps, clock: clock, sun: this.game.play.sun, areas: this.game.areas,
 				sunOn: (x,y) => { let [gx,gy,gz] = TestBox.cell( this.spec, [ x, y, 0 ], 'sunOn' ), [wx,wy,wz] = this.game.carving.worldPos( [ gx, gy, gz ] ), sun = this.game.play.sun; if( !sun ) throw new Error( 'Test box '+this.spec.name+': sunOn, but no sun hangs in the box (play.sun)' ); return sun.lightAt( wx+0.5, wy+0.5, wz, 0, 0, 1 ); },
 				dist: (a,b) => { b = b || this.game.player.body; return Math.hypot( a.pos.x-b.pos.x, a.pos.y-b.pos.y ); },
 				face: (a) => this.face(a),
 				up: (a) => Math.floor( a.pos.z + 0.01 ) - Below,
+				// The player's taps aimed at m's middle (a tap's ray: play.rayAt), as a finger on it would.
+				aimAt: (m) => { let play = this.game.play, b = this.game.player.body; play.debugName = () => {}; play.rayAt = () => { let e = [ b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight() ], d = [ m.pos.x-e[0], m.pos.y-e[1], ( m.hang ? m.pos.z - 0.1 : m.pos.z + 0.3*m.body.getHeadHeight()*m.stature ) - e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; return true; },
 			} );
 			let keys = Object.keys( names );
 			let f;
@@ -274,7 +316,7 @@ Module.add('box',function() {
 					if( this.game.chunks ) this.game.chunks();	// the page's chunk queue, as each frame redraws (js/render.js, buildChunksTimed); none in Node
 				}
 				else await new Promise( r => requestAnimationFrame( r ) );
-				this.t = ( performance.now() - this.start )/1000;
+				this.t = gameTime() - this.start;	// game time (js/time.js): a box's run and until are in it
 				if( this.t >= this.nextWatch ) {
 					this.nextWatch += this.spec.every;
 					if( this.watch.length ) this.say( this.watch.map( ([e,f]) => e+' = '+show( f() ) ).join(', ') );
@@ -292,7 +334,7 @@ Module.add('box',function() {
 			this.report.shots[name] = this.game.canvas.toDataURL( 'image/jpeg', 0.85 );
 			this.say( 'shot '+name );
 		}
-		// Plays the box's steps; the report in window.boxReport. fast: in game time, as fast as it steps.
+		// Plays the box's steps; the report in window.boxReport. fast: in game time, as fast as it steps (and wall time with it).
 		async run(fast) {
 			let spec = this.spec, play = this.game.play;
 			this.fast = fast;
@@ -303,15 +345,18 @@ Module.add('box',function() {
 				// steers the game: what's due every few seconds), and after any time read before it.
 				this.clock = 1e7;
 				if( real() >= this.clock ) throw new Error( 'TestBox.run: the page has run '+(real()/3.6e6).toFixed(1)+' hours, past the box\'s clock; reload it' );
-				performance.now = () => this.clock;	// game time: everything that reads the time reads this
+				performance.now = () => this.clock;	// wall time goes with the steps too, so the interface's timers (a finger's hold: js/play.js) go by them
+				GameTime.lastWall = this.clock/1000;	// and game time (js/time.js) with it, each step's tick (stepGame); it starts where it always does, as nothing has ticked before, so what the box set up by it holds
 			}
-			this.start = performance.now();
+			this.start = gameTime();
 			this.t = 0;
 			this.nextWatch = 0;
 			let sound = play.sound.bind( play ), notice = play.notice.bind( play );
 			// One of the area the player left (js/areas.js, stepPrevious) is logged so, and not shown (Play.elsewhere).
 			let left = () => play.elsewhere ? ' (in the area left, unheard)' : '';
-			play.sound = (word) => { this.say( 'sound '+word+left() ); sound( word ); };
+			// One the player can't hear, concussed (js/play.js, deafen), likewise.
+			let deaf = () => gameTime() < play.deafUntil ? ' (deafened, unheard)' : '';
+			play.sound = (word,...more) => { this.say( 'sound '+word+left()+deaf() ); return sound( word, ...more ); };
 			play.notice = (text) => { this.say( 'notice '+text+left() ); notice( text ); };
 			let t0 = real();
 			try {

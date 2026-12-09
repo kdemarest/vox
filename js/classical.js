@@ -450,6 +450,10 @@ Module.add('classical',function() {
 						if( !m ) continue;	// an impost
 						let a = z-1;
 						if( a < feet+2 || g.get(x,y,a) != Mat.OPEN || c.frames[ g.index(x,y,a) ] ) continue;
+						// Over head height above what stands under it too, not only the room's floor: a dais's
+						// plinth two under the cornice had its key hidden in the architrave (Ken, 7 Dec 2026:
+						// "a number of keys have been missing").
+						if( g.get(x,y,a-1) != Mat.OPEN || g.get(x,y,a-2) != Mat.OPEN ) continue;
 						let form = m[2].toLowerCase(), dirs = Sides4.filter( s => isWall( x+s.x, y+s.y, a ) ).map( s => [ s.x, s.y ] );
 						if( form == 'nub' ) {
 							let diag = [ -1, 1 ].flatMap( dx => [ -1, 1 ].map( dy => [ dx, dy ] ) ).filter( ([dx,dy]) => isWall( x+dx, y+dy, a ) );
@@ -824,14 +828,14 @@ Module.add('classical',function() {
 				for( let room of dressedRooms( c, out, 'base course' ) ) {
 					let cols = Object.values( columnsOf( c, room ) ), skipped = {};
 					let set = layBand( c, cols, col => col.stair ? null : col.feet, (x,y,z) => isWall(x,y,z) && isWall(x,y,z+1), 'baseCourse',
-						(col,z) => g.get( col.x, col.y, z-1 ) == Mat.WATER || !c.solid( col.x, col.y, z-1 ) ? 'base course: no floor under it' : null,
+						(col,z) => parts().FluidOf[ g.get( col.x, col.y, z-1 ) ] || !c.solid( col.x, col.y, z-1 ) ? 'base course: no floor under it' : null,
 						why => { skipped[why] = 1; } );
 					out.push( set.length ? { why: 'the base course round '+room.id, room: room.id, set: set } : { why: 'the base course round '+room.id, skipped: 'base course: no wall to run along' } );
 				}
 				// A worked hall's walls too, down its stairs a block at each step (Ken, 6 Dec 2026, d1).
 				for( let hl of dressedHalls( c ) ) {
 					let set = layBand( c, hl.cols, col => col.feet, (x,y,z) => isWall(x,y,z) && isWall(x,y,z+1), 'baseCourse',
-						(col,z) => g.get( col.x, col.y, z-1 ) == Mat.WATER || !c.solid( col.x, col.y, z-1 ) ? 'base course: no floor under it' : null,
+						(col,z) => parts().FluidOf[ g.get( col.x, col.y, z-1 ) ] || !c.solid( col.x, col.y, z-1 ) ? 'base course: no floor under it' : null,
 						() => {} );
 					if( set.length ) out.push( { why: 'the base course along '+hl.id, room: hl.id, set: set } );
 				}
@@ -848,7 +852,7 @@ Module.add('classical',function() {
 				for( let room of dressedRooms( c, out, 'crepidoma' ) ) {
 					if( !room.inside.taken.some( t => t.feature == 'dais' ) ) continue;
 					let set = layBand( c, Object.values( columnsOf( c, room ) ), col => col.stair ? null : col.feet, isDais, 'crepidoma',
-						(col,z) => c.solid( col.x, col.y, z-1 ) && g.get( col.x, col.y, z-1 ) != Mat.WATER ? null : 'crepidoma: no floor under it', () => {} );
+						(col,z) => c.solid( col.x, col.y, z-1 ) && !parts().FluidOf[ g.get( col.x, col.y, z-1 ) ] ? null : 'crepidoma: no floor under it', () => {} );
 					out.push( set.length ? { why: 'the crepidoma round '+room.id+'\'s dais', room: room.id, set: set } : { why: 'the crepidoma in '+room.id, skipped: 'crepidoma: no floor beside the dais' } );
 				}
 				return out;

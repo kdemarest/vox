@@ -27,7 +27,7 @@
 // Over the -x rim (x 0..2) the ceiling is a block up, so one crawls out there.
 
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'helpers.js', 'body.js']);
+const vox = voxload(['utilities.js', 'time.js', 'helpers.js', 'body.js']);
 
 const SOLID = { passable: false, isFluid: false, climbable: false };
 const CLIMB = { passable: false, isFluid: false, climbable: true };
@@ -72,6 +72,7 @@ const bodyAt = (x, y, z, yaw, pitch, w = world) => {
 const run = (b, seconds, each) => {
 	for (let t = 0; t < seconds * 60; t++) {
 		now += FRAME;
+		vox.GameTime.tick();	// game time (js/time.js) moves with the made-up clock, as stepGame moves it
 		if (each) each(b, t);
 		b.update();
 		if (verbose && t % (process.env.EVERY || 30) === 0) console.log(`  ${(t / 60).toFixed(1)}s`, show(b));

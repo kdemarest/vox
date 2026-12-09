@@ -60,6 +60,7 @@ Module.add('play',function() {
 	// Layout's does.
 
 	let GoldDepth = 3;			// blocks deeper for each dungeon level a chest's gold counts (levelOf)
+	let TalkReach = 4;			// m from the eye to a townsperson, to talk to them (js/quests.js)
 	let Reach = 2.5;			// m from the eye to what's tapped, to take it (Layout's TAKE_REACH)
 	let ThrowReach = 10;		// m a throw carries, at most (Ken)
 	let LeapReach = 4;			// blocks along the ground a leap lands on a spot from, about a running jump (Ken, d6)
@@ -91,6 +92,12 @@ Module.add('play',function() {
 	let ThrowRise = [ 0.3, 0.15 ];	// m a throw's arc rises over its line: this much, and this much more a metre thrown
 	let ThrowTime = [ 0.25, 0.05 ];	// s a throw takes: this much, and this much more a metre
 	let ThrowDrop = 0.15;		// s a throw stopped by a wall takes to drop to rest
+	// In a fluid (Ken, 8 Dec 2026: "water and oils stop thrown objects, which then gradually sink. however,
+	// pitch is so dense, that instead spears and rocks float. spears are not stopped until their centroid is
+	// in the liquid"): a thrown thing whose middle comes into one stops there, and sinks SinkSpeed blocks a
+	// second to the bottom, or, in one it floats on (js/dataBlocks.js, floats: pitch), rises or settles to
+	// its top over FloatTime s, its middle at the top's height (FluidTop of its block).
+	let SinkSpeed = 0.6, FloatTime = 0.3, FluidTop = 0.8;
 	let ThrowSteps = 16;		// the pieces of a throw's arc checked for blocks in its way
 	// Of ThingSize, the size a throw leaves the chest at, growing evenly to its full size as the
 	// arc ends (Ken, 2 Dec 2026, h1 b: full size there, 1 m from the eye, it showed 300 to 350 px,
@@ -101,6 +108,19 @@ Module.add('play',function() {
 	let ThingSize = 0.5;		// m across, a thing lying about, as Minecraft draws a dropped item
 	let ThingHover = 0.1;		// m it floats over what it rests on, bobbing ThingBob up and down
 	let ThingBob = 0.05;
+	let StuckSize = 0.45;
+	let RackSpearSize = 1.1;	// m across a spear standing in a rack is drawn (racksOf): the rack two high
+	// A thing on a shelf is drawn smaller, to fit the gap over it (fitAt): its hover, size and bob, ThingTall
+	// in all, scaled to the gap (Ken, 8 Dec 2026: "if I drop an item on one, it scales down a bit so that it
+	// vertically fits on the shelf").
+	let ThingTall = ThingHover + ThingSize + ThingBob;
+	let HandNameMargin = 4;	// CSS px the held thing's name keeps from the screen's right edge, centered (Play.showHand), or it ends where the hand does
+	// The build grid's things (Play.drawBuild): tilted top radians toward one and turned left radians to
+	// show the left side; drawn as each can be built (buildState): yes as it is, planks (too few carried)
+	// faded and grey, room (no room there) red.
+	let BuildTilt = { top: 25*Math.PI/180, left: 30*Math.PI/180 };
+	let BuildLooks = { yes: { tint: [ 1, 1, 1 ], alpha: 1 }, planks: { tint: [ 0.6, 0.6, 0.6 ], alpha: 0.45 }, room: { tint: [ 1, 0.25, 0.2 ], alpha: 0.9 } };
+	let HiddenDim = 4;			// light levels the world shows darker, hidden in pitch (hiddenFrame)		// m across, a spear drawn stuck in a monster (stickIn)
 	let FoodMax = 99;			// food the pack holds: its number fits in its icon (Ken: "a 99 max for food")
 	let StartFood = 10;			// food every dungeon starts with, whatever was saved (Ken, 2 Dec 2026: "you always start a dungeon with a full belly and ten food")
 	let StomachFull = 5;		// food a full stomach holds (Ken)
@@ -119,7 +139,8 @@ Module.add('play',function() {
 	let MaxStep = 0.25;			// s: a longer frame (a hidden page) counts as this, so hunger and wet don't run on while nobody plays
 	let SaveKey = 'vox.play';
 	// An area's own, kept with it while the player is in another (Play.areaNew, areaLeave; js/areas.js).
-	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'searched', 'emptied', 'laid', 'swungDoors', 'portcullises', 'monsters', 'traps', 'stuck', 'sun', 'paint', 'gateTold' ];
+	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'hiddenAt', 'racks', 'searched', 'emptied', 'laid', 'swungDoors', 'portcullises', 'monsters', 'traps', 'stuck', 'sun', 'pens', 'paint', 'saltPaint', 'gateTold', 'fires', 'dents' ];
+	let FallDown = 5;			// blocks one falls that drop one to a crawl (Ken, 7 Dec 2026)
 	let GateNear = 3;			// blocks from a town gate's front: its notice says where it leads (Play.frame)
 	let SunHoistFoot = 3;		// blocks from a magic sun's column one stands to take it down, whatever its height (takeSun): at its hoist's foot
 	let SunHoistMin = 2;		// blocks: the least hoist a sun put down needs (hang), as a town's (js/town.js, sunSite)
@@ -132,15 +153,45 @@ Module.add('play',function() {
 
 	// What a held thing does to what it's used on (Use mode). reach: blocks from one's own, any way.
 	// act: Play's method that does it, given the block hit; on, if given, the blocks it works on
-	// (else act says why not itself), what it does saying so.
+	// (else act says why not itself), what it does saying so; meets, the tap's ray stops on a block
+	// on takes though one walks or swims through it (a vent's crack, oil: castRay's meets); or, a
+	// function, the blocks it says (the wrench: a gas lamp hung in the air, js/oilLights.js, Wrenched).
 	// The bare hand (Ken, 3 Dec 2026: "if I tap the hand box when it is empty, it still should turn
 	// green, meaning that I'm going to use my hand to do something. make Hand an item in inventory,
 	// that doesn't show or require a slot"): what Use mode uses when nothing is held (Play.use). It
-	// is never drawn, carried in a slot, saved or thrown; Uses says what it does (nothing yet).
+	// is never drawn, carried in a slot, saved or thrown; Uses says what it does (Uses.hand), and it punches (js/combat.js, Weapons.hand).
 	let Hand = { name: 'hand', count: 1, slot: null };
 	let Uses = {
-		pickaxe: { reach: 2, what: 'dig dirt', on: (block) => block.id.includes('DIRT'), act: 'dig' },	// Ken: "instantly makes any dirt block vanish"
+		// The bare hand (Ken, 7 Dec 2026: "hitting one with your Used open hand douses it"): it puts out
+		// what burns (js/fire.js). A punch at a monster or a breakable block comes first (js/combat.js,
+		// Weapons.hand).
+		// And a lamp (Ken, 8 Dec 2026: "all that lighting and dousing needs to have the hand and use mode. a
+		// regular tap just isn't the right idea"): lit, put out; out, lit again (js/oilLights.js, Lamps; lampTap).
+		hand: { reach: 3, what: 'put out a fire, or put out or light a lamp', on: (block) => !!( block.dousesTo || block.tapBox ), act: 'douse', meets: true },
+		// The lantern held (Ken: "touching one with your lit Use mode lantern lights it"): lit, it lights
+		// what can be lit, oil only with air over it; out, held to a fire, it catches (kindle).
+		lantern: { reach: 3, what: 'light a vent or oil, or catch light from a fire', on: (block) => !!( block.lightsTo || block.dousesTo ), act: 'kindle', meets: true },
+		// A pickaxe (Ken: "instantly makes any dirt block vanish"); on a wall of stone, it chips a rock
+		// off (Ken, 7 Dec 2026: a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, chips).
+		pickaxe: { reach: 2, what: 'dig dirt, or chip rock off a wall', on: (block) => block.id.includes('DIRT') || !!block.chips, act: 'dig' },
 		'bone meal': { reach: 2, act: 'grow' },	// Vegetates; the pickaxe's reach
+		// An empty flask (Ken, 7 Dec 2026: "an item Empty Vial"; 8 Dec: "merge flasks and vials into glass
+		// flask only"): on naphtha, pitch or water (js/dataBlocks.js, fills), the block is taken up, and
+		// the flask is a flask of it.
+		'empty flask': { reach: 2, what: 'take up naphtha, pitch or water', on: (block) => !!block.fills, act: 'fill', meets: true },
+		// The wrench (Ken, 7 Dec 2026: "using it on any trap disassembles it"; "The wrench can jam, or
+		// unjam, a portcullis"): a trap's part, or a portcullis.
+		wrench: { reach: 3, what: 'take a trap apart, jam or free a portcullis, take an open door off its hinges, or a chest\'s lid off, or a gas lamp off its pipe, or shut the pipe', act: 'wrench', meets: (block) => !!block.wrenchTo },
+		// The hammer (Ken, 8 Dec 2026: "if holding a hammer, not a warhammer, in use mode, and I tap a floor
+		// location, a grid of buildables shows up on screen"): on a floor's top, what can be built there (buildMenu).
+		hammer: { reach: 3, what: 'build on the floor', act: 'buildMenu' },
+		// Salt (Ken, 8 Dec 2026: "when holding salt in use mode, and you tap a slug or an ooze, the salt does
+		// three points of damage"): on a monster, not a block (monster): one salt on the one tapped, which
+		// it burns if salt does (js/monsters.js, Conditions, salted).
+		// Since 8 Dec 2026 (Ken: "salt held in your hand and then thrown an enemy ... the salt goes in their eyes";
+		// "let the player draw symbols with salt just as well as with bone meal"): at any other monster within a
+		// throw (Hurled, salt), it's thrown; at none, a dot of salt, as bone meal's (js/floorPaint.js, Pens).
+		salt: { reach: 3, what: 'salt a slug or an ooze, throw it at another, or draw with it', act: 'salt', monster: true },
 	};
 	// What bone meal grows (Ken, 2 Dec 2026: "while held in Use mode, touching a block beside an
 	// existing mossy or green slimey or vegetative, spreads that block type. notably glowing moss.
@@ -185,6 +236,15 @@ Module.add('play',function() {
 		u: '#3a7bd5', U: '#a8d0ff',		// water
 		n: '#7a6a5e', N: '#a89888',		// a rat's fur
 		v: '#6f7a3a', V: '#9aa35a',		// rotting flesh
+		x: '#d8b868', X: '#f4e2a8',		// beeswax
+		h: '#b8680a', H: '#f2a92a',		// honey
+		d: '#55555c', D: '#7a7a82', e: '#3a3a40',	// rock: its faces, lit, and in shade
+		c: '#bcd8e0', C: '#bcd8e0', O: '#e8f4f8',	// glass, a flask's (C where what fills it goes; O its glint)
+		a: '#d0902a', A: '#f2c060',		// naphtha, amber
+		p: '#2b231c',					// pitch, near black
+		S: '#fbfcff', s: '#c4ccd8', Z: '#98a3b6',		// salt: a crystal's top, its sides, their shade (cool, not bone's warm)
+		b: '#7a2a24', P: '#e8dcc0',		// a book's leather, its pages
+		j: '#2f6b3a', J: '#5fa86c',		// a gas lantern's green glass
 	};
 	let Sprites = {
 		pack: [
@@ -291,6 +351,32 @@ Module.add('play',function() {
 			'....kwk.....',
 			'....kkk.....',
 			'............' ],
+		club: [
+			'.......kkk..',
+			'......kWWWk.',
+			'.....kWwkWWk',
+			'.....kWWWwWk',
+			'....kwkWWWk.',
+			'...kwWk.kk..',
+			'...kwk......',
+			'..kwWk......',
+			'.kLLk.......',
+			'kLlLk.......',
+			'kLLk........',
+			'.kk.........' ],
+		warHammer: [
+			'....kkkkk...',
+			'...kIIIIIk..',
+			'.kkkiIIIik..',
+			'kIIk.kwkk...',
+			'kiik.kwk....',
+			'.kk..kwk....',
+			'.....kwk....',
+			'.....kwk....',
+			'.....kLk....',
+			'.....kLk....',
+			'.....kIk....',
+			'.....kkk....' ],
 		hammer: [
 			'............',
 			'.kkkkkkkkk..',
@@ -342,19 +428,6 @@ Module.add('play',function() {
 			'.kwk.ii.kwk.',
 			'.kwwkkkkwwk.',
 			'..kkwwwwkk..',
-			'....kkkk....' ],
-		tab: [
-			'....kkkk....',
-			'...kIIIIk...',
-			'...kI..Ik...',
-			'...kIIIIk...',
-			'....kkkk....',
-			'...kllllk...',
-			'...kllllk...',
-			'...kllllk...',
-			'...kllllk...',
-			'...kllllk...',
-			'...kLLLLk...',
 			'....kkkk....' ],
 		torch: [
 			'............',
@@ -501,6 +574,34 @@ Module.add('play',function() {
 			'..krrrrrrk..',
 			'...kkkkkk...' ],
 		// An urn's bone meal (Containers): a small pale heap.
+		// A cake of beeswax (takeComb), its top paler.
+		wax: [
+			'............',
+			'............',
+			'............',
+			'............',
+			'..kkkkkkkk..',
+			'.kXXXXXXXXk.',
+			'.kXXXXXXXXk.',
+			'.kxxxxxxxxk.',
+			'.kxxXxxxxxk.',
+			'.kxxxxxxXxk.',
+			'.kxxxxxxxxk.',
+			'..kkkkkkkk..' ],
+		// A jar of honey (takeComb), its lid tied with cord.
+		honey: [
+			'............',
+			'....kkkk....',
+			'...kqrrqk...',
+			'....kkkk....',
+			'...kHHHHk...',
+			'..khHHHHhk..',
+			'.khHHHhHHhk.',
+			'.khHHhHHHhk.',
+			'.khhHHHHhhk.',
+			'.khhhhhhhhk.',
+			'..khhhhhhk..',
+			'...kkkkkk...' ],
 		boneMeal: [
 			'............',
 			'............',
@@ -562,20 +663,324 @@ Module.add('play',function() {
 		'...kkkkkk...',
 		'............' ];
 	Sprites.lanternUnlit = { from: 'lantern', swap: { F: 'k', f: 'i', U: 'i' } };
+	Sprites.gasLantern = { from: 'lantern', swap: { F: 'j', f: 'J', U: 'J' } };	// its green glass, dark
+	// A rock (Ken, 7 Dec 2026: "I suggest a rock be dark gray but two roughly cube shapes overlapped"):
+	// a big block behind, a smaller one before it, lower left, each its top lit and its side in shade.
+	Sprites.rock = [
+		'............',
+		'.....kkkkk..',
+		'....kDDDDDk.',
+		'...kDDDDDkek',
+		'...kkkkkkeek',
+		'.kkkkdddkeek',
+		'kDDDDkddkek.',
+		'kDDDkekdkk..',
+		'kkkkkeek....',
+		'kdddkeek....',
+		'kdddkek.....',
+		'kkkkkk......' ];
 	Sprites.greatSun = { from: 'sun', swap: { F: 'G' } };
+	// Each rock its own (Ken, 7 Dec 2026: "a deterministic number possibly related to its unique
+	// identity that would position and offset the two cubes, making each Rock unique"; 8 Dec: "the two
+	// rock parts are meant to overlap, not be pairs, as in two cubes with their centers offset in x, y or
+	// z by plus or minus 30% on a bell curve"): RockLooks rocks drawn, rock0.., each two cubes of a size,
+	// the second's middle off the first's along x (across), y (into the picture) and z (up), each by
+	// RockOffset of a cube's side at most, on a bell (two of the hash's draws added), drawn as the
+	// sprites are, a cube's front face square, its top and side going back up and to the right
+	// (RockCube). The cube further back is drawn first, so the nearer covers it where they overlap; the
+	// pair is set on the sprite's floor, across its middle. A look whose second cube shows less than
+	// RockShows pixels off the first is drawn from the hash's next draws, so every rock shows two.
+	// A rock's look is its id's (Varies, spriteNow).
+	let RockLooks = 24, RockOffset = 0.3, RockCube = { side: 7, deep: 3 }, RockShows = 2;
+	// A cube: its front face's top left fx,fy, w by h, dep deep, drawn over rows; edged (its edges dark)
+	// or only its faces (the cube further back: the outline round the pair comes after, rockEdge).
+	let cubeOnto = (rows,fx,fy,w,h,dep,edged=true) => {
+		let put = (x,y,c,edge) => { if( y >= 0 && y < rows.length && x >= 0 && x < rows[y].length ) rows[y][x] = edge && edged ? 'k' : c; };
+		edged = edged && 'front';	// the nearer: only its front face edged, so the further shows round it
+		for( let j=1 ; j<=dep ; ++j ) for( let x=fx+j ; x<fx+w+j ; ++x ) put( x, fy-j, 'D', false );	// its top, lit
+		for( let j=1 ; j<=dep ; ++j ) for( let y=fy-j ; y<fy+h-j ; ++y ) put( fx+w-1+j, y, 'e', false );	// its side, in shade
+		for( let y=fy ; y<fy+h ; ++y ) for( let x=fx ; x<fx+w ; ++x ) put( x, y, 'd', x == fx || x == fx+w-1 || y == fy || y == fy+h-1 );	// its front
+	};
+	// The outline round what's drawn in rows: each drawn pixel beside an empty one, dark.
+	let rockEdge = (rows) => {
+		let empty = (x,y) => !rows[y] || rows[y][x] === undefined || rows[y][x] == '.';
+		let edge = [];
+		rows.forEach( (r,y) => r.forEach( (c,x) => { if( c != '.' && ( empty(x-1,y) || empty(x+1,y) || empty(x,y-1) || empty(x,y+1) ) ) edge.push( [x,y] ); } ) );
+		for( let [x,y] of edge ) rows[y][x] = 'k';
+	};
+	for( let n=0 ; n<RockLooks ; ++n ) {
+		let k = 0, draw = () => ( Math.imul( Math.imul( n+1, 2654435761 ) ^ Math.imul( ++k, 2246822519 ), 3266489917 ) >>> 0 ) / 4294967296;	// the hash's draws, 0..1
+		let bell = () => draw() + draw() - 1;	// -1..1, most near 0
+		let s = RockCube.side, dep = RockCube.deep, off;
+		let shows = (o) => Math.abs( o[0] + Math.round( o[1]*dep/s ) ) + Math.abs( o[2] + Math.round( o[1]*dep/s ) ) >= RockShows;	// on the sprite, the second cube RockShows pixels off the first
+		do off = [ 0, 1, 2 ].map( () => Math.round( bell()*RockOffset*s ) ); while( !shows( off ) );
+		// In a roomy canvas, its floor at row 16: a cube at x (across), y (back: up and right by the
+		// depth's slant, dep pixels a side's s), z (up).
+		let big = Array.from( { length: 24 }, () => new Array(24).fill('.') );
+		let cubes = [ [ 6, 0, 0 ], [ 6+off[0], off[1], off[2] ] ].sort( (a,b) => b[1]-a[1] || a[2]-b[2] );	// the one further back first
+		let lowest = Math.min( 0, off[2] );
+		cubes.forEach( ([x,y,z],i) => {
+			let slant = Math.round( y*dep/s );
+			cubeOnto( big, x + slant, 16 - s - (z-lowest) - slant, s, s, dep, i == 1 );
+		} );
+		rockEdge( big );
+		// Its box, set into the sprite: its bottom on the sprite's last row, across its middle.
+		let x0 = 24, x1 = -1, y1 = -1;
+		big.forEach( (r,y) => r.forEach( (c,x) => { if( c != '.' ) { x0 = Math.min( x0, x ); x1 = Math.max( x1, x ); y1 = Math.max( y1, y ); } } ) );
+		if( x1 - x0 + 1 > 12 ) throw new Error( 'Play: rock'+n+' is '+(x1-x0+1)+' pixels wide, past a sprite\'s 12 (RockCube, RockOffset)' );
+		let sx = x0 - Math.floor( ( 12 - (x1-x0+1) )/2 ), sy = y1 - 11;
+		let rows = Array.from( { length: 12 }, (_,y) => Array.from( { length: 12 }, (_,x) => ( big[y+sy] && big[y+sy][x+sx] ) || '.' ) );
+		Sprites['rock'+n] = rows.map( r => r.join('') );
+	}
+	// Things whose look is their own, by their id (Play.thing): so many looks, name0.. (spriteNow).
+	let Varies = { rock: RockLooks };
+	// The wrench (Ken, 7 Dec 2026: "the key tool for gnomish activities"): a spanner, its jaw open.
+	Sprites.wrench = [
+		'..kk....kk..',
+		'.kIk....kIk.',
+		'.kIk....kIk.',
+		'.kIIkkkkIIk.',
+		'..kIIIIIIk..',
+		'...kkIIkk...',
+		'....kIik....',
+		'....kIik....',
+		'....kIik....',
+		'....kIik....',
+		'....kIik....',
+		'.....kk.....' ];
+	// A spear, a wall spear trap's (Ken: "five throwable spears, like rocks but they just look different").
+	Sprites.spear = [
+		'.........kkk',
+		'........kIIk',
+		'.......kIIk.',
+		'......kwkk..',
+		'.....kwk....',
+		'....kwk.....',
+		'...kwk......',
+		'..kwk.......',
+		'.kwk........',
+		'kwk.........',
+		'kk..........',
+		'............' ];
+	// A door off its hinges (Bulky): oak planks, an iron ring, its hinges' straps.
+	Sprites.door = [
+		'...kkkkkk...',
+		'...kWwWwk...',
+		'..ikWwWwk...',
+		'...kWwWwk...',
+		'...kWwWwk...',
+		'...kWwWwk...',
+		'...kWwWikk..',
+		'...kWwWkik..',
+		'...kWwWwk...',
+		'..ikWwWwk...',
+		'...kWwWwk...',
+		'...kkkkkk...' ];
+	// A chest's lid (Bulky): its planks, two iron bands, the lock's hasp.
+	Sprites.chestLid = [
+		'............',
+		'............',
+		'..kkkkkkkk..',
+		'.kWiWWWWiWk.',
+		'.kwiwwwwiwk.',
+		'.kWiWWWWiWk.',
+		'.kwiwggwiwk.',
+		'.kkikggkikk.',
+		'..kkkkkkkk..',
+		'............',
+		'............',
+		'............' ];
+	// The glass flask (Ken, 8 Dec 2026: "merge flasks and vials into glass flask only, which shows clear
+	// sans liquid, and appropriately colored to its contained liquid"): corked, a neck and a round
+	// belly; empty, clear glass with a glint; filled, its belly what's in it (Fills: js/dataBlocks.js).
+	Sprites.emptyFlask = [
+		'....kkkk....',
+		'....kqqk....',
+		'....kkkk....',
+		'....kcck....',
+		'....kcck....',
+		'...kkcckk...',
+		'..kcCCCCck..',
+		'.kcOCCCCCck.',
+		'.kcCCCCCCck.',
+		'.kcCCCCCCck.',
+		'..kcCCCCck..',
+		'...kkkkkk...' ];
+	Sprites.flaskNaphtha = { from: 'emptyFlask', swap: { C: 'a', O: 'A' } };
+	Sprites.flaskPitch = { from: 'emptyFlask', swap: { C: 'p', O: 'e' } };
+	Sprites.flaskWater = { from: 'emptyFlask', swap: { C: 'u', O: 'U' } };
+	// A book (a bookcase's: js/dataBlocks.js, shelf): leather boards, gold tooling, its pages' edge.
+	Sprites.book = [
+		'............',
+		'............',
+		'.kkkkkkkkkk.',
+		'.kbbbbbbbbk.',
+		'.kbggggggbk.',
+		'.kbbbbbbbbk.',
+		'.kbbbggbbbk.',
+		'.kbbbbbbbbk.',
+		'.kbbbbbbbbk.',
+		'.kPPPPPPPPk.',
+		'.kkkkkkkkkk.',
+		'............' ];
+	// Salt: its crystals, square cubes, three in a row and one on them, bright on top, cool grey down
+	// their sides, a glint; so it doesn't read as bone meal's soft warm heap (Ken, 8 Dec 2026: "bone meal
+	// and salt are going to be somewhat similar looking"). A table's (js/dress.js, furnish), and gold's
+	// stand-in half the time (SaltForGold).
+	Sprites.salt = [
+		'............',
+		'............',
+		'....kkkkk...',
+		'....kOSSk...',
+		'....ksSZk...',
+		'.kkkkkkkkkk.',
+		'.kOSkSSOkSk.',
+		'.kSSkSSSkSk.',
+		'.ksZksssZkk.',
+		'.ksZksZsZsk.',
+		'.kkkkkkkkkk.',
+		'............' ];
+	// A stalk plank (a piece of stalk furniture broken: breakFurniture).
+	Sprites.stalkPlank = [
+		'.........kkk',
+		'........kWWk',
+		'.......kWwk.',
+		'......kWwk..',
+		'.....kWwk...',
+		'....kWwk....',
+		'...kWwk.....',
+		'..kWwk......',
+		'.kWwk.......',
+		'kWwk........',
+		'kwk.........',
+		'kk..........' ];
 
 	// Each thing one can pick up, by its name (the keys: js/story.js, StoryPlans' locks; gold and
 	// food), and its sprite.
 	let Things = {
 		'gold': 'gold', 'food': 'food', 'key': 'key',
 		'iron key': 'key', 'lever': 'lever', 'drain lever': 'drainLever', 'pickaxe': 'pickaxe',
-		'hammer': 'hammer', 'crowbar': 'crowbar', 'gate wheel': 'wheel', 'pull tab': 'tab',
+		'hammer': 'hammer', 'crowbar': 'crowbar', 'gate wheel': 'wheel',
 		'torch': 'torch', 'rope': 'rope', 'dead flesh': 'deadFlesh',
 		'golden fish': 'goldenFish', 'golden spider': 'goldenSpider', 'golden frog': 'goldenFrog',
 		'golden cheetah': 'goldenCheetah', 'golden dolphin': 'goldenDolphin', 'golden mouse': 'goldenMouse', 'golden owl': 'goldenOwl', 'backpack': 'backpack', 'sack': 'sack',
 		'bone meal': 'boneMeal',
+		'wax': 'wax', 'honey': 'honey',	// a wild hive's, a comb's each (takeComb)
 		'little sun': 'littleSun', 'town sun': 'sun', 'great sun': 'greatSun',	// the magic suns (js/sun.js, SunModels; takeSun, hang)
+		'club': 'club', 'war hammer': 'warHammer',	// the weapons (js/combat.js, Weapons): from chests and a rack (rackTake)
+		'rock': 'rock',			// thrown (Hurled), a plug (js/traps.js, Plugs): from sacks, and chipped off a wall by a pickaxe (chip)
+		'lantern': 'lantern',	// the light one carries (Lights; LightSlot); its sprite out: Lights' unlit
+		'gas lantern': 'gasLantern',	// a green gas lantern taken off its pipe by the wrench (unpipe): no gas, no light
+		'wrench': 'wrench',		// takes a trap apart, jams a portcullis (Uses.wrench): from chests, as the weapons
+		'spear': 'spear',		// thrown (Hurled): a wall spear's, taken apart by the wrench (js/traps.js, yields)
+		'door': 'door', 'chest lid': 'chestLid',	// carried only in the hand, shields (Bulky): a wrench takes them off
+		'empty flask': 'emptyFlask',	// fills from naphtha, pitch or water (Fills): from sacks (SackFlasks)
+		'flask of naphtha': 'flaskNaphtha', 'flask of pitch': 'flaskPitch', 'flask of water': 'flaskWater',	// a fire gout's or a fireball shooter's, taken apart, a flask of naphtha
+		'book': 'book',			// a bookcase's (js/dataBlocks.js, shelf: takeFromShelf, breakFurniture)
+		'salt': 'salt',			// lying on a table (js/dress.js, furnish; liesOf)
+		'stalk plank': 'stalkPlank',	// stalk furniture broken (breakFurniture)
 	};
+	// What gives light, carried (Ken, 7 Dec 2026: "the lantern slot is merely a regular inventory slot
+	// that only light giving objects can occupy. Therefore it is holdable in hand. systematize it"):
+	// each its light, [r,g,b] 0..15 (its brightest its reach in blocks: js/voxelLight.js), and its
+	// sprite while out. A light is lit or out (a thing's lit); lit, in the hand or the pack's
+	// LightSlot, it shines from one's chest (Play.shining). Only lights go in LightSlot (slotTakes).
+	let Lights = {
+		lantern: { light: LanternLight, unlit: 'lanternUnlit', glow: 'LANTERN_GLOW' },	// Ken, 6 Dec 2026: "a range 8 lantern"
+	};
+	// Lit, lying about, a light shines where it lies (Ken, 7 Dec 2026, d4: "a lantern not in hand or the
+	// light slot can be lit, but in ordinary slots it is always both put out and can not be lit"): its
+	// glow, an unseen block of its light in its cell (glowOn). In an ordinary slot it goes out (stow).
+	for( let name in Lights ) {
+		let g = BlockType[ Lights[name].glow ];
+		if( !g ) throw new Error( 'Play: the '+name+'\'s glow '+Lights[name].glow+' is no block (js/dataBlocks.js)' );
+		if( String( g.light ) != String( Lights[name].light ) ) throw new Error( 'Play: the '+name+'\'s glow '+g.id+' gives light '+g.light+', not the '+name+'\'s '+Lights[name].light+' (js/dataBlocks.js, js/play.js Lights)' );
+	}
+	// What one throws to hurt (Ken, 7 Dec 2026: a rock "when wielded, and tap at a distance of up to
+	// 10, it is thrown like any item to the spot, same arc and everything, but it does 1 damage with all
+	// the usual effects"): held in Use mode, a tap throws one (Play.hurl): damage to the monster or the
+	// breakable block it meets, reach the farthest it goes, shove how far it knocks a monster.
+	// shove: blocks it knocks a monster back, before its kind's share (Monsters.knock): none (Ken, 7 Dec
+	// 2026: "rocks that hit also do no knockback"; "spears that hit ... do no knockback"). onHead: the
+	// condition a hit on the head gives (js/monsters.js, onHead, Conditions; Ken: "an hit on the 'head'
+	// ... stuns eligible monsters for two seconds"). sticks: it stays stuck in what it hits, at the point
+	// of impact, till that dies (stickIn; Ken: "spears that hit stick in their target"); in one whose
+	// kind engulfs (Senses: the ooze), anything thrown sticks (Ken, 8 Dec 2026: "rocks thrown at oozes
+	// stick in the ooze like a spear sticks in flesh"). passes: a Senses flag of the monsters it flies
+	// through as if they weren't there (Ken, 8 Dec 2026: "spears pass through skeletons as if they are not
+	// there": bones). lodges: thrown into a solid block, it sticks there, at the angle it flew (Ken: "for
+	// fun, spears stick at their thrown angle into all solid blocks"; Play.lodge). breaks: % of the time it
+	// breaks apart where it strikes, its bits flying and lying as a monster's pieces do (Play.shatter;
+	// Ken, 8 Dec 2026: "when a spear or rock hits a wall, 50% of the time it breaks apart then vanishes like
+	// monster pieces do ... any head shot is a hard surface, and suffers the 50% break chance. otherwise
+	// monster strikes are a 10% break chance"): hard, a wall's face or a head; soft, the rest of a monster.
+	// bits: their colour. says: what it is, found (foundSays), or null. splash: a flask's, which breaks on
+	// what it strikes (breaks 100): the condition it gives a monster it strikes (js/monsters.js, Conditions:
+	// oiled), harming none; and on an open fire, thrown in Use mode or not, it bursts out in a gout (Ken, 8 Dec
+	// 2026: "throwing a vial of either form of oil onto any lit thing ... needs to cause a gout of fire";
+	// flameMet; js/fire.js, gout). null for none. gouts: on an open fire it bursts out in a gout (oil). washes:
+	// the conditions water broken on a monster takes off it (Monsters.wash: a flask of water's, its burning
+	// and salt), or null. spills: its ink (js/floorPaint.js, Inks), the patch it leaves where it comes down
+	// short of a monster, gone (salt: Ken, 8 Dec 2026, d5), or null. A splash, a washes or an onHead
+	// with no damage (a flask, salt) harms none: hurtFlight says what it did instead.
+	let Glass = [ 0.75, 0.88, 0.92 ];	// a flask's bits, as js/traps.js's GlassBits
+	let NoHarm = { damage: 0, shove: 0, sticks: false, passes: null, lodges: false, breaks: { hard: 100, soft: 100 } };
+	let OilFlask = { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on a monster it soaks it in oil, which catches from any flame; on any open fire it bursts out in a gout of flame', splash: 'oiled', gouts: true, washes: null, spills: null };
+	let Hurled = {
+		rock: { damage: 1, reach: 10, shove: 0, onHead: 'stunned', sticks: false, passes: null, lodges: false, breaks: { hard: 50, soft: 10 }, bits: [ 0.42, 0.42, 0.46 ], says: null, splash: null, gouts: false, washes: null, spills: null },
+		spear: { damage: 1, reach: 10, shove: 0, onHead: null, sticks: true, passes: 'bones', lodges: true, breaks: { hard: 50, soft: 10 }, bits: [ 0.45, 0.31, 0.18 ], says: 'thrown, it sticks in what it strikes', splash: null, gouts: false, washes: null, spills: null },	// "like rocks but they just look different"
+		'flask of naphtha': OilFlask, 'flask of pitch': OilFlask,	// "oil of either type"
+		// Water (Ken, 8 Dec 2026: "if water were to wash upon them the salt would be removed"): a monster
+		// alight put out, salt washed off a slug or an ooze.
+		'flask of water': { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on a monster it puts out its fire, and washes off salt', splash: null, gouts: false, washes: [ 'burning', 'salted' ], spills: null },
+		// A handful of salt (Ken, 8 Dec 2026: "salt held in your hand and then thrown an enemy, if you hit them
+		// in the head, the salt goes in their eyes and they are blinded"): on the head, blinded (Conditions);
+		// on a slug or an ooze anywhere, it burns it (salted); short of a monster, a patch on the floor (spills),
+		// which bars slugs and oozes. A handful doesn't go far.
+		salt: { ...NoHarm, reach: 5, onHead: 'blinded', bits: [ 0.93, 0.95, 0.98 ], says: 'thrown, in the eyes it blinds; on a slug or an ooze it burns; on the floor it bars them', splash: 'salted', gouts: false, washes: null, spills: 'salt' },
+	};
+	for( let name in Hurled ) for( let f of [ 'damage', 'reach', 'shove', 'onHead', 'sticks', 'passes', 'lodges', 'breaks', 'bits', 'says', 'splash', 'gouts', 'washes', 'spills' ] ) if( Hurled[name][f] === undefined ) throw new Error( 'Play: the '+name+' (Hurled, js/play.js) has no '+f );
+	// What's carried only in the hand (Ken, 8 Dec 2026: "door gets a 'bulky' flag - something you can
+	// carry in your hand slot, but not put in your pack. any time a bulk item would go in your pack, it
+	// simply is dropped just ahead of you"): picked up, it goes to the hand, what was held to the pack
+	// (packPlan: 'bulky'; Play.dropAhead). Each a shield (Ken: "a held door acts as a shield. any monster
+	// hit from that side says Thud! and the damage and knockback are ignored"; the chest's lid "acts like
+	// a door, but defrays half of incoming damage and knockback"): arc, the degrees across that a blow
+	// from is met by it, centred left degrees left of where one faces, as it's held to the left (Ken, 8 Dec
+	// 2026: "if it comes from zero degrees, straight ahead, the shield would not actually catch it. but if
+	// I rotate look to the right appropriately, then the shield would catch it"); takes, its share of the blow's harm and knock back (js/monsters.js,
+	// hitPlayer, through Play.shieldFor). crawl: crawling drops it (Ken: "one keeps the door when
+	// crouched. crawling drops the door"; the lid keeps: "the lid, but not the door, can be crawled with"),
+	// drops or keeps; knocked down or falling hard, one drops whatever's held all the same (forceCrawl). Held, it shows
+	// before one (js/combat.js, drawHeld): blocks, the blocks drawn bottom up (js/dataBlocks.js); see,
+	// how opaque (Ken: "if the held door can be drawn slightly translucent, do it"); at, where its
+	// middle is from the eye (right, up, back: the eye's frame, as js/combat.js's HeldAt), size, its scale.
+	// Play.bulky gives js/combat.js an entry.
+	let Bulky = {
+		door: { shield: { arc: 80, left: 50, takes: 1 }, crawl: 'drops', blocks: [ 'OPEN_DOOR_LATCH_FRONT', 'OPEN_DOOR_FRONT' ], see: 0.7, at: [ -0.28, -0.5, -0.65 ], size: 0.55 },	// a wrench takes a door off its hinges (Play.wrench)
+		'chest lid': { shield: { arc: 70, left: 45, takes: 0.5 }, crawl: 'keeps', blocks: [ 'CHEST_LID' ], see: 0.7, at: [ -0.22, -0.36, -0.55 ], size: 0.5 },	// a chest's, the wrench took off (Play.wrench)
+	};
+	for( let name in Bulky ) {
+		let k = Bulky[name];
+		for( let f of [ 'shield', 'crawl', 'blocks', 'see', 'at', 'size' ] ) if( k[f] === undefined ) throw new Error( 'Play: the '+name+' (Bulky, js/play.js) has no '+f );
+		if( k.shield !== null && !( k.shield.arc > 0 && k.shield.left >= 0 && k.shield.takes > 0 && k.shield.takes <= 1 ) ) throw new Error( 'Play: the '+name+'\'s shield (Bulky) is { arc: degrees, left: degrees, takes: 0..1 }, not '+JSON.stringify( k.shield ) );
+		if( k.crawl !== 'drops' && k.crawl !== 'keeps' ) throw new Error( 'Play: the '+name+'\'s crawl (Bulky) is drops or keeps, not '+k.crawl );
+		for( let b of k.blocks ) if( !BlockType[b] ) throw new Error( 'Play: the '+name+' (Bulky) is drawn as '+b+', which is no block (js/dataBlocks.js)' );
+	}
+	// Things whose sprite points a way (Ken, 8 Dec 2026: "spears stick at their thrown angle"): drawn
+	// stuck turned and tilted to point the way they flew (Play.posed): angle, degrees the sprite's art
+	// points up from its right (a spear's tip at its top right); sink, m its point goes in.
+	let Points = { spear: { angle: 45, sink: 0.12 } };
+	for( let name in Points ) if( !Things[name] ) throw new Error( 'Play: Points (js/play.js) names a '+name+', which is none of Things' );
+	let DropAhead = 0.7;	// m ahead of one's middle a bulky thing that won't go in the pack lands (Play.dropAhead)
+	// The player's hp (Ken, 8 Dec 2026: "player has 5 hp. hp is a bar at screen bottom"): HpMax; healing
+	// waits HealPause s after the last hurt, then comes in pulses of HealPulse of HpMax every HealEvery s
+	// ("player hp restoration pauses 10 seconds from the last hit, and then restores in 10 seconds ...
+	// healing comes in pulses of 20% every two seconds"). The bar (hpShow) hides HpHide s after it's full
+	// again ("the hp bar hides 3 seconds after it reaches full"); a hurt's yellow shrinks away, and one's
+	// hp, the red, rises to a heal's green over HpCatch s ("the actual health is what the red bar shows"). At none (Play.fallen), the hand is empty and of no
+	// use, and a thing one would take is tossed up TossUp m, landing where it lay, over TossTime s.
+	let HpMax = 5, HealPause = 10, HealEvery = 2, HealPulse = 0.2, HpHide = 3, HpCatch = 0.6, TossUp = 0.5, TossTime = 0.5;
 	// What the chests hold (Ken, 1 Dec 2026: "chests now contain main treasure"), each carried (in the
 	// hand or the pack) for what it does to the body (js/body.js, perks), or for the pack's slots it
 	// adds while it sits in one (a bag: it takes that slot, so a backpack adds 3 in all, a sack 1).
@@ -590,7 +995,7 @@ Module.add('play',function() {
 		'golden dolphin':	{ says: 'you hold your breath twice as long', perk: 'breathTimes', value: 2, golden: true },
 		'golden mouse':		{ says: 'you crawl at 80% of your walk', perk: 'crawlAs', value: 0.8, golden: true },	// Ken, 1 Dec 2026
 		'golden owl':		{ says: 'you see in the dark', perk: 'darkSight', value: 8, golden: true },	// Ken, 1 Dec 2026: dark sight from a treasure
-		'backpack':			{ says: 'kept in the pack, 4 more slots (net 3)', slots: 4 },
+		'backpack':			{ says: 'kept in the pack, 4 more slots', slots: 4 },
 	};
 	// The bags: the slots each adds while in a slot, one of each at most (Ken). A sack is a sack
 	// lying about, picked up (Play.open), not a chest's.
@@ -602,40 +1007,104 @@ Module.add('play',function() {
 	// piles to 5"). Every thing but the Countable ones (their own counts in the pack; food FoodMax
 	// at most there) has its limit here; 1 never piles. A pile past it goes on in another slot.
 	let PileMax = {
-		'bone meal': 20, 'dead flesh': 5,
+		'bone meal': 20, 'dead flesh': 5, 'wax': 20, 'honey': 20, 'gas lantern': 1,
 		'iron key': 1, 'lever': 1, 'drain lever': 1, 'pickaxe': 1, 'hammer': 1, 'crowbar': 1,
-		'gate wheel': 1, 'pull tab': 1, 'torch': 1, 'rope': 1, 'sack': 1,
+		'gate wheel': 1, 'torch': 1, 'rope': 1, 'sack': 1,
 		'golden fish': 1, 'golden spider': 1, 'golden frog': 1, 'golden cheetah': 1, 'golden dolphin': 1,
 		'golden mouse': 1, 'golden owl': 1, 'backpack': 1,
 		'little sun': 1, 'town sun': 1, 'great sun': 1,
+		'club': 1, 'war hammer': 1,
+		'rock': 20, 'lantern': 1,	// Ken: rocks in "piles of 20"
+		'wrench': 1, 'spear': 10, 'door': 1, 'chest lid': 1,
+		'empty flask': 10, 'flask of naphtha': 10, 'flask of pitch': 10, 'flask of water': 10,
+		'book': 5, 'salt': 20, 'stalk plank': 15,	// Ken, 8 Dec 2026: "planks pile to 15"; books and salt ours
 	};
+	// Things no longer in the game, which an old save may still carry: dropped as it loads (fromSave),
+	// each with why. Not a fallback: the save is right, the thing is gone (Ken's order).
+	let Retired = {
+		'pull tab': 'the secret stone door\'s, which was only a lock\'s name (Ken, 7 Dec 2026: "remove the secret door tab from the game")',
+	};
+	// Things renamed, which an old save may carry by the old name: taken up as the new (fromSave). Not
+	// a fallback: the same thing, called something else now (Ken, 8 Dec 2026: "merge flasks and vials
+	// into glass flask only").
+	// What keeps the hand from use for a while (Ken, 8 Dec 2026: "when hand is disabled (currently an
+	// artifact of having zero hp, but also soon a timeable condition)"): each by name, the notice as one
+	// tries to use it (handRefused), and as it ends (handFree). Play.handBar puts one on, for a time or
+	// till its end is called.
+	let HandOffs = {
+		fallen: { says: 'Too hurt to use your hand, till you heal', ends: 'You can hold things again' },	// at no hp (fallen), till a heal (hpFrame)
+	};
+	let Renamed = {
+		'flask of oil': 'flask of naphtha', 'empty vial': 'empty flask',
+		'vial of naphtha': 'flask of naphtha', 'vial of pitch': 'flask of pitch', 'vial of water': 'flask of water',
+	};
+	for( let old in Renamed ) if( !Things[ Renamed[old] ] || Things[old] ) throw new Error( 'Play: Renamed (js/play.js) takes a '+old+' as a '+Renamed[old]+': the new must be one of Things, the old none' );
 	for( let name in SunModels ) if( !Things[name] ) throw new Error( 'Play: a '+name+' (SunModels, js/sun.js) is no thing one carries: give it a sprite in Things and a pile limit in PileMax (js/play.js)' );
 	for( let name in Things ) if( !Countable[name] && !PileMax[name] ) throw new Error( 'Play: a '+name+' (Things) has no pile limit in PileMax (js/play.js): give it one' );
 	// How many of name pile in the hand or a slot: the Countable ones without end in the hand.
 	let pileMax = (name) => Countable[name] ? Infinity : PileMax[name];
+	// The tools a chest may hold, among the treasures (chestTreasures): the wrench (Ken named no place for it: ours, as the weapons).
+	let ChestTools = [ 'wrench' ];
+	for( let name of ChestTools ) if( !Things[name] ) throw new Error( 'Play: ChestTools names a '+name+', which isn\'t one of Things (js/play.js)' );
 	let UrnBoneMeal = 1;	// bone meal in an urn: a crypt has many urns (Ken, 2 Dec 2026: "urns now hold bone meal")
 	// The containers (Ken, 2 Dec 2026: "there is a general idea of a Container: chest, barrel, urn,
 	// crate, and so on"), by block type (js/dataBlocks.js). A tap within Reach opens one (Play.open):
 	// holds(play,hit) is the thing it gives, picked up (pickUp), or null for nothing; food(play,hit),
 	// if it has one, whether a food comes too, into the pack's count; vanishes: gone once opened, or
-	// left standing, empty. A new container is one line here.
+	// left standing, empty: opened, the block it becomes, if any; turns, that block built facing each
+	// way (<opened>_<side>: js/dataBlocks.js), it faces whoever opened it; lid, if it has one a wrench
+	// takes off (Play.unlid), the block it's left without it. A new container is one line here.
 	let Containers = {
-		// Its treasure (Treasures, chestTreasures), and past them its level's gold (Ken, 1 Dec 2026: "chests now contain main treasure").
-		CHEST:	{ name: 'chest', vanishes: true, holds: (p,hit) => p.chestHolds(hit) },
-		// A food (Ken, 30 Nov 2026).
-		BARREL:	{ name: 'barrel', vanishes: true, holds: (p) => p.thing( 'food', 1 ) },
+		// Its treasure (Treasures, chestTreasures), and past them its level's gold (Ken, 1 Dec 2026: "chests now contain main treasure");
+		// opened, it stands, its lid swung up away from whoever opened it (Ken, 8 Dec 2026: "Chests now act like barrels, and show an open lid hinged back").
+		CHEST:	{ name: 'chest', vanishes: false, opened: 'CHEST_OPEN', turns: true, lid: 'CHEST_TOPLESS', holds: (p,hit) => p.chestHolds(hit) },
+		// A food (Ken, 30 Nov 2026); opened, it stands, its lid askew (opened: the block it becomes; Ken, 7 Dec 2026).
+		BARREL:	{ name: 'barrel', vanishes: false, opened: 'BARREL_OPEN', holds: (p) => p.thing( 'food', 1 ) },
 		// Its level's gold, or, a CrateFlesh chance, dead flesh (Ken, 1 Dec 2026: "crates always have leveled gold"; "dead flesh ... has a 20% chance to appear in crates").
-		CRATE:	{ name: 'crate', vanishes: true, holds: (p,hit) => p.crateHasFlesh( hit.x, hit.y, hit.z ) ? p.thing( 'dead flesh', 1 ) : p.thing( 'gold', p.levelOf(hit.z) ) },
+		// Or honey (CrateHoney; Ken, 9 Dec 2026: bears eat "honey that you drop on the floor or might be in crates").
+		CRATE:	{ name: 'crate', vanishes: true, holds: (p,hit) => { let s = p.crateSmells( hit.x, hit.y, hit.z ); return s ? p.thing( s, 1 ) : p.goldFind( hit ); },
+			also: (p,hit) => [ p.crateLantern( hit ) ].filter( t => t ) },	// and a lantern in every third (Ken, 9 Dec 2026: "let's also put a lantern in maybe every third crate"; CrateLantern)
 		// The sack itself, unless one carries a sack already (then nothing but its food), and a food half the time (Ken, 1 Dec 2026: "tapping a sack in the world collects the sack"; "sacks have a 50% chance to have a food inside").
-		SACKS:	{ name: 'sack', vanishes: true, holds: (p) => p.carried().some( t => t.name == 'sack' ) ? null : p.thing( 'sack', 1 ), food: (p,hit) => p.sackHasFood(hit), none: 'you carry a sack already' },
+		SACKS:	{ name: 'sack', vanishes: true, holds: (p) => p.carried().some( t => t.name == 'sack' ) ? null : p.thing( 'sack', 1 ), food: (p,hit) => p.sackHasFood(hit), none: 'you carry a sack already',
+			also: (p,hit) => [ p.sackRocks(hit), p.sackFlasks(hit) ].filter( t => t ) },	// and rocks and empty flasks, now and then (Ken, 7 Dec 2026: a rock "appears in sacks"; SackRocks, SackFlasks)
 		// Bone meal, UrnBoneMeal of it (Ken, 2 Dec 2026: "urns now hold bone meal, and vanish when touched").
 		URN:	{ name: 'urn', vanishes: true, holds: (p) => p.thing( 'bone meal', UrnBoneMeal ) },
 	};
+	Containers.BARREL_OPEN = Containers.BARREL;	// opened, still the barrel: a tap says it's empty, a blow breaks it
+	for( let side of [ '', '_BACK', '_LEFT', '_RIGHT' ] ) Containers['CHEST_OPEN'+side] = Containers.CHEST;	// the chest opened, each way
+	// The chest with its lid off (a wrench took it: Bulky, 'chest lid'), what it held still in it till
+	// opened; opened, it stays as it is.
+	Containers.CHEST_TOPLESS = Object.assign( {}, Containers.CHEST, { opened: null, turns: false, lid: null } );
+	for( let id in Containers ) if( Containers[id].lid && !BlockType[ Containers[id].lid ] ) throw new Error( 'Play: the '+Containers[id].name+'\'s lid leaves a '+Containers[id].lid+', which is no block (js/dataBlocks.js)' );
+	for( let id in Containers ) if( Containers[id].opened && !BlockType[ Containers[id].opened ] ) throw new Error( 'Play: the '+Containers[id].name+' opens into '+Containers[id].opened+', which is no block (js/dataBlocks.js)' );
+	// How each kind of breakable block gives up what it holds when broken (js/dataBlocks.js, Breakables): Play's method.
+	let BreakAs = { door: 'breakDoor', container: 'breakContainer', bones: 'breakBones', rack: 'breakRack', furniture: 'breakFurniture' };
 	let SlotsMax = 4 + 4 + 2;	// PackSlots and every bag's
+	// The pack's light slot (Ken, 6 Dec 2026, "a dedicated item slot in the Pack"; 7 Dec: "a regular
+	// inventory slot that only light giving objects can occupy"): slot LightSlot, after every bag's,
+	// always there; slotTakes says what each slot takes. The bags' places (Ken, 8 Dec 2026: "to the
+	// right of the light source box is where the backpack and sack appear, in whatever order you've
+	// acquired them. no empty frame shows up there if either one of those is not present"): BagSlots,
+	// one for each of Bags, after the light slot, filled from the first, in the order they came; a bag
+	// goes only there, and takes no ordinary slot. The slots: SlotsAll in all.
+	let LightSlot = SlotsMax, BagSlots = Object.keys( Bags ).map( (_,k) => SlotsMax + 1 + k ), SlotsAll = SlotsMax + 1 + BagSlots.length;
+	let slotTakes = (i,t) => i == LightSlot ? !!Lights[t.name] : BagSlots.includes( i ) ? !!Bags[t.name] : !Bags[t.name];	// the light slot, only a light; a bag's place, only a bag; an ordinary slot, anything but a bag
+	let slotSays = (i) => i == LightSlot ? 'the light slot: only a light goes here' : BagSlots.includes( i ) ? 'a bag\'s place: only a bag goes here' : 'an ordinary slot: anything but a bag goes here';
 	let spriteOf = (name) => {
 		let s = Things[name];
 		if( !s ) throw new Error( 'Play: no sprite for a '+name+' (Things, js/play.js): give it one' );
 		return s;
+	};
+	// Thing t's sprite as it is now: a light out, its unlit one (Lights).
+	// A thing that varies (Varies), its own look by its id: a hash of it, so neighbouring ids differ.
+	let spriteNow = (t) => {
+		if( Lights[t.name] && !t.lit ) return Lights[t.name].unlit;
+		let n = Varies[t.name];
+		if( n ) {
+			if( !Number.isInteger( t.id ) ) throw new Error( 'Play: a '+t.name+' with no id ('+t.id+'), so no look of its own; make things with Play.thing' );
+			return spriteOf(t.name) + ( ( Math.imul( t.id, 2246822519 ) >>> 0 ) % n );
+		}
+		return spriteOf(t.name);
 	};
 
 	let Cell = 14;	// px a sprite takes in the sheet: 12 and a clear pixel round it, so none bleeds into the next
@@ -704,7 +1173,7 @@ Module.add('play',function() {
 		uniform sampler2D uSampler;
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;
-		uniform vec2 uBright;
+		uniform vec4 uBright;
 		varying vec2 vTexCoord;
 		varying vec3 vLight;
 		varying float vDist;
@@ -747,7 +1216,8 @@ Module.add('play',function() {
 		}
 
 		// things: [{ sprite, c: [x,y,z] its middle, size: m across (Play.sizeOf), turn: radians about
-		// the vertical, light: [r,g,b] }]
+		// the vertical, tilt: radians it turns in its own plane (a spear stuck at the angle it flew:
+		// Play.posed), flat: lying flat, face up (a table's: Play.liesOf), light: [r,g,b] }]
 		draw(render,things) {
 			if( !things.length ) return;
 			let gl = this.gl;
@@ -761,11 +1231,14 @@ Module.add('play',function() {
 				let col = s.at[t.sprite];
 				let u0 = (col*Cell+1)/this.sheetWidth, u1 = (col*Cell+13)/this.sheetWidth;
 				let v0 = 1/Cell, v1 = 13/Cell;
-				let ax = Math.cos(t.turn)*h, ay = Math.sin(t.turn)*h;
+				let ca = Math.cos(t.turn), sa = Math.sin(t.turn), ct = Math.cos(t.tilt)*h, st = Math.sin(t.tilt)*h;
 				let [x,y,z] = t.c, [r,g,b] = t.light;
-				let put = (px,py,pz,u,v) => { d[k++]=px; d[k++]=py; d[k++]=pz; d[k++]=u; d[k++]=v; d[k++]=r; d[k++]=g; d[k++]=b; };
-				put( x-ax, y-ay, z-h, u0, v1 ); put( x+ax, y+ay, z-h, u1, v1 ); put( x+ax, y+ay, z+h, u1, v0 );
-				put( x-ax, y-ay, z-h, u0, v1 ); put( x+ax, y+ay, z+h, u1, v0 ); put( x-ax, y-ay, z+h, u0, v0 );
+				// A corner s across (-1 left, 1 right) and v up (-1, 1), turned by tilt in its plane.
+				// Flat, its up runs along the floor, a quarter turn round from its across.
+				let fl = t.flat;
+				let put = (s,w,u,v) => { let a = s*ct - w*st, up = s*st + w*ct; d[k++]=x+ca*a-( fl ? sa*up : 0 ); d[k++]=y+sa*a+( fl ? ca*up : 0 ); d[k++]=z+( fl ? 0 : up ); d[k++]=u; d[k++]=v; d[k++]=r; d[k++]=g; d[k++]=b; };
+				put( -1, -1, u0, v1 ); put( 1, -1, u1, v1 ); put( 1, 1, u1, v0 );
+				put( -1, -1, u0, v1 ); put( 1, 1, u1, v0 ); put( -1, 1, u0, v0 );
 			}
 			gl.useProgram( this.shaders.program );
 			gl.uniformMatrix4fv( this.uProj, false, render.projMatrix );
@@ -773,7 +1246,7 @@ Module.add('play',function() {
 			let fog = render.fogNow();
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
-			gl.uniform2f( this.uBright, 1 / render.brightness, LightFloor );
+			setBright( gl, this.uBright, render );
 			gl.activeTexture( gl.TEXTURE0 );
 			gl.bindTexture( gl.TEXTURE_2D, this.texture );
 			gl.uniform1i( this.uSampler, 0 );
@@ -882,16 +1355,36 @@ Module.add('play',function() {
 	// face's outward normal ([0,0,1] its top), or null if o is inside it. Each block is its shape
 	// (its indent), so a tap over a chest's lid misses it; a block the body meets as boxes (a slab,
 	// a stair, collideParts: js/dataBlocks.js, Block.boxes) is those boxes, the nearest one hit. A plain door swung open (swung: passable)
-	// stops it too, on its leaf, so a tap there shuts it (Play.shut).
+	// stops it too, on its leaf, so a tap there shuts it (Play.shut); and a wild hive (combs: passable,
+	// hung over one's head), on its block, so a tap there takes a comb (Play.takeComb).
 	let SackFood = 50;	// % of sacks with food in them (Play.open)
+	let SackRocks = { pct: 40, least: 1, most: 4 };	// % of sacks with rocks in them, and how many (Play.sackRocks)
+	let SackFlasks = { pct: 30, least: 1, most: 2 };	// % of sacks with empty flasks in them, and how many (Play.sackFlasks; Ken named no source: ours)
+	let CrateLantern = 33;	// % of crates with a lantern in them, out, besides (Ken, 9 Dec 2026: "maybe every third crate")
+	let CrateHoney = 10;	// % of crates with honey in them, not gold, of those without flesh (Ken, 9 Dec 2026: honey that "might be in crates"; the share ours); a bear smells it there
 	let CrateFlesh = 20;	// % of crates with dead flesh in them, not gold (Ken, 1 Dec 2026: "dead flesh ... has a 20% chance to appear in crates")
+	// Where a thing on a bookcase lies (liesOf): its upper shelf, clear of its books (js/dataBlocks.js,
+	// caseBooks), as the bookcase faces FRONT, x across, y from its front, z over its block's foot, in
+	// blocks; turned to face each way as js/dataBlocks.js turns its parts (turnPart).
+	let ShelfSpot = [ 12/16, 7/16, 15/16 ];
+	let ShelfTurn = { FRONT: (x,y) => [ x, y ], BACK: (x,y) => [ 1-x, 1-y ], LEFT: (x,y) => [ y, 1-x ], RIGHT: (x,y) => [ 1-y, x ] };
+	let GoutSquare = 0.12;
+	let GoutLift = 0.8;		// added to a gout's way up before it's made a unit again (flameMet): flame rises, and so it's seen, not end on, from where it was thrown	// blocks from a fire's middle within which a flask met it square on: its gout goes back the way it came (flameMet)
+	let SaltForGold = 50;	// % of finds of gold that are salt instead, as many (Ken, 8 Dec 2026: "every time we are about to find gold, we probably should make it a 50% chance that you find salt instead"; Play.goldFind)
 	let BoneGold = 50;	// % of bone piles with the level's gold in them (Ken, 1 Dec 2026: "searching a bone pile yields level gold half the time")
 	let AirFor = 15;	// s one holds one's breath under water, as Minecraft (Ken: "about Minecraft's")
 	let AirBack = 4;	// s from none to full again, out of the water
 	// A portcullis (js/dataBlocks.js, PORTCULLIS_*; Play.lift): how far it lifts, so its points hang
 	// under the lintel, 3/16, a tap's to drop it; the s it takes to rise, and to drop all the way.
 	let PortcullisLift = 2 - 3/16, PortcullisRise = 0.8, PortcullisDrop = 0.35;
-	let castRay = (world,o,d,max) => {
+	let WedgePad = 0.1;	// blocks round a jammed portcullis's wedge a tap still meets it (onWedge): generous to a finger
+	// meets, if given: a block it says yes to stops the ray too, though one walks or swims through it,
+	// hit anywhere in its cell (a vent, burning oil: js/fire.js; Uses' meets), or a lamp in its tapBox.
+	// flight, if true: the ray is a thrown thing's (castFlight).
+	// lamps, if true: a lamp (tapBox) stops it too, met in its tapBox, though one walks through it: the
+	// name's ray (castTap); a strike, a view, a paint stroke pass a lamp by, as before lamps were tapped.
+	let FullCell = [ 0, 1, 0, 1, 0, 1 ];
+	let castRay = (world,o,d,max,meets,flight,lamps) => {
 		let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2]);
 		let step = d.map( v => v > 0 ? 1 : v < 0 ? -1 : 0 );
 		let next = (p,i,c) => d[i] == 0 ? Infinity : ( (d[i] > 0 ? c+1 : c) - p ) / d[i];
@@ -899,12 +1392,15 @@ Module.add('play',function() {
 		let tDelta = d.map( v => v == 0 ? Infinity : Math.abs(1/v) );
 		for( let n=0 ; n<4*max+8 ; ++n ) {
 			let block = world.getBlock(x,y,z);
-			if( ( !block.passable || block.swung ) && !block.isFluid ) {
-				let h = block.boxes ? boxesHit( o, d, block.boxes, x, y, z ) : boxHit( o, d, block.indent, x, y, z );
+			let met = meets && meets(block);
+			let lamp = !!lamps && block.tapBox !== null;	// a lamp, met where a tap would find it (tapBox), though one walks through it
+			let stops = flight ? !block.passable && !block.isFluid && !block.portcullis : ( !block.passable || block.swung || block.combs != null || lamp ) && !block.isFluid;
+			if( met || stops ) {
+				let h = met ? boxHit( o, d, block.tapBox || FullCell, x, y, z ) : lamp ? boxHit( o, d, block.tapBox, x, y, z ) : block.boxes ? boxesHit( o, d, block.boxes, x, y, z ) : boxHit( o, d, flight ? flightBox( block ) : block.indent, x, y, z );
 				if( h && h.t <= max ) {
 					let normal = null;
 					if( h.axis >= 0 ) { normal = [0,0,0]; normal[h.axis] = -step[h.axis]; }
-					return { x: x, y: y, z: z, block: block, t: h.t, n: normal };
+					return { x: x, y: y, z: z, block: block, t: h.t, n: normal, o: o, d: d };	// o, d: the ray (a jammed portcullis's wedge: Play.swing)
 				}
 			}
 			let i = tMax[0] < tMax[1] ? ( tMax[0] < tMax[2] ? 0 : 2 ) : ( tMax[1] < tMax[2] ? 1 : 2 );
@@ -914,6 +1410,15 @@ Module.add('play',function() {
 		}
 		return null;
 	};
+	// What a thrown thing meets in flight (Ken, 8 Dec 2026: "we have to decide what thrown objects pass
+	// through. lets decide that they do pass through a portcullis, but not the small spaces around a door
+	// timber"): as a tap's ray, but a portcullis's grate (any of its blocks: shut, risen, moving) is
+	// nothing to it, nor is any block one walks through (an open door's leaf, a hive's), and any other
+	// block it meets across its whole cell, as high as it is (flightBox): a timber or a post's narrow box
+	// leaves no gap beside it. Fluids are its flight's own to stop (Play.arc).
+	let castFlight = (world,o,d,max) => castRay( world, o, d, max, null, true );
+	let castTap = (world,o,d,max) => castRay( world, o, d, max, null, false, true );	// what a name is shown for: lamps stop it (Play.nameAt)
+	let flightBox = (block) => block.flightBox || ( block.flightBox = [ block.indent[0], block.indent[1], 0, 1, 0, 1 ] );	// made once a block, at its first flight
 	// Where the ray meets the block at x,y,z's shape (indent: z low, z high, x low, x high, y low,
 	// y high; js/world.js), from k on in it: { t, axis it came in across, -1 if it starts inside }, or null.
 	let boxHit = (o,d,indent,x,y,z,k=0) => {
@@ -949,16 +1454,29 @@ Module.add('play',function() {
 		constructor(render,world,body,carving,menu) {
 			if( !carving ) throw new Error( 'Play: needs the layers\' Carving (the keys to lay out, the levels of the chests); ?maker=wright has none' );
 			Object.assign( this, { render: render, body: body, menu: menu } );
+			new Gas( this, this.render );	// the marsh gas (js/gas.js): this.gas; each area's own, with its fires
+			new Fire( this );		// the vents' and the oil's fires (js/fire.js): this.fire; each area's own, this.fires (areaNew)
+			this.nextId = 1;		// the next thing's id (thing): its identity, kept in the save, so each rock has its own look (Varies)
 			this.areaNew( world, carving );	// what's this area's own (AreaFields)
 			this.areas = null;		// the areas (js/areas.js) set it: travel by the gates, toTown
 			this.townSpot = null;	// where in town one left from by a gate, to go back to (toTown); kept in the save
 			this.elsewhere = false;	// stepping the area the player left (js/areas.js, stepPrevious): its notices and sounds aren't theirs
+			this.hidden = false;	// hidden in pitch (hiddenFrame): no monster sees one
+			this.muffled = false;	// in pitch or water, feet and head (hiddenFrame): heard only near, moving
+			this.hp = HpMax;		// the player's hp (hurt); each dungeon starts with all of it
+			this.healNext = Infinity;	// s (gameTime: js/time.js) the next heal pulse comes (hpFrame); none while full
+			this.healTo = HpMax;	// what a heal on its way brings one's hp to (the bar's green; hpFrame)
+			this.handOffs = {};		// what keeps the hand from use now (HandOffs), name → till when (handBar)
+			this.fullAt = -Infinity;	// s it was last full again (the bar hides HpHide after)
+			this.quests = new Quests( this );	// the fetch quest (js/quests.js), kept in the save
 			this.load();
 			this.air = AirFor;		// s of breath left
 			this.useMode = false;
 			this.handWasFull = false;	// something was held at the last showHand (the bare hand's Use mode outlives an empty hand only if tapped on empty)
-			this.wet = 0;			// s left wet
+			this.wetUntil = 0;		// game time (js/time.js) one is wet till (wetLeft)
 			this.lastFrame = null;
+			this.fallsSeen = body.falls;	// the body's falls seen (frame: a long one drops one to a crawl)
+			this.combat = null;		// the fight (js/combat.js): new Combat( render, play, body ) sets it
 			this.lanternWorld = null;	// the world the lantern's light is carried in now (lanternFrame), null none
 			this.lanternBaked = false;	// baked into the flood, not drawn by the shader: the comparing Test Box only (lanternFrame)
 			this.lanternWasBaked = false;
@@ -977,32 +1495,25 @@ Module.add('play',function() {
 			this.dragPos = null;
 			this.dragId = null;
 			this.footDrawer = null;	// one's footprint on the floor (FootDraw), made at the first draw, as drawer
-			render.drawThings = (r) => {	// not in the overview's cut-away world
-				if( r.world !== this.world ) return;
-				( this.drawer || ( this.drawer = new ThingDraw( r.gl ) ) ).draw( r, this.drawList );
-				( this.footDrawer || ( this.footDrawer = new FootDraw( r.gl, this.body.halfWidth() ) ) ).draw( r, this.body );
-			};
-			// Each portcullis not shut, drawn apart from the grid as it stood shut, lifted as high as it
-			// is now (liftOf), through whatever is over it; its faces made at its first draw (a Test
-			// Box run in Node never draws), freed as it lands (frame).
-			render.drawShapes = (r) => {
-				if( r.world !== this.world ) return;
-				let now = performance.now()/1000;
-				for( let rec of this.portcullises ) {
-					let p = rec.portcullis;
-					if( !p.drawn ) p.drawn = r.shapeBuffers( this.world, rec.cells );
-					r.drawShape( p.drawn, 0, 0, this.liftOf( rec, now ) );
-				}
-			};
 			this.makeHud();
+			this.quests.makeHud( document.getElementById('playTop'), document.getElementById('playHand') );	// the talk panel, and the compass left of the hand
 			menu.setIcon( spriteURL('pack') );
 			menu.element( 'main', () => this.packElement() );
+			// Settings' button, at the top, right of the pack's own (Ken, 8 Dec 2026: "the settings button needs to go up to the top just to the right of the pack icon itself").
+			menu.beside( 'main', () => {
+				let gear = document.createElement('button');
+				gear.className = 'packGear';
+				gear.textContent = '⚙';
+				gear.title = 'settings';
+				menu.onButton( gear, () => menu.show('settings') );	// js/settings.js
+				return gear;
+			} );
 			window.addEventListener( 'pagehide', () => this.save() );
 		}
 		// Each chest's treasure (Treasures), by its block in the carving: the dungeon's chests in grid
 		// order, the treasures in an order the story's seed picks; chests past them hold gold.
 		chestTreasures() {
-			let g = this.carving.grid, names = Object.keys(Treasures), out = {};
+			let g = this.carving.grid, names = Object.keys(Treasures).concat( Object.keys(Weapons).filter( w => Weapons[w].found ), ChestTools ), out = {};	// and the weapons (Ken, 7 Dec 2026: "weapons are found in chests"), and the tools found there
 			let rand = this.carving.story.rng( 'treasures' );
 			for( let i=names.length-1 ; i>0 ; --i ) { let j = rand.intRange( 0, i+1 ); [ names[i], names[j] ] = [ names[j], names[i] ]; }
 			let n = 0;
@@ -1016,8 +1527,11 @@ Module.add('play',function() {
 		// the player's own (the pack, the hand, the stomach, the statuses) stays as it is.
 		areaNew(world,carving) {
 			Object.assign( this, { world: world, carving: carving } );
-			this.things = carving.keyItems().map( k => this.thing( k.name, 1, k.at ) );
+			this.things = carving.keyItems().map( k => this.thing( k.name, 1, k.at ) ).concat( this.liesOf( carving ), this.townLanterns( carving ) );
+			for( let t of this.things ) this.glowOn( t );	// a lit one shines where it lies (a town's lanterns)
 			this.treasureAt = this.chestTreasures();
+			this.hiddenAt = this.hiddenOf( carving );
+			this.racks = this.racksOf( carving );
 			this.searched = {};		// bone piles searched, by grid block (search)
 			this.emptied = {};		// containers opened that don't vanish (Containers), by grid block (open)
 			this.laid = {};			// bone piles a skeleton was laid back down as, by grid block (lay): gold in each
@@ -1027,8 +1541,44 @@ Module.add('play',function() {
 			this.traps = null;		// the traps, set by new Traps (js/traps.js): a tap on a trap's part goes to them (tap)
 			this.stuck = [];		// things stuck fast, not lying about: a trap's plug, in a fireball shooter's nozzle or a wall spear's hole (stick)
 			this.sun = null;		// a town's magic sun, set by it (js/sun.js): frame moves it on the clock; none in a dungeon
-			this.paint = new FloorPaint( this.render, world, this );	// drawing on floors and walls with bone meal (js/floorPaint.js)
+			this.fires = this.fire.start( world );	// its fires that spread, and the vents put out (js/fire.js)
+			this.dents = {};		// the hp breakable blocks have left, by grid block "x,y,z", those struck and not broken (blow)
+			this.pens = new Pens( this.render, world, this );	// drawing on floors and walls with bone meal or salt (js/floorPaint.js)
+			this.paint = this.pens.of( 'bone meal' );	// bone meal's dust
+			this.saltPaint = this.pens.of( 'salt' );	// salt's, which bars slugs and oozes (js/monsters.js, salty)
 			this.gateTold = null;	// the town gate whose notice shows now (frame)
+			this.hookRender();
+		}
+		// Play's own draw hooks, which every area uses (each draws this area's: drawList, portcullises,
+		// racks): set again for each new area, since js/areas.js (enter) clears the render hooks
+		// (RenderHooks) before a new area sets its own. Ken, 9 Dec 2026: keys were missing from their
+		// plinths, and all things lying about, in every dungeon reached through a gate.
+		hookRender() {
+			let render = this.render;
+			render.drawThings = (r) => {	// not in the overview's cut-away world
+				if( r.world !== this.world ) return;
+				( this.drawer || ( this.drawer = new ThingDraw( r.gl ) ) ).draw( r, this.drawList );
+				( this.footDrawer || ( this.footDrawer = new FootDraw( r.gl, this.body.halfWidth() ) ) ).draw( r, this.body );
+			};
+			// Each portcullis not shut, drawn apart from the grid as it stood shut, lifted as high as it
+			// is now (liftOf), through whatever is over it; its faces made at its first draw (a Test
+			// Box run in Node never draws), freed as it lands (frame).
+			render.drawShapes = (r) => {
+				if( r.world !== this.world ) return;
+				let now = gameTime();
+				for( let rec of this.portcullises ) {
+					let p = rec.portcullis;
+					if( !p.drawn ) p.drawn = r.shapeBuffers( this.world, rec.cells );
+					r.drawShape( p.drawn, 0, 0, this.liftOf( rec, now ) );
+				}
+				// The weapon a rack holds, standing in it (racksOf), lit where it stands; a spear, a sprite (frame).
+				for( let key in this.racks ) {
+					let rk = this.racks[key];
+					if( rk.pose ) continue;	// drawn as a thing (frame's list)
+					if( !rk.drawn ) rk.drawn = r.shapeBuffers( this.world, [ [ rk.at[0], rk.at[1], rk.at[2], BlockType[ Weapons[rk.name].block ] ] ] );
+					r.drawShape( rk.drawn, 0, 0, 0.02 );
+				}
+			};
 		}
 		// This area's own, taken out to keep with the area while one is elsewhere (js/areas.js); areaEnter puts it back.
 		areaLeave() {
@@ -1055,6 +1605,7 @@ Module.add('play',function() {
 		// landing. Allocates nothing.
 		areaFrame(now) {
 			if( this.sun ) this.sun.frame();
+			this.fire.frame( now );	// fire spreading, and burning who touches it
 			// A portcullis risen (lift) is up, its doorway open; one dropped (shut) that has landed has
 			// its own blocks again, and is drawn by the grid.
 			for( let i=this.portcullises.length-1 ; i>=0 ; --i ) {
@@ -1067,10 +1618,19 @@ Module.add('play',function() {
 			}
 			// Landed, a thing lies about (a monster may go for it: js/monsters.js, foodFor); drawing it
 			// (middle) lands it too, but an area not drawn has only this.
-			for( let i=0 ; i<this.things.length ; ++i ) { let t = this.things[i]; if( t.flight && this.landed( t.flight, now ) ) t.flight = null; }
+			for( let i=this.things.length-1 ; i>=0 ; --i ) {
+				let t = this.things[i];
+				if( t.flight && t.flight.hurt ) this.hurtFlight( t, now );
+				let f = t.flight;
+				if( f && Hurled[t.name] && Hurled[t.name].gouts && !f.splashed && now - f.t0 >= f.seconds ) { f.splashed = true; if( this.flameMet( t, f ) ) continue; }	// a flask of oil at an open fire: a gout
+				if( f && ( f.hit || f.aim ) && f.hurt && !f.met && now - f.t0 >= f.seconds ) { f.met = true; if( this.wallMet( t, f ) ) continue; }	// its arc done at a block
+				if( t.flight && this.landed( t.flight, now ) ) { let f = t.flight; t.flight = null; this.landedAt( t, f ); }
+			}
 			// A sun put down hangs once it has landed (hang); not in the area only stepped (elsewhere),
 			// as the renderer lights the area one is in: it hangs when one comes back.
 			if( !this.elsewhere ) for( let i=this.things.length-1 ; i>=0 ; --i ) { let t = this.things[i]; if( t.hang && !t.flight ) this.hang( t ); }
+			// What's stuck in a monster goes where it goes (stickIn).
+			for( let i=0 ; i<this.stuck.length ; ++i ) { let s = this.stuck[i].stuck; if( s.in ) this.stuckTurn( s ); }
 		}
 		// Back to the town spot one left from by a gate (js/areas.js, toTown): the later return
 		// teleporter in each dungeon's entry room calls this.
@@ -1094,15 +1654,28 @@ Module.add('play',function() {
 		thing(name,count,at,slot) {
 			spriteOf(name);		// one with no sprite says so now
 			if( count > pileMax(name) ) throw new Error( 'Play: a pile of '+count+' '+name+', more than piles up ('+pileMax(name)+', PileMax in js/play.js)' );
-			return { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Random.True.randomFloat*Math.PI*2 };	// the bob needn't repeat: true random
+			let t = { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Random.True.randomFloat*Math.PI*2, id: this.nextId++ };	// the bob needn't repeat: true random
+			if( Lights[name] ) t.lit = false;	// a light starts out (Lights)
+			return t;
+		}
+		// The lantern carried (the hand, or a slot), lit or out, or null: what a Test Box lights (js/boxes.js).
+		get lantern() {
+			return this.carried().find( t => t.name == 'lantern' ) || null;
+		}
+		// The light that shines from one's chest now (Lights): a lit one in the hand, else in LightSlot; or null.
+		shining() {
+			for( let t of [ this.held, this.slots[LightSlot] ] ) if( t && Lights[t.name] && t.lit ) return t;
+			return null;
 		}
 
 		// The game saved (SaveKey), as a dungeon loads; with none saved, a new game: full food (99:
 		// only a brand-new game gets it), nothing else, and a full stomach.
 		load() {
-			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsMax).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] }, lantern: { lit: true } } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026); a new game's lantern is lit
+			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsAll).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] } } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026)
+			this.slots[LightSlot] = this.thing( 'lantern', 1, null, LightSlot );	// a new game's lantern, in its slot, lit
+			this.slots[LightSlot].lit = true;
 			clock.reset();	// a new game's morning (js/clock.js), till the saved game says
-			if( this.carving.boxed ) { this.lantern.lit = this.carving.boxed.lantern === true; return; }	// a Test Box starts as it says (js/box.js), not from the saved game; its lantern out unless it says lit
+			if( this.carving.boxed ) { this.slots[LightSlot].lit = this.carving.boxed.lantern === true; return; }	// a Test Box starts as it says (js/box.js), not from the saved game; its lantern out unless it says lit
 			let text;
 			try { text = window.localStorage.getItem(SaveKey); }
 			catch( e ) { window.voxShowError( 'Food, gold and the pack won\'t carry to the next dungeon: the browser\'s storage refused ('+e.message+')' ); return; }
@@ -1116,29 +1689,60 @@ Module.add('play',function() {
 				if( s[f] === undefined ) throw new Error( 'Play: the saved game (localStorage '+SaveKey+') lacks '+f+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 				this[f] = s[f];
 			}
-			this.ills = s.ills || {};	// a game saved before diseases (1 Dec 2026) has none
-			for( let name in this.ills ) if( !Diseases[name] ) throw new Error( 'Play: the saved game has a disease "'+name+'" not in Diseases; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+			let ills = s.ills || {};	// a game saved before diseases (1 Dec 2026) has none
+			this.ills = {};
+			for( let name in ills ) {
+				if( !Diseases[name] ) throw new Error( 'Play: the saved game has a disease "'+name+'" not in Diseases; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+				this.ills[name] = this.illFrom( ills[name].onset, ills[name].left );
+			}
+			if( Number.isInteger( s.nextId ) ) this.nextId = Math.max( this.nextId, s.nextId );	// saved before ids (7 Dec 2026): from here
 			if( s.keys !== undefined ) this.keys = s.keys;	// a game saved before keys were counted (30 Nov 2026) has none
 			if( s.clock !== undefined ) clock.fromSave( s.clock );	// the day goes on (js/clock.js); a game saved before the clock (3 Dec 2026) has none, and starts a new game's morning
 			// The area one was in (js/areas.js: { kind, plan, seed }), and the town spot to go back to;
 			// a game saved before areas (3 Dec 2026) has neither, and one who never went through a gate no spot.
 			this.savedArea = s.area || null;
 			this.townSpot = s.townSpot || null;
+			this.quests.fromSave( s.quest );	// undefined in a game saved before quests (9 Dec 2026)
 			// The suns moved (takeSun, hang): a game saved before suns could be taken (3 Dec 2026) moved none.
 			this.suns = s.suns || { taken: [], placed: [] };
-			// The lantern: a game saved before it (6 Dec 2026) has it, lit, as a new game does.
-			this.lantern = s.lantern || { lit: true };
-			if( typeof this.lantern.lit != 'boolean' ) throw new Error( 'Play: the saved game\'s lantern is { lit: true or false }, not '+JSON.stringify( s.lantern )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			if( !Array.isArray( this.suns.taken ) || !Array.isArray( this.suns.placed ) ) throw new Error( 'Play: the saved game\'s suns are { taken: [], placed: [] }, not '+JSON.stringify( s.suns )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			for( let p of this.suns.placed ) sunScale( p.name );	// a model no longer made says so now
-			if( this.slots.length > SlotsMax ) throw new Error( 'Play: the saved game has '+this.slots.length+' pack slots, more than '+SlotsMax+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
-			while( this.slots.length < SlotsMax ) this.slots.push(null);	// saved before bags (1 Dec 2026): PackSlots only
+			if( this.slots.length > SlotsAll ) throw new Error( 'Play: the saved game has '+this.slots.length+' pack slots, more than '+SlotsAll+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+			while( this.slots.length < SlotsAll ) this.slots.push(null);	// saved before bags (1 Dec 2026): PackSlots only; before the light slot was a slot (7 Dec 2026): no LightSlot
 			// What's held and in the pack made whole again: the save keeps only name, count and slot
 			// (strip), and a thing thrown with no bob phase drew nowhere, its middle NaN (Ken, 3 Dec 2026:
 			// thrown from the hand after a reload it never showed, from the pack it did, a new thing made there).
-			let whole = (t) => t && this.thing( t.name, t.count, null, t.slot );
+			let whole = (t) => {
+				if( !t ) return t;
+				if( Retired[t.name] ) return null;	// a thing no longer in the game (Retired): gone from the pack, by design
+				let w = this.thing( Renamed[t.name] || t.name, t.count, null, t.slot );	// one renamed, by its name now (Renamed)
+				if( Number.isInteger( t.id ) ) w.id = t.id;	// saved before ids (7 Dec 2026): it keeps the new one
+				if( Lights[t.name] ) {
+					if( typeof t.lit != 'boolean' ) throw new Error( 'Play: the saved game\'s '+t.name+' is neither lit nor out (lit: '+t.lit+'); localStorage.removeItem("'+SaveKey+'") starts afresh' );
+					w.lit = t.lit;
+				}
+				return w;
+			};
 			this.held = whole( this.held );
 			this.slots = this.slots.map( whole );
+			// A bag kept in an ordinary slot (saved before the bags had places, 8 Dec 2026): to its place.
+			for( let i=0 ; i<SlotsMax ; ++i ) {
+				let t = this.slots[i];
+				if( !t || !Bags[t.name] ) continue;
+				let to = BagSlots.find( j => !this.slots[j] );
+				if( to === undefined ) throw new Error( 'Play: the saved game has a '+t.name+' in pack slot '+i+' and every bag\'s place full; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+				this.slots[to] = t; t.slot = to; this.slots[i] = null;
+			}
+			for( let i=0 ; i<SlotsAll ; ++i ) if( this.slots[i] && !slotTakes( i, this.slots[i] ) ) throw new Error( 'Play: the saved game has a '+this.slots[i].name+' in pack slot '+i+', '+slotSays( i )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+			// The lantern: kept as { lit } on its own before it was a thing in a slot (6 to 7 Dec 2026),
+			// and not at all before it (6 Dec): it goes into its slot, as it was, or lit as a new game's.
+			if( !this.carried().some( t => t.name == 'lantern' ) && s.lantern !== false ) {
+				let lit = s.lantern ? s.lantern.lit : true;
+				if( typeof lit != 'boolean' ) throw new Error( 'Play: the saved game\'s lantern is { lit: true or false }, not '+JSON.stringify( s.lantern )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
+				if( this.slots[LightSlot] ) throw new Error( 'Play: the saved game has a '+this.slots[LightSlot].name+' in the light slot and its old lantern too' );
+				this.slots[LightSlot] = this.thing( 'lantern', 1, null, LightSlot );
+				this.slots[LightSlot].lit = lit;
+			}
 			// Every dungeon loaded starts fed: a full stomach, so one moves at full speed (Ken, 1 Dec
 			// 2026: "every time a level is loaded fill up my food"), but the pack's food as it was
 			// (Ken, 2 Dec 2026, h2: "a new dungeon should fill the players belly, but not pack").
@@ -1150,10 +1754,10 @@ Module.add('play',function() {
 		// What's saved: the pack, the hand, the stomach, the ills, the game's clock (js/clock.js), and
 		// the suns moved (suns: the towns whose own was taken, and where each one put down lies).
 		toSave() {
-			let strip = (t) => t && { name: t.name, count: t.count, slot: t.slot };
+			let strip = (t) => t && Object.assign( { name: t.name, count: t.count, slot: t.slot, id: t.id }, Lights[t.name] ? { lit: t.lit } : {} );
 			// The area: the one played now; on a page with none (a Test Box, the Massive), the one saved before.
 			let area = this.areas && this.areas.current.spec ? this.areas.current.spec : this.savedArea || null;
-			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.ills, clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, lantern: this.lantern };
+			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.illsLeft(), clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, nextId: this.nextId, quest: this.quests.toSave(), lantern: false };	// lantern false: the lantern is a thing in a slot or the hand now (fromSave), none if it was thrown away
 		}
 		// The saved game's area (js/areas.js: { kind, plan, seed }), for index.html to go back to on a
 		// page with no area asked for; null: none saved (a new game), or saved before areas.
@@ -1172,16 +1776,42 @@ Module.add('play',function() {
 		makeHud() {
 			let root = document.createElement('div');
 			root.id = 'playHud';
-			root.innerHTML = '<div id="playTop"><div id="playTime"></div><div id="playStatus"></div><div id="playHand"><span></span></div></div><div id="playNotice"></div>';
+			root.innerHTML = '<div id="playTop"><div id="playStatus"></div><div id="playHand"><span></span><div id="playHandName"></div></div></div><div id="playNotice"></div>'
+				+'<div id="playHp"><div id="playHpYellow"></div><div id="playHpGreen"></div><div id="playHpRed"></div></div>';
 			document.body.appendChild(root);
-			// The game's day and hour (js/clock.js), small, left of the statuses; set as its minute changes (showTime).
-			this.timeEl = document.getElementById('playTime');
+			// The grid of what a hammer builds (showBuild), over the view; a tap off its cells shuts it.
+			this.buildEl = document.createElement('div');
+			this.buildEl.id = 'playBuild';
+			this.buildEl.addEventListener( 'pointerup', (e) => { e.preventDefault(); e.stopPropagation(); this.closeBuild(); } );
+			document.body.appendChild( this.buildEl );
+			this.building = null;	// the grid open: { at: the cell built in, side: the way what's built faces, shapes: by name, drawn (drawBuild) }
+			// The hp bar (hpShow), at the screen's bottom: red what one has, yellow what a hurt just took, green what a heal just gave.
+			// One soaked in oil, or burning (oil, ignite): the view's edges dark and glossy, or flickering orange.
+			this.skinEl = document.createElement('div');
+			this.skinEl.id = 'playSkin';
+			document.body.appendChild( this.skinEl );
+			this.deafUntil = 0;		// ears ringing from a blast of marsh gas, hearing nothing else till then (deafen)
+			this.ringEl = null;		// the ringing shown (deafen)
+			this.oiledUntil = 0;	// soaked in oil till then (oil), as a monster is (js/monsters.js, Conditions oiled)
+			this.burningUntil = 0;	// burning till then (ignite), as a monster does (Conditions burning)
+			this.burnNext = 0;		// burning, when its next hurt comes
+			this.burnsLeft = 0;		// burning, its hurts still to come
+			this.washing = 0;		// seconds wholly under water so far, soaked (skinFrame)
+			this.skinShown = '';
+			this.hpEl = document.getElementById('playHp');
+			this.hpBars = { yellow: document.getElementById('playHpYellow'), green: document.getElementById('playHpGreen'), red: document.getElementById('playHpRed') };
+			// The game's day and hour (js/clock.js), small, under the posture button at the bottom right (Ken,
+			// 8 Dec 2026: "the day and time can go under the stand crouch crawl button"); set as its minute changes (showTime).
+			this.timeEl = document.createElement('div');
+			this.timeEl.id = 'playTime';
+			document.body.appendChild( this.timeEl );
 			this.timeShown = -1;
 			let tellTime = (e) => { e.preventDefault(); e.stopPropagation(); this.notice( clock.text()+'. A day passes in '+ClockDayMinutes+' minutes.' ); };
 			this.timeEl.addEventListener( 'click', tellTime );
 			this.timeEl.addEventListener( 'touchstart', tellTime, { passive: false } );
 			this.handEl = document.getElementById('playHand');
 			this.handNum = this.handEl.firstChild;
+			this.handName = document.getElementById('playHandName');	// what's held, by name, under the hand (showHand)
 			this.statusEl = document.getElementById('playStatus');
 			this.noticeEl = document.getElementById('playNotice');
 			// The statuses: each an icon, with a word or a clock in its middle.
@@ -1214,7 +1844,7 @@ Module.add('play',function() {
 			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
 			el.addEventListener( 'pointerdown', (e) => {
 				e.preventDefault(); e.stopPropagation();
-				down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+				down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId };
 			} );
 			// Its moves and its up, wherever it goes (a touch's events stay with the hand; a mouse's don't).
 			window.addEventListener( 'pointermove', (e) => {
@@ -1228,6 +1858,7 @@ Module.add('play',function() {
 				down = null;
 				this.dragHide();
 				// A tap is Use mode on or off, an empty hand too (the bare hand, Hand); a drag needs something held.
+				if( this.handOff() ) { this.handRefused( this.handEl ); return; }	// no use of the hand now (HandOffs)
 				if( Math.hypot( e.clientX-from.x, e.clientY-from.y ) < 15 ) { this.setUse( !this.useMode ); return; }
 				if( !this.held ) return;
 				// The stow starts where what's held was drawn over the finger; a throw, from the body's
@@ -1246,8 +1877,8 @@ Module.add('play',function() {
 		// held in the pack (toPack) rather than throwing it: within PackAngle of the way to the pack
 		// (its icon, or, open, the square it would go to: packTarget), quick or let go on it.
 		dropsInPack(from,x,y) {
-			let dx = x - from.x, dy = y - from.y, dt = (performance.now() - from.t)/1000;
-			let place = this.packPlace( this.held ), target = place === null || place == 'twice' ? this.menu.button : this.packTarget( place );
+			let dx = x - from.x, dy = y - from.y, dt = ( wallTime()*1000 - from.t )/1000;
+			let place = this.packPlace( this.held ), target = place === null || place == 'twice' || place == 'bulky' ? this.menu.button : this.packTarget( place );
 			let pack = target.getBoundingClientRect();
 			let px = pack.left + pack.width/2 - from.x, py = pack.top + pack.height/2 - from.y;
 			let cos = (dx*px + dy*py) / ( Math.hypot(dx,dy) * Math.hypot(px,py) );
@@ -1260,7 +1891,7 @@ Module.add('play',function() {
 		dragHeld(from,x,y,id) {
 			if( !this.held || Math.hypot( x-from.x, y-from.y ) < 15 ) { this.dragHide(); return; }	// a tap, so far (pointerup's)
 			let px = this.dropsInPack( from, x, y ) ? DragSize : this.landingSize( x, y );
-			this.dragAt( spriteOf(this.held.name), x, y, px, id );
+			this.dragAt( spriteNow(this.held), x, y, px, id );
 		}
 		// How many px across a thing looks lying where a throw to the screen point x,y lands
 		// (throwLanding, the throw's own ray), for what's dragged there (dragAt).
@@ -1301,14 +1932,24 @@ Module.add('play',function() {
 			this.dragId = null;
 		}
 		setUse(on) {
+			if( on && this.handOff() ) { this.handRefused( this.handEl ); on = false; }	// no use of the hand now (HandOffs): no Use mode
 			this.useMode = !!on;	// with nothing held, the bare hand (Hand)
 			this.handEl.classList.toggle( 'use', this.useMode );
 		}
 		showHand() {
 			let h = this.handLanding ? null : this.held;	// what flies to the hand shows when it lands
-			this.handEl.style.backgroundImage = h ? 'url('+spriteURL(spriteOf(h.name))+')' : 'none';
+			this.handEl.style.backgroundImage = h ? 'url('+spriteURL(spriteNow(h))+')' : 'none';
 			this.handEl.title = h ? h.name : '';
 			this.handNum.textContent = h && h.count > 1 ? h.count : '';
+			// Its name under the hand (Ken, 8 Dec 2026: "whenever an item goes into the hand, the name of that
+			// item is printed below, centered if possible, otherwise right justified"): centered under it,
+			// or, if centered it would run off the screen's right, ending where the hand ends.
+			let name = h ? h.name : '';
+			if( this.handName.textContent != name ) {
+				this.handName.textContent = name;
+				this.handName.classList.remove( 'right' );
+				if( name && this.handName.getBoundingClientRect().right > window.innerWidth - HandNameMargin ) this.handName.classList.add( 'right' );
+			}
 			if( !this.held && this.handWasFull ) this.setUse(false);	// the last of what was held gone (spent, thrown, stowed): Use mode ends; tapped on while empty, it stays
 			this.handWasFull = !!this.held;
 		}
@@ -1317,18 +1958,37 @@ Module.add('play',function() {
 			let clock = (s) => Math.floor(s/60)+':'+String( Math.floor(s%60) ).padStart(2,'0');
 			if( name == 'hunger' ) return 'Hungry: your stomach is '+Math.ceil( this.stomach/StomachFull*100 )+'% full. Empty, you move at half speed. Tap the pack\'s food, then tap it again to eat.';
 			if( name == 'air' ) return 'Out of breath: under water your air runs down. With none left, the current sweeps you downstream.';
-			if( name == 'wet' ) return 'Wet: you dry off in '+clock(this.wet)+' out of the water.';
+			if( name == 'wet' ) return 'Wet: you dry off in '+clock( this.wetLeft() )+' out of the water.';
 			let ill = this.ills[name], d = Diseases[name];
 			if( !d ) throw new Error( 'Play.describe: no status "'+name+'"' );
-			if( ill.onset > 0 ) return 'Bitten: '+d.title+' sets in in '+clock(ill.onset)+' unless you eat something first.';
-			return d.title+': '+d.does+'. It passes in '+clock(ill.left)+', or when you eat your fill.';
+			let now = gameTime();
+			if( now < ill.onsetEnd ) return 'Bitten: '+d.title+' sets in in '+clock( ill.onsetEnd - now )+' unless you eat something first.';
+			return d.title+': '+d.does+'. It passes in '+clock( ill.end - now )+', or when you eat your fill.';
 		}
+		// A disease's times (Ken, 9 Dec 2026: what counts down is a time in game time, js/time.js, not a count
+		// taken down by dt): an ill is { onsetEnd, end, setIn }, its onset over and it over, in game time; saved
+		// as what was left of each (illsLeft), and made again from that (illFrom).
+		illFrom(onset,left) {
+			if( !( onset >= 0 && left >= 0 ) ) throw new Error( 'Play.illFrom: a disease '+onset+' s from setting in and '+left+' s from passing: each 0 or more' );
+			let now = gameTime();
+			return { onsetEnd: now + onset, end: now + onset + left, setIn: onset <= 0 };
+		}
+		illsLeft() {
+			let now = gameTime(), out = {};
+			for( let name in this.ills ) {
+				let ill = this.ills[name];
+				out[name] = { onset: Math.max( 0, ill.onsetEnd - now ), left: Math.max( 0, ill.end - Math.max( now, ill.onsetEnd ) ) };
+			}
+			return out;
+		}
+		// Seconds of game time one stays wet.
+		wetLeft() { return Math.max( 0, this.wetUntil - gameTime() ); }
 		// A disease caught (Diseases), unless one has it already.
 		sicken(name) {
 			let d = Diseases[name];
 			if( !d ) throw new Error( 'Play.sicken: no disease "'+name+'" in Diseases' );
 			if( this.ills[name] ) return;
-			this.ills[name] = { onset: d.onset, left: d.lasts };
+			this.ills[name] = this.illFrom( d.onset, d.lasts );
 			this.notice( 'Bitten! Eat something within '+Math.round(d.onset/60)+' minutes, or '+d.title+' sets in' );
 			this.save();
 		}
@@ -1336,23 +1996,25 @@ Module.add('play',function() {
 		ate() {
 			for( let name in this.ills ) {
 				let ill = this.ills[name];
-				if( ill.onset > 0 ) { delete this.ills[name]; this.notice( 'Eating stopped the '+Diseases[name].title ); }
+				if( gameTime() < ill.onsetEnd ) { delete this.ills[name]; this.notice( 'Eating stopped the '+Diseases[name].title ); }
 				else if( this.stomach > StomachFull-1 ) { delete this.ills[name]; this.notice( 'Fed full, the '+Diseases[name].title+' is gone' ); }
 			}
 		}
 		// A sound a monster makes, in the sound area at the top middle (Ken, 1 Dec 2026: "a sound
 		// area, top center of screen"): the word, fading in a couple of seconds.
-		sound(word) {
+		sound(word,ms = 2000) {	// ms: how long it shows; a ringing's longer (deafen)
 			if( this.elsewhere ) return;	// made in the area the player left (js/areas.js, stepPrevious): they aren't there to hear it
+			if( gameTime() < this.deafUntil ) return;	// ears ringing from a blast: nothing comes through but the ringing (deafen)
 			if( !this.soundEl ) {
 				this.soundEl = document.createElement('div');
 				this.soundEl.id = 'playSounds';
 				document.body.appendChild( this.soundEl );
 			}
 			let el = document.createElement('span');
-			el.textContent = word+'!';
+			el.textContent = /^\*/.test( word ) ? word : word+'!';	// a sound one hears in oneself, between stars, says so
 			this.soundEl.appendChild(el);
-			el.animate( [ { opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 } ], { duration: 2000 } ).onfinish = () => el.remove();
+			el.animate( [ { opacity: 1 }, { opacity: 1, offset: ms > 4000 ? 0.9 : 0.6 }, { opacity: 0 } ], { duration: ms } ).onfinish = () => el.remove();
+			return el;
 		}
 		notice(text) {
 			if( this.elsewhere ) return;	// of the area the player left (js/areas.js, stepPrevious): they aren't there to see it
@@ -1367,7 +2029,7 @@ Module.add('play',function() {
 		// monster's blow took (js/monsters.js, tap; index.html) names what it fell on too.
 		nameAt(x,y) {
 			let [o,d] = this.rayAt(x,y), far = 40;
-			let hit = castRay( this.world, o, d, far ), time = performance.now()/1000;
+			let hit = castTap( this.world, o, d, far ), time = gameTime();
 			let near = this.thingOnRay( o, d, hit ? hit.t : far, time );
 			this.tapName( o, d, hit, near, this.sunOnRay( o, d, near ? near.t : hit ? hit.t : far ), far );
 		}
@@ -1414,7 +2076,10 @@ Module.add('play',function() {
 		}
 
 		// ---------- the pack ----------
-		// The pack's page in the menu: food, gold and keys, each an icon with its count, then the slots.
+		// The pack's page in the menu (Ken, 8 Dec 2026: the layout): food, gold and keys, each an icon with
+		// its count, the light slot, then the bags carried, each in its place, in the order they came, and
+		// no empty frame for one not carried (BagSlots); under them the ordinary slots, four tall, as many
+		// across as they take. Settings' button is at the top, by the pack's own (menu.beside).
 		// Each (Ken, 1 Dec 2026): a swipe from it toward the hand, or a tap, takes it (one of a count)
 		// into the hand, flying there, and what was held flies back into the pack (a swap); the place
 		// what's held belongs to has a green rim; a tap on that place uses what's held (food: eats it).
@@ -1434,49 +2099,29 @@ Module.add('play',function() {
 				this.packGestures( el, name );
 				counts.appendChild(el);
 			}
-			let gear = document.createElement('button');
-			gear.className = 'packGear';
-			gear.textContent = '⚙';
-			gear.title = 'settings';
-			let go = (e) => { e.preventDefault(); e.stopPropagation(); this.menu.show('settings'); };	// js/settings.js
-			gear.addEventListener( 'click', go );
-			gear.addEventListener( 'touchstart', go, { passive: false } );
-			counts.appendChild( this.lanternElement() );
-			counts.appendChild(gear);
+			counts.appendChild( this.slotElement( LightSlot, 'packCount packLight' ) );	// the light slot, after the keys (LightSlot)
+			for( let i of BagSlots ) if( this.slots[i] || this.landing[i] ) counts.appendChild( this.slotElement( i, 'packSlot packBag' ) );	// a bag flying there has its place already, to land on
 			root.appendChild(counts);
 			let slots = document.createElement('div');
 			slots.className = 'packSlots';
-			this.slots.slice( 0, this.capacity() ).forEach( (t,i) => {
-				let el = document.createElement('div');
-				el.className = 'packSlot';
-				el.dataset.place = i;
-				if( t && !this.landing[i] ) {	// what's still flying here shows when it lands
-					el.style.backgroundImage = 'url('+spriteURL(spriteOf(t.name))+')';
-					el.title = t.name;
-					if( t.count > 1 ) { el.innerHTML = '<span></span>'; el.firstChild.textContent = t.count; }
-				}
-				this.packGestures( el, i );
-				slots.appendChild(el);
-			} );
+			for( let i=0 ; i<this.capacity() ; ++i ) slots.appendChild( this.slotElement( i, 'packSlot' ) );
 			root.appendChild(slots);
 			return root;
 		}
-		// The lantern's own slot (Ken, 6 Dec 2026: "a dedicated item slot in the Pack"), after the keys:
-		// the lantern always in it, a tap lighting it or putting it out (lit, its slot's rim gold). It
-		// never goes to the hand, a slot or the world.
-		lanternElement() {
-			let el = document.createElement('div');
-			el.className = 'packCount packLantern';
-			el.dataset.place = 'lantern';
-			let show = () => {
-				el.style.backgroundImage = 'url('+spriteURL( this.lantern.lit ? 'lantern' : 'lanternUnlit' )+')';
-				el.title = this.lantern.lit ? 'lantern, lit (tap to put it out)' : 'lantern, out (tap to light it)';
-				el.classList.toggle( 'lit', this.lantern.lit );
-			};
-			show();
-			let tap = (e) => { e.preventDefault(); e.stopPropagation(); this.lantern.lit = !this.lantern.lit; show(); this.save(); };
-			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
-			el.addEventListener( 'pointerup', tap );
+		// Pack slot i's square (className its look): what's in it, its count, and its gestures (packGestures).
+		// The light slot's rim is gold while its light is lit (style/main.css, .packLight.lit).
+		slotElement(i,className) {
+			let el = document.createElement('div'), t = this.slots[i];
+			el.className = className;
+			el.dataset.place = i;
+			if( t && !this.landing[i] ) {	// what's still flying here shows when it lands
+				el.style.backgroundImage = 'url('+spriteURL(spriteNow(t))+')';
+				el.title = t.name + ( Lights[t.name] ? ( t.lit ? ', lit' : ', out' ) : '' );
+				if( t.count > 1 ) { el.innerHTML = '<span></span>'; el.firstChild.textContent = t.count; }
+				el.classList.toggle( 'lit', !!t.lit );
+			}
+			else el.title = slotSays( i );
+			this.packGestures( el, i );
 			return el;
 		}
 		// The lantern's light, each frame: lit, carried at one's chest (LanternAt), block by block as one
@@ -1485,18 +2130,20 @@ Module.add('play',function() {
 		// taken away there. lanternBaked: baked into the flood instead (World.carryLight), as it was
 		// first made: only for the Test Box that compares the two (lantern-compare).
 		lanternFrame() {
-			let w = this.world, b = this.body, baked = this.lanternBaked === true;
-			if( this.lanternWorld && ( this.lanternWorld !== w || !this.lantern.lit || this.lanternWasBaked !== baked ) ) {
+			let w = this.world, b = this.body, baked = this.lanternBaked === true, light = this.shining();
+			if( this.lanternWorld && ( this.lanternWorld !== w || !light || this.lanternWasBaked !== baked || this.lanternLight !== light ) ) {
 				if( this.lanternWasBaked ) this.lanternWorld.carryLight( null, null );
 				else this.lanternWorld.setLantern( null, null );
 				this.lanternWorld = null;
 			}
-			if( !this.lantern.lit ) return;
+			if( !light ) return;
+			this.lanternLight = light;
 			let at = this.lanternCell;
 			at[0] = Math.floor( b.pos.x ); at[1] = Math.floor( b.pos.y ); at[2] = Math.floor( b.pos.z + b.getEyeHeight()*LanternAt );
 			if( !w.inside( at[0], at[1], at[2] ) ) throw new Error( 'Play: the player is at ('+at+'), outside the '+w.sx+'x'+w.sy+'x'+w.sz+' world, carrying the lantern' );
-			if( baked ) w.carryLight( at, LanternLight );
-			else w.setLantern( at, LanternLight );
+			let l = Lights[light.name].light;
+			if( baked ) w.carryLight( at, l );
+			else w.setLantern( at, l );
 			this.lanternWorld = w;
 			this.lanternWasBaked = baked;
 		}
@@ -1517,7 +2164,7 @@ Module.add('play',function() {
 			el.addEventListener( 'pointerdown', (e) => {
 				e.preventDefault(); e.stopPropagation();
 				if( e.pointerType != 'touch' ) el.setPointerCapture( e.pointerId );	// a touch's events stay with it already; a mouse's must be held
-				let d = down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId, long: false, moved: false, timer: null, trail: [] };	// trail: its moves' { x, y, t }, the last PackFlingTime's (packDrop)
+				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, long: false, moved: false, timer: null, trail: [] };	// trail: its moves' { x, y, t }, the last PackFlingTime's (packDrop)
 				d.timer = setTimeout( () => { if( down === d ) hold(d); }, PackHold*1000 );	// the rim shows while the finger still rests
 			} );
 			// While it's dragged, what's there draws over the finger (dragAt): DragSize across while
@@ -1525,29 +2172,34 @@ Module.add('play',function() {
 			// be thrown (landingSize).
 			el.addEventListener( 'pointermove', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
-				let d = down, far = Math.hypot( e.clientX-d.x, e.clientY-d.y ) >= 15, now = performance.now();
+				let d = down, far = Math.hypot( e.clientX-d.x, e.clientY-d.y ) >= 15, now = wallTime()*1000;
 				d.trail.push( { x: e.clientX, y: e.clientY, t: now } );
 				while( d.trail.length > 1 && now - d.trail[1].t >= PackFlingTime*1000 ) d.trail.shift();	// the one before the window stays: where the finger was then
 				if( !d.long && !d.moved ) {
-					if( performance.now() - d.t >= PackHold*1000 ) hold(d);	// the clock says so too: a Test Box's game time runs ahead of the timer
+					if( wallTime()*1000 - d.t >= PackHold*1000 ) hold(d);	// the clock says so too: a Test Box's (fast) wall time runs ahead of the timer
 					else if( far ) { d.moved = true; clearTimeout( d.timer ); }	// a quick drag: one
 				}
 				if( !there() || !far ) { this.dragHide(); return; }	// nothing to drag, or a tap so far
 				let t = typeof place == 'number' ? this.slots[place] : null;
 				let px = this.packDrop( d, e.clientX, e.clientY ) == 'world' ? this.landingSize( e.clientX, e.clientY ) : DragSize;
-				this.dragAt( t ? spriteOf(t.name) : place, e.clientX, e.clientY, px, e.pointerId );
+				this.dragAt( t ? spriteNow(t) : place, e.clientX, e.clientY, px, e.pointerId );
 			} );
 			el.addEventListener( 'pointerup', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
 				e.preventDefault(); e.stopPropagation();
 				let dx = e.clientX - down.x, dy = e.clientY - down.y, from = down, shown = this.dragFrom();
 				down = null;
-				if( !from.long && !from.moved && performance.now() - from.t >= PackHold*1000 ) hold(from);	// the clock, as pointermove's: a Test Box's game time runs ahead of the timer
+				if( !from.long && !from.moved && wallTime()*1000 - from.t >= PackHold*1000 ) hold(from);	// the clock, as pointermove's: a Test Box's (fast) wall time runs ahead of the timer
 				end( from );
 				this.dragHide();
 				// Let go where it was pressed: after a hold, all of it into the hand, as a hold then a
 				// drag to the hand (Ken, 2 Dec 2026, h3: "yes"); else a tap.
 				if( Math.hypot(dx,dy) < 15 ) {
+					// A light in the light slot, tapped or held, is lit or put out where it is; only a swipe
+					// takes it to the hand (Ken, 8 Dec 2026: "tapping a lantern in the light slot toggles its
+					// litstate, but only a swipe moves it to hand. a tap does not").
+					let s = place === LightSlot ? this.slots[place] : null;
+					if( s && Lights[s.name] ) { this.lightToggle( s ); return; }
 					if( from.long ) this.takeFromPack( place, el, null, true );
 					else if( this.inHand(place) ) this.useHeld(el);
 					else this.takeFromPack(place,el);
@@ -1566,7 +2218,7 @@ Module.add('play',function() {
 		// (HandDropScale, HandDropMargin); else null, let go on what the menu draws (MenuDrawn), and
 		// it stays; else 'world', let go over the world, the menu's empty space too, to be thrown there.
 		packDrop(from,x,y) {
-			let hand = this.handEl.getBoundingClientRect(), now = performance.now();
+			let hand = this.handEl.getBoundingClientRect(), now = wallTime()*1000;
 			let cx = hand.left + hand.width/2, cy = hand.top + hand.height/2;
 			let dx = x - from.x, dy = y - from.y, hx = cx - from.x, hy = cy - from.y;
 			let cos = (dx*hx + dy*hy) / ( Math.hypot(dx,dy) * Math.hypot(hx,hy) );
@@ -1581,6 +2233,7 @@ Module.add('play',function() {
 			// dropdown, as tall as all its lines) covers most of the screen's left, mostly the world.
 			let on = (el) => { let r = el.getBoundingClientRect(); return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
 			if( on( this.menu.button ) ) return null;
+			for( let el of this.menu.besideEl.children ) if( on(el) ) return null;	// settings' button, by the menu's
 			if( this.menu.isOpen() ) for( let el of this.menu.items.querySelectorAll( MenuDrawn ) ) if( on(el) ) return null;
 			return 'world';
 		}
@@ -1605,6 +2258,7 @@ Module.add('play',function() {
 		// count or pile (a hold first, packGestures), flying from el, or from shown (fly's from: where
 		// a drag drew it, dragFrom); what was held flies back to its place in the pack.
 		takeFromPack(place,el,shown,all) {
+			if( this.handOff() ) { this.handRefused( el ); return; }	// no use of the hand now (HandOffs)
 			let back = this.held, backTo = null;
 			if( typeof place == 'number' ) {
 				let r = all ? this.fromPack(place) : this.fromPackOne(place);
@@ -1621,7 +2275,8 @@ Module.add('play',function() {
 					if( back ) {
 						backTo = this.packPlan( back );
 						if( backTo === null || backTo == 'twice' ) { this.notice( this.noRoom(back,backTo) ); return; }
-						this.stow( back, backTo );
+						if( backTo == 'bulky' ) { this.dropAhead( back ); back = null; backTo = null; }	// too bulky for the pack: dropped before one
+						else this.stow( back, backTo );
 					}
 					this.held = this.thing( place, n );
 				}
@@ -1637,8 +2292,8 @@ Module.add('play',function() {
 			let landBack = back ? this.landPlan( backTo ) : null;	// backTo: packPlan's
 			this.showHand();
 			this.showPack();
-			this.fly( spriteOf(this.held.name), shown || { x: r.left+r.width/2, y: r.top+r.height/2, scale: r.width/size }, hand, hand.width/size, landHand );
-			if( back ) this.fly( spriteOf(back.name), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: hand.width/size }, this.packTarget( backTo[0][0] ).getBoundingClientRect(), 1, landBack );
+			this.fly( spriteNow(this.held), shown || { x: r.left+r.width/2, y: r.top+r.height/2, scale: r.width/size }, hand, hand.width/size, landHand );
+			if( back ) this.fly( spriteNow(back), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: hand.width/size }, this.packTarget( backTo[0][0] ).getBoundingClientRect(), 1, landBack );
 		}
 		// Something flying to pack place place (count of it), or to the hand (place null): it shows
 		// there only when it lands, which the function this returns says.
@@ -1682,22 +2337,168 @@ Module.add('play',function() {
 				this.showPack();
 				return;
 			}
+			if( Lights[h.name] ) { this.lightToggle( h ); return; }	// a light, lit or put out (Lights)
+			if( Bulky[h.name] ) { this.notice( 'The '+h.name+': held, it shields you from blows ahead'+( Bulky[h.name].shield.takes < 1 ? ', taking '+Math.round( Bulky[h.name].shield.takes*100 )+'% of them' : '' )+'; too bulky for the pack, and you drop it to crawl' ); return; }
 			if( Uses[h.name] ) { this.menu.close(); this.setUse(true); this.notice( 'Tap what to use the '+h.name+' on' ); return; }
 			if( Treasures[h.name] ) { this.notice( 'The '+h.name+': '+Treasures[h.name].says ); return; }
 			if( SunModels[h.name] ) { this.notice( 'The '+h.name+', '+SunModels[h.name].says+': put it down under a high ceiling and it hangs there, hoisted by day' ); return; }
 			if( h.name == 'key' ) { this.notice( 'A key opens a locked door: tap the door' ); return; }
 			this.notice( 'The '+h.name+' has no use of its own' );
 		}
+		// Bulky's entry for name (js/combat.js draws one held), or null: not bulky.
+		bulky(name) { return Bulky[name] || null; }
+
+		// ---------- building, with a hammer ----------
+		// Ken, 8 Dec 2026: "if holding a hammer ... in use mode, and I tap a floor location, a grid of
+		// buildables shows up on screen ... four stalk are always required in inventory, except chest and
+		// barrel require six. lacking enough stalk, the thing to be built still draws, but faded and gray.
+		// the 3d rendering of each thing is a bit tilted so we can see its top and left side. anything that
+		// can not be built due to circumstance shows red. for example, a door requires a two high space, and
+		// a solid block below. most containers require a one high space and solid block below." What's built,
+		// and of how many stalk planks, is js/dataBlocks.js's Buildables (buildCells: its cells, turned).
+		// The hammer tapped on a floor's top (Uses.hammer), hit the block under: the grid of what can be
+		// built on it, facing one (building; showBuild). Elsewhere, it says where to tap.
+		buildMenu(hit,x,y) {
+			if( !hit.n || hit.n[2] != 1 ) { this.miss(x,y); this.notice( 'Tap the floor where it should stand' ); return; }
+			let at = [ hit.x, hit.y, hit.z+1 ], b = this.body, dx = b.pos.x - (at[0]+0.5), dy = b.pos.y - (at[1]+0.5);
+			let side = Math.abs( dx ) > Math.abs( dy ) ? ( dx < 0 ? 'LEFT' : 'RIGHT' ) : ( dy < 0 ? 'FRONT' : 'BACK' );	// its front toward one
+			this.closeBuild();
+			this.building = { at: at, side: side, shapes: {} };
+			this.showBuild();
+		}
+		// Whether name can be built where the grid was opened (building), and why not: { cells: world
+		// [x,y,z,block], can: 'yes', 'planks' (one carries too few: drawn faded and grey) or 'room' (no room
+		// for it there: red), why: what to tell }. Room: each of its cells open air (no fluid), none where one
+		// stands, and under each lowest one a solid block to stand on.
+		buildState(name) {
+			let k = Buildables[name], { at, side } = this.building, w = this.world;
+			let cells = buildCells( name, side ).map( ([dx,dy,dz,id]) => [ at[0]+dx, at[1]+dy, at[2]+dz, BlockType[id] ] );
+			let mine = new Set( cells.map( c => c[0]+','+c[1]+','+c[2] ) ), b = this.body, hw = b.halfWidth();
+			for( let [x,y,z] of cells ) {
+				if( !w.inside( x, y, z ) ) return { cells: cells, can: 'room', why: 'No room for a '+name+' there' };
+				let here = w.getBlock( x, y, z );
+				if( !here.passable || here.isFluid || here.door ) return { cells: cells, can: 'room', why: 'No room for a '+name+' there: it needs '+( k.tall || cells.length > 1 ? 'that much' : 'a block\'s' )+' open space' };
+				if( x+1 > b.pos.x-hw && x < b.pos.x+hw && y+1 > b.pos.y-hw && y < b.pos.y+hw && z+1 > b.pos.z && z < b.pos.z+b.getHeadHeight() ) return { cells: cells, can: 'room', why: 'You\'re standing where the '+name+' would be' };
+				if( mine.has( x+','+y+','+(z-1) ) ) continue;
+				let under = w.inside( x, y, z-1 ) ? w.getBlock( x, y, z-1 ) : null;
+				if( !under || under.passable || under.isFluid || !under.fillsCell && under.indent[1] < 1 ) return { cells: cells, can: 'room', why: 'A '+name+' needs solid floor under it' };
+			}
+			let have = this.carriedCount( 'stalk plank' );
+			if( have < k.planks ) return { cells: cells, can: 'planks', why: 'A '+name+' takes '+k.planks+' stalk planks; you have '+have };
+			return { cells: cells, can: 'yes', why: null };
+		}
+		// How many of name one carries, in the hand and the pack.
+		carriedCount(name) {
+			let n = 0;
+			for( let t of this.carried() ) if( t.name == name ) n += t.count;
+			return n;
+		}
+		// n of name taken from what one carries, the hand's first; a loud error if one hasn't that many.
+		spendCarried(name,n) {
+			if( this.carriedCount( name ) < n ) throw new Error( 'Play.spendCarried: '+n+' '+name+' wanted, '+this.carriedCount( name )+' carried; its caller checks first' );
+			for( let t of [ this.held ].concat( this.slots ) ) {
+				if( !n || !t || t.name != name ) continue;
+				let k = Math.min( n, t.count );
+				t.count -= k; n -= k;
+				if( t.count ) continue;
+				if( t === this.held ) this.held = null;
+				else this.slots[ this.slots.indexOf( t ) ] = null;
+			}
+			this.showHand(); this.showPack();
+		}
+		// Name built where the grid was opened, if it can be (buildState); else it says why, the grid
+		// staying open. Built, its planks spent, the grid shut; a container built is empty (emptied).
+		build(name) {
+			let st = this.buildState( name );
+			if( st.can != 'yes' ) { this.notice( st.why ); return false; }
+			this.spendCarried( 'stalk plank', Buildables[name].planks );
+			let g = this.carving.grid;
+			for( let [x,y,z,block] of st.cells ) {
+				this.world.setBlock( x, y, z, block );
+				if( Containers[block.id] ) this.emptied[ (x+g.x0)+','+(y+g.y0)+','+(z+g.z0) ] = true;
+			}
+			this.closeBuild();
+			this.save();
+			this.notice( 'Built a '+name+', of '+Buildables[name].planks+' stalk planks' );
+			return true;
+		}
+		// The grid of buildables (#playBuild): a cell each, its name and planks under where it's drawn
+		// (drawBuild), red or faded as buildState says; a tap on one builds it, a tap off them shuts it.
+		showBuild() {
+			let el = this.buildEl;
+			el.textContent = '';
+			let grid = document.createElement('div');
+			grid.id = 'playBuildGrid';
+			for( let name in Buildables ) {
+				let st = this.buildState( name ), cell = document.createElement('div');
+				cell.className = 'playBuildCell '+st.can;
+				cell.dataset.name = name;
+				let label = document.createElement('div');
+				label.className = 'playBuildLabel';
+				label.textContent = name+' · '+Buildables[name].planks;
+				cell.appendChild( label );
+				cell.addEventListener( 'pointerup', (e) => { e.preventDefault(); e.stopPropagation(); this.build( name ); } );
+				grid.appendChild( cell );
+			}
+			el.appendChild( grid );
+			el.style.display = 'block';
+		}
+		closeBuild() {
+			let k = this.building;
+			if( !k ) return;
+			for( let name in k.shapes ) this.render.freeShape( k.shapes[name] );
+			this.building = null;
+			this.buildEl.style.display = 'none';
+			this.buildEl.textContent = '';
+		}
+		// The grid's things, in 3D, each over its cell, tilted to show its top and its left side, lit
+		// evenly; faded and grey lacking planks, red with no room there (buildState). From js/combat.js,
+		// drawHeld, over everything.
+		drawBuild(r) {
+			let k = this.building, c = r.canvas, box = c.getBoundingClientRect();
+			let D = 2, tan = Math.tan( r.fov*Math.PI/360 ), H = box.height, W = box.width;
+			let m = this.buildMatrix || ( this.buildMatrix = mat4.create() );
+			for( let cell of this.buildEl.querySelectorAll( '.playBuildCell' ) ) {
+				let name = cell.dataset.name, st = this.buildState( name ), q = cell.getBoundingClientRect();
+				let lo = [ Infinity, Infinity, Infinity ], hi = [ -Infinity, -Infinity, -Infinity ];
+				for( let p of st.cells ) for( let i=0 ; i<3 ; ++i ) { lo[i] = Math.min( lo[i], p[i] ); hi[i] = Math.max( hi[i], p[i]+1 ); }
+				let shape = k.shapes[name] || ( k.shapes[name] = r.shapeBuffers( this.world, st.cells, true ) );
+				let cx = q.left + q.width/2 - box.left, cy = q.top + q.height*0.45 - box.top;
+				let ex = ( cx/W*2 - 1 )*tan*(W/H)*D, ey = ( 1 - cy/H*2 )*tan*D;
+				let big = Math.max( hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2] ), size = q.height*0.62/H*2*tan*D/big;
+				mat4.inverse( r.viewMatrix, m );
+				mat4.translate( m, [ ex, ey, -D ] );
+				mat4.rotate( m, -Math.PI/2 + BuildTilt.top, [ 1, 0, 0 ] );	// its up the eye's up, its top tipped toward one
+				mat4.rotate( m, BuildTilt.left, [ 0, 0, 1 ] );					// turned to show its left side
+				mat4.scale( m, [ size, size, size ] );
+				mat4.translate( m, [ -(lo[0]+hi[0])/2, -(lo[1]+hi[1])/2, -(lo[2]+hi[2])/2 ] );
+				let look = BuildLooks[ st.can ];
+				r.drawShapeAt( shape, m, look.tint, look.alpha );
+			}
+		}
+		// Light t (Lights), held or in the light slot, lit or put out.
+		lightToggle(t) {
+			t.lit = !t.lit;
+			this.save();
+			this.showHand();
+			this.showPack();
+			this.notice( 'The '+t.name+( t.lit ? ' is lit' : ' is out' ) );
+		}
 		// Where all of thing t would go in the pack: [ [place, how many] ... ],
 		// each place 'food', 'gold', 'key' or a slot's number; null if there's no room for all of it
 		// (none goes, then), 'twice' for a second bag. A thing that piles (PileMax) goes onto the piles
 		// of it in the slots first, each up to its limit (Ken, 2 Dec 2026: "piled up to 20"), then into
-		// free slots, the one it was last kept in first, a full pile each.
+		// free slots, the one it was last kept in first, a full pile each. 'bulky' for a thing too bulky
+		// for the pack (Bulky: a door), which is dropped before one instead (dropAhead; Ken, 8 Dec 2026:
+		// "any time a bulk item would go in your pack, it simply is dropped just ahead of you").
 		packPlan(t) {
+			if( Bulky[t.name] ) return 'bulky';
 			if( t.name == 'gold' ) return [ [ 'gold', t.count ] ];
 			if( t.name == 'key' ) return [ [ 'key', t.count ] ];
 			if( t.name == 'food' ) return this.food + t.count <= FoodMax ? [ [ 'food', t.count ] ] : null;
 			if( Bags[t.name] && this.carried().some( s => s !== t && s.name == t.name ) ) return 'twice';	// one of each bag, in the hand or the pack
+			if( Lights[t.name] && !this.slots[LightSlot] && t.count == 1 ) return [ [ LightSlot, 1 ] ];	// a light to the light slot first
+			if( Bags[t.name] ) return [ [ this.bagPlace(), 1 ] ];	// a bag to its place, after any there (BagSlots)
 			let cap = this.capacity(), max = pileMax(t.name), left = t.count, plan = [];
 			let empty = (i) => !this.slots[i];
 			for( let i=0 ; i<cap && left ; ++i ) {
@@ -1718,14 +2519,24 @@ Module.add('play',function() {
 			}
 			return left ? null : plan;
 		}
+		// The first of the bags' places that's empty (BagSlots): one for each bag, one of each carried, so
+		// one is free for a bag not carried; a loud error if not.
+		bagPlace() {
+			let i = BagSlots.find( j => !this.slots[j] );
+			if( i === undefined ) throw new Error( 'Play.bagPlace: every bag\'s place is full ('+BagSlots.map( j => this.slots[j].name ).join(', ')+'), yet a bag goes in: one of each at most (packPlan says twice first)' );
+			return i;
+		}
 		// Where thing t would go first in the pack (packPlan): a place, or null or 'twice'.
 		packPlace(t) {
 			let plan = this.packPlan( t );
-			return plan === null || plan == 'twice' ? plan : plan[0][0];
+			return plan === null || plan == 'twice' || plan == 'bulky' ? plan : plan[0][0];
 		}
-		// Why a thing can't go in the pack (packPlan's null or 'twice').
+		// Why a thing can't go in the pack (packPlan's null, 'twice' or 'bulky'), or be taken at all (no use
+		// of the hand: HandOffs).
 		noRoom(t,place) {
+			if( this.handOff() ) return HandOffs[ this.handOff() ].says;
 			if( place == 'twice' ) return 'You carry a '+t.name+' already: one at most';
+			if( place == 'bulky' ) return 'The '+t.name+' is too bulky for the pack';
 			return t.name == 'food' ? 'The pack holds '+FoodMax+' food' : 'The pack is full';
 		}
 		// Thing t into the pack as packPlan planned: the counts, onto a slot's pile, or into a free slot
@@ -1738,12 +2549,14 @@ Module.add('play',function() {
 				else if( this.slots[place] ) this.slots[place].count += n;
 				else if( n == t.count ) { t.slot = place; t.at = null; this.slots[place] = t; }
 				else this.slots[place] = this.thing( t.name, n, null, place );
+				if( typeof place == 'number' && place != LightSlot && this.slots[place].lit ) this.slots[place].lit = false;	// a light in an ordinary slot is out (Lights)
 			}
 		}
 		// What's held, into the pack: it flies there, from the hand, or from shown (fly's from: where
 		// a drag drew it, dragFrom).
 		toPack(shown) {
 			let t = this.held, plan = this.packPlan(t);
+			if( plan == 'bulky' ) { this.held = null; this.showHand(); this.dropAhead( t ); this.save(); this.notice( this.noRoom(t,plan)+': you set it down' ); return; }
 			if( plan === null || plan == 'twice' ) { this.notice( this.noRoom(t,plan) ); return; }
 			let hand = this.handEl.getBoundingClientRect(), to = this.packTarget( plan[0][0] );
 			this.held = null;
@@ -1752,7 +2565,7 @@ Module.add('play',function() {
 			this.save();
 			let landed = this.landPlan( plan );
 			this.showPack();
-			this.fly( spriteOf(t.name), shown || { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, landed );
+			this.fly( spriteNow(t), shown || { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, landed );
 		}
 		// Slot i's thing into the hand; what was held goes back to the slot it was last kept in, or
 		// the first free, or onto a pile of it (packPlan). { backTo: packPlan's, where what was held
@@ -1763,7 +2576,8 @@ Module.add('play',function() {
 			if( !t ) return null;
 			let back = this.held, plan = back ? this.packPlan( back ) : null;
 			if( back && ( plan === null || plan == 'twice' ) ) { this.slots[i] = t; this.notice( this.noRoom(back,plan) ); return null; }
-			if( back ) this.stow( back, plan );
+			if( plan == 'bulky' ) { this.dropAhead( back ); plan = null; }	// too bulky for the pack: dropped before one
+			else if( back ) this.stow( back, plan );
 			this.held = t;
 			return { backTo: plan };
 		}
@@ -1788,6 +2602,11 @@ Module.add('play',function() {
 			}
 			for( let [from,to] of moves ) { this.slots[to] = this.slots[from]; this.slots[to].slot = to; this.slots[from] = null; }
 			this.slots[i] = null;
+			// A bag's place emptied: the bags after it move up, so they stay in the order they came (BagSlots).
+			if( BagSlots.includes( i ) ) {
+				let bags = BagSlots.map( j => this.slots[j] ).filter( b => b );
+				BagSlots.forEach( (j,k) => { this.slots[j] = bags[k] || null; if( bags[k] ) bags[k].slot = j; } );
+			}
 			return t;
 		}
 		// One of slot i's pile into the hand (Ken, 2 Dec 2026: "when we throw food for an animal, we
@@ -1807,7 +2626,8 @@ Module.add('play',function() {
 			}
 			let plan = back ? this.packPlan( back ) : null;
 			if( back && ( plan === null || plan == 'twice' ) ) { this.notice( this.noRoom(back,plan) ); return null; }
-			if( back ) this.stow( back, plan );
+			if( plan == 'bulky' ) { this.dropAhead( back ); plan = null; }	// too bulky for the pack: dropped before one
+			else if( back ) this.stow( back, plan );
 			t.count -= 1;
 			this.held = this.thing( t.name, 1, null, i );
 			return { backTo: plan };
@@ -1817,7 +2637,8 @@ Module.add('play',function() {
 		// whole count or pile (a hold first, packGestures; Ken, 2 Dec 2026: "pack drags can drop in
 		// the world as well").
 		throwFromPack(place,x,y,all) {
-			let p = this.throwLanding(x,y), t;
+			this.throwAimed = null;	// throwLanding says, if its ray met a block
+			let p = this.throwLanding(x,y), aim = this.throwAimed, t;
 			if( typeof place == 'number' ) {
 				let s = this.slots[place];
 				if( !s ) return;
@@ -1831,7 +2652,7 @@ Module.add('play',function() {
 				this[field] -= n;
 				t = this.thing( place, n );
 			}
-			this.launch( t, p );
+			this.launch( t, p, aim );
 			this.showPack();
 		}
 
@@ -1863,22 +2684,41 @@ Module.add('play',function() {
 		// A thing's middle, where it's drawn now.
 		middle(t,time) {
 			if( !Number.isFinite( t.phase ) ) throw new Error( 'Play.middle: a '+t.name+' has no bob phase ('+t.phase+'), so it would draw nowhere; make things with Play.thing, which gives one' );
+			if( t.pose && !t.flight ) return t.pose.c;	// lodged in a block, still (lodge)
 			if( t.flight ) {
 				let p = this.flying( t.flight, time );
 				if( p ) return p;
-				t.flight = null;	// landed
 			}
-			return [ t.at[0], t.at[1], t.at[2] + ThingHover + ThingSize/2 + ThingBob*Math.sin( time*2 + t.phase ) ];
+			return [ t.at[0], t.at[1], t.at[2] + ( ThingHover + ThingSize/2 + ThingBob*Math.sin( time*2 + t.phase ) )*this.fitOf(t) ];
 		}
 		// How big a thing draws now, m across: ThingSize lying about; thrown, ThrowStartScale of it
 		// as it leaves the chest, growing evenly with the arc's time to ThingSize as the arc ends,
 		// and so through any drop after a wall (Ken, 2 Dec 2026, h1 b), so it lands with no pop.
+		// On a shelf, ThingSize scaled to fit (fitOf), growing toward that in flight to land on it.
 		sizeOf(t,time) {
 			let f = t.flight;
-			if( !f ) return ThingSize;
+			if( !f ) return ThingSize*this.fitOf(t);
 			// A throw stopped as it left (a wall at the chest: no time in the air) has nothing to grow over.
 			let k = f.seconds > 0 ? Math.min( 1, Math.max( 0, (time - f.t0)/f.seconds ) ) : 1;
-			return ThingSize * ( ThrowStartScale + (1-ThrowStartScale)*k );
+			return ThingSize * ( ThrowStartScale + (this.fitAt( f.rest )-ThrowStartScale)*k );
+		}
+		// How much smaller a thing lying at at is drawn, to fit the gap over what it rests on: 1 but in a
+		// block things rest in (rests: a bookcase's shelves), there the gap to the part over it, or to the
+		// cell's top, over ThingTall, at most 1.
+		fitAt(at) {
+			let x = Math.floor(at[0]), y = Math.floor(at[1]), z = Math.floor(at[2]), b = this.world.getBlock( x, y, z );
+			if( !b.rests ) return 1;
+			let fx = at[0]-x, fy = at[1]-y, fz = at[2]-z, over = 1;
+			for( let p of b.parts ) {
+				let [z0,,x0,x1,y0,y1] = p.indent;
+				if( fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1 && z0 >= fz - 1e-6 && z0 < over ) over = z0;
+			}
+			return Math.min( 1, ( over - fz )/ThingTall );
+		}
+		// fitAt where thing t lies, kept while it lies there (its at the same).
+		fitOf(t) {
+			if( t.fitFor !== t.at ) { t.fitFor = t.at; t.fit = t.at ? this.fitAt( t.at ) : 1; }
+			return t.fit;
 		}
 		// Flies sprite from { x, y, scale } (CSS px) to the middle of the rect to, at scale toScale;
 		// then done().
@@ -1913,11 +2753,22 @@ Module.add('play',function() {
 			this.tapAt = [x,y];		// where a leap that can't go shows its miss (leapToward)
 			if( this.useMode ) { this.use(o,d,x,y); return; }
 			let far = 40;
-			let hit = castRay( this.world, o, d, far );
-			let time = performance.now()/1000;
+			// A lamp is the hand's in Use mode (Uses.hand): a plain tap passes it by, unless it's one taken down
+			// (takesAs) within reach; out of reach, it passes that by too.
+			let hit = castRay( this.world, o, d, far, (b) => !!b.takesAs );
+			if( hit && hit.block.takesAs && hit.t > Reach ) hit = castRay( this.world, o, d, far );
+			let time = gameTime();
 			let near = this.thingOnRay( o, d, hit ? hit.t : far, time );
 			let sunT = this.sunOnRay( o, d, near ? near.t : hit ? hit.t : far );
 			this.tapName( o, d, hit, near, sunT, far );
+			// A townsperson (js/monsters.js, townsfolk), nearer than all else: talked to within TalkReach
+			// (js/quests.js), else a leap toward them. With ?monsters=0 there are none.
+			let who = this.monsters ? this.monsters.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
+			if( who && who.m.person ) {
+				if( who.t <= TalkReach ) this.quests.talk( who.m );
+				else this.leapToward( d );
+				return;
+			}
 			// The magic sun hanging here (js/sun.js): within reach, or from its hoist's foot whatever
 			// its height, taken (takeSun); else a leap toward its foot.
 			if( sunT !== null ) {
@@ -1931,6 +2782,17 @@ Module.add('play',function() {
 				else this.leapToThing( near.thing );
 				return;
 			}
+			if( hit && hit.block.takesAs ) { this.takeLamp( hit ); return; }	// a lamp one carries (js/oilLights.js, Takeable), within reach
+			if( hit && hit.block.shelf ) {	// a bookcase (js/dataBlocks.js, shelf): its book
+				if( hit.t <= Reach ) this.takeFromShelf( hit );
+				else this.leapBeside( hit.x, hit.y, hit.z );
+				return;
+			}
+			if( hit && hit.block === BlockType.WEAPON_RACK ) {
+				if( hit.t <= Reach ) this.rackTake( hit );
+				else this.leapBeside( hit.x, hit.y, hit.z );
+				return;
+			}
 			if( hit && this.isContainer(hit.block) ) {
 				if( hit.t <= Reach ) this.open( hit );
 				else this.leapBeside( hit.x, hit.y, hit.z );
@@ -1939,6 +2801,18 @@ Module.add('play',function() {
 			if( hit && hit.block.bones ) {	// a bone pile, a niche's bones or skull (js/dataBlocks.js, bones)
 				if( hit.t <= Reach ) this.search( hit );
 				else this.leapBeside( hit.x, hit.y, hit.z );
+				return;
+			}
+			// Something hidden in the block (Hidden; Ken, 7 Dec 2026): a tap in reach finds it.
+			let hid = hit && this.hiddenAt[ this.gridKey( hit ) ];
+			if( hid ) {
+				if( hit.t <= Reach ) this.reveal( hid );
+				else this.leapToward( d );
+				return;
+			}
+			if( hit && hit.block.combs != null ) {	// a wild hive's block (js/oilLights.js): a comb's wax and honey
+				if( hit.t <= Reach ) this.takeComb( hit );
+				else this.leapToward( d );
 				return;
 			}
 			if( hit && hit.block.door ) {
@@ -1952,7 +2826,7 @@ Module.add('play',function() {
 			if( !this.traps ) throw new Error( 'Play.tap: no traps: new Traps( world, playerBody, monsters, play ) sets play.traps (js/traps.js); index.html and tools/box.js make one after Play' );
 			let trap = hit && this.traps.tappable( hit.x, hit.y, hit.z );
 			if( trap ) {
-				if( hit.t <= Reach ) this.traps.tap( trap, along( o, d, hit.t ) );
+				if( hit.t <= Reach ) this.traps.tap( trap, along( o, d, hit.t ), hit.x, hit.y, hit.z );
 				else this.leapToward( d );
 				return;
 			}
@@ -1968,11 +2842,34 @@ Module.add('play',function() {
 			if( hit && hit.n && hit.n[2] == 1 && this.leapOnto( along(o,d,hit.t) ) ) return;
 			this.leapToward( d );
 		}
+		// A lamp the bare hand is used on (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's
+		// a candle or something else, always puts it out or relights it"; later, "all that lighting and dousing
+		// needs to have the hand and use mode": Uses.hand, douse): lit, put out (snuffsTo); out, lit again
+		// (relightsTo). world.setBlock lights the flood round it again, and its flames follow (js/flame.js).
+		lampTap(hit) {
+			let b = hit.block, to = b.snuffsTo || b.relightsTo;
+			if( !to ) throw new Error( 'Play.lampTap: a '+b.id+' has a tapBox but neither snuffsTo nor relightsTo (js/oilLights.js, Lamps)' );
+			this.world.setBlock( hit.x, hit.y, hit.z, BlockType[to] );
+			this.gas.placed( hit.x, hit.y, hit.z );	// a burning gas pipe put out leaks; lit, it stops (js/gas.js)
+			this.notice( ( b.snuffsTo ? 'You put out the ' : 'You light the ' )+b.lampName+( BlockType[to].leaks > 0 ? ': marsh gas hisses out' : '' ) );
+		}
 		// Whether block hit is the one the body stands on, on the ground: under its middle, its top at its feet.
 		onOwnBlock(hit) {
 			let b = this.body;
 			if( !b.onGround || b.climb || b.inFluid || b.collide === false ) return false;
 			return hit.x == Math.floor(b.pos.x) && hit.y == Math.floor(b.pos.y) && hit.z == Math.floor( b.pos.z + 0.01 ) - 1;
+		}
+		// The rocks in the sack hit (SackRocks), a thing, or null: the same sack the same each game, by where it stands.
+		sackRocks(hit) {
+			let g = this.carving.grid, x = hit.x+g.x0, y = hit.y+g.y0, z = hit.z+g.z0;
+			if( CarveParts.hash100( x, y, z+5711 ) >= SackRocks.pct ) return null;
+			return this.thing( 'rock', SackRocks.least + CarveParts.hash100( x, y, z+6029 ) % ( SackRocks.most - SackRocks.least + 1 ) );
+		}
+		// The empty flasks in the sack hit (SackFlasks), a thing, or null, as sackRocks.
+		sackFlasks(hit) {
+			let g = this.carving.grid, x = hit.x+g.x0, y = hit.y+g.y0, z = hit.z+g.z0;
+			if( CarveParts.hash100( x, y, z+8311 ) >= SackFlasks.pct ) return null;
+			return this.thing( 'empty flask', SackFlasks.least + CarveParts.hash100( x, y, z+9203 ) % ( SackFlasks.most - SackFlasks.least + 1 ) );
 		}
 		sackHasFood(hit) {
 			let g = this.carving.grid;
@@ -1985,11 +2882,31 @@ Module.add('play',function() {
 			if( this.carving.fleshIn && key in this.carving.fleshIn ) return this.carving.fleshIn[key];	// a Test Box says (js/box.js)
 			return CarveParts.hash100( x+g.x0, y+g.y0, z+g.z0+15485 ) < CrateFlesh;
 		}
+		// Whether the crate at world block x,y,z holds honey (CrateHoney), as crateHasFlesh; flesh first.
+		crateHasHoney(x,y,z) {
+			let g = this.carving.grid, key = (x+g.x0)+','+(y+g.y0)+','+(z+g.z0);
+			if( this.carving.honeyIn && key in this.carving.honeyIn ) return this.carving.honeyIn[key];	// a Test Box says (js/box.js); genuinely optional: only a box's carving says
+			return !this.crateHasFlesh( x, y, z ) && CarveParts.hash100( x+g.x0, y+g.y0, z+g.z0+52361 ) < CrateHoney;
+		}
+		// What a crate at world block x,y,z holds that a monster may smell (js/monsters.js, crates: a ghoul's
+		// dead flesh, a bear's honey) and one finds in it in place of gold; null, gold.
+		crateSmells(x,y,z) {
+			return this.crateHasFlesh( x, y, z ) ? 'dead flesh' : this.crateHasHoney( x, y, z ) ? 'honey' : null;
+		}
 		// What the chest hit holds (Containers): its treasure (chestTreasures), or, past them, its level's gold.
 		chestHolds(hit) {
 			let g = this.carving.grid, name = this.treasureAt[ (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+g.z0) ];
 			if( !name ) throw new Error( 'Play: a chest at ('+hit.x+','+hit.y+','+hit.z+') that the carving didn\'t make (chestTreasures)' );
-			return this.thing( name, name == 'gold' ? this.levelOf(hit.z) : 1 );
+			return name == 'gold' ? this.goldFind( hit ) : this.thing( name, 1 );
+		}
+		// The gold found at block hit (a chest's past its treasures, a crate's, a bone pile's): its level's
+		// (levelOf), or, SaltForGold of the time, as much salt instead; the same place the same each game.
+		// A Test Box finds gold unless it says salt: 0..100, its share (js/box.js; genuinely optional).
+		goldFind(hit) {
+			let g = this.carving.grid, n = this.levelOf( hit.z ), boxed = this.carving.boxed;
+			let pct = boxed ? ( boxed.salt === undefined ? 0 : boxed.salt ) : SaltForGold;
+			let salt = CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+61331 ) < pct;
+			return this.thing( salt ? 'salt' : 'gold', n );
 		}
 		// A bone pile searched (Ken, 1 Dec 2026): the level's gold half the time (BoneGold), the same
 		// pile the same each game, or always, one a skeleton was laid back down as (lay), picked up
@@ -2002,8 +2919,154 @@ Module.add('play',function() {
 			// Searched, the bones are gone, scattered (Ken, 2 Dec 2026: "it vanishes once you search it").
 			this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
 			if( !this.laid[key] && CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+32452 ) >= BoneGold ) { this.notice( 'Nothing but bones' ); return; }
-			let t = this.thing( 'gold', this.levelOf(hit.z) );
-			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.3 ], () => this.notice( '+'+t.count+' gold, among the bones' ) );	// gold always has room
+			let t = this.goldFind( hit ), n = Math.min( t.count, this.fits( t ) ), from = [ hit.x+0.5, hit.y+0.5, hit.z+0.3 ];	// gold always has room; salt, as the pack has
+			if( n < t.count ) { this.putDown( this.thing( t.name, t.count - n ), this.fall( [ hit.x+0.5, hit.y+0.5, hit.z+0.01 ] ) ); t.count = n; }
+			if( !n ) { this.notice( 'Salt among the bones: no room for it, left lying' ); return; }
+			this.pickUp( t, from, () => this.notice( '+'+t.count+' '+t.name+', among the bones' ) );
+		}
+		// ---------- what's hidden in the blocks ----------
+		// Hidden (Ken, 7 Dec 2026: "do we have a general mechanism for x hidden in another block?"): a
+		// carving's hidden, each { what, cells: [ { at (grid), block } ] }, a group of blocks that look like
+		// what's round them (a wall's rock, or a hint: a hive's hole) and hide others; a tap in reach on any
+		// of them finds the whole group: each becomes its block (for now the rock simply vanishes: Ken,
+		// "for now that just means it vanishes"). The first: a hive hidden in the rock (Carving.hangHives).
+		// By grid block "x,y,z", the group (hiddenAt).
+		// The weapon racks that hold a weapon (Ken, 7 Dec 2026: "at most one room has weapon racks, and then
+		// only one of them has a weapon"; js/dress.js, Dressing.racks): by the rack's lower block, grid
+		// "x,y,z", { name: the weapon, at: its world block, drawn: its shape once drawn (drawShapes), pose: a
+		// thing hurled (a spear: Ken, 8 Dec 2026, "a spear may be found in a weapon rack"), standing upright in
+		// it as a sprite (frame), or null }.
+		racksOf(carving) {
+			let out = {};
+			for( let id in carving.layout.rooms ) {
+				let room = carving.layout.rooms[id], columns = carving.columns[id];
+				for( let prop of room.dress.props ) {
+					if( !prop.weapon ) continue;
+					if( !Weapons[prop.weapon] && !Hurled[prop.weapon] ) throw new Error( 'Play: '+id+'\'s rack holds a '+prop.weapon+', which is no weapon (js/combat.js, Weapons) nor thrown (Hurled)' );
+					let col = columns[ CarveParts.ck( prop.bx, prop.by ) ];
+					if( !col ) throw new Error( 'Play: '+id+'\'s rack at local ('+prop.bx+','+prop.by+') has no block column' );
+					let at = carving.worldPos( [ col.x, col.y, col.feet ] );
+					let pose = Weapons[prop.weapon] ? null : { c: [ at[0]+0.5, at[1]+0.5, at[2]+1 ], turn: 0, tilt: Math.PI/2 - Points[prop.weapon].angle*Math.PI/180, size: RackSpearSize };	// upright, its point up (Points)
+					out[ col.x+','+col.y+','+col.feet ] = { name: prop.weapon, at: at, drawn: null, pose: pose };
+				}
+			}
+			return out;
+		}
+		// What lies on the tables and the bookcases' shelves (Ken, 8 Dec 2026: "50% of tables have something
+		// lying on them. such items do not spin, but lie flat. tappable as always"; empty flasks "on tables and
+		// bookshelves"; js/dress.js, furnish: prop.lies). On a table, a thing lying flat on its top, turned as
+		// the seed's hash of its place says, posed (pose, flat: ThingDraw); on a bookcase, a thing resting on
+		// the upper shelf of its top block, at ShelfSpot (beside its books), as one put there would (restIn).
+		liesOf(carving) {
+			let out = [], top = BlockType.TABLE.indent[1];
+			for( let id in carving.layout.rooms ) {
+				let room = carving.layout.rooms[id], columns = carving.columns[id];
+				for( let prop of room.dress.props ) {
+					if( !prop.lies ) continue;
+					let col = columns[ CarveParts.ck( prop.bx, prop.by ) ];
+					if( !col ) throw new Error( 'Play: '+id+'\'s '+prop.name+' at local ('+prop.bx+','+prop.by+') has no block column' );
+					let [x,y,z] = carving.worldPos( [ col.x, col.y, col.feet ] );
+					if( prop.name == 'BOOKSHELF' ) {
+						let zt = z + prop.tall - 1, b = this.world.getBlock( x, y, zt ), side = b.id.split( '_' ).pop();
+						if( !b.rests || !ShelfTurn[side] ) throw new Error( 'Play: '+id+'\'s bookcase at ('+x+','+y+','+zt+') is a '+b.id+', not a bookcase facing a way (js/dataBlocks.js, BOOKCASE_<side>)' );
+						let [sx,sy] = ShelfTurn[side]( ShelfSpot[0], ShelfSpot[1] );
+						out.push( this.thing( prop.lies, 1, this.restIn( [ x+sx, y+sy, zt+ShelfSpot[2] ] ) ) );
+						continue;
+					}
+					if( prop.name != 'TABLE' ) throw new Error( 'Play: '+id+'\'s '+prop.name+' has a '+prop.lies+' lying on it, but only a table or a bookcase has things lying on it (js/dress.js, furnish)' );
+					let c = [ x+0.5, y+0.5, z+top+0.01 ], t = this.thing( prop.lies, 1, c );
+					t.pose = { c: c, turn: ( ( x*7 + y*13 ) % 8 )*Math.PI/4, tilt: 0, size: ThingSize, flat: true };
+					out.push( t );
+				}
+			}
+			return out;
+		}
+		// The lanterns lying about a town (Ken, 9 Dec 2026: "in town there are a bunch of lanterns just sitting
+		// around"; js/town.js, lanterns), lit; none in a dungeon, which has no town (genuinely optional: only a
+		// town's carving has one).
+		townLanterns(carving) {
+			if( !carving.town ) return [];
+			return carving.town.lanterns.map( at => { let t = this.thing( 'lantern', 1, at ); t.lit = true; return t; } );
+		}
+		// The lantern in the crate hit (CrateLantern), out, or null; the same crate the same each game.
+		crateLantern(hit) {
+			let g = this.carving.grid;
+			return CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+40961 ) < CrateLantern ? this.thing( 'lantern', 1 ) : null;
+		}
+		// A lamp taken down (Ken, 9 Dec 2026: "the hanging world lanterns ... should be" capable; js/oilLights.js,
+		// Takeable): the thing it's taken as, lit or out as it was, into the hand or the pack (pickUp); it leaves
+		// its bracket, or nothing.
+		takeLamp(hit) {
+			let b = hit.block, t = this.thing( b.takesAs, 1 ), why = this.noRoomFor( t );
+			if( why ) { this.notice( why ); return; }
+			if( Lights[t.name] ) t.lit = !!b.snuffsTo;	// lit, it's carried lit
+			this.world.setBlock( hit.x, hit.y, hit.z, BlockType[ b.takenTo ] );
+			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( 'You take down the '+b.lampName ) );
+			this.save();
+		}
+		// A tap in reach on a weapon rack (either block of it): its weapon, if it holds one still, into
+		// the hand or the pack (pickUp); none, it says so.
+		rackTake(hit) {
+			let g = this.carving.grid;
+			for( let dz of [ 0, -1 ] ) {
+				let key = (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+dz+g.z0), r = this.racks[key];
+				if( !r ) continue;
+				let t = this.thing( r.name, 1 ), why = this.noRoomFor( t );
+				if( why ) { this.notice( why ); return; }
+				delete this.racks[key];
+				if( r.drawn ) this.render.freeShape( r.drawn );
+				this.pickUp( t, [ r.at[0]+0.5, r.at[1]+0.5, r.at[2]+0.5 ], () => this.notice( this.foundSays( t ) ) );
+				this.save();
+				return;
+			}
+			this.notice( 'The rack is empty' );
+		}
+		// The fight (js/combat.js), or a loud error.
+		combatNow() {
+			if( !this.combat ) throw new Error( 'Play: no combat: new Combat( render, play, body ) sets play.combat (js/combat.js); index.html makes one after Play' );
+			return this.combat;
+		}
+		hiddenOf(carving) {
+			let out = {};
+			// Optional: only a carving that hides something says so (the Finish (js/finish.js), a Test Box's hidden);
+			// a town's or the Massive's hides nothing.
+			for( let group of carving.hidden || [] ) for( let c of group.cells ) {
+				if( !BlockType[c.block] ) throw new Error( 'Play: '+group.what+' hidden at ('+c.at+') is a '+c.block+', no block type (js/dataBlocks.js)' );
+				out[ c.at.join(',') ] = group;
+			}
+			return out;
+		}
+		gridKey(hit) {
+			let g = this.carving.grid;
+			return (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+g.z0);
+		}
+		reveal(group) {
+			let g = this.carving.grid;
+			for( let c of group.cells ) {
+				this.world.setBlock( c.at[0]-g.x0, c.at[1]-g.y0, c.at[2]-g.z0, BlockType[c.block] );
+				delete this.hiddenAt[ c.at.join(',') ];
+			}
+			this.notice( 'The rock crumbles away: '+group.what );
+		}
+		// A wild hive's comb taken (Ken, 7 Dec 2026: "1 wax and 1 honey per comb, and the comb changes
+		// visuals but doesn't vanish"): the hive's block tapped becomes its stage with one full comb
+		// fewer (HiveNext, js/oilLights.js), that comb drawn emptied; a wax and a honey picked up, what
+		// has no room left on the floor under it. Its bees go on round it, harmless (Ken: "harmless for
+		// now"). Its combs all emptied, a tap says so.
+		takeComb(hit) {
+			let full = hit.block.combs;
+			if( !full ) { this.notice( 'The combs are emptied' ); return; }
+			let wax = this.thing( 'wax', 1 ), why = this.noRoomFor( wax );
+			if( why ) { this.notice( why ); return; }	// the comb stays till there's room
+			let next = HiveNext[ hit.block.id ];
+			if( !next ) throw new Error( 'Play.takeComb: '+hit.block.id+' has '+full+' full combs but no next stage (js/oilLights.js, HiveNext)' );
+			this.world.setBlock( hit.x, hit.y, hit.z, BlockType[ next ] );
+			let from = [ hit.x+0.5, hit.y+0.5, hit.z+0.4 ], left = full-1 ? ( full-1 )+' full '+( full-1 == 1 ? 'comb' : 'combs' )+' left' : 'the last comb';
+			this.pickUp( wax, from );
+			let honey = this.thing( 'honey', 1 );
+			if( this.fits( honey ) ) { this.pickUp( honey, from, () => this.notice( '+1 wax, +1 honey, from the comb; '+left ) ); return; }
+			this.putDown( honey, this.fall( from ) );
+			this.notice( '+1 wax, from the comb; no room for the honey, left on the floor; '+left );
 		}
 		// A skeleton laid back down (js/monsters.js, lay): a bone pile at world block at, sure to
 		// hold gold (Ken, 1 Dec 2026: "such bone piles always have gold").
@@ -2125,6 +3188,7 @@ Module.add('play',function() {
 		// 2026, u3): a pile that only partly fits leaves the rest lying there, its count less, saying
 		// so; if none fits, it stays, saying why.
 		take(t,time) {
+			if( this.handOff() ) { this.toss( t, time ); this.handRefused( this.handEl ); return; }	// no use of the hand now (HandOffs; Ken, 8 Dec 2026)
 			let why = this.noRoomFor(t);
 			if( why ) { this.notice( why ); return; }
 			let from = this.middle(t,time), n = this.fits(t);
@@ -2134,6 +3198,7 @@ Module.add('play',function() {
 				this.pickUp( part, from, () => this.notice( 'Took '+n+' '+t.name+'; no room for the other '+t.count ) );
 				return;
 			}
+			this.glowOff( t );
 			this.things.splice( this.things.indexOf(t), 1 );
 			if( t.place ) { this.unplaceSun( t.place ); t.place = null; }	// a sun that lay dark (hang)
 			this.pickUp( t, from );
@@ -2153,10 +3218,24 @@ Module.add('play',function() {
 			let h = this.held;
 			let there = () => { this.showHand(); if( done ) done(); };
 			t.at = null;
+			t.pose = null;	// one lodged in a block, taken out (lodge)
+			// One too bulky for the pack (Bulky) goes to the hand, whatever's held: that into the pack, or,
+			// too bulky itself or with no room, dropped before one (dropAhead).
+			if( h && Bulky[t.name] ) {
+				let plan = this.packPlan( h );
+				this.held = null;
+				if( plan === null || plan == 'twice' || plan == 'bulky' ) { this.dropAhead( h ); this.notice( ( plan == 'bulky' ? 'You set down the ' : 'No room in the pack: you set down the ' )+h.name ); }
+				else {
+					this.stow( h, plan );
+					let hand = this.handEl.getBoundingClientRect(), to = this.packTarget( plan[0][0] ), landed = this.landPlan( plan );
+					this.fly( spriteNow(h), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, landed );
+				}
+				h = null;
+			}
 			if( !h ) {
 				this.held = t;
 				this.save();
-				this.flyToHand( spriteOf(t.name), from, there );
+				this.flyToHand( spriteNow(t), from, there );
 				return;
 			}
 			let onHand = this.handRoom(t);
@@ -2168,13 +3247,13 @@ Module.add('play',function() {
 			}
 			t.count -= onHand;
 			let plan = this.packPlan(t);
-			if( plan === null || plan == 'twice' ) throw new Error( 'Play.pickUp: no room in the pack for a '+t.name+' ('+this.noRoom(t,plan)+'); its caller picks up only what fits' );
+			if( plan === null || plan == 'twice' || plan == 'bulky' ) throw new Error( 'Play.pickUp: no room in the pack for a '+t.name+' ('+this.noRoom(t,plan)+'); its caller picks up only what fits' );
 			this.stow( t, plan );
 			this.save();
 			let landed = this.landPlan( plan ), to = this.packTarget( plan[0][0] );
 			this.showPack();
 			if( onHand ) this.showHand();
-			this.fly( spriteOf(t.name), this.flyFrom(from), to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, () => { landed(); if( done ) done(); } );
+			this.fly( spriteNow(t), this.flyFrom(from), to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, () => { landed(); if( done ) done(); } );
 		}
 		// How many of thing t the hand's pile of it takes (pileMax), holding something: none if it
 		// holds something else.
@@ -2190,28 +3269,228 @@ Module.add('play',function() {
 		// How many of thing t can be picked up now (pickUp): all of it into an empty hand; holding
 		// something, what the hand's pile takes (handRoom) and what the pack has room for (packRoom).
 		fits(t) {
-			if( !this.held ) return t.count;
+			if( this.handOff() ) return 0;	// no use of the hand now: nothing (noRoom says so)
+			if( !this.held || Bulky[t.name] ) return t.count;	// one too bulky for the pack goes to the hand, what's held to the pack or the floor (pickUp)
 			return Math.min( t.count, this.handRoom(t) + this.packRoom(t) );
 		}
 		// How many of thing t the pack has room for (packPlan's room): gold and keys without end; food
 		// to FoodMax; a bag none while one is carried; else what its piles there lack of their limit
 		// (pileMax) and a full pile in each free slot.
 		packRoom(t) {
+			if( Bulky[t.name] ) return 0;
 			if( t.name == 'gold' || t.name == 'key' ) return Infinity;
 			if( t.name == 'food' ) return Math.max( 0, FoodMax - this.food );
-			if( Bags[t.name] && this.carried().some( s => s !== t && s.name == t.name ) ) return 0;
+			if( Bags[t.name] ) return this.carried().some( s => s !== t && s.name == t.name ) ? 0 : 1;	// a bag: its place (BagSlots), one at most
 			let cap = this.capacity(), max = pileMax(t.name), n = 0;
 			for( let i=0 ; i<cap ; ++i ) {
 				let s = this.slots[i];
 				n += !s ? max : s.name == t.name ? Math.max( 0, max - s.count ) : 0;
 			}
+			if( Lights[t.name] && !this.slots[LightSlot] ) n += 1;	// and the light slot (LightSlot)
 			return n;
+		}
+		// Thing t set down DropAhead before one, on the floor there (short of a wall): one too bulky for
+		// the pack (Bulky), and what's held as one falls (fallen).
+		dropAhead(t) {
+			let b = this.body, c = [ b.pos.x, b.pos.y, b.pos.z + 0.5 ], u = [ Math.sin( b.yaw ), Math.cos( b.yaw ), 0 ];
+			let near = castFlight( this.world, c, u, DropAhead );
+			t.slot = null;
+			this.putDown( t, this.fall( along( c, u, near ? Math.max( 0, near.t - 0.2 ) : DropAhead ) ) );
+		}
+		// Thing t lying about, which one fallen (hp none) tried to take: tossed straight up TossUp and
+		// landing where it lay (Ken, 8 Dec 2026: "taps or drags to pick up toss the item straight up half a
+		// block and it just lands where it started").
+		toss(t,time) {
+			if( t.flight ) return;
+			let m = this.middle( t, time );
+			t.flight = { from: m, to: m, h: TossUp, s1: 1, t0: time, rest: t.at, drop: null, dropFor: ThrowDrop, hit: null, aim: null, hurt: null, lodge: null, seconds: TossTime };
+		}
+		// n of the player's hp taken (a monster's blow, a trap, fire: Ken, 8 Dec 2026): the bar shows the
+		// hurt (hpShow), healing waits HealPause from now, and at none one has fallen (fallen).
+		hurt(n) {
+			if( !( n > 0 ) ) throw new Error( 'Play.hurt: hurt by '+n+', not a number over 0' );
+			let now = gameTime(), was = this.hp;
+			this.hp = Math.max( 0, this.hp - n );
+			this.healTo = this.hp;	// a heal on its way is halted (Ken, 8 Dec 2026: "progress towards green is halted if any yellow appears")
+			this.healNext = now + HealPause + HealEvery;
+			this.hpShow( was );
+			if( this.hp <= 0 && was > 0 ) this.fallen();
+		}
+		// ---------- oil on one, and fire ----------
+		// Soaked in oil (Ken, 9 Dec 2026: "anyone in the spray gets covered in oil": js/fire.js, sprays), as a
+		// monster is (js/monsters.js, Conditions oiled, for its time), till it washes off (skinFrame) or one
+		// catches fire: touching fire or a flame (js/fire.js, touch, inFlame, goutBurns, scorch), one burns as
+		// a monster does (ignite). Oil on one burning feeds it: it burns its whole time again.
+		oiledNow(t) { return t < this.oiledUntil; }
+		burningNow(t) { return t < this.burningUntil; }
+		oil(t) {
+			if( this.burningNow( t ) ) { this.ignited( t ); return; }
+			if( !this.oiledNow( t ) ) this.notice( 'You\'re soaked in oil: keep away from fire' );
+			this.oiledUntil = t + Conditions.oiled.for;
+		}
+		// Soaked, one catches fire (oil): it burns Conditions.burning's time, its hurts each its every.
+		ignite(t) {
+			if( !this.oiledNow( t ) ) return;
+			this.oiledUntil = 0;
+			this.ignited( t );
+			this.notice( 'You catch fire! Water puts it out' );
+		}
+		// Burning from t its whole time: a hurt each its every, the last at its end.
+		ignited(t) {
+			let c = Conditions.burning;
+			this.burningUntil = t + c.for;
+			this.burnNext = t + c.hurts.every;
+			this.burnsLeft = Math.round( c.for/c.hurts.every );
+		}
+		// Each frame: burning hurts; wholly under water that washes (js/dataBlocks.js, washes), the fire is
+		// out at once, and the oil off after WashFor (as a monster's: js/monsters.js, waterStep); the view's
+		// edges say which (style/main.css, #playSkin).
+		skinFrame(t,dt) {
+			let b = this.body, p = b.pos, w = this.world;
+			let under = b.inFluid && !b.atSurface && w.getBlock( Math.floor(p.x), Math.floor(p.y), Math.floor(p.z) ).washes;
+			if( this.burnsLeft > 0 ) {
+				if( under ) { this.burningUntil = 0; this.burnsLeft = 0; this.notice( 'The water puts you out' ); }
+				else while( this.burnsLeft > 0 && this.burnNext <= t ) { this.burnNext += Conditions.burning.hurts.every; this.burnsLeft -= 1; this.hurt( Conditions.burning.hurts.damage ); }
+			}
+			if( this.oiledNow( t ) && under ) {
+				this.washing += dt;
+				if( this.washing >= WashFor ) { this.oiledUntil = 0; this.notice( 'The oil washes off you' ); }
+			}
+			else this.washing = 0;
+			let shown = this.burningNow( t ) ? 'burning' : this.oiledNow( t ) ? 'oiled' : '';
+			if( shown !== this.skinShown ) { this.skinShown = shown; this.skinEl.className = shown; }
+		}
+		// At no hp (Ken, 8 Dec 2026: "0 hp makes player drop anything in hand, trims the hand slot in red,
+		// and be unable to use their hand slot, nor able to pick up"): what's held dropped before one, no
+		// use of the hand (HandOffs, fallen) till a heal (hpFrame).
+		fallen() {
+			let h = this.held;
+			if( h ) { this.held = null; this.dropAhead( h ); }
+			this.handBar( 'fallen', Infinity );
+			this.showHand();
+			this.save();
+			this.notice( 'You collapse'+( h ? ', dropping the '+h.name : '' )+': too hurt to hold or take anything till you heal' );
+		}
+		// No use of the hand (HandOffs) for name, till until (s, gameTime: js/time.js; Infinity, till handFree
+		// says): Use mode off, the hand rimmed red (style/main.css, #playHand.off). setUse, the hand's
+		// gestures, takeFromPack, take and fits refuse meanwhile, each flashing the hand filled red
+		// (handRefused).
+		handBar(name,until) {
+			if( !HandOffs[name] ) throw new Error( 'Play.handBar: no "'+name+'" in HandOffs (js/play.js)' );
+			if( !( until > gameTime() ) ) throw new Error( 'Play.handBar: '+name+' till '+until+', not a time to come' );
+			this.handOffs[name] = until;
+			this.setUse( false );
+			this.handEl.classList.add( 'off' );
+		}
+		handFree(name) {
+			if( this.handOffs[name] === undefined ) return;
+			delete this.handOffs[name];
+			if( !this.handOff() ) { this.handEl.classList.remove( 'off' ); this.notice( HandOffs[name].ends ); }
+		}
+		// What keeps the hand from use now (HandOffs), its name, or null; a timed one past its time is freed.
+		handOff() {
+			let now = gameTime();
+			for( let name in this.handOffs ) {
+				if( now < this.handOffs[name] ) return name;
+				this.handFree( name );
+				return this.handOff();
+			}
+			return null;
+		}
+		// An attempt to use the hand while it can't be (handOff): el (the hand, or the pack's place
+		// tapped) flashes filled red (Ken, 8 Dec 2026: "it flashes filled red, helping the player know
+		// what just failed to happen"), and the notice says why.
+		handRefused(el) {
+			el.animate( [ { backgroundColor: 'rgba(230,40,40,0.95)', offset: 0 }, { backgroundColor: 'rgba(230,40,40,0.95)', offset: 0.4 } ], { duration: 600 } );	// back to its own colour, the last keyframe left out
+			this.notice( HandOffs[ this.handOff() ].says );
+		}
+		// Each frame: a heal pulse when one's due (HealPulse of HpMax each HealEvery, from HealPause after the
+		// last hurt) raises healTo, the green, at once; one's hp, the red, rises to it over HpCatch (Ken,
+		// 8 Dec 2026: "the actual health is what the red bar shows"). The bar hides HpHide after it's full.
+		hpFrame(now) {
+			let dt = this.hpLast === undefined ? 0 : Math.max( 0, now - this.hpLast );
+			this.hpLast = now;
+			if( this.healTo < HpMax && now >= this.healNext ) {
+				this.healTo = Math.min( HpMax, this.healTo + HealPulse*HpMax );
+				this.healNext = this.healTo < HpMax ? now + HealEvery : Infinity;
+				this.hpBars.green.style.width = ( 100*this.healTo/HpMax )+'%';
+			}
+			if( this.hp < this.healTo ) {
+				let was = this.hp;
+				this.hp = Math.min( this.healTo, this.hp + dt*HealPulse*HpMax/HpCatch );
+				this.hpBars.red.style.width = ( 100*this.hp/HpMax )+'%';
+				if( this.hp >= HpMax ) this.fullAt = now;
+				if( was <= 0 && this.hp > 0 ) this.handFree( 'fallen' );
+			}
+			let shown = this.hp < HpMax || now < this.fullAt + HpHide;
+			if( shown !== this.hpShown ) { this.hpShown = shown; this.hpEl.classList.toggle( 'shown', shown ); }
+		}
+		// A hurt, from was hp to this.hp (Ken, 8 Dec 2026: "any damage shrinks red immediately. the damage is
+		// shown yellow at the end of the bar, which then shrinks away"): red and green (a heal on its way,
+		// halted: hurt) at once to it, yellow shrinking to it; the bar shows at once (hpFrame hides it).
+		hpShow(was) {
+			let pct = (v) => ( 100*v/HpMax )+'%', bars = this.hpBars;
+			bars.red.style.width = bars.green.style.width = pct( this.hp );
+			bars.yellow.style.transition = 'none';
+			bars.yellow.style.width = pct( was );
+			void bars.yellow.offsetWidth;	// laid out at was, so the shrink below runs from there
+			bars.yellow.style.transition = 'width '+HpCatch+'s ease-out 0.25s';
+			bars.yellow.style.width = pct( this.hp );
+			this.hpShown = true;
+			this.hpEl.classList.add( 'shown' );
+		}
+		// The shield one holds facing a blow that comes from the way from (radians, as yaw: from one toward
+		// whoever deals it), or null: a bulky thing that shields (Bulky, shield) held, the blow within
+		// half its arc of the way one faces (Ken, 8 Dec 2026: "a held door acts as a shield. any monster hit
+		// from that side says Thud!"; js/monsters.js, hitPlayer).
+		// Its arc is centred its left degrees left of where one faces (yaw less: js/body.js, sideways).
+		shieldFor(from) {
+			let h = this.held, k = h && Bulky[h.name];
+			if( !k || !k.shield ) return null;
+			let mid = this.body.yaw - k.shield.left*Math.PI/180;
+			let off = Math.abs( Math.atan2( Math.sin( from - mid ), Math.cos( from - mid ) ) );
+			return off <= k.shield.arc*Math.PI/360 ? k.shield : null;
+		}
+		// A blow of size (its damage and knock: js/monsters.js, hitPlayer) met by the shield held: it
+		// shivers (js/combat.js, drawBulky; Ken, 8 Dec 2026: "the bigger the hit, the bigger the shiver, but
+		// the shiver is never subtle even at minimum").
+		shieldStruck(size) {
+			if( !( size > 0 ) ) throw new Error( 'Play.shieldStruck: a blow of size '+size+', not a number over 0' );
+			this.shieldHit = { at: gameTime(), size: size };
+		}
+		// Knocked down, or a fall too hard (Ken, 8 Dec 2026: "being forced to crawl does still cause
+		// everything to be dropped, shield included"): down to a crawl, what's held dropped before one.
+		forceCrawl(says) {
+			let b = this.body, h = this.held;
+			b.crawl = true; b.crouch = false; b.sprint = false;
+			b.downed = true;	// the posture button red till one's out of the crawl (js/touchControls.js; frame clears it)
+			if( h ) { this.held = null; this.showHand(); this.dropAhead( h ); this.save(); }
+			this.notice( says+( h ? ', dropping the '+h.name : '' ) );
 		}
 		// Thing t, lying about, gone (a monster ate it: js/monsters.js).
 		gone(t) {
 			let i = this.things.indexOf(t);
 			if( i < 0 ) throw new Error( 'Play.gone: a '+t.name+' that isn\'t lying about' );
+			this.glowOff( t );
 			this.things.splice( i, 1 );
+		}
+		// A lit light lying at rest shines (Lights' glow): its glow block in its cell, or, a fluid there,
+		// it goes out; the cell neither air nor fluid (a runner on the floor), the cell over it.
+		glowOn(t) {
+			if( !Lights[t.name] || !t.lit || !t.at || t.flight || t.glowAt ) return;
+			let w = this.world, c = t.at.map( Math.floor );
+			if( w.getBlock( ...c ).isFluid ) { t.lit = false; this.notice( 'The '+t.name+' goes out in the '+w.getBlock( ...c ).id.toLowerCase().replace( /_/g, ' ' ) ); return; }
+			if( w.getBlock( ...c ) !== BlockType.AIR ) c[2] += 1;
+			if( w.getBlock( ...c ) !== BlockType.AIR ) { t.lit = false; this.notice( 'The '+t.name+' goes out: no air round it' ); return; }
+			w.setBlock( ...c, BlockType[ Lights[t.name].glow ] );
+			t.glowAt = c;
+		}
+		// Its glow gone, as it's taken up or put out.
+		glowOff(t) {
+			let c = t.glowAt;
+			if( !c ) return;
+			t.glowAt = null;
+			if( this.world.getBlock( ...c ) === BlockType[ Lights[t.name].glow ] ) this.world.setBlock( ...c, BlockType.AIR );
 		}
 		// Thing t lying at at (none: nothing). A sun (SunModels) hangs there once it lands (hang).
 		putDown(t,at) {
@@ -2219,6 +3498,7 @@ Module.add('play',function() {
 			t.at = at;
 			if( SunModels[t.name] ) t.hang = true;
 			this.things.push(t);
+			this.glowOn( t );	// a lit light shines where it lies (Lights); thrown, as it lands (landedAt)
 		}
 		// One of what's held, out of the hand (a trap's plug: js/traps.js); the hand
 		// keeps the rest of its pile.
@@ -2235,8 +3515,8 @@ Module.add('play',function() {
 		// Thing t stuck fast at world point c (its middle), not lying about (js/traps.js: a trap's
 		// plug, till its trap takes it out: unstick): drawn as things lying about are, but still, flat along turn (radians about
 		// the vertical, as ThingDraw's), size m across. Nothing takes it but its trap (unstick).
-		stick(t,c,turn,size) {
-			t.stuck = { c: c, turn: turn, size: size };
+		stick(t,c,turn,size,tilt = 0) {	// tilt: radians its quad turns in its own plane (posed); none for a trap's plug
+			t.stuck = { c: c, turn: turn, size: size, tilt: tilt };
 			this.stuck.push( t );
 		}
 		unstick(t) {
@@ -2251,37 +3531,243 @@ Module.add('play',function() {
 		// (fits), it stays shut, saying why; if only some has, it opens all the same, and the rest is
 		// left lying where it stood, a thing lying about (Ken, 2 Dec 2026, u3). A sack holds food half the time
 		// (SackFood), the same sack the same each game, by where it stands; an empty one is gone too;
-		// carrying a sack, one is opened and left.
-		open(hit) {
+		// carrying a sack, one is opened and left. And what else it holds (also: a sack's rocks), the
+		// same way, after. broken (blow): it's gone whatever, and what has no room lies where it stood.
+		open(hit,broken) {
 			let c = Containers[hit.block.id];
 			if( !c ) throw new Error( 'Play.open: a '+hit.block.id+', which isn\'t one of the Containers (js/play.js)' );
 			let g = this.carving.grid, key = (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+g.z0);
-			if( this.emptied[key] ) { this.notice( 'The '+c.name+' is empty' ); return; }
+			let floor = () => c.vanishes || broken ? this.fall( [ hit.x+0.5, hit.y+0.5, hit.z+0.01 ] ) : [ hit.x+0.5, hit.y+0.5, hit.z+hit.block.indent[1] ];
+			if( this.emptied[key] ) {
+				if( broken ) { delete this.emptied[key]; this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR ); this.notice( 'The '+c.name+' breaks: it was empty' ); return; }
+				this.notice( 'The '+c.name+' is empty' );
+				return;
+			}
 			let food = !!c.food && c.food( this, hit );
-			let t = c.holds( this, hit );
-			if( t ) {
+			let t = c.holds( this, hit ), also = c.also ? c.also( this, hit ) : [];
+			if( !Array.isArray( also ) ) throw new Error( 'Play.open: the '+c.name+'\'s also gives '+also+', not a list of things (Containers)' );
+			if( t && !broken ) {
 				let why = this.noRoomFor(t);
 				if( why ) { this.notice( why ); return; }	// it stays shut till there's room
 			}
 			if( food && this.food < FoodMax ) this.food += 1;
-			if( c.vanishes ) this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
-			else this.emptied[key] = true;
-			let left = t ? t.count - this.fits(t) : 0;
-			if( left ) {
-				// What has no room lies where the container stood: on the floor it stood on, or on it,
-				// one that stays.
-				let rest = this.thing( t.name, left, null, t.slot );
-				t.count -= left;
-				this.putDown( rest, c.vanishes ? this.fall( [ hit.x+0.5, hit.y+0.5, hit.z+0.01 ] ) : [ hit.x+0.5, hit.y+0.5, hit.z+hit.block.indent[1] ] );
+			if( c.vanishes || broken ) this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
+			else {
+				this.emptied[key] = true;
+				if( c.opened ) this.world.setBlock( hit.x, hit.y, hit.z, this.openedAs( c, hit ) );
 			}
-			if( !t ) {
-				this.notice( food ? '+1 food, from a '+c.name+( c.none ? ' ('+c.none+')' : '' ) : 'The '+c.name+' is empty' );	// none: why it gave nothing else, if it says
-				this.save();
-				this.showPack();
-				return;
+			let at = floor(), from = [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ];	// where what has no room lies; where it flies from
+			// What it holds and what else (also), each taken as far as there's room (fits), in turn, the
+			// rest lying where the container stood: on the floor it stood on, or on it, one that stays.
+			let says = [], lies = false, first = t;
+			for( let th of ( t ? [ t ] : [] ).concat( also ) ) {
+				let n = Math.min( th.count, this.fits( th ) );
+				if( n < th.count ) { this.putDown( this.thing( th.name, th.count - n, null, th.slot ), at ); lies = true; th.count = n; }
+				if( !n ) continue;
+				says.push( th === first ? this.foundSays( th, food ) : th.count+' '+th.name+( th.count > 1 && !/s$/.test( th.name ) ? 's' : '' ) );
+				this.pickUp( th, from );
 			}
-			let says = Treasures[t.name] ? 'A '+t.name+': '+Treasures[t.name].says : t.name == 'sack' ? 'A sack: kept in the pack, 2 more slots (net 1)'+( food ? ', and +1 food in it' : '' ) : '+'+t.count+' '+t.name+( left ? '; no room for the other '+left+', left on the floor' : '' );
-			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( says ) );
+			if( food && !( first && first.count ) ) says.unshift( '+1 food, from a '+c.name+( c.none ? ' ('+c.none+')' : '' ) );	// none: why it gave nothing else, if it says
+			let line = says.length ? says.join( ', and ' ) : broken ? 'The '+c.name+' breaks' : 'The '+c.name+' is empty';
+			if( lies ) line += says.length ? '; no room for the rest, left on the floor' : ': what it held lies on the floor';
+			this.notice( line );
+			this.save();
+			this.showPack();
+		}
+		// The block container c (Containers) at hit becomes, opened: its opened block, or, one that turns,
+		// its twin facing the player (its front, y low built: <opened> facing y low, _BACK y high,
+		// _LEFT x low, _RIGHT x high), so an open chest's lid swings up away from them.
+		openedAs(c,hit) {
+			let side = '';
+			if( c.turns ) {
+				let dx = this.body.pos.x - (hit.x+0.5), dy = this.body.pos.y - (hit.y+0.5);
+				side = Math.abs( dx ) > Math.abs( dy ) ? ( dx < 0 ? '_LEFT' : '_RIGHT' ) : ( dy < 0 ? '' : '_BACK' );
+			}
+			let b = BlockType[ c.opened+side ];
+			if( !b ) throw new Error( 'Play.openedAs: the '+c.name+' opens into '+c.opened+side+', which is no block (js/dataBlocks.js)' );
+			return b;
+		}
+		// What a container's find says (open): a treasure, a weapon or a tool its use; a sack, its slots; else its count.
+		foundSays(t,food) {
+			if( Treasures[t.name] ) return 'A '+t.name+': '+Treasures[t.name].says;
+			if( Weapons[t.name] ) return 'A '+t.name+': it '+Weapons[t.name].says+'; hold it in Use mode and tap a monster';
+			if( Hurled[t.name] && Hurled[t.name].says ) return 'A '+t.name+': '+Hurled[t.name].says+'; hold it in Use mode and tap where to throw it';
+			if( Uses[t.name] && Uses[t.name].what && PileMax[t.name] == 1 ) return 'A '+t.name+': in Use mode, it can '+Uses[t.name].what;
+			if( t.name == 'sack' ) return 'A sack: kept in the pack, 2 more slots (net 1)'+( food ? ', and +1 food in it' : '' );
+			return '+'+t.count+' '+t.name;
+		}
+		// ---------- what blows break ----------
+		// A blow of damage at world point at, along way (radians, as yaw: away from whoever dealt it),
+		// to the breakable block hit ({ x, y, z, block }; js/dataBlocks.js, Breakables): bits burst from
+		// where it was struck (js/combat.js, burstAt); its hp spent (dents, by its grid block), it
+		// breaks, its pieces flying apart along way as a monster's do (scatter), and gives what a tap
+		// would (BreakAs: a door gone, a container opened, bones searched, a rack's weapon taken).
+		blow(hit,damage,at,way) {
+			let b = hit.block.breaks;
+			if( !b ) throw new Error( 'Play.blow: a '+hit.block.id+' doesn\'t break (js/dataBlocks.js, Breakables)' );
+			let key = this.breakKey( hit ), left = ( key in this.dents ? this.dents[key] : b.hp ) - damage;
+			this.combatNow().burstAt( at, b.bits );
+			if( left > 1e-9 ) { this.dents[key] = left; return; }
+			delete this.dents[key];
+			this.combatNow().scatter( this.blockBoxes( hit, b.bits ), way, [ hit.x+0.5, hit.y+0.5, hit.z+0.4 ], b.bits );
+			let how = BreakAs[ b.as ];
+			if( !how || !this[how] ) throw new Error( 'Play.blow: a '+hit.block.id+' breaks as '+b.as+', which BreakAs (js/play.js) has no method for' );
+			this[how]( hit, way );
+		}
+		// The key of the thing the breakable block hit is part of, for its hp (dents): its own grid block's,
+		// or, one of several blocks that are one thing (breaks.whole), its lowest block's: a door's every
+		// block touching ('touching'), a rack's the same block above and below ('column').
+		breakKey(hit) {
+			let w = this.world, b = hit.block.breaks, best = [ hit.x, hit.y, hit.z ];
+			let lower = (x,y,z) => z < best[2] || ( z == best[2] && ( y < best[1] || ( y == best[1] && x < best[0] ) ) );
+			if( b.whole == 'column' ) { while( w.getBlock( best[0], best[1], best[2]-1 ) === hit.block ) best[2] -= 1; }
+			else if( b.whole == 'touching' ) {
+				let todo = [ [hit.x,hit.y,hit.z] ], seen = {};
+				while( todo.length ) {
+					let [x,y,z] = todo.pop(), k = x+','+y+','+z, n = w.getBlock(x,y,z).breaks;
+					if( seen[k] || !n || n.as != b.as ) continue;
+					seen[k] = true;
+					if( lower(x,y,z) ) best = [x,y,z];
+					todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+				}
+			}
+			else if( b.whole == 'thing' ) { for( let c of this.wholeOf( hit ) ) if( lower( ...c ) ) best = c; }
+			else if( b.whole !== null ) throw new Error( 'Play.breakKey: a '+hit.block.id+'\'s breaks.whole is '+b.whole+', not touching, column, thing or null (js/dataBlocks.js, BreakKinds)' );
+			return this.gridKey( { x: best[0], y: best[1], z: best[2] } );
+		}
+		// The blocks of the one thing block hit is part of, as its breaks.whole says: its column ('column'),
+		// every block touching it of the same thing ('thing': a piece's cells, js/dataBlocks.js Buildables),
+		// or itself alone (null).
+		wholeOf(hit) {
+			let b = hit.block.breaks;
+			if( b.whole == 'column' ) return this.columnOf( hit );
+			if( b.whole === null ) return [ [ hit.x, hit.y, hit.z ] ];
+			if( b.whole != 'thing' ) throw new Error( 'Play.wholeOf: a '+hit.block.id+'\'s breaks.whole is '+b.whole+', not column, thing or null' );
+			let w = this.world, todo = [ [hit.x,hit.y,hit.z] ], seen = {}, out = [];
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z;
+				if( seen[k] || w.getBlock(x,y,z).thing !== hit.block.thing ) continue;
+				seen[k] = true;
+				out.push( [x,y,z] );
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			return out;
+		}
+		// Stalk planks where a thing that was built of them (js/dataBlocks.js, planks) stood: as many as built it.
+		planksFrom(block,at) {
+			if( !( block.planks > 0 ) ) throw new Error( 'Play.planksFrom: a '+block.id+' isn\'t built of planks (js/dataBlocks.js, Buildables)' );
+			this.putDown( this.thing( 'stalk plank', block.planks ), this.fall( at ) );
+		}
+		// Block hit's pieces, in the world, coloured color, for scatter: its parts' boxes; a block of
+		// one shape, its box in eight (Ken: "I recognize they are only made of one block, so the block
+		// spray will have to suffice").
+		blockBoxes(hit,color) {
+			let out = [], box = (i) => out.push( { c: [ hit.x+(i[2]+i[3])/2, hit.y+(i[4]+i[5])/2, hit.z+(i[0]+i[1])/2 ], h: [ (i[3]-i[2])/2, (i[5]-i[4])/2, (i[1]-i[0])/2 ], yaw: 0, color: color } );
+			let b = hit.block;
+			if( b.parts ) { for( let p of b.parts ) box( p.indent ); return out; }
+			let n = b.indent;
+			for( let a=0 ; a<2 ; ++a ) for( let e=0 ; e<2 ; ++e ) for( let f=0 ; f<2 ; ++f ) {
+				let z0 = n[0] + (n[1]-n[0])*a/2, x0 = n[2] + (n[3]-n[2])*e/2, y0 = n[4] + (n[5]-n[4])*f/2;
+				box( [ z0, z0+(n[1]-n[0])/2, x0, x0+(n[3]-n[2])/2, y0, y0+(n[5]-n[4])/2 ] );
+			}
+			return out;
+		}
+		// A wooden door broken: every block of it touching (a door's two blocks, open or shut) gone, and,
+		// open, no longer one to shut (swungDoors).
+		breakDoor(hit,way) {
+			let w = this.world, todo = [ [hit.x,hit.y,hit.z] ], seen = {};
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z, b = w.getBlock(x,y,z);
+				if( seen[k] || !b.breaks || b.breaks.as != 'door' ) continue;
+				seen[k] = true;
+				if( x != hit.x || y != hit.y || z != hit.z ) this.combatNow().scatter( this.blockBoxes( { x: x, y: y, z: z, block: b }, b.breaks.bits ), way, [ x+0.5, y+0.5, z+0.4 ], b.breaks.bits );	// the one struck flew already (blow)
+				w.setBlock( x, y, z, BlockType.AIR );
+				let rec = this.swungDoors[k];	// open: every cell it swung from, air ones too, is no door now (shut)
+				if( rec ) for( let [cx,cy,cz] of rec.cells ) delete this.swungDoors[ cx+','+cy+','+cz ];
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			this.planksFrom( hit.block, [ hit.x+0.5, hit.y+0.5, Math.min( hit.z, ...Object.keys( seen ).map( k => +k.split(',')[2] ) )+0.05 ] );	// every wooden door is a door's planks (Buildables)
+			this.notice( 'The door breaks apart into '+hit.block.planks+' stalk planks' );
+		}
+		// A container broken: opened, as a tap does; and one built of planks (a chest, a barrel, a crate: js/dataBlocks.js,
+		// Buildables) leaves them. A sack's or an urn's leave none: never built of planks.
+		breakContainer(hit) {
+			let b = hit.block;
+			this.open( hit, true );
+			if( b.planks !== null ) this.planksFrom( b, [ hit.x+0.5, hit.y+0.5, hit.z+0.05 ] );
+		}
+		// Bones broken: searched, as a tap does (search: they're gone, the gold among them taken); searched
+		// already, only gone.
+		breakBones(hit) {
+			if( !this.searched[ this.gridKey( hit ) ] ) { this.search( hit ); return; }
+			this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
+			this.notice( 'The bones scatter' );
+		}
+		// A weapon rack broken: its blocks gone, the weapon it held (racksOf) taken, or, no room, on the floor.
+		breakRack(hit) {
+			let g = this.carving.grid, w = this.world, z = hit.z;
+			while( w.getBlock( hit.x, hit.y, z-1 ) === hit.block ) --z;	// its lowest block
+			let r = null, key = (hit.x+g.x0)+','+(hit.y+g.y0)+','+(z+g.z0);
+			for( let zz=z ; w.getBlock( hit.x, hit.y, zz ) === hit.block ; ++zz ) w.setBlock( hit.x, hit.y, zz, BlockType.AIR );
+			this.planksFrom( hit.block, [ hit.x+0.5, hit.y+0.5, z+0.05 ] );
+			r = this.racks[key];
+			if( !r ) { this.notice( 'The rack breaks' ); return; }
+			delete this.racks[key];
+			if( r.drawn ) this.render.freeShape( r.drawn );
+			let t = this.thing( r.name, 1 ), from = [ r.at[0]+0.5, r.at[1]+0.5, r.at[2]+0.5 ];
+			if( !this.fits( t ) ) { this.putDown( t, this.fall( from ) ); this.notice( 'The rack breaks; its '+t.name+' lies on the floor' ); return; }
+			this.pickUp( t, from, () => this.notice( 'The rack breaks: '+this.foundSays( t ) ) );
+		}
+		// A bookcase tapped in reach (shelf; Ken, 8 Dec 2026: "tapping a book case also picks up the book, and
+		// the book case visual changes"): its book into the hand or the pack (pickUp), and the bookcase
+		// emptied, every block of it in its column (shelf.to); emptied already, it says so.
+		takeFromShelf(hit) {
+			let s = hit.block.shelf;
+			if( !s.holds ) { this.notice( 'The shelves are empty' ); return; }
+			let t = this.thing( s.holds, 1 ), why = this.noRoomFor( t );
+			if( why ) { this.notice( why ); return; }
+			let to = BlockType[ s.to ];
+			if( !to ) throw new Error( 'Play.takeFromShelf: a '+hit.block.id+' empties into '+s.to+', which is no block (js/dataBlocks.js)' );
+			for( let c of this.columnOf( hit ) ) this.world.setBlock( c[0], c[1], c[2], to );
+			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( 'A '+t.name ) );
+			this.save();
+		}
+		// The blocks of the thing whose block hit is, standing in its column: that block, and the same block
+		// above and below it, bottom up.
+		columnOf(hit) {
+			let w = this.world, z = hit.z, out = [];
+			while( w.getBlock( hit.x, hit.y, z-1 ) === hit.block ) --z;
+			for( ; w.getBlock( hit.x, hit.y, z ) === hit.block ; ++z ) out.push( [ hit.x, hit.y, z ] );
+			return out;
+		}
+		// Stalk furniture broken (BreakKinds furniture: a table, a bench, a cot, a bookcase; Ken, 8 Dec 2026:
+		// "wooden (stalk) furniture gets 5 hp, and busts into a stack of five stalk planks ... anything lying
+		// on or held by that furniture falls to the floor, not into the pack"): its blocks gone, all of it
+		// (wholeOf); what it held (a bookcase's book: shelf) and what lay on it (dropFrom) fall to the floor;
+		// the stalk planks it's built of lie where it stood (planksFrom; Ken: "all such objects, when
+		// destroyed, yield the same plank count required to build them").
+		breakFurniture(hit) {
+			let cells = this.wholeOf( hit ), held = [], block = hit.block;
+			for( let [x,y,z] of cells ) {
+				let s = this.world.getBlock( x, y, z ).shelf;
+				if( s && s.holds ) held.push( s.holds );
+				this.world.setBlock( x, y, z, BlockType.AIR );
+			}
+			for( let [x,y,z] of cells ) this.dropFrom( x, y, z );
+			let [x,y,z] = cells[0], at = [ x+0.5, y+0.5, z+0.5 ];
+			for( let name of new Set( held ) ) this.putDown( this.thing( name, 1 ), this.fall( [ x+0.3, y+0.6, z+0.5 ] ) );	// one of each: a bookcase holds one book, however tall
+			this.planksFrom( block, at );
+			this.notice( 'It breaks into '+block.planks+' stalk planks' );
+			this.save();
+		}
+		// What lay in or on block x,y,z, now gone (breakFurniture): it falls to whatever is under it,
+		// lying about, posed no more (a table's, flat; a spear lodged there).
+		dropFrom(x,y,z) {
+			for( let t of this.things ) {
+				if( t.flight || !t.at || Math.floor( t.at[0] ) != x || Math.floor( t.at[1] ) != y || t.at[2] < z - 1e-6 || t.at[2] > z + 1 + 1e-6 ) continue;
+				t.pose = null;
+				t.at = this.fall( [ t.at[0], t.at[1], Math.max( t.at[2], z + 0.05 ) ] );
+			}
 		}
 		// A locked door: with a key, the key is spent and the whole door is gone, every door block
 		// touching the one tapped (Ken, 30 Nov 2026: "tapping it while keyCount>0 removes the door");
@@ -2327,6 +3813,10 @@ Module.add('play',function() {
 		swing(hit) {
 			if( hit.block.portcullis ) {
 				if( hit.block.moving ) { this.notice( 'The portcullis is moving' ); return; }
+				// Jammed shut, a tap on its wedge (under its points, at the floor) knocks it out (Ken, 8 Dec 2026:
+				// "tapping the wedge unjams it"); jammed up, a wrench frees it.
+				if( hit.block.jammed && !hit.block.swung && this.onWedge( hit ) ) { this.jam( hit ); return; }
+				if( this.jammedAt( hit ) ) { this.notice( hit.block.swung ? 'The portcullis is jammed up: a wrench frees it' : 'The portcullis is jammed shut: tap the brass wedge under it' ); return; }
 				if( hit.block.swung ) {
 					let who = this.shut( hit.x, hit.y, hit.z );
 					this.notice( who ? 'The portcullis won\'t drop: '+( who == 'you' ? 'you\'re' : who+' is' )+' under it' : 'The portcullis drops' );
@@ -2388,12 +3878,156 @@ Module.add('play',function() {
 			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead && inIt( m.pos, m.body.getHeadHeight() ) ) return 'a '+m.kind;	// none with ?monsters=0
 			// A portcullis (up: only one up is in swungDoors) drops: solid at once, its blocks its own as it lands (frame).
 			let p = rec.portcullis;
-			if( p ) { p.state = 'dropping'; p.at = performance.now()/1000; }
+			if( p && p.jammed ) return 'jammed';	// jammed up (jam): it stays
+			if( p ) { p.state = 'dropping'; p.at = gameTime(); }
 			for( let [cx,cy,cz,b] of rec.cells ) {
 				this.world.setBlock( cx, cy, cz, p ? BlockType.PORTCULLIS_MOVING : b );
 				delete this.swungDoors[ cx+','+cy+','+cz ];
 			}
 			return null;
+		}
+		// Whether the tap that hit a jammed shut portcullis (hit: castRay's, its ray o, d) meets its wedge
+		// (a block's wedge: js/dataBlocks.js, PORTCULLIS_TEETH_JAMMED_*), under its points at the floor, the
+		// grate in the way or not (one standing at it looks down through it), within WedgePad of its box.
+		onWedge(hit) {
+			let w = this.world;
+			for( let z=hit.z ; z>=hit.z-1 ; --z ) {
+				let b = w.getBlock( hit.x, hit.y, z ), q = b.wedge;
+				if( !q ) continue;
+				let pad = [ q[0]-WedgePad, q[1]+WedgePad, q[2]-WedgePad, q[3]+WedgePad, q[4]-WedgePad, q[5]+WedgePad ];
+				return !!boxHit( hit.o, hit.d, pad, hit.x, hit.y, z );
+			}
+			return false;
+		}
+		// Whether the portcullis block hit is jammed (jam): shut, its blocks say; up, its record.
+		jammedAt(hit) {
+			if( hit.block.jammed ) return true;
+			let rec = hit.block.swung && this.swungDoors[ hit.x+','+hit.y+','+hit.z ];
+			return !!( rec && rec.portcullis && rec.portcullis.jammed );
+		}
+		// The wrench on a portcullis (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis.
+		// monsters capable of manipulating doors can not move a jammed portcullis"): jammed or freed.
+		// Shut, every block of it touching is its jammed twin (PORTCULLIS_*JAMMED_*: a wedge under its
+		// points) or back; up, its record says so (rec.portcullis.jammed), and it won't drop (shut).
+		jam(hit) {
+			let w = this.world, b0 = hit.block;
+			if( b0.moving ) { this.notice( 'The portcullis is moving' ); return; }
+			if( b0.swung ) {
+				let rec = this.swungDoors[ hit.x+','+hit.y+','+hit.z ];
+				if( !rec || !rec.portcullis ) throw new Error( 'Play.jam: a raised portcullis at ('+hit.x+','+hit.y+','+hit.z+') with no record in swungDoors (risen)' );
+				rec.portcullis.jammed = !rec.portcullis.jammed;
+				this.notice( rec.portcullis.jammed ? 'You jam the portcullis up' : 'You free the portcullis' );
+				return;
+			}
+			let on = !b0.jammed, todo = [ [hit.x,hit.y,hit.z] ], seen = {};
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z, b = w.getBlock(x,y,z);
+				if( seen[k] || !b.portcullis || b.swung || b.moving ) continue;
+				seen[k] = true;
+				let twin = BlockType[ on ? b.id.replace( /_(X|Y)$/, '_JAMMED_$1' ) : b.id.replace( '_JAMMED_', '_' ) ];
+				if( !twin || twin.jammed !== on ) throw new Error( 'Play.jam: '+b.id+' has no '+( on ? 'jammed' : 'free' )+' twin (js/dataBlocks.js, PORTCULLIS_*JAMMED_*)' );
+				w.setBlock( x, y, z, twin );
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			this.notice( on ? 'You jam the portcullis shut' : 'You free the portcullis' );
+		}
+		// The wrench (Uses.wrench) on the block hit: a portcullis jammed or freed (jam); a trap's part,
+		// the trap taken apart (js/traps.js, takeApart): its blocks as they were before it, and what it
+		// yields (and any plugs in it) into the hand or the pack, the rest on the floor before it.
+		wrench(hit,x,y) {
+			if( hit.block.wrenchTo ) { this.unpipe( hit ); return; }
+			if( hit.block.portcullis ) { this.jam( hit ); return; }
+			let trap = this.traps.partOf( hit.x, hit.y, hit.z );
+			// A door only standing open (swung; Ken, 8 Dec 2026: "wrench only works on open doors, so it can not take a locked one").
+			if( !trap && hit.block.breaks && hit.block.breaks.as == 'door' && !hit.block.swung ) { this.miss(x,y); this.notice( 'Its hinges are out of reach while it\'s shut: open it first' ); return; }
+			if( !trap && hit.block.breaks && hit.block.breaks.as == 'door' ) { this.unhinge( hit ); return; }
+			if( !trap && Containers[hit.block.id] && Containers[hit.block.id].lid ) { this.unlid( hit ); return; }
+			if( !trap ) { this.miss(x,y); this.notice( 'A wrench can only '+Uses.wrench.what ); return; }
+			let things = this.traps.takeApart( trap ), b = this.body;
+			let near = this.fall( [ ( hit.x+0.5 + b.pos.x )/2, ( hit.y+0.5 + b.pos.y )/2, Math.max( hit.z+1, b.pos.z )+0.3 ] );
+			let says = [];
+			for( let th of things ) {
+				let n = Math.min( th.count, this.fits( th ) );
+				says.push( th.count+' '+th.name+( th.count > 1 && !/s$/.test( th.name ) ? 's' : '' ) );
+				if( n < th.count ) this.putDown( this.thing( th.name, th.count - n ), near );
+				th.count = n;
+				if( n ) this.pickUp( th, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ] );
+			}
+			this.notice( 'You take the '+trap.kindName+' apart'+( says.length ? ': '+says.join( ', ' ) : '' ) );
+			this.save();
+		}
+		// The wrench on a gas lamp or its pipe (js/oilLights.js, Wrenched; Ken, 9 Dec 2026: "using a wrench on the
+		// green gas lanterns does take them down, but then green [gas] sprays out, and spreads"; d3, the wrench
+		// shuts it): the block it leaves (wrenchTo), what one gets (wrenchGives: the gas lantern), and the
+		// leak begun or stopped (js/gas.js: the block's leaks).
+		unpipe(hit) {
+			let b = hit.block, to = BlockType[ b.wrenchTo ], give = b.wrenchGives ? this.thing( b.wrenchGives, 1 ) : null;
+			if( !to ) throw new Error( 'Play.unpipe: a '+b.id+' wrenches to '+b.wrenchTo+', which is no block (js/oilLights.js, Wrenched)' );
+			if( give ) { let why = this.noRoomFor( give ); if( why ) { this.notice( why ); return; } }
+			this.world.setBlock( hit.x, hit.y, hit.z, to );
+			this.gas.placed( hit.x, hit.y, hit.z );
+			let says = to.leaks > 0 ? ( give ? 'You take the '+give.name+' off its pipe: marsh gas hisses out' : 'You open the pipe: marsh gas hisses out' ) : 'You shut the pipe';
+			if( give ) this.pickUp( give, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( says ) );
+			else this.notice( says );
+			this.sound( to.leaks > 0 ? 'Hiss' : 'Clank' );
+			this.save();
+		}
+		// A blast of marsh gas with one's head in it (js/gas.js, reach): hurt burned away, knocked knock blocks
+		// along way (radians, as yaw), the view shaken; soaked in oil, one catches (Ken: "in the gas you get
+		// burned. oil gets on fire").
+		blasted(hurt,way,knock,t) {
+			let body = this.body;
+			this.combatNow().struck();
+			if( !body.climb ) body.hop( Math.sin(way)*knock, Math.cos(way)*knock, 0.35 );
+			this.notice( 'The gas goes up round you!' );
+			this.hurt( hurt );
+			this.ignite( t );
+		}
+		// Ears ringing from a blast of marsh gas (js/gas.js, ring; Ken: "the sound *ringing* shows and no other
+		// sound comes through"; "duration tuned to the force of the explosion"): till until, the sound area shows
+		// only Ringing (sound); shake, a near one: the view shaken too. A shorter ringing doesn't cut a longer short.
+		deafen(until,shake) {
+			if( until <= this.deafUntil ) return;
+			if( shake ) this.combatNow().struck();
+			if( this.ringEl ) this.ringEl.remove();
+			this.deafUntil = 0;
+			this.ringEl = this.sound( '*Ringing*', ( until - gameTime() )/GameTime.speed*1000 );	// shown in wall time, as long as it rings in game time
+			this.deafUntil = until;
+		}
+		// The flash of a blast of marsh gas seen near (js/gas.js, blast): the view lit orange a moment.
+		flash() {
+			if( !this.flashEl ) { this.flashEl = document.createElement('div'); this.flashEl.id = 'playFlash'; document.body.appendChild( this.flashEl ); }
+			this.flashEl.animate( [ { opacity: 0.75 }, { opacity: 0 } ], { duration: 450, easing: 'ease-out' } );
+		}
+		// The wrench on a wooden door (Ken, 8 Dec 2026: "wrench on a door puts the door in your hand"): every
+		// block of it touching gone, as a broken door's (breakDoor), and a door (Bulky) in the hand, the
+		// wrench to the pack (pickUp).
+		unhinge(hit) {
+			let w = this.world, todo = [ [hit.x,hit.y,hit.z] ], seen = {};
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z, b = w.getBlock(x,y,z);
+				if( seen[k] || !b.breaks || b.breaks.as != 'door' ) continue;
+				seen[k] = true;
+				w.setBlock( x, y, z, BlockType.AIR );
+				delete this.dents[ this.gridKey( { x: x, y: y, z: z } ) ];
+				let rec = this.swungDoors[k];	// open: every cell it swung from is no door now
+				if( rec ) for( let [cx,cy,cz] of rec.cells ) delete this.swungDoors[ cx+','+cy+','+cz ];
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			this.pickUp( this.thing( 'door', 1 ), [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ] );
+			this.notice( 'You take the door off its hinges: held, it shields you' );
+			this.save();
+		}
+		// The wrench on a chest, shut or open (Containers, lid; Ken, 8 Dec 2026: "using a wrench on a chest
+		// makes a topless chest, and gives you the top as a one block high shield"): the chest its lid
+		// block (lid, CHEST_TOPLESS), searched or not as it was, and its lid (Bulky) in the hand.
+		unlid(hit) {
+			let c = Containers[hit.block.id], to = BlockType[c.lid];
+			if( !to ) throw new Error( 'Play.unlid: the '+c.name+'\'s lid leaves a '+c.lid+', which is no block (js/dataBlocks.js)' );
+			this.world.setBlock( hit.x, hit.y, hit.z, to );
+			this.pickUp( this.thing( 'chest lid', 1 ), [ hit.x+0.5, hit.y+0.5, hit.z+0.8 ] );
+			this.notice( 'You take the lid off the '+c.name+': held, it shields you' );
+			this.save();
 		}
 		// Lifts the portcullis whose block is at world x,y,z, shut (a tap, or one with hands reaching
 		// it: swingOpen): every shut portcullis block touching it. Its blocks leave the grid, solid and
@@ -2404,7 +4038,7 @@ Module.add('play',function() {
 			let w = this.world, cells = [], todo = [ [x,y,z] ], seen = {};
 			let b0 = w.getBlock(x,y,z);
 			if( !b0.portcullis || b0.swung ) throw new Error( 'Play.lift: no shut portcullis at ('+x+','+y+','+z+'), but '+b0.id );
-			if( b0.moving ) return;
+			if( b0.moving || b0.jammed ) return;	// jammed, nothing lifts it (jam): one with hands tries in vain
 			while( todo.length ) {
 				let [cx,cy,cz] = todo.pop(), k = cx+','+cy+','+cz, b = w.getBlock(cx,cy,cz);
 				if( seen[k] || !b.portcullis || b.swung || b.moving ) continue;
@@ -2414,7 +4048,7 @@ Module.add('play',function() {
 			}
 			for( let [cx,cy,cz,b] of cells ) if( !BlockType[ 'PORTCULLIS_UP_'+b.across ] ) throw new Error( 'Play.lift: no block PORTCULLIS_UP_'+b.across+' for '+b.id+' (js/dataBlocks.js: across is X or Y)' );
 			for( let [cx,cy,cz] of cells ) w.setBlock( cx, cy, cz, BlockType.PORTCULLIS_MOVING );
-			this.portcullises.push( { cells: cells, portcullis: { state: 'rising', at: performance.now()/1000, drawn: null } } );
+			this.portcullises.push( { cells: cells, portcullis: { state: 'rising', at: gameTime(), drawn: null } } );
 		}
 		// The portcullis of rec, risen: its doorway open, each column's top PORTCULLIS_UP_<across>,
 		// where its points hang, a tap there dropping it (swing, shut), the rest air; in swungDoors,
@@ -2491,11 +4125,15 @@ Module.add('play',function() {
 			this.leapToward( [ x+0.5-b.pos.x, y+0.5-b.pos.y, 0 ] );
 		}
 		// Toward a thing out of reach: beside what it rests on, if that's a block it's on top of (a
-		// plinth); else onto where it lies.
+		// plinth), or where it lies is in a wall spear's spears, out (Ken, 8 Dec 2026: "I put a heavy object
+		// on the trigger for a spear trap, and then I could no longer remove that heavy object": a leap at it
+		// met the spears and fell short, out of reach; beside them, it's in reach: js/body.js, barred); else
+		// onto where it lies.
 		leapToThing(t) {
 			let x = Math.floor(t.at[0]), y = Math.floor(t.at[1]), z = Math.floor(t.at[2]);
 			let on = this.world.getBlock(x,y,z);	// a block lower than a whole one, under it in its own cell
-			if( !on.passable && !on.isFluid ) { this.leapBeside(x,y,z); return; }
+			let bars = this.world.bars, speared = !!bars && bars.count > 0 && bars.at( x, y, z ).length > 0;	// no bars: a world with no traps (Traps sets world.bars)
+			if( ( !on.passable && !on.isFluid ) || speared ) { this.leapBeside(x,y,z); return; }
 			if( this.leapOnto( t.at ) ) return;
 			this.leapToward( [ t.at[0]-this.body.pos.x, t.at[1]-this.body.pos.y, 0 ] );
 		}
@@ -2517,8 +4155,19 @@ Module.add('play',function() {
 		// Use mode: the held thing on what the ray hits.
 		use(o,d,x,y) {
 			let t = this.held || Hand, u = Uses[t.name];
+			if( u && u.monster ) { this[u.act]( o, d, x, y ); return; }	// a use on a monster first (salt: by hand, or thrown), not a block
+			if( Hurled[t.name] ) { this.hurl( o, d ); return; }	// a rock, thrown
+			// A weapon (js/combat.js), the bare hand's punch too, strikes the monster or breakable block tapped; none there,
+			// the tap goes on to the thing's use (Uses).
+			if( Weapons[t.name] && this.combatNow().strike( t.name, o, d, x, y ) ) return;
+			// What's hidden in a block (Hidden) struck in reach, with a weapon or any tool: found, as a tap finds
+			// it (Ken, 8 Dec 2026: "striking the wall with any tool, or basically for any damage like a rock or
+			// thrown spear, also reveals whatever is hidden inside"; a throw's: wallMet).
+			let struck = castRay( this.world, o, d, Reach ), hid = struck && this.hiddenAt[ this.gridKey( struck ) ];
+			if( hid ) { this.reveal( hid ); return; }
+			if( !u && Weapons[t.name] ) { this.miss(x,y); return; }	// a weapon at nothing: a swing at the air
 			if( !u ) { this.miss(x,y); this.notice( t === Hand ? 'Your hand does nothing to that, yet' : 'A '+t.name+' does nothing to that, yet' ); return; }
-			let hit = castRay( this.world, o, d, 40 );
+			let hit = castRay( this.world, o, d, 40, u.meets === true ? u.on : u.meets || null );	// meets genuinely optional: most uses meet only what one can't walk through
 			if( !hit ) { this.miss(x,y); return; }
 			let b = this.body, fx = Math.floor(b.pos.x), fy = Math.floor(b.pos.y), fz = Math.floor(b.pos.z);
 			let within = Math.abs(hit.x-fx) <= u.reach && Math.abs(hit.y-fy) <= u.reach && hit.z >= fz-u.reach && hit.z <= fz+1+u.reach;
@@ -2528,12 +4177,70 @@ Module.add('play',function() {
 			// reach, a dot of chalk (js/floorPaint.js, dot); else, as below, it says why not.
 			if( u.act == 'grow' && !( within && this.canGrow( hit ) ) && this.paint.dot( o, d ) ) return;
 			if( !within ) { this.miss(x,y); this.notice( 'Too far' ); return; }
-			if( u.on && !u.on(hit.block) ) { this.miss(x,y); this.notice( 'A '+t.name+' can only '+u.what ); return; }
+			if( u.on && !u.on(hit.block) ) { this.miss(x,y); this.notice( ( t === Hand ? 'Your hand' : 'A '+t.name )+' can only '+u.what ); return; }
 			this[u.act]( hit, x, y );
 		}
-		// A pickaxe on dirt: it's gone.
+		// Salt held (Uses.salt), tapped at a monster within its reach: one salt spent on it, if salt burns
+		// its kind (the slug, the ooze: js/monsters.js, salted); else it says so and keeps the salt.
+		salt(o,d,x,y) {
+			let reach = Hurled.salt.reach, wall = castRay( this.world, o, d, reach );
+			let near = this.monsters ? this.monsters.onRay( o, d, wall ? wall.t : reach ) : null;	// none with ?monsters=0
+			if( !near ) {
+				if( this.saltPaint.dot( o, d ) ) return;	// a dot of salt on the floor or a wall
+				this.miss(x,y); this.notice( 'Salt: '+Uses.salt.what );
+				return;
+			}
+			let m = near.m;
+			if( !this.monsters.trait( m, 'saltBane' ) || near.t > Uses.salt.reach ) { this.hurl( o, d ); return; }	// thrown, at its eyes
+			if( !this.monsters.afflict( m, 'salted' ) ) { this.notice( 'Salt does nothing to the '+m.kind ); return; }
+			let h = this.held;
+			h.count -= 1;
+			if( !h.count ) this.held = null;
+			this.showHand(); this.save();
+			this.notice( 'The salt burns the '+m.kind );
+		}
+		// The bare hand on what burns, or can (Uses.hand; js/fire.js): it's put out; or, the lantern
+		// lit, lit, oil only with air over it.
+		douse(hit) {
+			if( hit.block.tapBox ) { this.lampTap( hit ); return; }	// a lamp: put out, or lit again
+			this.fire.douse( hit.x, hit.y, hit.z );
+			this.notice( 'Put out' );
+		}
+		// A light held (Uses.lantern) to what burns or can: lit, it lights it; out, it catches from a fire.
+		kindle(hit,x,y) {
+			let h = this.held;
+			if( !h.lit ) {
+				if( !hit.block.dousesTo ) { this.miss(x,y); this.notice( 'Your '+h.name+' is out: light it, or hold it to a fire' ); return; }
+				h.lit = true;
+				this.save(); this.showHand(); this.showPack();
+				this.notice( 'Your '+h.name+' catches light' );
+				return;
+			}
+			if( !hit.block.lightsTo ) { this.miss(x,y); this.notice( 'It burns already' ); return; }
+			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
+			this.notice( 'Alight' );
+		}
+		// A pickaxe on dirt: it's gone. On a wall of stone (chips), a rock comes off it, into the hand
+		// or the pack, or, no room, onto the floor before it (as a container's would, open).
 		dig(hit) {
+			if( !hit.block.chips ) { this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR ); return; }
+			let t = this.thing( hit.block.chips, 1 ), b = this.body;
+			let face = [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ];
+			if( hit.n ) for( let k=0 ; k<3 ; ++k ) face[k] += hit.n[k]*0.6;	// the cell before the face struck
+			if( !this.fits( t ) ) { this.putDown( t, this.fall( this.world.getBlock( ...face.map( Math.floor ) ).passable ? face : [ b.pos.x, b.pos.y, b.pos.z+0.5 ] ) ); this.notice( 'A '+t.name+' chips off; no room for it, left on the floor' ); return; }
+			this.pickUp( t, face, () => this.notice( '+1 '+t.name ) );
+		}
+		// An empty flask on a fluid it takes up (Uses['empty flask']): the block is gone (no water flows
+		// in yet: Ken, "with no water dynamics yet"), and one flask of the hand's is that flask now: the
+		// hand's last, in the hand; else into the pack, or, no room, it isn't filled.
+		fill(hit) {
+			let h = this.held, t = this.thing( hit.block.fills, 1 ), at = [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ];
+			if( h.count > 1 && !this.fits( t ) ) { this.notice( 'No room for the '+t.name+': '+this.noRoomFor( t ) ); return; }
 			this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
+			h.count -= 1;
+			if( !h.count ) { this.held = t; this.save(); this.showHand(); this.notice( 'A '+t.name ); return; }
+			this.showHand();
+			this.pickUp( t, at, () => this.notice( 'A '+t.name ) );
 		}
 		// Bone meal on the block hit ({ x, y, z, block }; x,y where the tap was, for a miss): a plain
 		// block (Vegetates) with its living twin beside it, face to face or across an edge
@@ -2564,24 +4271,79 @@ Module.add('play',function() {
 		}
 		// Where a throw to the screen point x,y comes to rest, within ThrowReach: on a block's top
 		// there; on a wall, or nothing, down to whatever is below.
+		// The block the ray met, if any, is throwAimed ({ x, y, z, p: the point }), for the throw's landing (landedAt).
 		throwLanding(x,y) {
 			let [o,d] = this.rayAt(x,y);
-			let hit = castRay( this.world, o, d, ThrowReach );
-			return hit && hit.n && hit.n[2] == 1 ? along( o, d, hit.t ) : this.fall( along( o, d, hit ? Math.max( 0, hit.t-0.1 ) : ThrowReach ) );
+			return this.throwTo( o, d, ThrowReach );
+		}
+		throwTo(o,d,reach) {
+			let hit = castFlight( this.world, o, d, reach );
+			this.throwAimed = hit ? { x: hit.x, y: hit.y, z: hit.z, p: along( o, d, hit.t ), n: hit.n } : null;
+			// The open fire it's aimed at (js/dataBlocks.js, flameAt), met in its tapBox or its cell, short of
+			// what the throw lands on, or that itself (a forge): a flask of oil flies there (launch) and bursts (flameMet).
+			let fl = castRay( this.world, o, d, reach, (b) => !!b.flameAt, true );
+			if( fl && hit && fl.t > hit.t && !( fl.x == hit.x && fl.y == hit.y && fl.z == hit.z ) ) fl = null;	// behind what it lands on
+			this.throwFlame = fl && fl.block.flameAt ? { x: fl.x, y: fl.y, z: fl.z, p: along( o, d, fl.t ) } : null;
+			return hit && hit.n && hit.n[2] == 1 ? along( o, d, hit.t ) : this.fall( along( o, d, hit ? Math.max( 0, hit.t-0.1 ) : reach ) );
 		}
 		// Throws what's held to where the screen point x,y shows (throwLanding), from the body's
 		// chest (launch).
 		throwAt(x,y) {
-			let p = this.throwLanding(x,y);
-			let t = this.held;
-			this.held = null;
+			this.throwAimed = null;	// throwLanding says, if its ray met a block
+			let p = this.throwLanding(x,y), aim = this.throwAimed;
+			// A handful (salt: Hurled, spills) goes one at a time; anything else, all that's held.
+			let h = Hurled[ this.held.name ], t = h && h.spills ? this.fromHand() : this.held;
+			if( t === this.held ) this.held = null;
 			this.showHand();
-			this.launch( t, p );
+			this.launch( t, p, aim );
+		}
+		// One of what's held, a thing one hurls (Hurled), thrown at what the tap's ray from o along d
+		// names within its reach (Ken, 7 Dec 2026: "thrown like any item to the spot, same arc and
+		// everything, but it does 1 damage with all the usual effects"): a monster there, to its feet;
+		// else where a throw there comes to rest (throwTo). In flight it strikes the first monster it
+		// meets (hurtFlight), or, landing, the breakable block it was thrown at or met (landedAt).
+		hurl(o,d) {
+			let h = Hurled[ this.held.name ];
+			if( !h ) throw new Error( 'Play.hurl: a '+this.held.name+' is not thrown to hurt (Hurled)' );
+			let p = this.throwTo( o, d, h.reach ), aim = this.throwAimed;
+			let block = castFlight( this.world, o, d, h.reach );
+			let on = this.monsters ? this.monsters.onRay( o, d, block ? block.t : h.reach, this.passesBy( h ) ) : null;	// none with ?monsters=0; through what it passes (Hurled, passes)
+			// At a monster, it flies to where the aim meets it (its shape, or the box a tap names it within:
+			// Monsters.shapeOnRay, onRay), so a throw at its head comes down on its head (Hurled, onHead);
+			// missing (it moved), it drops from there.
+			let drop = null;
+			if( on ) {
+				let met = this.monsters.shapeOnRay( on.m, o, d );
+				drop = along( o, d, met ? met.t : on.t );
+				p = [ drop[0], drop[1], drop[2] - ThingHover - ThingSize/2 ];
+				aim = null;
+			}
+			let t = this.fromHand();
+			this.launch( t, p, aim, drop );
+			t.flight.hurt = { name: t.name, damage: h.damage, last: t.flight.from.slice() };
 		}
 		// Thing t thrown to come to rest at p (throwLanding): it leaves the body's chest (throwFrom)
-		// and arcs there (arc), lying about once it lands.
-		launch(t,p) {
-			t.flight = this.arc( this.throwFrom(p), p, performance.now()/1000 );
+		// and arcs there (arc), lying about once it lands. aim: the block the throw was aimed at, or null.
+		// drop (optional: only a throw at a monster has one): a point in the air its arc ends at, the
+		// thing's middle there, to drop from to the floor (a throw at a monster that missed).
+		launch(t,p,aim,drop) {
+			if( aim === undefined ) throw new Error( 'Play.launch: say what the throw was aimed at (throwAimed), or null' );
+			let lodges = !!( Hurled[t.name] && Hurled[t.name].lodges ), from = this.throwFrom(p);
+			// One that lodges (a spear), thrown at a block, flies at the very point aimed at, a little into
+			// it, so it meets the block and sticks there (arc, lodge); thrown at nothing, it falls as any.
+			if( lodges && aim ) {
+				let q = aim.p, dd = [ q[0]-from[0], q[1]-from[1], q[2]-from[2] ], dl = Math.hypot( ...dd );
+				if( dl > 0.05 ) p = [ q[0] + dd[0]/dl*0.1, q[1] + dd[1]/dl*0.1, q[2] + dd[2]/dl*0.1 - ThingHover - ThingSize/2 ];	// its middle there (arc's mid)
+			}
+			// A flask of oil (Hurled, gouts) aimed at an open fire (throwTo, throwFlame) flies to it, its middle
+			// there, and bursts there as its arc ends (flameMet).
+			let flame = !drop && Hurled[t.name] && Hurled[t.name].gouts && this.throwFlame;
+			if( flame ) p = [ flame.p[0], flame.p[1], flame.p[2] - ThingHover - ThingSize/2 ];
+			this.throwFlame = null;
+			t.flight = this.arc( from, p, gameTime(), lodges );
+			if( drop && !t.flight.hit ) { t.flight.drop = drop; t.flight.rest = this.fall( drop ); }
+			t.flight.aim = aim;
+			t.flight.flame = flame || null;
 			this.putDown( t, t.flight.rest );
 			this.save();
 			// Three shots of this throw for Claude (throwShots): only on the dev server's page, where they can be sent.
@@ -2595,7 +4357,8 @@ Module.add('play',function() {
 		throwShots() {
 			let s = this.throwShot;
 			if( !s ) return;
-			let t = s.t, now = performance.now()/1000, f = t.flight;
+			let t = s.t, now = gameTime(), f = t.flight;
+			if( !f && !t.at ) { this.throwShot = null; return; }	// taken, or gone into a hole (landedAt), before its last shot: nothing lies there to shoot
 			let stage = !s.taken ? 'a' : s.taken == 'a' && f && (now - f.t0) >= f.seconds/2 ? 'b' : s.taken != 'c' && !f && ( s.landed = s.landed || now ) && now - s.landed >= 0.5 ? 'c' : null;
 			if( !f && s.taken == 'a' ) s.taken = 'b';	// landed before a frame fell half way: no b
 			if( !stage ) return;
@@ -2623,34 +4386,67 @@ Module.add('play',function() {
 			let c = [ b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight()*ThrowChest ];
 			let dx = p[0]-c[0], dy = p[1]-c[1], len = Math.hypot( dx, dy );
 			let u = len > 0.05 ? [ dx/len, dy/len, 0 ] : [ Math.sin(b.yaw), Math.cos(b.yaw), 0 ];
-			let near = castRay( this.world, c, u, ThrowAhead );
+			let near = castFlight( this.world, c, u, ThrowAhead );
 			return along( c, u, near ? Math.max( 0, near.t-0.1 ) : ThrowAhead );
 		}
 		// A throw's flight (Ken, 30 Nov 2026: "make the thrown object travel in an arc"): from the
 		// point from to a thing's middle resting at rest, up and down, its top under any ceiling.
-		// Where it meets a block on the way, it stops and drops from there. Starts at time t0 (s).
-		arc(from,rest,t0) {
+		// Where it meets a block on the way (castFlight), it stops and drops from there; one that lodges
+		// (Hurled, lodges: a spear) stays stuck where it met it, as it flew (lodge). Where its middle
+		// comes into a fluid, it stops there and sinks, or floats to the top (SinkSpeed, floats). Starts
+		// at time t0 (s). dropFor: s its drop, after the arc, takes.
+		arc(from,rest,t0,lodges = false) {
 			let mid = (r) => [ r[0], r[1], r[2] + ThingHover + ThingSize/2 ];
 			let to = mid(rest);
 			let dist = Math.hypot( to[0]-from[0], to[1]-from[1], to[2]-from[2] );
 			let h = ThrowRise[0] + ThrowRise[1]*dist;
 			let m = along( from, [ (to[0]-from[0])/2, (to[1]-from[1])/2, (to[2]-from[2])/2 ], 1 );
-			let ceiling = castRay( this.world, m, [0,0,1], h+ThingSize );
+			let ceiling = castFlight( this.world, m, [0,0,1], h+ThingSize );
 			if( ceiling ) h = Math.max( 0, Math.min( h, ceiling.t - ThingSize ) );
-			let f = { from: from, to: to, h: h, s1: 1, t0: t0, rest: rest, drop: null };
-			let prev = from;
+			let f = { from: from, to: to, h: h, s1: 1, t0: t0, rest: rest, drop: null, dropFor: ThrowDrop, hit: null, aim: null, hurt: null, lodge: null, flame: null };
+			let prev = from, W = this.world;
+			// Coming to rest in a block things rest in (a bookcase's shelf: fall), the parts of such blocks in its
+			// column (the bookcase, however tall) don't stop it on its way in: it goes onto its shelf, not
+			// against the board over it.
+			let into = rest.map( Math.floor );
+			if( lodges || !W.getBlock( ...into ).rests ) into = null;
 			for( let k=1 ; k<=ThrowSteps ; ++k ) {
 				let p = this.arcAt( f, k/ThrowSteps );
-				let seg = [ p[0]-prev[0], p[1]-prev[1], p[2]-prev[2] ], len = Math.hypot( ...seg );
-				let hit = len > 0 ? castRay( this.world, prev, seg.map( v => v/len ), len ) : null;
+				let seg = [ p[0]-prev[0], p[1]-prev[1], p[2]-prev[2] ], len = Math.hypot( ...seg ), u = len > 0 ? seg.map( v => v/len ) : null;
+				let hit = len > 0 ? castFlight( W, prev, u, len ) : null;
+				if( hit && into && hit.x == into[0] && hit.y == into[1] && hit.block.rests ) hit = null;
 				if( hit ) {
-					let stop = along( prev, seg.map( v => v/len ), Math.max( 0, hit.t-0.05 ) );
+					let stop = along( prev, u, Math.max( 0, hit.t-0.05 ) );
 					f.s1 = (k-1 + Math.max( 0, hit.t-0.05 )/len) / ThrowSteps;
-					f.rest = hit.n && hit.n[2] == 1 ? along( prev, seg.map( v => v/len ), hit.t ) : this.fall( stop );
+					f.hit = { x: hit.x, y: hit.y, z: hit.z, p: along( prev, u, hit.t ), n: hit.n };	// the block it met, and its face's normal (landedAt, wallMet)
+					if( lodges ) { f.lodge = { p: f.hit.p, d: u }; f.rest = stop; break; }	// stuck where it met it: no drop (lodge)
+					f.rest = hit.n && hit.n[2] == 1 ? f.hit.p : this.fall( stop );
 					f.drop = stop;
 					break;
 				}
+				let cell = p.map( Math.floor ), fluid = W.inside( ...cell ) ? W.getBlock( ...cell ) : null;
+				if( fluid && fluid.isFluid ) {	// its middle in a fluid: stopped, then sinking, or floating up
+					f.s1 = k / ThrowSteps;
+					f.drop = p;
+					if( fluid.floats ) {
+						let top = cell[2];
+						while( W.getBlock( cell[0], cell[1], top+1 ).isFluid ) ++top;
+						f.rest = [ p[0], p[1], top + FluidTop - ThingHover - ThingSize/2 ];
+						f.dropFor = FloatTime;
+					}
+					else {
+						f.rest = this.fall( p );
+						f.dropFor = Math.max( ThrowDrop, ( p[2] - ( f.rest[2] + ThingHover + ThingSize/2 ) ) / SinkSpeed );
+					}
+					break;
+				}
 				prev = p;
+			}
+			// Aimed into a block (launch) but meeting none on the way (the arc's last piece slipped past
+			// its face): it ends short of the aim and drops from there, as against a wall.
+			if( lodges && !f.hit && !f.drop && !W.getBlock( ...to.map( Math.floor ) ).passable ) {
+				let back = [ to[0] - (to[0]-from[0])/dist*0.2, to[1] - (to[1]-from[1])/dist*0.2, to[2] ];
+				f.drop = back; f.rest = this.fall( back ); f.s1 = 1;
 			}
 			f.seconds = ( ThrowTime[0] + ThrowTime[1]*dist ) * f.s1;
 			return f;
@@ -2666,32 +4462,299 @@ Module.add('play',function() {
 			if( this.landed( f, time ) ) return null;
 			let u = time - f.t0;
 			if( u < f.seconds ) return this.arcAt( f, f.s1 * u/f.seconds );
-			let end = f.drop, r = f.rest, z = r[2] + ThingHover + ThingSize/2;	// past the arc, not landed: dropping from where a wall stopped it
-			let fallen = (u - f.seconds) / ThrowDrop;
+			let end = f.drop, r = f.rest, z = r[2] + ThingHover + ThingSize/2;	// past the arc, not landed: dropping from where a wall stopped it, or sinking, or floating up
+			let fallen = (u - f.seconds) / f.dropFor;
 			return [ end[0] + (r[0]-end[0])*fallen, end[1] + (r[1]-end[1])*fallen, end[2] + (z-end[2])*fallen ];
+		}
+		// A thing hurled (hurl), in flight at time now: from where it was last frame to where it is,
+		// the first monster it meets takes its blow (Monsters.struck: its damage, a hop back, bits, the
+		// view's little shake), and it drops there.
+		hurtFlight(t,now) {
+			let f = t.flight, u = f.hurt, p = this.flying( f, now );
+			if( !p || !this.monsters ) return;
+			let seg = [ p[0]-u.last[0], p[1]-u.last[1], p[2]-u.last[2] ], len = Math.hypot( ...seg );
+			if( len < 1e-6 ) return;
+			let h = Hurled[ u.name ], ms = this.monsters;
+			let from = u.last, d = seg.map( v => v/len ), on = ms.onRay( from, d, len, this.passesBy( h ) );	// through what it passes as if it weren't there (a spear, skeletons)
+			u.last = p;
+			if( !on ) return;
+			let m = on.m;
+			// Where it strikes: the shape the flight's line meets; one that passes it, the box a tap names
+			// it within (onRay: wider than its body, to be easy to hit), where it met that.
+			let met = ms.shapeOnRay( m, from, d ), at = along( from, d, met ? met.t : on.t );
+			f.hurt = null;
+			t.flight = null;
+			this.combatNow().hit();
+			// No harm (a flask, salt): broken on it, it does what it does instead, and says so. On its head, its
+			// onHead (salt in its eyes); else its splash (oil soaking it, salt on a slug); or what it washes off.
+			if( !h.damage ) {
+				let says = null, head = !!( met && met.head ) && !!h.onHead;
+				if( head && ms.afflict( m, h.onHead ) ) {
+					says = 'The '+t.name+' gets in the '+m.kind+'\'s eyes!';
+					ms.afflict( m, 'clutching' );	// one with hands holds them over its eyes a moment
+				}
+				else if( h.splash && ms.afflict( m, h.splash ) ) says = h.splash == 'oiled' ? 'The '+t.name+' breaks over the '+m.kind+', soaking it' : 'The '+t.name+' burns the '+m.kind;
+				else if( h.washes && ms.wash( m, h.washes ) ) says = 'The '+t.name+' breaks over the '+m.kind+', putting it out';
+				else if( h.spills ) says = 'The '+t.name+' does nothing to the '+m.kind;
+				if( !m.dead ) ms.angerOf( m, now );	// it knows who threw it
+				this.shatter( t, at, Math.atan2( d[0], d[1] ), says, true );
+				return;
+			}
+			// Shrugged off (the ooze), it does no harm; else it harms, and a hit on the head (or anywhere, on
+			// a kind stunned anywhere: the bat) stuns. A spear stays stuck where it met; so does anything in
+			// a kind that engulfs (the ooze); else it drops.
+			let harmed = ms.struck( m, u.damage, h.shove, at );
+			if( harmed && h.onHead && !m.dead && ( ( met && met.head ) || ms.trait( m, 'stunnedAnywhere' ) ) ) ms.afflict( m, h.onHead );
+			// It may break on what it struck (Hurled, breaks): a head is hard.
+			if( this.breaks( u.name, !!( met && met.head ) ) ) { this.shatter( t, at, Math.atan2( d[0], d[1] ) ); return; }
+			if( !m.dead && ( ( harmed && h.sticks ) || ms.trait( m, 'engulfs' ) ) ) {
+				this.things.splice( this.things.indexOf(t), 1 );
+				t.at = null;
+				let pose = this.posed( t, at, d, StuckSize );
+				this.stickIn( t, m, { local: ms.localOf( m, pose.c ), turn: pose.turn - ( Math.PI/2 - m.body.yaw ), tilt: pose.tilt, size: StuckSize } );
+				return;
+			}
+			t.at = this.fall( harmed ? p : [ m.pos.x, m.pos.y, m.pos.z+0.2 ] );
+		}
+		// Which monsters thrown h (Hurled) passes through, as onRay's skips: those whose kind has its
+		// passes flag (a spear, bones); null for none.
+		passesBy(h) {
+			if( !h.passes ) return null;
+			let ms = this.monsters;
+			return (m) => !!ms.trait( m, h.passes );
+		}
+		// Things stuck in a monster (Ken, 8 Dec 2026: "the item-sticking-in-creature mechanic should be
+		// unified and systematized"), the one way in: thing t, not lying about, stuck in monster m at pose
+		// { local: its middle in m's own frame (Monsters.localOf), turn: radians about the vertical from
+		// the way m faces, tilt, size: m across }. What sticks: a thrown thing that harms and sticks
+		// (Hurled, sticks: a spear), anything thrown into a kind that engulfs (the ooze: hurtFlight), and
+		// what a kind is made with (Senses, carries: Monsters.carry). It's stuck fast (stick), carried with m,
+		// turning as it turns (areaFrame), on m's own list (m.stuck), till m dies and all of it falls there,
+		// lying about (dropStuckIn; Ken: "all such stuck objects all drop when a creature is killed (not
+		// fly to pack)").
+		stickIn(t,m,pose) {
+			if( t.at || this.things.includes(t) ) throw new Error( 'Play.stickIn: a '+t.name+' still lying about: its caller takes it up first' );
+			if( !pose || !pose.local || !( pose.size > 0 ) ) throw new Error( 'Play.stickIn: a '+t.name+' with no pose { local, turn, tilt, size }' );
+			this.stick( t, m.monsters.worldOf( m, pose.local ), 0, pose.size, pose.tilt );	// its own Monsters: made with it, play.monsters may not be set yet
+			t.stuck.in = { m: m, local: pose.local, turn: pose.turn };
+			this.stuckTurn( t.stuck );
+			m.stuck.push( t );
+		}
+		// A thing stuck in a monster (stickIn): where it is and how it's turned now, as the monster is.
+		stuckTurn(s) {
+			let m = s.in.m;
+			s.c = m.monsters.worldOf( m, s.in.local );
+			s.turn = s.in.turn + Math.PI/2 - m.body.yaw;
+		}
+		// How thing t, flying along d (a unit vector), sticks where it met point at, size m across:
+		// { c: its middle, turn, tilt } as ThingDraw draws it, its quad upright along the flight. One that
+		// points (Points: a spear) is tilted to point along d, its tip sink into what it met; another sits
+		// with its middle there, upright.
+		posed(t,at,d,size) {
+			let h = Math.hypot( d[0], d[1] ), turn = h > 1e-6 ? Math.atan2( d[1], d[0] ) : 0;
+			let pt = Points[t.name];
+			if( !pt ) return { c: at.slice(), turn: turn, tilt: 0 };
+			let back = size*Math.SQRT1_2 - pt.sink;	// from its tip, at a corner of its square, to its middle
+			return { c: [ at[0] - d[0]*back, at[1] - d[1]*back, at[2] - d[2]*back ], turn: turn, tilt: Math.atan2( d[2], h ) - pt.angle*Math.PI/180 };
+		}
+		// What's stuck in monster m (stickIn), as it dies, falls where it is, lying about (js/monsters.js, die).
+		dropStuckIn(m) {
+			for( let t of m.stuck ) {
+				let c = t.stuck.c;
+				this.unstick( t );
+				this.putDown( t, this.fall( [ c[0], c[1], Math.max( c[2], m.pos.z+0.1 ) ] ) );
+			}
+			m.stuck.length = 0;
+		}
+		// Thing t, thrown, has landed, its flight f over: a hurled one still armed (hurt) strikes the
+		// breakable block it met or was thrown at (blow); a plugger (js/traps.js, isPlugger) at a
+		// pluggable hole it met or was thrown at, or on whose plate it lies, goes in (Traps.plugThrown),
+		// no longer lying about.
+		landedAt(t,f) {
+			// A handful (salt: Hurled, spills) comes down as a patch on the floor, gone.
+			if( Hurled[t.name] && Hurled[t.name].spills ) { this.shatter( t, t.at, Math.atan2( t.at[0]-f.from[0], t.at[1]-f.from[1] ), 'The '+t.name+' scatters on the floor' ); return; }
+			if( f.lodge ) this.lodge( t, f.lodge );	// stuck fast in the block it met, at the angle it flew
+			this.glowOn( t );	// a lit light shines where it came to rest
+			let w = this.world, under = [ Math.floor( t.at[0] ), Math.floor( t.at[1] ), Math.floor( t.at[2] - 0.05 ) ];
+			this.flightBlow( f );
+			if( !this.traps ) throw new Error( 'Play.landedAt: no traps: new Traps( world, playerBody, monsters, play ) sets play.traps (js/traps.js)' );
+			for( let c of [ f.hit, f.aim, { x: under[0], y: under[1], z: under[2], p: t.at } ] ) {
+				if( !c || !this.traps.plugThrown( t, c.x, c.y, c.z, c.p ) ) continue;
+				this.things.splice( this.things.indexOf(t), 1 );
+				t.at = null;
+				this.save();
+				return;
+			}
+		}
+		// A hurled thing's flight f still armed (hurt), done: the breakable block it met or was thrown at takes its blow (blow).
+		flightBlow(f) {
+			if( !f.hurt || !f.hurt.damage ) return;	// a flask of oil's: it harms nothing (Hurled, splash)
+			let w = this.world, b = this.body;
+			for( let c of [ f.hit, f.aim ] ) {
+				if( !c || !w.getBlock( c.x, c.y, c.z ).breaks ) continue;
+				this.blow( { x: c.x, y: c.y, z: c.z, block: w.getBlock( c.x, c.y, c.z ) }, f.hurt.damage, c.p, Math.atan2( c.x+0.5-b.pos.x, c.y+0.5-b.pos.y ) );
+				return;
+			}
+		}
+		// Thing t, hurled, its arc done against the block it met (f.hit), or short of the one it was thrown at
+		// (f.aim: a throw at a wall lands at its foot), still armed (hurt): what's
+		// hidden in that block is found (Hidden; Ken, 8 Dec 2026: "any damage like a rock or thrown spear, also
+		// reveals whatever is hidden inside"); and met anywhere but on a floor's top (a wall's face, a ceiling),
+		// it breaks apart Hurled breaks.hard % of the time (shatter), its blow still struck (flightBlow).
+		// A plug for a trap's hole it met goes in whole (Traps.plugThrown, at landedAt). Whether it broke.
+		wallMet(t,f) {
+			let c = f.hit || f.aim, key = this.gridKey( c ), hid = this.hiddenAt[key];
+			if( hid ) this.reveal( hid );
+			if( c.n && c.n[2] == 1 ) return false;	// on a floor's top: no harder than a throw set down
+			if( this.traps.taps.at( c.x, c.y, c.z ).length ) return false;	// a trap's part: a plug may go in (landedAt)
+			if( !this.breaks( t.name, true ) ) return false;
+			this.flightBlow( f );
+			let p = this.arcAt( f, f.s1 ), b = this.body;
+			this.shatter( t, p, Math.atan2( b.pos.x - p[0], b.pos.y - p[1] ) );	// back the way it came
+			return true;
+		}
+		// Whether hurled thing name breaks on striking, hard (a wall, a head) or not (Hurled, breaks).
+		breaks(name,hard) {
+			let h = Hurled[name];
+			return this.breakRoll() < ( hard ? h.breaks.hard : h.breaks.soft );
+		}
+		// The roll for a break, 0..100: the game's own chance. A Test Box sets it to be sure of a throw.
+		breakRoll() { return Random.Play.randomFloat*100; }
+		// Hurled thing t, lying about, breaks apart at p: gone, its bits flying along way (radians, as yaw)
+		// and lying a while, then sinking away, as a monster's pieces (js/combat.js, scatter).
+		shatter(t,p,way,says,onMonster) {
+			let i = this.things.indexOf(t);
+			if( i < 0 ) throw new Error( 'Play.shatter: the '+t.name+' isn\'t lying about (things)' );
+			this.things.splice( i, 1 );
+			t.at = null; t.flight = null; t.pose = null;
+			let k = ThingSize*0.18;
+			this.combatNow().scatter( [ { c: p.slice(), h: [ k, k, k ], yaw: 0, color: Hurled[t.name].bits }, { c: p.slice(), h: [ k*0.7, k*0.7, k*0.7 ], yaw: 1, color: Hurled[t.name].bits } ], way, p, Hurled[t.name].bits );
+			this.notice( says || 'The '+t.name+' breaks apart' );	// says: optional, a break with more to say (a flask of oil's)
+			// A handful that spills (salt: Hurled, spills), short of a monster, lies where it comes down (js/floorPaint.js, spill).
+			let spills = Hurled[t.name].spills;
+			if( spills && !onMonster ) this.pens.of( spills ).spill( this.fall( p ) );
+			this.save();
+		}
+		// Thing t, a flask of oil (Hurled, splash), its arc f done: at the open fire it was aimed at, or met,
+		// or fell into (lava), it breaks and the fire bursts out of it in a gout (js/fire.js, gout), from the
+		// fire's middle (flameAt) toward where the flask met it and on out; met square on its middle, back the
+		// way the flask came. Whether it met one.
+		flameMet(t,f) {
+			let W = this.world, end = this.arcAt( f, f.s1 ), c = null;
+			let fire = (q) => q && W.getBlock( q.x, q.y, q.z ).flameAt ? q : null;
+			let at = end.map( Math.floor );
+			c = ( f.flame && ( !f.hit || ( f.hit.x == f.flame.x && f.hit.y == f.flame.y && f.hit.z == f.flame.z ) ) ? f.flame : null ) || fire( f.hit ) || fire( { x: at[0], y: at[1], z: at[2], p: end } );
+			if( !c ) return false;
+			let k = W.getBlock( c.x, c.y, c.z ).flameAt, mid = [ c.x+k[0], c.y+k[1], c.z+k[2] ], p = c.p || end;
+			let d = [ p[0]-mid[0], p[1]-mid[1], p[2]-mid[2] ], n = Math.hypot( ...d );
+			if( n < GoutSquare ) { d = [ f.from[0]-p[0], f.from[1]-p[1], f.from[2]-p[2] ]; n = Math.hypot( ...d ); }
+			d = [ d[0]/n, d[1]/n, d[2]/n + GoutLift ]; n = Math.hypot( ...d );	// lifted, as flame rises: seen from where it was thrown, not end on
+			this.fire.gout( W, mid, d.map( v => v/n ) );
+			this.shatter( t, p, Math.atan2( f.from[0]-p[0], f.from[1]-p[1] ), 'The '+t.name+' bursts into flame!' );
+			return true;
+		}
+		// Thing t, thrown, stuck in the block it met at lodge.p, flying along lodge.d (Ken, 8 Dec 2026: "for
+		// fun, spears stick at their thrown angle into all solid blocks"): still lying about, to take back
+		// with a tap, but posed (posed: its tip in the block), neither bobbing nor turning (frame, middle).
+		lodge(t,lodge) {
+			let pose = this.posed( t, lodge.p, lodge.d, ThingSize );
+			t.pose = { c: pose.c, turn: pose.turn, tilt: pose.tilt, size: ThingSize };
+			t.at = pose.c;
 		}
 		// Whether a throw's flight f is over at time: its arc done, and any drop after a wall.
 		landed(f,time) {
 			let u = time - f.t0;
-			return u >= f.seconds && ( !f.drop || (u - f.seconds)/ThrowDrop >= 1 );
+			return u >= f.seconds && ( !f.drop || (u - f.seconds)/f.dropFor >= 1 );
 		}
 		// Where something let go at p comes to rest: on the first thing below that one can't walk
-		// through (it sinks through water).
+		// through (it sinks through water). In a block things rest in (rests: a bookcase), on the highest of
+		// its parts under p (restIn).
 		fall(p) {
 			let free = (x,y,z) => { let k = this.world.getBlock(x,y,z); return k.passable || k.isFluid; };
 			let x = Math.floor(p[0]), y = Math.floor(p[1]), z = Math.floor(p[2]);
+			if( this.world.getBlock(x,y,z).rests ) return this.restIn( p );
 			if( !free(x,y,z) ) throw new Error( 'Play: a thrown thing came to rest inside '+this.world.getBlock(x,y,z).id+' at '+x+','+y+','+z );
 			while( free(x,y,z-1) ) {
 				z -= 1;
 				if( z < 0 ) throw new Error( 'Play: a thrown thing fell out of the world at '+x+','+y+': nothing below to land on' );
 			}
+			if( this.world.getBlock(x,y,z-1).rests ) return this.restIn( [ p[0], p[1], z-1e-6 ] );	// onto its top, or into it
 			return [ p[0], p[1], z-1+this.world.getBlock(x,y,z-1).indent[1] ];
+		}
+		// Where something at p, in a block things rest in (rests), comes to rest: on the top of the highest
+		// of its parts under p, there (a shelf); with no part under p in its cell (beside its frame), on
+		// down through it as through air.
+		restIn(p) {
+			let x = Math.floor(p[0]), y = Math.floor(p[1]), z = Math.floor(p[2]), b = this.world.getBlock(x,y,z);
+			let fx = p[0]-x, fy = p[1]-y, fz = p[2]-z, on = null;
+			for( let q of b.parts ) {
+				let [,z1,x0,x1,y0,y1] = q.indent;
+				if( fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1 && z1 <= fz + 1e-6 && ( on === null || z1 > on ) ) on = z1;
+			}
+			if( on !== null ) return [ p[0], p[1], z+on ];
+			let below = this.world.getBlock( x, y, z-1 );
+			return below.passable || below.isFluid || below.rests ? this.fall( [ p[0], p[1], z-1e-6 ] ) : [ p[0], p[1], z-1+below.indent[1] ];
+		}
+
+		// The light at the crosshair, read out at the top of the screen while the settings page shows (Ken,
+		// 7 Dec 2026: "maybe print key values on screen so you can assess"), four times a second: the
+		// settings that shape it (brightness, the lights' gain, the unlit; js/settings.js), the block the
+		// crosshair is on and the cell before its face, that cell's light levels (red, green, blue, the
+		// flood's and the lantern's: World.levelAt), and each as the shader shows it, of full, before the
+		// texture (World's brightenShown).
+		lightReadoutFrame(now) {
+			let on = this.menu.isOpen() && this.menu.page == 'settings';
+			if( !on ) { if( this.readoutEl ) this.readoutEl.style.display = 'none'; return; }
+			if( this.readoutAt !== undefined && now - this.readoutAt < 0.25 ) return;
+			this.readoutAt = now;
+			if( !this.readoutEl ) {
+				this.readoutEl = document.createElement('div');
+				this.readoutEl.id = 'playLightReadout';
+				document.body.appendChild( this.readoutEl );
+			}
+			let r = this.render, c = r.canvas, w = this.world;
+			let [o,d] = this.rayAt( c.clientWidth/2, c.clientHeight/2 );
+			let hit = castRay( w, o, d, 40 ), lines = [ 'brightness '+r.brightness.toFixed(1)+'  gain '+r.lightGain.toFixed(2)+'  unlit '+r.unlit.toFixed(2) ];
+			if( !hit ) lines.push( 'nothing within 40 m' );
+			else {
+				let n = hit.n || [ 0, 0, 0 ], x = hit.x+n[0], y = hit.y+n[1], z = hit.z+n[2];
+				let at = w.inside( x, y, z ) ? [ x, y, z ] : [ hit.x, hit.y, hit.z ];	// the cell before the face; its own if none (inside it)
+				let lv = [ 0, 1, 2 ].map( ch => w.levelAt( ch, ...at ) );
+				let shown = brightenShown( lightOfLevels( lv[0], lv[1], lv[2], [0,0,0] ), r, [0,0,0] );
+				lines.push( hit.block.id+' ('+hit.x+','+hit.y+','+hit.z+')' );
+				lines.push( 'levels '+lv.map( l => l.toFixed(1) ).join(' ')+'  shown '+shown.map( s => s.toFixed(2) ).join(' ') );
+			}
+			this.readoutEl.textContent = lines.join('\n');
+			this.readoutEl.style.display = 'block';
+		}
+
+		// Hidden in pitch (Ken, 7 Dec 2026: "a player in a two high set of pitch blocks can not be seen
+		// by anyone. a crawling player in a single ... pitch block also can not be seen. however, for
+		// simplicity, the world camera still draws, but all light levels outside are, for rendering
+		// purposes, reduced by four"): standing or crouching, the cells of one's feet and head both hide
+		// (js/dataBlocks.js, hides); crawling, one's feet's. No monster sees one (js/monsters.js, sense);
+		// the world shows HiddenDim levels darker (render.dim: BrightenSource, js/render.js).
+		hiddenNow() { return this.wholeIn( 'hides' ); }
+		// Whether one is in blocks with flag f, as hiding needs: feet, and head unless crawling (hides,
+		// muffles: js/dataBlocks.js).
+		wholeIn(f) {
+			let b = this.body, w = this.world, x = Math.floor( b.pos.x ), y = Math.floor( b.pos.y ), z = Math.floor( b.pos.z + 0.05 );
+			if( !w.getBlock( x, y, z )[f] ) return false;
+			return b.crawl || !!w.getBlock( x, y, Math.floor( b.pos.z + b.getHeadHeight() - 0.05 ) )[f];
+		}
+		hiddenFrame() {
+			this.muffled = this.wholeIn( 'muffles' );	// heard only near, and only moving (js/monsters.js, sense; Ken, 8 Dec 2026, d8)
+			let h = this.hiddenNow();
+			if( h == this.hidden ) return;
+			this.hidden = h;
+			this.render.dim = h ? HiddenDim : 0;
+			this.notice( h ? 'Hidden in the pitch' : 'Out of the pitch' );
 		}
 
 		// ---------- each frame ----------
 		// Hunger, wet, the pace they set, and the things to draw.
 		frame() {
-			let now = performance.now()/1000;
+			let now = gameTime();
 			let dt = this.lastFrame === null ? 0 : Math.min( now - this.lastFrame, MaxStep );
 			this.lastFrame = now;
 			// The game's clock (js/clock.js), everywhere; a town's sun goes by it (js/sun.js).
@@ -2699,7 +4762,29 @@ Module.add('play',function() {
 			let minute = clock.time*60;
 			if( Math.floor( minute ) !== this.timeShown ) { this.timeShown = Math.floor( minute ); this.timeEl.textContent = clock.text(); }
 			this.areaFrame( now );	// its sun, portcullises, throws landing
+			this.combatNow().frame();	// the fight's bits flying (js/combat.js)
+			// A fall of FallDown blocks or more drops one to a crawl, to stand up from as usual (Ken, 7 Dec
+			// 2026: "for the player falling, at five blocks you fall to ... the crawl movement mode").
+			if( this.body.falls != this.fallsSeen ) {
+				this.fallsSeen = this.body.falls;
+				if( Math.floor( this.body.lastDrop + 0.05 ) >= FallDown ) this.forceCrawl( 'You fall hard, and lie sprawled' );
+			}
+			this.hiddenFrame();
+			this.skinFrame( now, dt );
+			this.hpFrame( now );
+			if( this.body.downed && !this.body.crawl ) this.body.downed = false;	// forced down (forceCrawl), and up again
+			// Crawling, a bulky thing that drops (Bulky, crawl: the door) is set down (Ken, 8 Dec 2026: "the lid,
+			// but not the door, can be crawled with"); forced to crawl, one drops anything (forceCrawl).
+			if( this.body.crawl && this.held && Bulky[this.held.name] && Bulky[this.held.name].crawl == 'drops' ) {
+				let h = this.held;
+				this.held = null;
+				this.showHand();
+				this.dropAhead( h );
+				this.save();
+				this.notice( 'You drop the '+h.name+' to crawl' );
+			}
 			this.lanternFrame();
+			this.lightReadoutFrame( now );
 			this.stomach = Math.max( 0, this.stomach - dt*StomachFull/StomachEmptiesIn );
 			let b = this.body;
 			let feet = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z) );
@@ -2743,7 +4828,7 @@ Module.add('play',function() {
 					if( near ) this.notice( near.plan ? 'A blue teleporter to the '+near.plan : near.text );
 				}
 			}
-			this.wet = feet.isFluid ? WetFor : Math.max( 0, this.wet - dt );
+			if( feet.isFluid ) this.wetUntil = now + WetFor;
 			b.pace = this.stomach <= 0 ? HungryPace : 1;
 			// What the treasures carried do (Treasures), and breath under water.
 			let perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
@@ -2760,25 +4845,24 @@ Module.add('play',function() {
 			this.showStatus( 'air', this.air < airFor, Math.round( this.air/airFor*360 ) );
 			let full = this.stomach / StomachFull;
 			this.showStatus( 'hunger', full <= HungryBelow, full <= 0 ? 'X' : Math.ceil(full*100)+'%' );
-			this.showStatus( 'wet', this.wet > 0, Math.round( this.wet/WetFor*360 ) );
-			// Diseases: the onset, then the disease, each counting down; meanwhile leaps go awry.
+			this.showStatus( 'wet', this.wetLeft() > 0, Math.round( this.wetLeft()/WetFor*360 ) );
+			// Diseases: the onset, then the disease, each till its time (illFrom); meanwhile leaps go awry.
 			b.awry = 0;
 			for( let name in Diseases ) {
 				let ill = this.ills[name], d = Diseases[name];
-				if( ill ) {
-					if( ill.onset > 0 ) {
-						ill.onset -= dt;
-						if( ill.onset <= 0 ) { ill.onset = 0; this.notice( d.title+' sets in: '+d.does ); }
-					}
-					else if( ( ill.left -= dt ) <= 0 ) { delete this.ills[name]; ill = null; this.notice( 'The '+d.title+' has passed' ); }
-				}
-				if( ill && !ill.onset ) b.awry = Math.max( b.awry, d.awry || 0 );
-				this.statuses[name].el.classList.toggle( 'onset', !!( ill && ill.onset > 0 ) );
-				this.showStatus( name, !!ill, ill ? Math.round( ( ill.onset > 0 ? ill.onset/d.onset : ill.left/d.lasts )*360 ) : 0 );
+				if( ill && !ill.setIn && now >= ill.onsetEnd ) { ill.setIn = true; this.notice( d.title+' sets in: '+d.does ); }
+				if( ill && now >= ill.end ) { delete this.ills[name]; ill = null; this.notice( 'The '+d.title+' has passed' ); }
+				let onset = ill && now < ill.onsetEnd;
+				if( ill && !onset ) b.awry = Math.max( b.awry, d.awry || 0 );
+				this.statuses[name].el.classList.toggle( 'onset', !!onset );
+				this.showStatus( name, !!ill, ill ? Math.round( ( onset ? ( ill.onsetEnd - now )/d.onset : ( ill.end - now )/d.lasts )*360 ) : 0 );
 			}
+			// The build grid shuts once what's held isn't what opened it, or Use mode ends.
+			if( this.building && !( this.useMode && this.held && Uses[ this.held.name ] && Uses[ this.held.name ].act == 'buildMenu' ) ) this.closeBuild();
 			if( b.leap && b.leap.awry && !b.leap.told ) { b.leap.told = true; this.notice( 'Your leap goes awry' ); }
 			// Saved now and then too, so a closed tab loses little hunger.
 			if( !this.nextSave || now > this.nextSave ) { this.nextSave = now + 10; if( dt > 0 ) this.save(); }
+			this.quests.frame();	// the quest's things laid in a dungeon newly played, and the compass (js/quests.js)
 			// The things to draw: each spinning, bobbing, lit by the light where it is (the flood's and the
 			// lantern's: World.levelAtIndex), and by a town's
 			// magic sun (Ken, 3 Dec 2026, s3; js/sun.js, towardAt: as on a face turned to it), added
@@ -2790,14 +4874,22 @@ Module.add('play',function() {
 				let c = this.middle(t,now);
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
 				let u = sun ? sun.towardAt( c[0], c[1], c[2] ) : 0;
-				list.push( { sprite: spriteOf(t.name), c: c, size: this.sizeOf(t,now), turn: now*(t.flight ? 9 : 1.6) + t.phase, light: [ lightAt(W.levelAtIndex(0,i)) + u*sc[0], lightAt(W.levelAtIndex(1,i)) + u*sc[1], lightAt(W.levelAtIndex(2,i)) + u*sc[2] ] } );
+				let pose = t.pose;	// lodged in a block (lodge): still, as it struck
+				list.push( { sprite: spriteNow(t), c: c, size: pose ? pose.size : this.sizeOf(t,now), turn: pose ? pose.turn : now*(t.flight ? 9 : 1.6) + t.phase, tilt: pose ? pose.tilt : 0, flat: !!( pose && pose.flat ), light: ( (l) => [ l[0] + u*sc[0], l[1] + u*sc[1], l[2] + u*sc[2] ] )( W.cellLight( i, [0,0,0] ) ) } );
+			}
+			// A spear standing in a rack (racksOf, pose), lit where its middle is.
+			for( let key in this.racks ) {
+				let rk = this.racks[key], pose = rk.pose;
+				if( !pose ) continue;	// a weapon drawn as its shape (drawShapes)
+				let c = pose.c, i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
+				list.push( { sprite: spriteOf(rk.name), c: c, size: pose.size, turn: pose.turn, tilt: pose.tilt, flat: false, light: W.cellLight( i, [0,0,0] ) } );
 			}
 			// And the things stuck fast (stick), still, lit by the light where their middle is.
 			for( let t of this.stuck ) {
 				let s = t.stuck, c = s.c;
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
 				let u = sun ? sun.towardAt( c[0], c[1], c[2] ) : 0;
-				list.push( { sprite: spriteOf(t.name), c: c, size: s.size, turn: s.turn, light: [ lightAt(W.levelAtIndex(0,i)) + u*sc[0], lightAt(W.levelAtIndex(1,i)) + u*sc[1], lightAt(W.levelAtIndex(2,i)) + u*sc[2] ] } );
+				list.push( { sprite: spriteNow(t), c: c, size: s.size, turn: s.turn, tilt: s.tilt, flat: false, light: ( (l) => [ l[0] + u*sc[0], l[1] + u*sc[1], l[2] + u*sc[2] ] )( W.cellLight( i, [0,0,0] ) ) } );
 			}
 		}
 		// A status on or off, with what's in its middle: hunger's word, or a timed one's clock, the

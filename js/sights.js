@@ -126,7 +126,7 @@ Module.add('sights',function() {
 		out.push( { what: 'the way home: the violet teleporter in '+c.home.room, at: mid( c, c.home.at, 1 ), dist: 4, away: [ c.home.facing.x, c.home.facing.y ] } );
 
 		// A trap of each kind (js/traps.js), where the carving put it.
-		if( !c.trapSites ) throw new Error( 'Sights: the carving has no trap sites (Carving.build: Traps.sites)' );
+		if( !c.trapSites ) throw new Error( 'Sights: the carving has no trap sites (the Finish (js/finish.js): Traps.sites)' );
 		let kinds = new Set();
 		for( let s of c.trapSites ) {
 			if( kinds.has( s.kind ) ) continue;
@@ -151,11 +151,18 @@ Module.add('sights',function() {
 		}
 		let seep = c.oil.seeps[0];
 		if( seep ) out.push( { what: 'a seep of '+( seep.lit ? 'burning ' : '' )+seep.oil+' in '+seep.hall, at: mid( c, seep.at[0], 0.9 ), dist: 4 } );
+		// A wild hive (Carving.hangHives; js/bees.js): one, on a wall from floor to ceiling if one is, else
+		// hung; in a garden or grotto first; looked at in its middle.
+		let garden = h => /garden|grotto/.test( c.layout.rooms[h[3]].plan.program.purpose );
+		let hive = [ h => h[4] == 'wall' && garden(h), h => h[4] == 'wall', h => h[4] == 'hang' && garden(h), h => h[4] == 'hang' ].reduce( (f,test) => f || c.oil.hives.find( test ), null );
+		let hidden = c.oil.hives.find( h => h[4] == 'hidden' );
+		if( hidden ) out.push( { what: 'bees going in and out of a hole in the rock in '+hidden[3]+': a hive hidden there, a tap to find', at: mid( c, [ hidden[0], hidden[1], hidden[2] - hidden[5] + 2 ], 0.5 ), dist: 3 } );
+		if( hive ) out.push( { what: ( hive[4] == 'wall' ? 'a wild hive on a wall, floor to ceiling,' : 'a wild hive hung from the ceiling,' )+' its bees round it, in '+hive[3], at: mid( c, [ hive[0], hive[1], hive[2] - Math.floor( hive[5]/2 ) ], 0.5 ), dist: hive[4] == 'wall' ? 3 + hive[5]/2 : 4 } );
 
 		// The halls' add-ons (js/hall.js): one of each kind, where one stands in it, through the chasm's pull.
 		let addOns = { loggia: 'a loggia over', balcony: 'a balcony over', stub: 'a stub off', alcoves: 'alcoves in' };
 		let had = new Set();
-		if( !c.hallPieces ) throw new Error( 'Sights: the carving has no hall pieces (Carving.buildHallPiece)' );
+		if( !c.hallPieces ) throw new Error( 'Sights: the carving has no hall pieces (the Finish (js/finish.js)HallPiece)' );
 		for( let id of Object.keys( c.hallPieces ).sort() ) {
 			let h = c.hallPieces[id], a = h.piece.at;
 			for( let ad of h.addons ) {
@@ -272,7 +279,7 @@ Module.add('sights',function() {
 	let Features = [ 'bridge', 'waterfall', 'shaft', 'chasm', 'river', 'spring', 'RV', 'teleporter', 'way home', 'way down', 'behind', 'gate', 'sun', 'market', 'inn', 'tavern', 'park', 'fountain', 'palace', 'barracks', 'loggia', 'balcony', 'stub', 'alcoves', 'pit', 'key', 'locked door', 'trap', 'gout', 'shooter', 'spear', 'niches', 'climax' ];
 	// A label's word for a block one can check is there (labelSpot): the word nearest before its
 	// coordinates, and the block types it means; any other place is checked only for being sensible.
-	let Strict = [ [ /teleporter/i, /TELEPORTER/ ], [ /obelisks?/i, /OBELISK/ ], [ /portcullis(es)?/i, /PORTCULLIS/ ], [ /\bdoors?\b/i, /DOOR|PORTCULLIS/ ], [ /\bplates?\b/i, /PLATE/ ], [ /shooter|nozzle/i, /NOZZLE/ ], [ /spear|button/i, /SPEAR/ ], [ /\bvines?\b/i, /VINE/ ], [ /calcite/i, /CALCITE/ ], [ /timbers?/i, /TIMBER|LINTEL|POST/ ], [ /ladder/i, /LADDER/ ], [ /\bribs?\b/i, /CLIMBING/ ], [ /caryatids?/i, /CARYATID/ ], [ /\bherms?\b/i, /HERM/ ], [ /steles?/i, /STELE/ ], [ /pediment/i, /PEDIMENT/ ], [ /crepidoma/i, /CREPIDOMA/ ], [ /balustrades?/i, /BALUSTRADE/ ], [ /keystone/i, /KEYSTONE/ ], [ /coffer/i, /COFFER/ ], [ /barrel vault|dome/i, /COFFER/ ], [ /cornice/i, /CORNICE/ ], [ /architrave/i, /ARCHITRAVE/ ], [ /base course/i, /BASE_COURSE/ ], [ /half-columns?/i, /HALF_COLUMN/ ], [ /\bvases?\b/i, /VASE/ ], [ /niches with urns/i, /NICHE_URN/ ], [ /lamps?|lanterns?/i, /LANTERN|PAN|LAMP/ ], [ /\bvents?\b|\bjets?\b/i, /VENT/ ], [ /naphtha/i, /NAPHTHA/ ], [ /\bpitch\b/i, /PITCH/ ], [ /\bfonts?\b/i, /FONT/ ] ];
+	let Strict = [ [ /teleporter/i, /TELEPORTER/ ], [ /obelisks?/i, /OBELISK/ ], [ /portcullis(es)?/i, /PORTCULLIS/ ], [ /\bdoors?\b/i, /DOOR|PORTCULLIS/ ], [ /\bplates?\b/i, /PLATE/ ], [ /shooter|nozzle/i, /NOZZLE/ ], [ /spear|button/i, /SPEAR/ ], [ /\bvines?\b/i, /VINE/ ], [ /calcite/i, /CALCITE/ ], [ /timbers?/i, /TIMBER|LINTEL|POST/ ], [ /ladder/i, /LADDER/ ], [ /\bribs?\b/i, /CLIMBING/ ], [ /caryatids?/i, /CARYATID/ ], [ /\bherms?\b/i, /HERM/ ], [ /steles?/i, /STELE/ ], [ /pediment/i, /PEDIMENT/ ], [ /crepidoma/i, /CREPIDOMA/ ], [ /balustrades?/i, /BALUSTRADE/ ], [ /keystone/i, /KEYSTONE/ ], [ /coffer/i, /COFFER/ ], [ /barrel vault|dome/i, /COFFER/ ], [ /cornice/i, /CORNICE/ ], [ /architrave/i, /ARCHITRAVE/ ], [ /base course/i, /BASE_COURSE/ ], [ /half-columns?/i, /HALF_COLUMN/ ], [ /\bvases?\b/i, /VASE/ ], [ /niches with urns/i, /NICHE_URN/ ], [ /lamps?|lanterns?/i, /LANTERN|PAN|LAMP/ ], [ /\bvents?\b|\bjets?\b/i, /VENT/ ], [ /naphtha/i, /NAPHTHA/ ], [ /\bpitch\b/i, /PITCH/ ], [ /\bfonts?\b/i, /FONT/ ], [ /\bhives?\b/i, /HIVE/ ] ];
 	let ids = (text) => text.match( /\b(?:SH\d+|[A-Z]\d+|[a-z]\d)\b/g ) || [];	// R2, SH1, P0; a town's b0, s0 (not a decision's b31)
 	// A label's words, tidied into a line: no brackets, no "at" or "and" left hanging, not too long.
 	let tidy = (text) => {

@@ -161,24 +161,24 @@ Module.add('pit',function() {
 	}
 
 	class Pit {
-		constructor(story,themeName) {
+		constructor(story,areaKind) {
 			if( !story || !Array.isArray(story.main) || !story.entry ) throw new Error( 'Pit: needs a built Story (js/story.js), with its main path and entry' );
-			if( !LayoutPlans[themeName] ) throw new Error( 'Pit: no theme "'+themeName+'" in LayoutPlans (js/bluLayout.js)' );
+			if( !LayoutPlans[areaKind] ) throw new Error( 'Pit: no area kind "'+areaKind+'" in LayoutPlans (js/bluLayout.js)' );
 			if( typeof BluRoomOffer === 'undefined' ) throw new Error( 'Pit: needs js/bluLayout.js loaded first (BluRoomOffer, its real rooms)' );
 			if( typeof Hall === 'undefined' ) throw new Error( 'Pit: needs js/hall.js loaded first (Hall.capacityOf, Hall.climbOf: its halls\' climbs)' );
 			this.story = story;
 			this.seed = story.seed;
-			this.themeName = themeName;
-			let t = DressThemes[ LayoutPlans[themeName].rooms ];
-			if( !t || typeof t.halls.worked != 'boolean' ) throw new Error( 'Pit: DressThemes.'+LayoutPlans[themeName].rooms+'.halls.worked is not true or false (js/dress.js)' );
+			this.areaKind = areaKind;
+			let t = DressThemes[ LayoutPlans[areaKind].rooms ];
+			if( !t || typeof t.halls.worked != 'boolean' ) throw new Error( 'Pit: DressThemes.'+LayoutPlans[areaKind].rooms+'.halls.worked is not true or false (js/dress.js)' );
 			this.hallKind = t.halls.worked ? 'worked' : 'natural';
 		}
-		rng(...parts) { let g = new Random.PseudoGenerator(); g.seed( mixSeed( this.seed, this.themeName, 'pit', ...parts ) ); return g; }
+		rng(...parts) { let g = new Random.PseudoGenerator(); g.seed( mixSeed( this.seed, this.areaKind, 'pit', ...parts ) ); return g; }
 
 		build() {
 			let t0 = Date.now(), story = this.story;
 			let doorsOf = (b) => story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
-			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.themeName, this.seed, doorsOf(b) ) );
+			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.areaKind, this.seed, doorsOf(b), story.plan.builders ) );	// as its builders plan rooms (Styles, js/purposes.js)
 			this.byId = {};
 			for( let room of this.rooms ) this.byId[room.id] = room;
 			this.halls = story.beats.filter( b => b.kind == 'hall' ).map( beat => {
@@ -194,7 +194,7 @@ Module.add('pit',function() {
 				try { this.lay(k); this.tries = k+1; }
 				catch( e ) { if( !(e instanceof PitMiss) ) throw e; this.misses.push( e.message ); }
 			}
-			if( !this.tries ) throw new Error( 'Pit seed '+this.seed+' '+this.themeName+': no layout fits in '+Attempts+' tries; the last missed: '+this.misses.slice(-3).join('; ') );
+			if( !this.tries ) throw new Error( 'Pit seed '+this.seed+' '+this.areaKind+': no layout fits in '+Attempts+' tries; the last missed: '+this.misses.slice(-3).join('; ') );
 			this.layout = pitDungeon( this );
 			this.ms = Date.now() - t0;
 			this.layout.ms = this.ms;
@@ -556,12 +556,12 @@ Module.add('pit',function() {
 
 		// ---- The cut: the shaft into the carved blocks (js/carve.js calls it, layout.organizer) ----
 		cut(c) {
-			let g = c.grid, style = 0;	// the halls' style (Carving.styles[0])
+			let g = c.grid, look = 0;	// the halls' look (Carving.looks[0])
 			let lo = this.bottom, top = this.top, Q = this.Q, inner = Q-2;	// inner: the square inside the ring's air, its walls on it
 			let opened = [], took = new Set();
 			let open = (x,y,z,m,flow) => {
 				let i = g.index(x,y,z), floor = lo + 3*Math.floor( (z-lo)/3 );	// the overview cuts it in 3s from the floor
-				g.mat[i] = m; g.flow[i] = flow; g.style[i] = style;
+				g.mat[i] = m; g.flow[i] = flow; g.look[i] = look;
 				g.cut[i] = floor + 2; g.floor[i] = floor;
 				opened.push( x, y, z );
 				took.add( x+','+y+','+z );
@@ -592,7 +592,7 @@ Module.add('pit',function() {
 					if( !round && z >= lo+BottomBay ) break;
 					let m = g.get(x,y,z);
 					// A bridge: planks at its hall's floor, its air kept; its walls, its ceiling and all under it go.
-					if( bf !== undefined && z == bf-1 ) { g.set( x, y, z, Mat.BRIDGE ); g.style[ g.index(x,y,z) ] = style; continue; }
+					if( bf !== undefined && z == bf-1 ) { g.set( x, y, z, Mat.BRIDGE ); g.look[ g.index(x,y,z) ] = look; continue; }
 					if( bf !== undefined && z >= bf && isOpen(m) ) continue;
 					if( bf === undefined && isOpen(m) ) throw new Error( 'Pit seed '+this.seed+': the shaft at ('+bk(x,y,z)+') meets '+c.whose(x,y,z)+', open before the shaft was cut (nothing is laid inside the ring but a bridge: route)' );
 					let falls = fallAt && x == fallAt.x && y == fallAt.y;
@@ -612,7 +612,7 @@ Module.add('pit',function() {
 					let n = i+o;
 					if( mat[n] != Mat.VOID ) continue;
 					mat[n] = isOpen( mat[n+1] ) ? Mat.FLOOR : isOpen( mat[n-1] ) ? Mat.CEILING : Mat.WALL;
-					g.style[n] = style;
+					g.look[n] = look;
 				}
 			}
 			// Lights that hung on a wall the shaft took, or stood on a floor it took, go.
@@ -635,7 +635,7 @@ Module.add('pit',function() {
 		}
 
 		text() {
-			let lines = [ 'pit seed '+this.seed+' '+this.themeName+' (js/pit.js): a shaft '+(2*this.rad+1)+' blocks across, its ring '+this.ring.length+' blocks, '+this.levels.length+' levels, the spiral '+( this.sgn > 0 ? 'anticlockwise' : 'clockwise' )+' from above; laid in '+this.tries+' tr'+( this.tries == 1 ? 'y' : 'ies' )+', '+this.ms+' ms' ];
+			let lines = [ 'pit seed '+this.seed+' '+this.areaKind+' (js/pit.js): a shaft '+(2*this.rad+1)+' blocks across, its ring '+this.ring.length+' blocks, '+this.levels.length+' levels, the spiral '+( this.sgn > 0 ? 'anticlockwise' : 'clockwise' )+' from above; laid in '+this.tries+' tr'+( this.tries == 1 ? 'y' : 'ies' )+', '+this.ms+' ms' ];
 			for( let L of this.levels ) lines.push( '  L'+L.k+' floor '+L.z+', '+L.high+' high: '+L.rooms.map( room => room.id+( room.beat === this.story.entry ? ' (entry)' : '' )+( room.beat.role == 'climax' ? ' (climax)' : '' ) ).join(', ') );
 			for( let hall of this.halls ) {
 				let ring = hall.line.filter( p => this.onRing.has( key(p.x,p.y) ) ).length;
@@ -679,7 +679,7 @@ Module.add('pit',function() {
 	// a bridge crosses it): no hall widens or builds into it (js/hall.js). organizer, the Pit, cuts the
 	// shaft after the carving (js/carve.js).
 	let pitDungeon = (pit) => {
-		let out = new BluDungeon( pit.story, LayoutPlans[pit.themeName], pit );
+		let out = new BluDungeon( pit.story, LayoutPlans[pit.areaKind], pit );
 		out.organizer = pit;
 		for( let room of pit.rooms ) {
 			if( !room.placed ) throw new Error( 'Pit: room '+room.id+' was never placed' );

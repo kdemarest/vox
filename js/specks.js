@@ -13,6 +13,7 @@ Module.add('specks',function() {
 	//   new Specks( render, world )	draws them each frame (Renderer.drawSpecks), in the game's
 	//									world only (not the overview's cut-away one)
 
+	let SpeckLight = [ 0, 0, 0 ];	// a block's specks' light (World.cellLight)
 	let Lanes = 3;			// specks a block
 	let Reach = 12;			// blocks from the eye a block's specks show
 	let Size = 0.07;		// a speck's width, in blocks
@@ -40,7 +41,7 @@ Module.add('specks',function() {
 		uniform vec3 uColor;
 		uniform vec3 uFogColor;
 		uniform vec2 uFogRange;
-		uniform vec2 uBright;
+		uniform vec4 uBright;
 		varying vec3 vLight;
 		varying float vDist;
 		BRIGHTEN
@@ -112,12 +113,12 @@ Module.add('specks',function() {
 			this.gather( render.camPos );
 			let blocks = this.blocks;
 			if( !blocks.length ) return;
-			let gl = this.gl, t = performance.now()/1000;
+			let gl = this.gl, t = gameTime();
 			let need = blocks.length*Lanes*Floats;
 			if( this.data.length < need ) this.data = new Float32Array( need*2 );
 			let d = this.data, k = 0;
 			for( let b of blocks ) {
-				let lr = lightAt( w.levelAtIndex( 0, b.light ) ), lg = lightAt( w.levelAtIndex( 1, b.light ) ), lb = lightAt( w.levelAtIndex( 2, b.light ) );	// the flood's and the lantern's
+				let [lr,lg,lb] = w.cellLight( b.light, SpeckLight );	// the flood's and the lantern's
 				for( let i=0 ; i<Lanes ; ++i ) {
 					// Across: by the lane and the block's place across its axis only. Along: a phase
 					// moving with the current, the same in every block of the lane.
@@ -133,12 +134,12 @@ Module.add('specks',function() {
 			gl.useProgram( this.shaders.program );
 			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
 			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
-			gl.uniform1f( this.uScale, Size * gl.viewportHeight / ( 2*Math.tan( render.fov*Math.PI/360 ) ) );
+			gl.uniform1f( this.uScale, Size * gl.drawingBufferHeight / ( 2*Math.tan( render.fov*Math.PI/360 ) ) );	// gl_PointSize is in the drawing buffer's pixels (the canvas is sized to the page, so today the same as viewportHeight)
 			gl.uniform3fv( this.uColor, Color );
 			let fog = render.fogNow();
 			gl.uniform3fv( this.uFogColor, fog.color );
 			gl.uniform2f( this.uFogRange, fog.near, fog.far );
-			gl.uniform2f( this.uBright, 1 / render.brightness, LightFloor );
+			setBright( gl, this.uBright, render );
 			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
 			gl.bufferData( gl.ARRAY_BUFFER, d.subarray(0,k), gl.DYNAMIC_DRAW );
 			gl.enableVertexAttribArray( this.aPos );

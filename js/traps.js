@@ -6,7 +6,7 @@ Module.add('traps',function() {
 	// kind of table"), so a new trap is a new entry. Traps keeps only what every trap shares.
 	//
 	//   Traps.sites( carving )	where the kinds put their traps in a dungeon, in the carving's blocks
-	//							(Carving.build calls it last, as carving.trapSites)
+	//							(the Finish (js/finish.js) calls it last, as carving.trapSites)
 	//   new Traps( world, playerBody, monsters, play )	then frame() each frame (index.html, stepGame)
 	//   Traps.chance( carving, own )	the % of a kind's sites that get one: the theme's level, or own
 	//   traps.placeAll( carving )	every site the carving holds, into the world
@@ -39,10 +39,13 @@ Module.add('traps',function() {
 	//   rates (the gout's 20% at a stair's foot and 10% at a door) and a kind with none of its own
 	//   gets 10%, Ken's "a trap goes at a site 10% of the time unless the theme says otherwise". A
 	//   level given replaces every kind's rate at every site (Traps.chance).
-	// - Burning (burn): there is no health yet, so a burn is counted on the body (Body.burns), at
-	//   most once a second (burnEvery). The player is told ("Burned!") and thrown back (recoil);
-	//   a monster's burn is only counted (Ken, 2 Dec 2026: no "The ghoul is burned!": "anyone can
-	//   look over and see the x being burned").
+	// - Burning (scorch, roast; Ken, 8 Dec 2026): a fire that hits at once (a fireball, a gout lighting)
+	//   scorches: its hurt off the player's hp (js/play.js, hurt) or the monster's (js/monsters.js,
+	//   burned); the player is told ("Burned!") and thrown back (recoil), unless a shield held toward
+	//   it meets it (a fireball's, not a gout's). A fire one stands in (a gout's flame, lit) roasts: so
+	//   many hp a second, in small pieces, no throw. Each is counted on the body (Body.burns). A
+	//   monster's burn has no notice (Ken, 2 Dec 2026: no "The ghoul is burned!": "anyone can look
+	//   over and see the x being burned").
 	// - The burned recoil (Ken, 2 Dec 2026: "let's make the player automatically jump backwards
 	//   away from the flame in the direction they came from, a standard standing jump distance"):
 	//   a standing leap (Body.leapTo) the way the trap pushes (a fireball's flight), or else back
@@ -72,6 +75,7 @@ Module.add('traps',function() {
 	//   second, dying away over SHAKE_FOR s; eyeShake is how far along the view's side it is now,
 	//   which the view adds to the eye as it does the dip (index.html, drawGame).
 	// Nothing is allocated in a step; a trap's blocks change only when its state does.
+	let ApartReach = 4;	// blocks out a trap's part looks for what to become, taken apart (Traps.apartAs)
 	let DIP = 0.125, DIP_DOWN = 0.08, DIP_BACK = 0.25;
 	let SHAKE = 0.07, SHAKE_HZ = 9, SHAKE_FOR = 0.35;
 	let smooth = (f) => f <= 0 ? 0 : f >= 1 ? 1 : f*f*(3-2*f);
@@ -142,7 +146,14 @@ Module.add('traps',function() {
 		high: 3,				// blocks of flame at most, up to the first that isn't air
 		recoil: 1.4,			// blocks the burned player is thrown back: a standing leap (js/play.js, StandingLeap)
 		linger: 2,				// seconds a plate burns on after its weight leaves
-		burnEvery: 1,			// seconds between burns of one body
+		// Its harm (Ken, 8 Dec 2026: "when a gout first turns on, it does half a point right away, then damage
+		// over time"; "if you walk into or jump over a gout that is ALREADY on you do not jump back, but it does
+		// 10 damage a second in 0.05 second increments. deadly"): lights, the hp it takes from whoever is in its
+		// flame as it lights, who's thrown back (Traps.scorch); burns, in its flame after, perSecond hp, every s a
+		// piece (Traps.roast); spare, s one it threw back isn't burned so (its leap carries it out).
+		lights: 0.5,
+		burns: { perSecond: 10, every: 0.05 },
+		spare: 0.6,
 		// Where it goes (Ken, 2 Dec 2026): "at the bottom of stairs, 20% of the time. and put it at
 		// the entrance to a room but not within the doorway itself 10% of the time"; "in front of the
 		// door it is 5 across by three long, in front of stairs it is as wide as the stairs, but only
@@ -150,7 +161,21 @@ Module.add('traps',function() {
 		// Its own rates, while the theme gives no level (Traps.chance).
 		stairChance: 20,		// % of flights of stairs with a patch at their foot
 		doorChance: 10,			// % of doorways into rooms with a patch in front, inside the room
-		doorWide: 5, doorDeep: 3,
+		doorWide: 5, doorDeep: 1,	// one deep since 7 Dec 2026 (Ken: "flame gouts are now one deep instead of three deep")
+		plugSize: 0.35,			// m across, a plug drawn lying on a plate (pluggable: plugIn)
+		// Taken apart by a wrench (Ken, 7 Dec 2026: "gouts and wall shooter yield a flask of oil": the oil
+		// the gouts burn, naphtha, in the one glass flask, 8 Dec; Traps.takeApart).
+		yields: [ { name: 'flask of naphtha', count: 1 } ],
+		partsOf(site) { return site.plates; },
+		// Before its blocks go back: every flame out, every plug out (they come back with it).
+		takeApart(traps,trap) {
+			let t = gameTime(), out = [];
+			for( let q of trap.plates ) {
+				if( q.flaming ) this.setLit( traps, trap, q, false, t );
+				if( q.plug ) { traps.play.unstick( q.plug ); out.push( q.plug ); q.plug = null; }
+			}
+			return out;
+		},
 
 		// The patches, in the carving's blocks: [{ kind, why, plates: [[x,y,z]...] }], each plate a
 		// floor block (its top flush with the floor), the middle one first.
@@ -211,7 +236,7 @@ Module.add('traps',function() {
 					if( rand.chance100( stairChance ) && id != calm.room ) foot( id+'\'s stair\'s foot', cols, feet );	// none in the origin (Traps.calm)
 				}
 			}
-			// The doorways into rooms: 5 across the door's middle, 3 deep into the room past the
+			// The doorways into rooms: 5 across the door's middle, doorDeep into the room past the
 			// doorway's row; the block straight in front of the door must take a plate. Only a main
 			// door (Ken, 3 Dec 2026, h8: "only 'main' doors are trap-eligible, not doors that lead
 			// internally"): the doorway records say (js/carve.js, Carving.doorways' main).
@@ -251,8 +276,9 @@ Module.add('traps',function() {
 				// A plate: its block, its flame's height, whether it's down, when last weighed (traps.tick),
 				// whether it burns (js/monsters.js reads it, in traps.flames), since when, and when its
 				// weight last left.
-				return { trap: trap, x: x, y: y, z: z, high: high, down: false, weighedAt: -1, flaming: false, litAt: -1e9, leftAt: -1e9 };
+				return { trap: trap, x: x, y: y, z: z, high: high, down: false, weighedAt: -1, flaming: false, litAt: -1e9, leftAt: -1e9, plug: null, misfire: false, flares: false, flareUntil: -1e9 };
 			} );
+			for( let p of trap.plates ) traps.tapOn( p.x, p.y, p.z, trap );	// a tap on a plate plugs it, or takes its plug back (Traps.tapPlug)
 			// The trap's own block is its middle plate's (the boxes look there).
 			let mid = trap.plates[0];
 			trap.x = mid.x; trap.y = mid.y; trap.z = mid.z; trap.high = mid.high;
@@ -266,15 +292,27 @@ Module.add('traps',function() {
 		},
 		// A body over plate: weighing it, if it stands on it and isn't small; burned, if the plate's
 		// flame is up and it's in it.
+		// Plugged, its vent is stopped: it neither clicks nor flames (plugIn); but a plug that breaks
+		// (PlugBreaks: a flask) breaks as the plate is weighed, and it works, as the flask makes it
+		// (Traps.shatter: flared, or misfiring once).
 		touch(traps,trap,plate,body,m,t) {
 			let p = body.pos;
-			if( ( !m || m.nav.size != 'small' ) && body.onGround && Math.abs( p.z - ( plate.z+1 ) ) < 0.25 ) {
+			let weighs = ( !m || m.nav.size != 'small' ) && body.onGround && Math.abs( p.z - ( plate.z+1 ) ) < 0.25;
+			if( plate.plug ) {
+				if( !weighs ) return;
+				let how = traps.shatter( plate.plug, [ plate.x+0.5, plate.y+0.5, plate.z+1.1 ] );
+				if( !how ) return;
+				plate.plug = null;
+				plate.misfire = how.misfire; plate.flares = how.flare;
+			}
+			if( weighs ) {
 				plate.weighedAt = traps.tick;
 				if( !plate.down ) this.press( traps, trap, plate, !m, t );
 			}
-			if( plate.flaming && p.z > plate.z+0.5 && p.z < plate.z+1+plate.high ) traps.burn( body, m, trap, t, plate.x+0.5, plate.y+0.5, 0, 0 );
+			if( plate.flaming && this.inColumn( plate, body ) ) traps.roast( body, m, trap, t, this.burns.perSecond*( traps.flaring( plate, t ) ? Flare.times : 1 ), this.burns.every );
 		},
-		// A plate first weighed: down an eighth with a Click, alight if it wasn't.
+		// A plate first weighed: down an eighth with a Click, alight if it wasn't; but not, misfiring
+		// (a flask of water broke on it), and flared (a flask of oil broke on it: Flare), wide and fierce.
 		press(traps,trap,plate,byPlayer,t) {
 			plate.down = true;
 			++trap.downs; ++trap.clicks;
@@ -282,7 +320,24 @@ Module.add('traps',function() {
 			traps.world.setBlock( plate.x, plate.y, plate.z, trap.downBlock );
 			traps.play.sound( this.click );
 			if( byPlayer ) traps.dip( t );
-			if( !plate.flaming ) this.setLit( traps, trap, plate, true, t );
+			if( plate.misfire ) { plate.misfire = false; plate.flares = false; traps.play.sound( Fizzle ); return; }
+			let lights = !plate.flaming;
+			if( lights ) this.setLit( traps, trap, plate, true, t );
+			if( plate.flares ) { plate.flares = false; plate.flareUntil = t + Flare.time; }
+			if( lights ) this.lit( traps, trap, plate, t );
+		},
+		// Whether body is in plate's flame: its feet over the plate's block, under the flame's top.
+		inColumn(plate,body) {
+			let p = body.pos;
+			return Math.floor( p.x ) == plate.x && Math.floor( p.y ) == plate.y && p.z > plate.z+0.5 && p.z < plate.z+1+plate.high;
+		},
+		// plate just lit: whoever's in its flame takes lights (a flare's times that), thrown back, and is
+		// spared its burning while the throw carries them out (spare).
+		lit(traps,trap,plate,t) {
+			let hurt = this.lights*( traps.flaring( plate, t ) ? Flare.times : 1 ), cx = plate.x+0.5, cy = plate.y+0.5;
+			let hit = (body,m) => { if( this.inColumn( plate, body ) ) { traps.scorch( body, m, trap, t, hurt, cx, cy, 0, 0, null ); body.sparedUntil = t + this.spare; } };
+			hit( traps.player, null );
+			if( traps.monsters ) for( let m of traps.monsters.list ) if( !m.dead ) hit( m.body, m );
 		},
 		// One plate alight, or out: in or out of the flames, and its light.
 		setLit(traps,trap,plate,on,t) {
@@ -305,16 +360,49 @@ Module.add('traps',function() {
 					if( --trap.downs == 0 ) trap.pressed = false;
 				}
 				if( p.flaming && !p.down && t >= p.leftAt + this.linger ) this.setLit( traps, trap, p, false, t );
+				// Flared, its flame is twice as wide (Flare): it reaches those beside its plate, not only on it.
+				if( p.flaming && traps.flaring( p, t ) ) traps.nearFlare( trap, p, t );
 			}
 		},
+		// Pluggable (Ken, 7 Dec 2026: "a rock can plug it as well"): each plate's vent, a hole on its
+		// top. holes: [ { plug, at (the point it's drawn at), turn } ] by what Traps.tapPlug and
+		// Traps.plugThrown ask; the plate at block x,y,z's, or the one nearest point p.
+		pluggable: true,
+		holeOf(trap,x,y,z,p) {
+			let best = null, bestD = 1e9;
+			for( let q of trap.plates ) {
+				if( x !== null && q.x == x && q.y == y && q.z == z ) return q;
+				let d = p ? Math.hypot( q.x+0.5-p[0], q.y+0.5-p[1], q.z+1-p[2] ) : 1e9;
+				if( d < bestD ) { bestD = d; best = q; }
+			}
+			return best;
+		},
+		plugIn(traps,trap,th,x,y,z,p) {
+			let q = this.holeOf( trap, x, y, z, p );
+			if( !q ) throw new Error( 'FireGout.plugIn: no plate of its at '+x+','+y+','+z );
+			if( q.plug ) return 'It\'s plugged already';
+			q.plug = th;
+			if( q.flaming ) this.setLit( traps, trap, q, false, gameTime() );
+			traps.play.stick( th, [ q.x+0.5, q.y+0.5, q.z+1+this.plugSize/2 ], 0, this.plugSize );
+			return true;
+		},
+		plugOut(traps,trap,x,y,z,p) {
+			let q = this.holeOf( trap, x, y, z, p );
+			if( !q || !q.plug ) return null;
+			let th = q.plug;
+			q.plug = null;
+			return { thing: th, at: [ q.x+0.5, q.y+0.5, q.z+1.2 ] };
+		},
+		plugged(trap,x,y,z) { let q = this.holeOf( trap, x, y, z, null ); return !!( q && q.plug ); },
+		tap(traps,trap,p,x,y,z) { traps.tapPlug( trap, p, x, y, z ); },
+		takes(traps,trap,x,y,z) { return this.plugged( trap, x, y, z ) || isPlugger( traps.play.held ); },
 		// Whether body stands on any of trap's plates, or is in any of its flames (the boxes ask).
 		on(trap,body) {
 			let p = body.pos;
 			return body.onGround && trap.plates.some( q => Math.floor( p.x ) == q.x && Math.floor( p.y ) == q.y && Math.abs( p.z - ( q.z+1 ) ) < 0.25 );
 		},
 		inFlame(trap,body) {
-			let p = body.pos;
-			return trap.plates.some( q => q.flaming && Math.floor( p.x ) == q.x && Math.floor( p.y ) == q.y && p.z > q.z+0.5 && p.z < q.z+1+q.high );
+			return trap.plates.some( q => q.flaming && this.inColumn( q, body ) );
 		},
 	};
 
@@ -331,15 +419,50 @@ Module.add('traps',function() {
 		'golden dolphin': true, 'golden mouse': true, 'golden owl': true,
 		// Larger than a gold piece, and no tool: a food, dead flesh, a key, a sack (cloth, it stuffs in).
 		'food': true, 'dead flesh': true, 'key': true, 'iron key': true, 'sack': true,
+		// A cake of beeswax, pressed in, soft, made to seal; a jar of honey, jammed in (js/play.js, takeComb).
+		'wax': true, 'honey': true,
 		// A gold piece slips in and through; bone meal, a powder, pours out (Ken, t31): neither plugs.
 		'gold': false, 'bone meal': false,
 		// The tools, and the backpack, bigger than any tool (Ken, t31).
 		'lever': 'Too big', 'drain lever': 'Too big', 'pickaxe': 'Too big', 'hammer': 'Too big',
-		'crowbar': 'Too big', 'gate wheel': 'Too big', 'pull tab': 'Too big', 'torch': 'Too big',
+		'crowbar': 'Too big', 'gate wheel': 'Too big', 'torch': 'Too big',
 		'rope': 'Too big', 'backpack': 'Too big',
 		// A magic sun (js/sun.js): an orb 2 blocks across.
 		'little sun': 'Too big', 'town sun': 'Too big', 'great sun': 'Too big',
+		// The weapons (js/combat.js), as the tools.
+		'club': 'Too big', 'war hammer': 'Too big',
+		// A rock (Ken, 7 Dec 2026: "a rock can plug a wall shooter ... a rock csn plug it as well"), and
+		// the lantern, as the tools.
+		'rock': true, 'lantern': 'Too big', 'gas lantern': 'Too big',
+		// The wrench, a tool; a spear, longer than any (Ken, 7 Dec 2026). A door and a chest's lid, bigger still.
+		'wrench': 'Too big', 'spear': 'Too big', 'door': 'Too big', 'chest lid': 'Too big',
+		// A glass flask, stoppered, fits; it breaks as the trap goes off (PlugBreaks).
+		'empty flask': true, 'flask of naphtha': true, 'flask of pitch': true, 'flask of water': true,
+		// A book jammed in; salt, a heap of crystals, pours out as bone meal does; a plank, longer than a spear.
+		'book': true, 'salt': false, 'stalk plank': 'Too big',
 	};
+	// Plugs that break as their trap goes off (Ken, 8 Dec 2026, d4: flasks plug, "but always break when the
+	// trap triggers. naphtha and pitch plugs double the width and damage of the gout for 1 second when they
+	// so break. water flasks cause the trap to malfunction once"): flare, the trap's fire flares (Flare: a
+	// gout's flame for its time, a shooter's next fireball); misfire, its next go does nothing (a gout's
+	// plate clicks but doesn't light, a shooter's shot fizzles, a wall's spears stay in). Each is true in
+	// Plugs. Any other plug (a rock) stops it, as ever (Traps.shatter).
+	let PlugBreaks = {
+		'empty flask': { flare: false, misfire: false },
+		'flask of naphtha': { flare: true, misfire: false }, 'flask of pitch': { flare: true, misfire: false },
+		'flask of water': { flare: false, misfire: true },
+	};
+	for( let name in PlugBreaks ) {
+		if( Plugs[name] !== true ) throw new Error( 'Traps: PlugBreaks names a '+name+', which Plugs (js/traps.js) doesn\'t say plugs' );
+		for( let f of [ 'flare', 'misfire' ] ) if( typeof PlugBreaks[name][f] != 'boolean' ) throw new Error( 'Traps: the '+name+' (PlugBreaks) has no '+f+' true or false' );
+	}
+	// A flare (PlugBreaks): time, s a gout's flame flares; wide, times its width (and a fireball's size);
+	// times, of the harm it does (a fireball's hit, a gout's burning) (Ken: "double the width and damage ... for 1 second").
+	let Flare = { time: 1, wide: 2, times: 2 };
+	// The hp a trap's hit takes, the player's or a monster's (Ken, 8 Dec 2026: "all trap hits do 1 damage").
+	let TrapHurt = 1;
+	let Fizzle = 'Fizzle';	// the sound of a trap misfiring (play.sound adds the "!")
+	let GlassBits = [ 0.75, 0.88, 0.92 ];	// the colour of a broken flask's glass flying (js/combat.js, burstAt)
 	let PlugNone = 'Nothing to plug it with';	// the notice, the hand empty
 	let Plugged = 'Plugged!';					// the notice, a plug gone in (Ken, t33)
 	// What holding h (null: nothing) does to a trap's hole: true, it plugs it; false, nothing of the
@@ -350,6 +473,10 @@ Module.add('traps',function() {
 		if( fits === undefined ) throw new Error( 'Traps: a '+h.name+' held, which Plugs (js/traps.js) doesn\'t list: say whether it plugs a trap\'s hole' );
 		return fits;
 	}
+	// Whether thing t plugs a hole (Ken, 7 Dec 2026: "be systemetizing, like isPluggable and
+	// isPlugger"): a plugger. A trap kind is pluggable when it says so (pluggable) and has holeOf,
+	// plugIn, plugOut and plugged; Traps.tapPlug and Traps.plugThrown work any of them.
+	function isPlugger(t) { return !!t && plugWith( t ) === true; }
 
 	// The fireball shooter (Ken, 2 Dec 2026: "it is put in hallways where they turn, facing down
 	// the hallway in the direction the player is expected to come. it shoots from the second block up
@@ -389,7 +516,22 @@ Module.add('traps',function() {
 		every: 3,				// seconds between shots while awake (Ken, 2 Dec 2026)
 		balls: 2,				// fireballs it can have in flight (range/speed/every is under 1)
 		recoil: 1.4,			// as the gout's
-		burnEvery: 1,
+		// Where it shoots (Traps.sites, a site's aims): 'target', across at whom woke it (a hall's turn: a
+		// junction), or 'ahead', straight out of its hole, whoever's there (an alcove's back wall; Ken, 8 Dec
+		// 2026: "when in an alcove/niche, it always shoots straight ahead from its hole, not at the player").
+		aims: [ 'target', 'ahead' ],
+		yields: [ { name: 'flask of naphtha', count: 1 } ],	// taken apart (Traps.takeApart), as the gout's
+		partsOf(site) { return [ site.nozzle ]; },
+		// Before its block goes back: its fireballs gone, its plug out.
+		takeApart(traps,trap) {
+			for( let b of trap.balls ) {
+				if( b.live ) { b.live = false; --traps.flying; }
+				traps.balls.splice( traps.balls.indexOf( b ), 1 );
+			}
+			let out = [];
+			if( trap.plug ) { traps.play.unstick( trap.plug ); out.push( trap.plug ); trap.plug = null; }
+			return out;
+		},
 
 		// Its nozzles, in the carving's blocks: [{ kind, why, nozzle: [x,y,z], face: [dx,dy] }], at
 		// each turn of a hall (two level units either side, none a stair), in the wall straight ahead
@@ -404,7 +546,25 @@ Module.add('traps',function() {
 				if( calm.halls.has( hall ) ) continue;	// none in a hall out of the origin (Traps.calm)
 				let [nx,ny,z] = site.nozzle, [dx,dy] = site.face, fx = nx+dx, fy = ny+dy;
 				if( g.get( nx, ny, z ) != Mat.WALL || g.get( fx, fy, z ) != Mat.OPEN || g.get( fx, fy, z-1 ) != Mat.OPEN || c.frames[ g.index( nx, ny, z ) ] ) continue;
-				out.push( { kind: 'fireball shooter', why: site.why, nozzle: [ nx, ny, z ], face: [ dx, dy ] } );
+				out.push( { kind: 'fireball shooter', why: site.why, nozzle: [ nx, ny, z ], face: [ dx, dy ], aims: site.site == 'alcove' ? 'ahead' : 'target' } );
+			}
+			// And where a spur opens into another hall's side (a junction: js/hall.js, ends' junction), the
+			// halls' one turn since they're straight (u2): one coming down the spur meets the other hall's far
+			// wall and turns. A nozzle in that wall, the second block up, facing back up the spur (Ken, 8 Dec
+			// 2026: "the fireball trap should be on hall turns too"). After the pieces' sites, so theirs roll as before.
+			let { Compass } = parts();
+			for( let id in c.hallPieces ) {
+				let h = c.hallPieces[id], a = h.piece.at;
+				for( let s of h.spots ) {
+					if( !s.junction ) continue;
+					if( !rand.chance100( chance ) ) continue;
+					if( calm.halls.has( id ) || calm.halls.has( s.room ) ) continue;
+					let C = Compass[s.into], [dx,dy] = c.pullAt( s.door[0]+a.x, s.door[1]+a.y ), z = s.feet+1, k = 1;
+					while( k < 8 && g.get( dx+C.x*k, dy+C.y*k, z ) == Mat.OPEN ) ++k;
+					let nx = dx+C.x*k, ny = dy+C.y*k, fx = nx-C.x, fy = ny-C.y;
+					if( k < 3 || g.get( nx, ny, z ) != Mat.WALL || g.get( fx, fy, z-1 ) != Mat.OPEN || c.frames[ g.index( nx, ny, z ) ] ) continue;
+					out.push( { kind: 'fireball shooter', why: id+'\'s junction into '+s.room+', the far wall ahead', nozzle: [ nx, ny, z ], face: [ -C.x, -C.y ], aims: 'target' } );
+				}
 			}
 			return out;
 		},
@@ -419,6 +579,8 @@ Module.add('traps',function() {
 			this.build( w, site );
 			trap.x = x; trap.y = y; trap.z = z;
 			trap.fx = fx; trap.fy = fy;
+			if( !this.aims.includes( site.aims ) ) throw new Error( 'Traps.place: the fireball shooter at '+x+','+y+','+z+' aims '+site.aims+', not one of '+this.aims.join( ', ' )+' (its site: sites)' );
+			trap.aims = site.aims;
 			// Its lane: along the face from the nozzle, three wide, while the fireball's block is air;
 			// a body's feet in the block under the fireball's (one standing on the floor).
 			let len = 0, ax = -fy, ay = fx;	// across
@@ -430,9 +592,11 @@ Module.add('traps',function() {
 				let bx = x+fx*k+ax*a, by = y+fy*k+ay*a;
 				if( air( bx, by, z ) ) traps.watch( bx, by, z-1, trap, null, false );
 			}
-			traps.taps.add( x, y, z, trap );	// a tap on the nozzle plugs it, or takes its plug back (tap)
+			traps.tapOn( x, y, z, trap );	// a tap on the nozzle plugs it, or takes its plug back (tap)
 			trap.awake = false;
 			trap.plug = null;			// the thing stuck in its hole (tap), or null: plugged, it sleeps
+			trap.misfire = false;		// its next shot fizzles (a flask of water broke in its nozzle: PlugBreaks)
+			trap.flares = false;		// its next fireball is twice as big and fierce (a flask of oil: Flare)
 			trap.seenAt = -1;			// the step someone last stood in its lane (traps.tick)
 			trap.target = null;			// whom it aims at, this step: the player first
 			trap.nextShot = 0;
@@ -440,7 +604,7 @@ Module.add('traps',function() {
 			trap.hits = 0;				// fireballs that burst on a body
 			trap.balls = [];
 			for( let i=0 ; i<this.balls ; ++i ) {
-				let ball = { trap: trap, live: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, gone: 0, radius: this.radius, bornAt: 0 };
+				let ball = { trap: trap, live: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, gone: 0, radius: this.radius, bornAt: 0, flare: false };
 				trap.balls.push( ball );
 				traps.balls.push( ball );
 			}
@@ -448,14 +612,21 @@ Module.add('traps',function() {
 		// A body in its lane: it wakes the shooter (if it isn't small), and meets its fireballs.
 		touch(traps,trap,part,body,m,t) {
 			let p = body.pos, top = p.z + tallOf( body );
-			if( !trap.plug && ( !m || m.nav.size != 'small' ) && ( trap.seenAt != traps.tick || !trap.target ) ) { trap.seenAt = traps.tick; trap.target = body; }
+			let wakes = !m || m.nav.size != 'small';
+			// Plugged by what breaks (PlugBreaks: a flask), it breaks as one comes into the lane, and it wakes (Traps.shatter).
+			if( trap.plug && wakes ) {
+				let how = traps.shatter( trap.plug, this.holeAt( trap ) );
+				if( how ) { trap.plug = null; trap.misfire = how.misfire; trap.flares = how.flare; }
+			}
+			if( !trap.plug && wakes && ( trap.seenAt != traps.tick || !trap.target ) ) { trap.seenAt = traps.tick; trap.target = body; }
 			for( let i=0 ; i<trap.balls.length ; ++i ) {
 				let b = trap.balls[i];
 				if( !b.live || Math.hypot( b.x - p.x, b.y - p.y ) > b.radius + HalfWidth ) continue;
 				if( b.z - b.radius >= top || b.z + b.radius <= p.z ) continue;	// over its head (a crawler's), or under its feet
 				b.live = false; --traps.flying;
 				++trap.hits;
-				traps.burn( body, m, trap, t, b.x, b.y, b.dx, b.dy );
+				// A held shield facing it meets it (Ken, 8 Dec 2026: "shield blocks fireballs, but not floor gouts"): from, the way back along its flight.
+				traps.scorch( body, m, trap, t, TrapHurt*( b.flare ? Flare.times : 1 ), b.x, b.y, b.dx, b.dy, Math.atan2( -b.dx, -b.dy ) );
 			}
 		},
 		frame(traps,trap,t,dt) {
@@ -477,9 +648,12 @@ Module.add('traps',function() {
 			let b = null;
 			for( let i=0 ; i<trap.balls.length && !b ; ++i ) if( !trap.balls[i].live ) b = trap.balls[i];
 			if( !b ) return;	// all in flight: it waits for one to burst
+			if( trap.misfire ) { trap.misfire = false; trap.flares = false; traps.play.sound( Fizzle ); return; }	// a flask of water broke in it: once, nothing
+			b.flare = trap.flares; trap.flares = false;
+			b.radius = this.radius * ( b.flare ? Flare.wide : 1 );
 			let sx = trap.x + 0.5 + trap.fx*0.55, sy = trap.y + 0.5 + trap.fy*0.55;	// just out of the nozzle's face
 			let tx = trap.target.pos.x - sx, ty = trap.target.pos.y - sy, len = Math.hypot( tx, ty );
-			if( len < 0.01 || tx*trap.fx + ty*trap.fy <= 0 ) { tx = trap.fx; ty = trap.fy; len = 1; }	// on the nozzle (or behind it): straight out
+			if( trap.aims == 'ahead' || len < 0.01 || tx*trap.fx + ty*trap.fy <= 0 ) { tx = trap.fx; ty = trap.fy; len = 1; }	// from an alcove, or on the nozzle (or behind it): straight out
 			b.live = true; ++traps.flying;
 			b.x = sx; b.y = sy; b.z = trap.z + 0.5;
 			b.dx = tx/len; b.dy = ty/len; b.gone = 0; b.bornAt = t;
@@ -488,26 +662,25 @@ Module.add('traps',function() {
 		},
 		// The player tapped its nozzle, within reach: plugged, the plug comes back to them (if there's
 		// room: else a notice why, and it stays) and it wakes again; unplugged, one of what's held
-		// goes in the hole if it fits (Plugs), "Plugged!", else a notice why not.
-		tap(traps,trap) {
-			let play = traps.play;
-			let at = [ trap.x + 0.5 + trap.fx*0.52, trap.y + 0.5 + trap.fy*0.52, trap.z + 0.5 ];	// the hole: the nozzle face's middle
-			if( trap.plug ) {
-				let t = trap.plug, why = play.noRoomFor( t );
-				if( why ) { play.notice( why ); return; }
-				play.unstick( t );
-				trap.plug = null;
-				play.pickUp( t, at );
-				return;
-			}
-			let fits = plugWith( play.held );
-			if( fits === false ) throw new Error( 'FireballShooter.tap: a '+play.held.name+' held, which doesn\'t plug; Traps.tappable (takes) should have let the tap go on as on any wall' );
-			if( fits !== true ) { play.notice( fits ); return; }
-			trap.plug = play.fromHand();
+		// goes in the hole if it fits (Plugs), "Plugged!", else a notice why not (Traps.tapPlug).
+		tap(traps,trap,p,x,y,z) { traps.tapPlug( trap, p, x, y, z ); },
+		// Pluggable: its one hole, the nozzle face's middle.
+		pluggable: true,
+		holeAt(trap) { return [ trap.x + 0.5 + trap.fx*0.52, trap.y + 0.5 + trap.fy*0.52, trap.z + 0.5 ]; },
+		plugIn(traps,trap,th) {
+			if( trap.plug ) return 'It\'s plugged already';
+			trap.plug = th;
 			trap.awake = false; trap.target = null;
-			play.stick( trap.plug, at, Math.atan2( trap.fx, -trap.fy ), this.plugSize );	// flat across the face: its width along the wall
-			play.notice( Plugged );
+			traps.play.stick( th, this.holeAt( trap ), Math.atan2( trap.fx, -trap.fy ), this.plugSize );	// flat across the face: its width along the wall
+			return true;
 		},
+		plugOut(traps,trap) {
+			if( !trap.plug ) return null;
+			let th = trap.plug;
+			trap.plug = null;
+			return { thing: th, at: this.holeAt( trap ) };
+		},
+		plugged(trap) { return !!trap.plug; },
 		// Whether a tap on its nozzle is its (tap): plugged, always (the plug comes back); else unless
 		// what's held doesn't plug at all (Plugs: gold, bone meal), when the tap is as on any wall.
 		takes(traps,trap) {
@@ -544,7 +717,7 @@ Module.add('traps',function() {
 	// stopping 0.2 short of whatever isn't air (so 2.8 in a three wide hall: the far wall's last 0.2
 	// is narrower than a body). The blocks they cross (the speared span, the button's among them,
 	// and the ones over them) are the speared blocks. Anyone not small whose middle is on the button
-	// and on the ground weighs it, crawling too; so does what heavy lists lying on it, or any golden
+	// and on the ground weighs it, crawling too; so does what lies on it weighing heavy (weighs), or any golden
 	// treasure (the golden treasures are solid gold, Ken: js/play.js, Treasures, golden). Weighed,
 	// it clicks down and the spears shoot out: every body then in the speared span with its feet
 	// under their top, small or not, is struck (counted, Body.stabs; the player's view shakes).
@@ -578,9 +751,13 @@ Module.add('traps',function() {
 		linger: 1,				// seconds they stay out after the last weight leaves
 		stabEvery: 1,			// seconds between strikes of one body
 		weighEvery: 0.25,		// seconds between looks at what lies on the button
-		// What lying on the button weighs it down (Ken, 2 Dec 2026), the one place to say it: so many
-		// of a thing here, or one of any Treasure marked golden (js/play.js).
-		heavy: { gold: 10, food: 2 },
+		// What lying on the button weighs it down (Ken, 2 Dec 2026), the one place to say it: what lies
+		// there weighing heavy at least, all of it together, each of a thing weighs's (in gold pieces), or
+		// one of any Treasure marked golden (js/play.js). Ten gold, or two food ("a pile of two food also
+		// triggers the hex button"); a flask full 4, empty 1 (Ken, 8 Dec 2026: "filled flasks weigh 4 gold,
+		// so not enough to trigger the spear trap. empty flasks are one gold").
+		heavy: 10,
+		weighs: { gold: 1, food: 5, 'empty flask': 1, 'flask of naphtha': 4, 'flask of pitch': 4, 'flask of water': 4 },
 		reach: 2.8,				// blocks the spears reach out of the wall at most (Ken, t23)
 		short: 0.2,				// how far short of what isn't air they stop
 		// The band the spears fill, in blocks over the floor (js/flame.js: the lowest shaft's middle at
@@ -588,6 +765,23 @@ Module.add('traps',function() {
 		// stopped; feet over top pass over (Ken, t27: "a natural jump").
 		bottom: 0.2,
 		top: 1.8,
+		// Taken apart (Ken, 7 Dec 2026: "spear trap yields five throwable spears ... the disassembled spear
+		// trap also yields a rock. The wall holes and also the floor button disappear"; Traps.takeApart).
+		yields: [ { name: 'spear', count: 5 }, { name: 'rock', count: 1 } ],
+		partsOf(site) {
+			let [wx,wy,wz] = site.wall, out = [ site.button ];
+			for( let j=0 ; j<this.high ; ++j ) out.push( [ wx, wy, wz+j ] );
+			return out;
+		},
+		// Before its blocks go back: the spears in, every plug out, off the list js/flame.js draws.
+		takeApart(traps,trap) {
+			if( trap.out ) { trap.out = false; this.bar( traps, trap, false ); }
+			let out = [];
+			for( let i=0 ; i<trap.plugs.length ; ++i ) if( trap.plugs[i] ) { traps.play.unstick( trap.plugs[i] ); out.push( trap.plugs[i] ); trap.plugs[i] = null; }
+			trap.plugged = 0;
+			traps.spears.splice( traps.spears.indexOf( trap ), 1 );
+			return out;
+		},
 		chance: null,			// % of halls with one: none of its own, so the default 10 (Traps.chance)
 		// Where it goes (Ken, t23: "mid hallway"): in each hall, the level unit nearest the middle of
 		// its path whose neighbours run straight on with it (not a turn, no stair), its middle row
@@ -668,7 +862,7 @@ Module.add('traps',function() {
 				trap.holes.push( [ wx + 0.5 + fx*0.52 - fy*(u-0.5), wy + 0.5 + fy*0.52 + fx*(u-0.5), wz + j + v ] );	// across is (-fy,fx), as js/flame.js draws them
 				trap.plugs.push( null );
 			}
-			for( let j=0 ; j<this.high ; ++j ) traps.taps.add( wx, wy, wz+j, trap );
+			for( let j=0 ; j<this.high ; ++j ) traps.tapOn( wx, wy, wz+j, trap );
 			traps.spears.push( trap );
 		},
 		// A body whose middle is in a speared block, its feet under the spears' top: kept for a
@@ -689,7 +883,7 @@ Module.add('traps',function() {
 			}
 		},
 		frame(traps,trap,t) {
-			if( t >= trap.nextWeigh ) { trap.nextWeigh = t + this.weighEvery; trap.heavyOn = this.weighs( traps, trap, t ); }
+			if( t >= trap.nextWeigh ) { trap.nextWeigh = t + this.weighEvery; trap.heavyOn = this.pressedBy( traps, trap, t ); }
 			let weighed = trap.weighedAt == traps.tick || trap.heavyOn;
 			if( weighed && !trap.down ) {
 				trap.down = true; ++trap.clicks;
@@ -707,7 +901,18 @@ Module.add('traps',function() {
 			}
 		},
 		// The spears out: whoever is in the speared span this step is struck.
+		// A plug that breaks (PlugBreaks: a flask) breaks first; a flask of water so makes it misfire:
+		// nothing comes out, this once (a flask of oil's flare is nothing to spears).
 		spring(traps,trap,t) {
+			let misfire = false;
+			for( let i=0 ; i<trap.plugs.length ; ++i ) {
+				let th = trap.plugs[i];
+				let how = th && traps.shatter( th, trap.holes[i] );
+				if( !how ) continue;
+				trap.plugs[i] = null; --trap.plugged;
+				if( how.misfire ) misfire = true;
+			}
+			if( misfire ) { traps.play.sound( Fizzle ); return; }
 			trap.out = true; trap.outAt = t; ++trap.springs;
 			this.bar( traps, trap, true );
 			traps.play.sound( this.sound );
@@ -738,57 +943,55 @@ Module.add('traps',function() {
 		// what fits (Plugs), one of it goes in the free hole nearest p, "Plugged!"; the hand empty,
 		// the plug nearest p comes back to them (if there's room: else a notice why, and it stays);
 		// else a notice why not.
-		tap(traps,trap,p) {
+		tap(traps,trap,p,x,y,z) {
 			if( !p ) throw new Error( 'WallSpear.tap: no point tapped: Traps.tap( trap, p ) passes where the tap met the wall (js/play.js, tap)' );
-			let play = traps.play, h = play.held;
-			let nearest = (plugged) => {
-				let best = -1, bestD = 1e9;
-				for( let i=0 ; i<trap.holes.length ; ++i ) {
-					if( !!trap.plugs[i] != plugged ) continue;
-					let q = trap.holes[i], d = Math.hypot( q[0]-p[0], q[1]-p[1], q[2]-p[2] );
-					if( d < bestD ) { bestD = d; best = i; }
-				}
-				return best;
-			};
-			if( !h && trap.plugged ) {
-				let i = nearest( true ), th = trap.plugs[i], why = play.noRoomFor( th );
-				if( why ) { play.notice( why ); return; }
-				play.unstick( th );
-				trap.plugs[i] = null; --trap.plugged;
-				play.pickUp( th, trap.holes[i] );
-				return;
-			}
-			let fits = plugWith( h );
-			if( fits === false ) throw new Error( 'WallSpear.tap: a '+h.name+' held, which doesn\'t plug; Traps.tappable (takes) should have let the tap go on as on any wall' );
-			if( fits !== true ) { play.notice( fits ); return; }
-			let i = nearest( false );
-			if( i < 0 ) { play.notice( 'Every hole is plugged' ); return; }
-			let th = play.fromHand();
-			trap.plugs[i] = th; ++trap.plugged;
-			play.stick( th, trap.holes[i], Math.atan2( trap.fx, -trap.fy ), this.plugSize );	// flat across the face
-			play.notice( Plugged );
+			traps.tapPlug( trap, p, x, y, z );
 		},
+		// Pluggable: its holes, the free one, or the plugged one, nearest p.
+		pluggable: true,
+		nearestHole(trap,p,plugged) {
+			let best = -1, bestD = 1e9;
+			for( let i=0 ; i<trap.holes.length ; ++i ) {
+				if( !!trap.plugs[i] != plugged ) continue;
+				let q = trap.holes[i], d = Math.hypot( q[0]-p[0], q[1]-p[1], q[2]-p[2] );
+				if( d < bestD ) { bestD = d; best = i; }
+			}
+			return best;
+		},
+		plugIn(traps,trap,th,x,y,z,p) {
+			if( trap.out ) return 'The spears fill the holes';
+			let i = this.nearestHole( trap, p, false );
+			if( i < 0 ) return 'Every hole is plugged';
+			trap.plugs[i] = th; ++trap.plugged;
+			traps.play.stick( th, trap.holes[i], Math.atan2( trap.fx, -trap.fy ), this.plugSize );	// flat across the face
+			return true;
+		},
+		plugOut(traps,trap,x,y,z,p) {
+			if( !trap.plugged ) return null;
+			let i = this.nearestHole( trap, p, true ), th = trap.plugs[i];
+			trap.plugs[i] = null; --trap.plugged;
+			return { thing: th, at: trap.holes[i] };
+		},
+		plugged(trap) { return trap.plugged > 0; },
 		// Whether a tap on its wall is its (tap): not while the spears are out (they fill the holes),
 		// nor when what's held doesn't plug at all (Plugs: gold, bone meal): then the tap is as on any wall.
 		takes(traps,trap) {
 			return !trap.out && plugWith( traps.play.held ) !== false;
 		},
-		// Whether what lies on the button weighs it down: heavy's counts, or a golden treasure. The
+		// Whether what lies on the button weighs it down: its weight (weighs) at least heavy, or a golden treasure. The
 		// things lying about are few, and looked through only every weighEvery seconds; when they're
 		// filed by block (js/blockIndex.js says it could) this asks the button's block alone.
-		weighs(traps,trap,t) {
-			let play = traps.play, things = play.things, gold = {};
+		pressedBy(traps,trap,t) {
+			let play = traps.play, things = play.things, all = 0;
 			if( typeof Treasures == 'undefined' ) throw new Error( 'Traps: the wall spear weighs the golden Treasures (js/play.js), which isn\'t loaded' );
-			let counts = 0;
 			for( let i=0 ; i<things.length ; ++i ) {
 				let th = things[i], at = th.at;
 				if( !at || Math.floor( at[0] ) != trap.x || Math.floor( at[1] ) != trap.y || at[2] < trap.z+0.5 || at[2] > trap.z+1.5 ) continue;	// not on the button
 				if( th.flight && play.flying( th.flight, t ) ) continue;	// still in the air
 				if( Treasures[th.name] && Treasures[th.name].golden ) return true;
-				if( this.heavy[th.name] ) { gold[th.name] = ( gold[th.name] || 0 ) + th.count; ++counts; }
+				if( this.weighs[th.name] ) all += this.weighs[th.name]*th.count;	// genuinely optional: what weighs lists none of is too light to count
 			}
-			if( counts ) for( let name in gold ) if( gold[name] >= this.heavy[name] ) return true;
-			return false;
+			return all >= this.heavy;
 		},
 		on(trap,body) {
 			let p = body.pos;
@@ -822,7 +1025,7 @@ Module.add('traps',function() {
 		}
 		// Every kind's sites in carving c, the kinds in TrapKinds' order, each with its own chances
 		// (the story's 'traps' rolls, so a seed places the same traps each time); a plate is never two
-		// traps'. Carving.build calls it last, when the blocks are final: a trap is floor or wall,
+		// traps'. the Finish (js/finish.js) calls it last, when the blocks are final: a trap is floor or wall,
 		// and passable, so the walk check is the same with or without them.
 		static sites(c) {
 			let taken = new Set(), out = [], calm = Traps.calm( c );
@@ -875,7 +1078,8 @@ Module.add('traps',function() {
 			this.play = play;
 			this.list = [];				// the traps placed
 			this.watched = new BlockIndex( world, 'the traps\' watched blocks' );	// { trap, part, over }: what a body there touches (js/blockIndex.js)
-			this.taps = new BlockIndex( world, 'the traps\' tapped blocks' );	// the trap a tap on a block there works on (tappable): a shooter's nozzle, a wall spear's wall
+			this.taps = new BlockIndex( world, 'the traps\' tapped blocks' );
+			this.parts = new BlockIndex( world, 'the traps\' own blocks' );	// each trap's blocks (Traps.place), for a wrench (partOf)	// the trap a tap on a block there works on (tappable): a shooter's nozzle, a wall spear's wall
 			play.traps = this;			// a tap on one goes to it (js/play.js, tap)
 			// Every thing one can carry says whether it plugs a trap's hole, so none is found missing only when tapped.
 			if( typeof Things == 'undefined' ) throw new Error( 'Traps: Plugs cover the Things one carries (js/play.js), which isn\'t loaded' );
@@ -906,9 +1110,9 @@ Module.add('traps',function() {
 			this.recoils = 0;			// the player's recoils so far
 			this.recoilFromX = 0; this.recoilFromY = 0;	// where the last began
 		}
-		// Every trap the carving placed (Carving.build: carving.trapSites), into the world.
+		// Every trap the carving placed (the Finish (js/finish.js): carving.trapSites), into the world.
 		placeAll(c) {
-			if( !c.trapSites ) throw new Error( 'Traps.placeAll: the carving has no trapSites: Carving.build places them last (js/carve.js)' );
+			if( !c.trapSites ) throw new Error( 'Traps.placeAll: the carving has no trapSites: the Finish (js/finish.js) places them last (js/carve.js)' );
 			for( let s of c.trapSites ) {
 				let site = Object.assign( {}, s );
 				if( s.plates ) site.plates = s.plates.map( p => c.worldPos( p ) );
@@ -917,11 +1121,38 @@ Module.add('traps',function() {
 				this.place( site );
 			}
 		}
+		// The block a trap's part at x,y,z becomes, taken apart (takeApart): what's round it, the block
+		// most of the nearest at its level are (the four beside it; for the middle of a patch of plates,
+		// the ring past them, out to ApartReach), of those that fill their cells and aren't the trap's
+		// own (parts, every part's place): a plate the floor, a nozzle or a holed wall the wall. The
+		// carving lays a trap's blocks itself, so what was there before is the trap's too.
+		apartAs(x,y,z,parts) {
+			let w = this.world;
+			for( let r=1 ; r<=ApartReach ; ++r ) {
+				let count = new Map(), best = null;
+				for( let dx=-r ; dx<=r ; ++dx ) for( let dy=-r ; dy<=r ; ++dy ) {
+					if( r == 1 ? Math.abs(dx) + Math.abs(dy) != 1 : Math.max( Math.abs(dx), Math.abs(dy) ) != r ) continue;	// beside it; then each ring
+					if( parts.some( p => p[0] == x+dx && p[1] == y+dy && p[2] == z ) || !w.inside( x+dx, y+dy, z ) ) continue;
+					let b = w.getBlock( x+dx, y+dy, z );
+					if( !b.fillsCell || b.passable || b.isFluid ) continue;
+					let n = ( count.get( b ) || 0 ) + 1;	// a count begun
+					count.set( b, n );
+					if( !best || n > count.get( best ) ) best = b;
+				}
+				if( best ) return best;
+			}
+			throw new Error( 'Traps: the trap\'s part at ('+x+','+y+','+z+') has no solid block within '+ApartReach+' at its level to become when taken apart (apartAs)' );
+		}
 		// A trap of site.kind, its blocks as the site says (in the world's).
 		place(site) {
 			let kind = Traps.kind( site.kind );
-			let trap = { kindName: site.kind, kind: kind, why: site.why || '' };
+			let trap = { kindName: site.kind, kind: kind, why: site.why || '', watching: [], tapped: [] };
+			// Its blocks, and what each was before it (takeApart puts them back), filed in parts.
+			if( !kind.partsOf || !kind.yields || !kind.takeApart ) throw new Error( 'Traps.place: a '+site.kind+' has no partsOf, yields or takeApart (a wrench takes every trap apart: js/traps.js)' );
+			let at = kind.partsOf( site );
+			trap.parts = at.map( ([x,y,z]) => [ x, y, z, this.apartAs( x, y, z, at ) ] );
 			kind.place( this, trap, site );
+			for( let [x,y,z] of trap.parts ) this.parts.add( x, y, z, trap );
 			this.list.push( trap );
 			return trap;
 		}
@@ -933,17 +1164,82 @@ Module.add('traps',function() {
 			if( !list.length ) return null;
 			let trap = list[0];
 			if( !trap.kind.takes ) throw new Error( 'Traps.tappable: a '+trap.kindName+' filed a block in taps but has no takes (js/traps.js)' );
-			return trap.kind.takes( this, trap ) ? trap : null;
+			return trap.kind.takes( this, trap, x, y, z ) ? trap : null;
 		}
-		// The player tapped trap's part at world point p, within reach (js/play.js, tap).
-		tap(trap,p) {
+		// The player tapped trap's part, block x,y,z, at world point p, within reach (js/play.js, tap).
+		tap(trap,p,x,y,z) {
 			if( !trap.kind.tap ) throw new Error( 'Traps.tap: a '+trap.kindName+' has no tap, but filed a block in taps' );
-			trap.kind.tap( this, trap, p );
+			trap.kind.tap( this, trap, p, x, y, z );
+		}
+		// A tap on a pluggable trap's hole (block x,y,z, point p), the player's: the hand empty, or
+		// holding what doesn't plug, the plug there comes back to them (if there's room: else a notice
+		// why, and it stays); holding a plugger (isPlugger), one of it goes in, "Plugged!"; else a
+		// notice why not (Plugs, or the kind's own: every hole plugged).
+		tapPlug(trap,p,x,y,z) {
+			let k = trap.kind, play = this.play, h = play.held;
+			if( !k.pluggable ) throw new Error( 'Traps.tapPlug: a '+trap.kindName+' isn\'t pluggable' );
+			let fits = plugWith( h );
+			if( fits !== true && k.plugged( trap, x, y, z ) ) {
+				let out = k.plugOut( this, trap, x, y, z, p );
+				play.unstick( out.thing );
+				let why = play.noRoomFor( out.thing );
+				if( why ) { k.plugIn( this, trap, out.thing, x, y, z, out.at ); play.notice( why ); return; }	// back in its hole
+				play.pickUp( out.thing, out.at );
+				return;
+			}
+			if( fits === false ) throw new Error( 'Traps.tapPlug: a '+h.name+' held, which doesn\'t plug; Traps.tappable (takes) should have let the tap go on as on any wall' );
+			if( fits !== true ) { play.notice( fits ); return; }
+			let th = play.fromHand(), done = k.plugIn( this, trap, th, x, y, z, p );
+			if( done !== true ) {	// back into the hand
+				if( play.held ) play.held.count += 1; else play.held = th;
+				play.showHand();
+				play.notice( done );
+				return;
+			}
+			play.notice( Plugged );
+		}
+		// Thing th, thrown, met block x,y,z at point p (js/play.js, landing): if a pluggable trap's
+		// hole is there and th plugs (isPlugger), it goes in, "Plugged!" (Ken, 7 Dec 2026: "Throwing a
+		// rock into a pluggable hole works"); true, or false and it lies where it fell.
+		plugThrown(th,x,y,z,p) {
+			if( !isPlugger( th ) ) return false;
+			for( let trap of this.taps.at( x, y, z ) ) {
+				let k = trap.kind;
+				if( !k.pluggable ) continue;
+				if( k.plugIn( this, trap, th, x, y, z, p ) === true ) { this.play.notice( Plugged ); return true; }
+			}
+			return false;
 		}
 		// Files block x,y,z as one trap watches: a body there touches it (kind.touch, with part).
 		// over: one there is over the trap, so a move there isn't a way one came (track).
 		watch(x,y,z,trap,part,over) {
-			this.watched.add( x, y, z, { trap: trap, part: part, over: over } );
+			let e = { trap: trap, part: part, over: over };
+			this.watched.add( x, y, z, e );
+			trap.watching.push( [ x, y, z, e ] );
+		}
+		// Files block x,y,z as one a tap on works on trap (tappable).
+		tapOn(x,y,z,trap) {
+			this.taps.add( x, y, z, trap );
+			trap.tapped.push( [ x, y, z ] );
+		}
+		// The trap whose block x,y,z is, or null (a wrench: js/play.js, wrench).
+		partOf(x,y,z) {
+			let list = this.parts.at( x, y, z );
+			return list.length ? list[0] : null;
+		}
+		// Trap taken apart by a wrench (Ken, 7 Dec 2026: "using it on any trap disassembles it"): its own
+		// state undone (the kind's takeApart: flames out, spears in, plugs out), its blocks as they were
+		// before it, and it gone from every index. What it yields (kind.yields) and the plugs it held,
+		// as things, for js/play.js (wrench) to give the player.
+		takeApart(trap) {
+			let i = this.list.indexOf( trap );
+			if( i < 0 ) throw new Error( 'Traps.takeApart: a '+trap.kindName+' that isn\'t placed' );
+			let plugs = trap.kind.takeApart( this, trap );
+			for( let [x,y,z,e] of trap.watching ) this.watched.remove( x, y, z, e );
+			for( let [x,y,z] of trap.tapped ) this.taps.remove( x, y, z, trap );
+			for( let [x,y,z,b] of trap.parts ) { this.parts.remove( x, y, z, trap ); this.world.setBlock( x, y, z, b ); }
+			this.list.splice( i, 1 );
+			return trap.kind.yields.map( y => this.play.thing( y.name, y.count ) ).concat( plugs );
 		}
 		// A plate's flame lit: into lit, and into flames at the block over it.
 		light(f) {
@@ -983,7 +1279,7 @@ Module.add('traps',function() {
 		}
 		frame() {
 			if( this.areaUid === undefined ) throw new Error( 'Traps.frame: no areaUid: the areas stamp it (js/areas.js, Areas.stamp), and every page that plays makes them' );
-			let t = performance.now()/1000;
+			let t = gameTime();
 			let dt = this.lastT < 0 ? 0 : Math.min( 0.1, t - this.lastT );
 			this.lastT = t;
 			++this.tick;
@@ -1007,16 +1303,62 @@ Module.add('traps',function() {
 		}
 		// A plate clicked down under the player: the view dips.
 		dip(t) { this.dipAt = t; ++this.dips; }
-		// Burns body (m its monster, or null for the player), at most once every trap.kind.burnEvery
-		// seconds: counted; the player is told and thrown back, along push if it's given, else the
-		// way they came, else away from fromX,fromY.
-		burn(body,m,trap,t,fromX,fromY,pushX,pushY) {
-			if( t < body.burnedAt + trap.kind.burnEvery ) return false;	// burned just now
-			body.burnedAt = t; ++body.burns;
-			if( m ) return true;	// anyone can see it burn: no notice
+		// A trap's fire on body (m its monster, or null for the player) at once (a fireball's hit, a gout
+		// lighting): hurt hp, counted (Body.burns). The player is told and thrown back, along push if it's
+		// given, else the way they came, else away from fromX,fromY; but a shield held toward from (radians,
+		// as yaw, toward its source; null: a fire no shield meets, a gout's) meets it first: "Thud!", it
+		// shivers, and it takes its share (Bulky, takes: the door all, the lid half) of the harm and the throw.
+		// A monster burns (js/monsters.js, burned): anyone can see it, so no notice.
+		scorch(body,m,trap,t,hurt,fromX,fromY,pushX,pushY,from) {
+			if( !( hurt > 0 ) ) throw new Error( 'Traps.scorch: no hurt ('+hurt+') from the '+trap.kindName );
+			++body.burns;
+			if( m ) { this.monsters.burned( m, hurt, Math.atan2( body.pos.x-fromX, body.pos.y-fromY ), 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); return; }
+			let shield = from === null ? null : this.play.shieldFor( from ), share = shield ? 1 - shield.takes : 1;
+			if( shield ) { this.play.sound( 'Thud' ); this.play.shieldStruck( hurt + 1 ); }
+			if( share <= 0 ) return;
 			this.play.notice( 'Burned!' );
-			this.recoil( trap, fromX, fromY, pushX, pushY );
-			return true;
+			this.recoil( trap, fromX, fromY, pushX, pushY, share );
+			this.play.hurt( hurt*share );
+		}
+		// A trap's fire burning body (m its monster, or null) while it's in it (a gout's flame): perSecond
+		// hp, a piece each every s, from the moment it's in (Body.roastNext), counted each (Body.burns); no
+		// throw. Not while it's spared (Body.sparedUntil: thrown back by the fire lighting on it).
+		roast(body,m,trap,t,perSecond,every) {
+			if( t < body.sparedUntil ) return;
+			let fresh = !( t - body.roastLast <= every*1.5 );	// just come into it
+			if( fresh ) body.roastNext = t;
+			body.roastLast = t;
+			if( fresh && !m ) this.play.notice( 'Burning!' );
+			while( t >= body.roastNext ) {
+				body.roastNext += every;
+				++body.burns;
+				if( m ) { if( !m.dead ) this.monsters.burned( m, perSecond*every, body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); }
+				else this.play.hurt( perSecond*every );
+			}
+		}
+		// Whether plate is flared now (Flare: a flask of oil broke on it), and how much wider its flame is drawn (js/flame.js).
+		flaring(plate,t) { return t < plate.flareUntil; }
+		get flareWide() { return Flare.wide; }
+		// A flared plate's flame, twice as wide, burning the player and the monsters beside the plate
+		// too (those on it its touch burns).
+		nearFlare(trap,plate,t) {
+			let reach = 0.5*Flare.wide, cx = plate.x+0.5, cy = plate.y+0.5;
+			let near = (b) => Math.abs( b.pos.x-cx ) < reach && Math.abs( b.pos.y-cy ) < reach && b.pos.z > plate.z+0.5 && b.pos.z < plate.z+1+plate.high;
+			let onPlate = (b) => Math.floor( b.pos.x ) == plate.x && Math.floor( b.pos.y ) == plate.y;
+			let k = trap.kind, rate = k.burns.perSecond*Flare.times;
+			if( near( this.player ) && !onPlate( this.player ) ) this.roast( this.player, null, trap, t, rate, k.burns.every );
+			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead && near( m.body ) && !onPlate( m.body ) ) this.roast( m.body, m, trap, t, rate, k.burns.every );
+		}
+		// Plug th, in a trap going off at point at: if it breaks (PlugBreaks), it's gone, glass flying,
+		// "Smash!", and this says how ({ flare, misfire }); else null, and it stays, stopping the trap.
+		shatter(th,at) {
+			let how = PlugBreaks[ th.name ];
+			if( !how ) return null;
+			this.play.unstick( th );
+			this.play.combatNow().burstAt( at, GlassBits );
+			this.play.sound( 'Smash' );
+			this.play.save();
+			return how;
 		}
 		// Strikes body (m its monster, or null for the player), at most once every trap.kind.stabEvery
 		// seconds: counted (Body.stabs); the player's view shakes sideways, and no notice (Ken). No
@@ -1024,12 +1366,13 @@ Module.add('traps',function() {
 		strike(body,m,trap,t) {
 			if( t < body.stabbedAt + trap.kind.stabEvery ) return false;
 			body.stabbedAt = t; ++body.stabs;
-			if( !m ) { this.shakeAt = t; ++this.shakes; }
+			if( !m ) { this.shakeAt = t; ++this.shakes; this.play.hurt( TrapHurt ); }
+			else this.monsters.burned( m, TrapHurt, m.body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.8 ] );
 			return true;
 		}
 		// Throws the burned player back a standing leap: along push, or back the way they came, or
 		// away from fromX,fromY, or behind where they face. Not while a leap is already under way.
-		recoil(trap,fromX,fromY,pushX,pushY) {
+		recoil(trap,fromX,fromY,pushX,pushY,share) {
 			let b = this.player;
 			if( b.leap ) return;
 			let ux = pushX, uy = pushY;
@@ -1042,7 +1385,7 @@ Module.add('traps',function() {
 			}
 			this.recoilFromX = b.pos.x; this.recoilFromY = b.pos.y;
 			++this.recoils;
-			b.leapTo( ux*trap.kind.recoil, uy*trap.kind.recoil, 0 );
+			b.leapTo( ux*trap.kind.recoil*share, uy*trap.kind.recoil*share, 0 );	// share: what a shield let by (scorch)
 		}
 		// For the boxes: whether body stands on trap's plates, or is in its flames.
 		on(trap,body) { return trap.kind.on( trap, body ); }
