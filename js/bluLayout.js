@@ -1109,7 +1109,7 @@ Module.add('bluLayout',function() {
 	//     spaceAt), in place of the unit grid of owners there was before u3.
 	class BluDungeon {
 		constructor(story,lp,source) {
-			Object.assign( this, { blu: true, story: story, plan_: lp, theme: Styles.roomTheme( RoomThemes[lp.rooms], story.plan.builders ), rooms: {}, halls: {}, ends: {}, log: source.feedback ? source.feedback.slice() : [], backtracks: 0, ms: source.ms } );
+			Object.assign( this, { blu: true, story: story, plan_: lp, theme: Styles.roomTheme( RoomThemes[lp.rooms], story.plan.builders ), hallsAlongRooms: false, rooms: {}, halls: {}, ends: {}, log: source.feedback ? source.feedback.slice() : [], backtracks: 0, ms: source.ms } );
 			this.source = source;		// the layout it came from, for its text
 			this.bluLayout = source;	// tools/layout.js reads each offer off it (its districts' chances)
 			this.offers = {};			// room id → its offer

@@ -1171,7 +1171,11 @@ Module.add('carve',function() {
 			let es = [ hall.via ? junction() : end( ends.from ), end( ends.to ) ];
 			let branches = Object.values( this.layout.halls ).filter( b => b.via && b.via.hall == hall.id ).map( b => ({ i: b.via.i, side: b.via.side }) );
 			let route = { id: hall.id, line: hall.line.map( p => ({ x: p.x, y: p.y, feet: p.feet }) ), ends: es, width: hall.width, role: role, branches,
-				others: (box) => !!this.layout.near( box, s => s.owner == hall.id ) };	// a branch's hall, and a hall's branches, are others: neither widens into the other
+				// A branch's hall, and a hall's branches, are others: neither widens into the other. Where the
+				// layout's halls run along rooms' sides (layout.hallsAlongRooms: a pit's galleries), a room is its
+				// rectangles and the wall a block thick round them (its piece's): a bay widened or an alcove cut
+				// beside it met the room's wall (mines pits, 9 Dec 2026, p2).
+				others: (box) => !!this.layout.near( box, s => s.owner == hall.id ) || ( this.layout.hallsAlongRooms && !!this.layout.near( [ box[0]-1, box[1]-1, box[2]-1, box[3]+1, box[4]+1, box[5]+1 ], s => s.owner == hall.id || !this.layout.rooms[s.owner] ) ) };
 			if( role == 'main' ) route.toward = to.difficulty;	// a spur's sleepers are the theme's spurEnd's
 			let h = new Hall( route, { areaKind: this.layout.plan_.rooms, seed: this.story.seed, worked: hall.worked, ruined: this.story.plan.dilapidated } ).build();
 			this.hallPieces[hall.id] = h;

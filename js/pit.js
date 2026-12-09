@@ -681,6 +681,7 @@ Module.add('pit',function() {
 	let pitDungeon = (pit) => {
 		let out = new BluDungeon( pit.story, LayoutPlans[pit.areaKind], pit );
 		out.organizer = pit;
+		out.hallsAlongRooms = true;	// its galleries run along its rooms' sides (Carving.buildHallPiece: their walls are taken)
 		for( let room of pit.rooms ) {
 			if( !room.placed ) throw new Error( 'Pit: room '+room.id+' was never placed' );
 			out.addRoom( room );
