@@ -96,10 +96,11 @@ Module.add('organizeMine',function() {
 	let FloodDepths = { knee: 30, chest: 30, whole: 40 };
 	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
 	// Sealed chambers behind thin rock (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one
-	// can accidentally bust into"): how many a level, their size, and the rock between them and the way
-	// (a block: a pickaxe's few strikes). Breaking into water does nothing yet (Ken: "we will make full
-	// water flowing later").
-	let Chambers = { water: [0,2], size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1 };
+	// can accidentally bust into"): how many of each a level, their size, and the rock between them and the
+	// way (a block: a pickaxe's few strikes). Breaking into water does nothing yet (Ken: "we will make full
+	// water flowing later"). A gas chamber is air full of marsh gas, a seep in its floor keeping it full
+	// (js/gas.js, pockets): broken into, it spills out at the hole, and a flame there sets it off.
+	let Chambers = { kinds: { water: [0,2], gas: [0,1] }, size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1 };
 	// Each level's look (Ken: "each floor's rooms should look quite different"): its floor, its steps
 	// (a block with stairs: js/dataBlocks.js, Stairs), its timber, how many lanterns it hangs (% of the
 	// places one could), and a word on it. Drawn without repeats, one a level, the rock band its own too.
@@ -142,6 +143,11 @@ Module.add('organizeMine',function() {
 	// behind a plain door: Ken, "doors in a mine are probably somewhat rare, unless we are looking at a
 	// storage compartment off of a shaft").
 	let BranchEnds = { face: 50, cache: 30, compartment: 20 };
+	// The lift (Ken, 10 Dec 2026: "a lift that brings us down a one by one or two by two shaft"): its shaft's
+	// size by weight, off each landing's south wall at its east end, from the bottom landing's floor (a block
+	// under it, where its deck rests) to the top landing's ceiling; how fast its deck goes, blocks a second.
+	let LiftSizes = { 1: 40, 2: 60 };
+	let LiftSpeed = 2;
 	let BranchLength = [2,8];
 	let Gap = 3;			// blocks of rock at least between two rooms, and between a room and a tunnel it doesn't join
 	let Margin = 3;			// blocks of rock at least between anything and the plan's edge
@@ -260,6 +266,7 @@ Module.add('organizeMine',function() {
 				this.levels.push( lv );
 			}
 			for( let L=n-1, k=0 ; L>0 && k<this.S.flood.most && r.chance100( this.S.flood.chance ) ; --L, ++k ) this.levels[L].flood = weighted( r, FloodDepths );
+			this.liftSize = +weighted( r, LiftSizes );
 			this.veins = this.layVeins( r );
 			for( let lv of this.levels ) this.layLevel( lv, r );
 			this.layWinzes();
@@ -294,6 +301,11 @@ Module.add('organizeMine',function() {
 			// The landing, the shaft station at the middle (its ladder's winze off its west side: layWinzes).
 			let landingH = Math.max( this.dig.main.h + 1, 4 );
 			let landing = this.room( lv, { kind: 'landing', x: cx - (lw>>1), y: cy - (lw>>1), w: lw, d: lw, feet: lv.base, h: landingH } );
+			// The lift's shaft (LiftSizes): kept clear of every tunnel (route) and branch.
+			let ls = this.liftSize;
+			this.shaft = { x: landing.x + lw - 1 - ls, y: landing.y - ls, size: ls };
+			lv.reserved = new Uint8Array( W*D );
+			for( let u=this.shaft.x-1 ; u<=this.shaft.x+ls ; ++u ) for( let v=this.shaft.y-1 ; v<this.shaft.y+ls ; ++v ) lv.reserved[u*D+v] = 1;
 			// Level 0's adit, where one arrives from town: off toward a side of the plan, joined to the landing alone.
 			if( L == 0 ) {
 				let aw = 6, ad = 5, side = r.intRange( 0, 4 ), [dx,dy] = Dirs[side];
@@ -391,6 +403,7 @@ Module.add('organizeMine',function() {
 			let [ox,oy] = Dirs[side];
 			let along = ox ? o.d : o.w, k = along > 3 ? r.intRange( 1, along-1 - ( this.dig.main.w > 2 ? 1 : 0 ) ) : 0;
 			if( o.kind == 'landing' && ( side == 0 || side == 2 ) && k <= 2 ) k = 3;	// clear of the winzes' alcoves (layWinzes: its west and east sides' second row)
+			if( o.kind == 'landing' && side == 3 && k >= this.shaft.x - o.x - 1 ) k = r.intRange( 1, this.shaft.x - o.x - 1 );	// clear of the lift's shaft (layLevel)
 			let x = ox > 0 ? o.x+o.w : ox < 0 ? o.x-1 : o.x+k, y = oy > 0 ? o.y+o.d : oy < 0 ? o.y-1 : o.y+k;
 			return [ x, y, side ];
 		}
@@ -428,7 +441,7 @@ Module.add('organizeMine',function() {
 					let u = x + Dirs[nd][0], v = y + Dirs[nd][1];
 					if( u < 0 || v < 0 || u >= W || v >= D ) continue;
 					let j = u*D+v;
-					if( blocked[j] ) continue;
+					if( blocked[j] || lv.reserved[j] ) continue;	// a room's ring, or the lift's shaft
 					let c = here + cost(j) + ( nd == d || i == s ? 0 : 2 );
 					if( c < best[j*4+nd] ) { best[j*4+nd] = c; back[j*4+nd] = st; heap.push( j*4+nd, c + h(j) ); }
 				}
@@ -505,7 +518,7 @@ Module.add('organizeMine',function() {
 					for( let [px,py] of [ [0,0], [ax,ay], [-ax,-ay], [dx,dy] ] ) {
 						let pu = u+px, pv = v+py;
 						if( s == 1 && px == -dx && py == -dy ) continue;
-						if( lv.feet[pu*D+pv] != NoFeet || this.roomAt( lv, pu, pv, Gap-1 ) ) { clear = false; break; }
+						if( lv.feet[pu*D+pv] != NoFeet || lv.reserved[pu*D+pv] || this.roomAt( lv, pu, pv, Gap-1 ) ) { clear = false; break; }
 					}
 					if( !clear ) break;
 					run.push( [u,v] );
@@ -517,7 +530,7 @@ Module.add('organizeMine',function() {
 					let [ex,ey] = run[run.length-1], cw = 3, cd = 3;
 					let cx = dx > 0 ? ex+1 : dx < 0 ? ex-cw : ex-1, cy = dy > 0 ? ey+1 : dy < 0 ? ey-cd : ey-1;
 					let fits = cx >= Margin && cy >= Margin && cx+cw <= W-Margin && cy+cd <= D-Margin;
-					for( let u=cx-1 ; fits && u<=cx+cw ; ++u ) for( let v=cy-1 ; v<=cy+cd ; ++v ) if( lv.feet[u*D+v] != NoFeet || this.roomAt( lv, u, v, 1 ) ) { fits = false; break; }
+					for( let u=cx-1 ; fits && u<=cx+cw ; ++u ) for( let v=cy-1 ; v<=cy+cd ; ++v ) if( lv.feet[u*D+v] != NoFeet || lv.reserved[u*D+v] || this.roomAt( lv, u, v, 1 ) ) { fits = false; break; }
 					if( !fits ) b.end = 'cache';
 					else b.compartment = this.room( lv, { kind: 'compartment', x: cx, y: cy, w: cw, d: cd, feet: feet, h: Math.max( 3, h ) } );
 				}
@@ -659,6 +672,19 @@ Module.add('organizeMine',function() {
 					this.pillars += 1;
 				}
 			}
+			// The lift's shaft (layLevel): open from a block under the bottom landing's floor (its deck's rest) to
+			// the top landing's ceiling, each landing's floor open over it; its pit's floor and its roof.
+			{
+				let sh = this.shaft, bottom = levels[levels.length-1].base - 1, top = levels[0].base + levels[0].rooms.find( o => o.kind == 'landing' ).h;
+				for( let u=sh.x ; u<sh.x+sh.size ; ++u ) for( let v=sh.y ; v<sh.y+sh.size ; ++v ) {
+					for( let z=bottom ; z<top ; ++z ) { let j = g.index(u,v,z); mat[j] = Mat.OPEN; g.floor[j] = bottom; g.cut[j] = top; }
+					mat[ g.index( u, v, bottom-1 ) ] = Mat.FLOOR;
+					mat[ g.index( u, v, top ) ] = Mat.CEILING;
+				}
+				// Its call buttons (Ken, 11 Dec 2026: "a button adjacent to the left that calls the lift to you"):
+				// on each landing's south wall just east of the shaft, chest high.
+				for( let lv of levels ) mat[ g.index( sh.x + sh.size, sh.y + sh.size, lv.base + 1 ) ] = Mat.LIFT_CALL;
+			}
 			// The winzes: down from each landing's alcove to the next landing's floor, a ladder on the far wall.
 			for( let lv of levels ) {
 				if( !lv.winze ) continue;
@@ -667,7 +693,8 @@ Module.add('organizeMine',function() {
 				for( let z=below.base ; z<lv.base ; ++z ) mat[ g.index(x,y,z) ] = Mat['LADDER_'+side];	// its wall is x-: the alcove's far side; its top a block under the landing's feet, so one steps off over it (Carving.stepsFrom)
 			}
 			this.flood();
-			this.waterChambers();
+			this.floodShaft();
+			this.sealedChambers();
 			this.lookRock();
 			this.timber();
 			this.lights();
@@ -694,18 +721,34 @@ Module.add('organizeMine',function() {
 					for( let z=f ; z<=wt && z<lv.top[i] ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN ) mat[j] = Mat.WATER; }
 				}
 				for( let t=0 ; ; ++t ) {
-					if( t > 200 ) throw new Error( 'MineOrganizer: level '+lv.n+' still has water too far from air after 200 pockets' );
+					if( t > 2000 ) throw new Error( 'MineOrganizer: level '+lv.n+' still has water too far from air after 2000 pockets' );
 					let far = this.farthestUnder( lv );
 					if( !far ) break;
-					let [x,y] = far, i = x*D+y;
-					// The pocket: the column's ceiling raised to a block over the water, its top air.
-					for( let z=lv.top[i] ; z<=wt+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= wt ? Mat.WATER : Mat.OPEN; g.floor[j] = lv.feet[i]; g.cut[j] = lv.ceilHigh + 1; }
-					mat[ g.index( x, y, wt+2 ) ] = Mat.CEILING;
-					lv.top[i] = wt+2;
+					// The pocket: the ceiling of its column and those round it (a room's, 3 by 3) raised to a block
+					// over the water, its top air.
+					let raised = 0;
+					for( let x=far[0]-1 ; x<=far[0]+1 ; ++x ) for( let y=far[1]-1 ; y<=far[1]+1 ; ++y ) {
+						let i = x*D+y;
+						if( x < 0 || y < 0 || x >= W || y >= D || lv.feet[i] == NoFeet || lv.top[i] > wt+1 ) continue;
+						for( let z=lv.top[i] ; z<=wt+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= wt ? Mat.WATER : Mat.OPEN; g.floor[j] = lv.feet[i]; g.cut[j] = lv.ceilHigh + 2; }
+						mat[ g.index( x, y, wt+2 ) ] = Mat.CEILING;
+						lv.top[i] = wt+2;
+						raised += 1;
+					}
+					if( !raised ) throw new Error( 'MineOrganizer: level '+lv.n+': water at ('+far+') too far from air, and no ceiling there to raise' );
 					lv.ceilHigh = Math.max( lv.ceilHigh, wt+2 );
 					this.pockets += 1;
 				}
 			}
+		}
+		// The lift's shaft through flooded levels (flood): water up to the highest flooded level's top, as its
+		// landing's (the flooded levels are the lowest, one on another: lay).
+		floodShaft() {
+			let wet = this.levels.filter( lv => lv.flood );
+			if( !wet.length ) return;
+			let g = this.carving.grid, wt = wet[0].waterTop, bottom = this.levels[this.levels.length-1].base - 1;
+			for( let [u,v] of this.shaftCols() ) for( let z=bottom ; z<=wt ; ++z ) g.mat[ g.index(u,v,z) ] = Mat.WATER;
+			this.shaftWet = wt;
 		}
 		// The column of level lv whose water is farthest from air, if farther than PocketReach (flood):
 		// a breadth-first walk through the water from the air over it.
@@ -731,13 +774,18 @@ Module.add('organizeMine',function() {
 			}
 			return far;
 		}
-		// Sealed chambers of water behind a block of rock from a tunnel (Chambers): each a box of water off a
+		shaftCols() {
+			let sh = this.shaft, out = [];
+			for( let u=sh.x ; u<sh.x+sh.size ; ++u ) for( let v=sh.y ; v<sh.y+sh.size ; ++v ) out.push( [ u, v ] );
+			return out;
+		}
+		// Sealed chambers of water and of gas behind a block of rock from a tunnel (Chambers): each a box off a
 		// tunnel's side, with rock all round it (none of it open, nor the grid's edge, nor another chamber).
-		waterChambers() {
+		sealedChambers() {
 			let g = this.carving.grid, mat = g.mat, r = this.rng( 'chambers' ), C = Chambers;
 			this.chambers = [];
-			for( let lv of this.levels ) {
-				let want = roll( r, C.water );
+			for( let lv of this.levels ) for( let kind in C.kinds ) {
+				let want = roll( r, C.kinds[kind] );
 				for( let n=0, t=0 ; n<want && t<60 && lv.tunnels.length ; ++t ) {
 					let tun = lv.tunnels[ r.intRange( 0, lv.tunnels.length ) ];
 					let k = r.intRange( 1, tun.path.length-1 ), [x,y,d] = tun.path[k], f = tun.feet[k];
@@ -756,8 +804,9 @@ Module.add('organizeMine',function() {
 						return true;
 					} );
 					if( !ok ) continue;
-					for( let [u,v] of cells ) for( let z=f ; z<f+h ; ++z ) mat[ g.index(u,v,z) ] = Mat.WATER;
-					this.chambers.push( { kind: 'water', level: lv.n, at: [ x + sx*out, y + sy*out, f ], size: [ w, dd, h ] } );
+					for( let [u,v] of cells ) for( let z=f ; z<f+h ; ++z ) { let j = g.index(u,v,z); mat[j] = kind == 'water' ? Mat.WATER : Mat.OPEN; g.floor[j] = f; g.cut[j] = lv.ceilHigh + 1; }
+					if( kind == 'gas' ) for( let [u,v] of cells ) { mat[ g.index( u, v, f-1 ) ] = Mat.FLOOR; mat[ g.index( u, v, f+h ) ] = Mat.CEILING; }
+					this.chambers.push( { kind: kind, level: lv.n, at: [ x + sx*out, y + sy*out, f ], size: [ w, dd, h ], cells: cells, feet: f, top: f+h-1 } );
 					n += 1;
 				}
 			}
@@ -1020,6 +1069,12 @@ Module.add('organizeMine',function() {
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
 				mine: this,
+				// Its sealed gas chambers (sealedChambers), for the gas (js/gas.js, pockets): each its columns, grid x,y and
+				// feet and top z (inclusive), and its seep, in its floor's middle.
+				// Its lift (js/play.js, liftFrame): the shaft's columns (grid x,y), and each level's stop, the
+				// grid z its deck's top comes to there (the landing's floor); it starts at level 0's.
+				lift: { cols: this.shaftCols(), stops: this.levels.map( lv => lv.base ), speed: LiftSpeed },
+				gasPockets: this.chambers.filter( k => k.kind == 'gas' ).map( (k,n) => ({ id: 'gas chamber '+n, cols: k.cells.map( ([u,v]) => [ u, v, k.feet, k.top ] ), seep: [ k.cells[ k.cells.length >> 1 ][0], k.cells[ k.cells.length >> 1 ][1], k.feet ] }) ),
 				digs: true,	// its rock dug out whole (js/play.js, dig; js/dataBlocks.js, DigKinds): a mine's, not other areas'
 			} );
 			c.standIn = (room) => room.standAt;
@@ -1071,7 +1126,7 @@ Module.add('organizeMine',function() {
 				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+( lv.flood ? ', flooded '+lv.flood+' deep (to '+lv.waterTop+')' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
 					lv.tunnels.length+' tunnels ('+lv.tunnels.filter( t => t.main ).length+' main), '+lv.branches.length+' branches of '+lv.branchesWanted+' wanted ('+Object.keys(ends).map( k => ends[k]+' '+k ).join(', ')+')'+( comps ? ', '+comps+' compartments' : '' ) );
 			}
-			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+this.doorsHung+' doors, '+this.monsterCount+' monsters, '+this.chambers.length+' water chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+( this.gateAt ? ', the gate and its foreman' : '' )+
+			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+this.doorsHung+' doors, '+this.monsterCount+' monsters, '+this.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.gateAt ? ', the gate and its foreman' : '' )+
 				( this.unplaced.length ? '; the story\'s '+this.unplaced.join(', ')+' had no room left' : '' ) );
 			let c = this.carving;
 			if( c.checked ) out.push( '  walk check: passed: '+c.checked.reached+' places walked to, '+c.checked.waypoints+' waypoints' );
@@ -1103,6 +1158,6 @@ Module.add('organizeMine',function() {
 
 	return {
 		MineOrganizer: MineOrganizer,
-		MineParts: { MineKinds, MineStates, Diggers, Dwellers, MineLooks, BranchEnds, MineTalk, BarkReach, BarkAgain, BarkApart },
+		MineParts: { LiftSpeed, MineKinds, MineStates, Diggers, Dwellers, MineLooks, BranchEnds, MineTalk, BarkReach, BarkAgain, BarkApart },
 	};
 });

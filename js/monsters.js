@@ -1271,7 +1271,7 @@ Module.add('monsters',function() {
 			m.stature = vary ? 1 + (Random.Play.randomFloat*2-1)*vary : 1;
 			// Folk dress as they please (Clothes): each its own shirt, trousers, shoes and hair; others none.
 			let cl = Clothes[kind], pick = (list) => list[ Math.floor( Random.Play.randomFloat*list.length ) ];
-			m.clothes = cl ? { shirt: pick( cl.shirt ), pants: pick( cl.pants ), shoes: pick( cl.shoes ), hair: pick( cl.hair ) } : null;
+			m.clothes = cl ? { shirt: pick( cl.shirt ), pants: pick( cl.pants ), shoes: Random.Play.randomFloat*100 < cl.barefoot ? null : pick( cl.shoes ), hair: pick( cl.hair ) } : null;	// shoes null: barefoot
 			if( activity == 'patrol' && !route ) throw new Error( 'Monsters.add: a '+kind+' to patrol with no route' );
 			m.route = route || null;
 			Activities[activity].start( m );
@@ -2262,7 +2262,9 @@ Module.add('monsters',function() {
 			let arm = Arms[shape];
 			if( arm ) {
 				let sh = shoulderOf( m, arm );
-				out.push( { c: toWorld( m, [ sh[0], sh[1]+0.05, sh[2]-arm.length/2 ] ), h: [ 0.07, 0.07, arm.length/2 ], yaw: yaw, color: pal[3].map( v => v*0.7 ) } );	// its sleeve: its shirt (unclothed, its own)
+				let sleeve = arm.length - Hand;
+				out.push( { c: toWorld( m, [ sh[0], sh[1]+0.05, sh[2]-sleeve/2 ] ), h: [ 0.07, 0.07, sleeve/2 ], yaw: yaw, color: pal[3].map( v => v*0.7 ) } );
+				out.push( { c: toWorld( m, [ sh[0], sh[1]+0.05, sh[2]-sleeve-Hand/2 ] ), h: [ 0.07, 0.07, Hand/2 ], yaw: yaw, color: pal[0].map( v => v*0.7 ) } );	// its hand, its skin	// its sleeve: its shirt (unclothed, its own)
 			}
 			return out;
 		}
@@ -3040,24 +3042,26 @@ Module.add('monsters',function() {
 	// What folk wear (Ken, 11 Dec 2026: "give sentient species a different color shirt and pants and maybe
 	// shoes as well"): by kind, each one's shirt, trousers, shoes and hair drawn from these as it's made
 	// (Monsters.add), so no two crowds look alike; its eyes Eyes. Every folk kind (Senses, folk) has its
-	// own. Hostile, its shirt draws red, warned yellow (paletteOf): its skin and the rest stay.
+	// own. barefoot: % who go without shoes, their feet their skin (Ken, 11 Dec 2026: "it also probably
+	// wouldn't be weird if some people didn't wear shoes"). Hostile, its shirt draws red, warned yellow
+	// (paletteOf): its skin and the rest stay.
 	let Clothes = {
 		man: {
 			shirt: [ [ 0.86, 0.82, 0.7 ], [ 0.45, 0.55, 0.68 ], [ 0.55, 0.6, 0.38 ], [ 0.7, 0.52, 0.28 ], [ 0.42, 0.4, 0.5 ], [ 0.62, 0.66, 0.66 ] ],
 			pants: [ [ 0.36, 0.28, 0.2 ], [ 0.3, 0.32, 0.36 ], [ 0.5, 0.42, 0.3 ], [ 0.22, 0.25, 0.35 ] ],
-			shoes: [ [ 0.22, 0.15, 0.1 ], [ 0.15, 0.13, 0.12 ], [ 0.35, 0.24, 0.14 ] ],
+			shoes: [ [ 0.22, 0.15, 0.1 ], [ 0.15, 0.13, 0.12 ], [ 0.35, 0.24, 0.14 ] ], barefoot: 20,
 			hair: [ [ 0.2, 0.14, 0.09 ], [ 0.1, 0.08, 0.07 ], [ 0.55, 0.4, 0.2 ], [ 0.6, 0.58, 0.55 ], [ 0.45, 0.2, 0.1 ] ],
 		},
 		elf: {
 			shirt: [ [ 0.35, 0.55, 0.4 ], [ 0.7, 0.75, 0.55 ], [ 0.5, 0.6, 0.75 ], [ 0.85, 0.85, 0.8 ] ],
 			pants: [ [ 0.3, 0.38, 0.28 ], [ 0.45, 0.42, 0.35 ], [ 0.3, 0.33, 0.4 ] ],
-			shoes: [ [ 0.38, 0.3, 0.2 ], [ 0.28, 0.3, 0.22 ] ],
+			shoes: [ [ 0.38, 0.3, 0.2 ], [ 0.28, 0.3, 0.22 ] ], barefoot: 35,
 			hair: [ [ 0.9, 0.85, 0.6 ], [ 0.85, 0.85, 0.85 ], [ 0.3, 0.2, 0.12 ], [ 0.12, 0.1, 0.1 ] ],
 		},
 		dwarf: {
 			shirt: [ [ 0.47, 0.37, 0.25 ], [ 0.55, 0.3, 0.2 ], [ 0.35, 0.38, 0.3 ], [ 0.5, 0.45, 0.4 ], [ 0.3, 0.32, 0.42 ] ],
 			pants: [ [ 0.3, 0.24, 0.18 ], [ 0.25, 0.25, 0.25 ], [ 0.4, 0.32, 0.22 ] ],
-			shoes: [ [ 0.2, 0.14, 0.1 ], [ 0.14, 0.12, 0.11 ] ],
+			shoes: [ [ 0.2, 0.14, 0.1 ], [ 0.14, 0.12, 0.11 ] ], barefoot: 5,
 			hair: [ [ 0.45, 0.2, 0.08 ], [ 0.25, 0.16, 0.1 ], [ 0.12, 0.1, 0.08 ], [ 0.55, 0.53, 0.5 ], [ 0.75, 0.55, 0.3 ] ],
 		},
 	};
@@ -3076,7 +3080,7 @@ Module.add('monsters',function() {
 		set( 2, cl ? cl.hair : own, cl ? tint : Dark );
 		set( 3, shirt, cl ? tint : 1 );
 		set( 4, cl ? cl.pants : own, cl ? tint : 1 );
-		set( 5, cl ? cl.shoes : own, cl ? tint : 1 );
+		set( 5, cl ? cl.shoes || own : own, cl ? tint : 1 );	// barefoot, its skin
 		set( 6, cl ? Eyes : own, cl ? 1 : Dark );
 		return pal;
 	};
@@ -3092,8 +3096,10 @@ Module.add('monsters',function() {
 		ShapeTop[name] = max( ...Shapes[name].map( b => b[2]+b[5] ) );
 		if( HeadTop[name] === undefined ) HeadTop[name] = ShapeTop[name] + 0.15;
 	}
-	let MaxBoxes = 12;		// boxes a monster draws at most: its shape's, and an arm (folk: clothed, an elf 11 and its arm)
-	for( let name in Shapes ) if( Shapes[name].length + ( Arms[name] ? 1 : 0 ) > MaxBoxes ) throw new Error( 'Monsters: the shape '+name+' has more boxes than MaxBoxes (js/monsters.js)' );
+	let MaxBoxes = 13;		// boxes a monster draws at most: its shape's, and an arm's two, sleeve and hand (folk: clothed, an elf 11)
+	let Hand = 0.12;		// m of an arm's end that's its hand (MonsterDraw, boxesOf)
+	for( let name in Arms ) if( Arms[name].length <= Hand ) throw new Error( 'Monsters: the '+name+'\'s arm (Arms) is no longer than its hand (Hand)' );
+	for( let name in Shapes ) if( Shapes[name].length + ( Arms[name] ? 2 : 0 ) > MaxBoxes ) throw new Error( 'Monsters: the shape '+name+' has more boxes than MaxBoxes (js/monsters.js)' );
 	let SmallTop = 0.8;			// a small one's crawling body's height (js/body.js): its shape draws under it
 	let shapeOf = (kind) => {
 		let shape = sensesOf( kind ).shape || 'upright';	// upright unless it says otherwise: tall kinds stand
@@ -3159,11 +3165,13 @@ Module.add('monsters',function() {
 				let a = !arm ? Rest : armNow( m, gameTime() );
 				let side = unit3( Math.abs(a[2]) > 0.9 ? [ 1, 0, 0 ] : [ -a[1], a[0], 0 ] ), up = [ a[1]*side[2]-a[2]*side[1], a[2]*side[0]-a[0]*side[2], a[0]*side[1]-a[1]*side[0] ];
 				let h = 0.07, corner = (along,i,j) => toWorld( m, [ sh[0] + a[0]*along + (side[0]*i + up[0]*j)*h, sh[1] + a[1]*along + (side[1]*i + up[1]*j)*h, sh[2] + a[2]*along + (side[2]*i + up[2]*j)*h ] );
-				if( arm ) for( let [qa,qb,qc,qd] of [ [ [0,-1,-1],[0,1,-1],[0,1,1],[0,-1,1] ], [ [1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1] ], [ [0,-1,-1],[1,-1,-1],[1,-1,1],[0,-1,1] ], [ [0,1,-1],[1,1,-1],[1,1,1],[0,1,1] ], [ [0,-1,-1],[1,-1,-1],[1,1,-1],[0,1,-1] ], [ [0,-1,1],[1,-1,1],[1,1,1],[0,1,1] ] ] ) {
+				// Two boxes: its sleeve (base: a folk's shirt, else its own), and its hand, Hand long, its skin
+				// (Ken, 11 Dec 2026: "whatever color the head is the hands should also be").
+				if( arm ) for( let [from,to,armCol] of [ [ 0, ArmLength - Hand, base ], [ ArmLength - Hand, ArmLength, pal[0] ] ] ) for( let [qa,qb,qc,qd] of [ [ [0,-1,-1],[0,1,-1],[0,1,1],[0,-1,1] ], [ [1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1] ], [ [0,-1,-1],[1,-1,-1],[1,-1,1],[0,-1,1] ], [ [0,1,-1],[1,1,-1],[1,1,1],[0,1,1] ], [ [0,-1,-1],[1,-1,-1],[1,1,-1],[0,1,-1] ], [ [0,-1,1],[1,-1,1],[1,1,1],[0,1,1] ] ] ) {
 					for( let v of [ qa, qb, qc, qa, qc, qd ] ) {
-						let w = corner( v[0]*ArmLength, v[1], v[2] );
+						let w = corner( from + v[0]*( to - from ), v[1], v[2] );
 						d[n++] = w[0]; d[n++] = w[1]; d[n++] = w[2];
-						let col = m.strike && m.strike.phase == 'sweep' ? [ 1, 0.85, 0.6 ] : base;
+						let col = m.strike && m.strike.phase == 'sweep' ? [ 1, 0.85, 0.6 ] : armCol;
 						d[n++] = col[0]*0.7*lr; d[n++] = col[1]*0.7*lg; d[n++] = col[2]*0.7*lb;
 						d[n++] = 0; d[n++] = 0; d[n++] = 1; d[n++] = 0;	// an arm has no sheen
 					}

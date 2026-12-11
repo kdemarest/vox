@@ -93,6 +93,7 @@ let BlockDataDefaults = {
 	relightsTo: null,		// out, the block a tap lights it to
 	lampName: null,			// what a tap on it calls it ('candles')
 	outOf: null,			// a lamp put out, made from the lit one: its key (js/oilLights.js, Lamps; js/dataPieces.js, buildPiece)
+	liftCall: false,		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
 	tapBox: null,			// [z0,z1,x0,x1,y0,y1] in blocks: where a tap meets it, one walks through it (js/play.js, castRay)
 	flameAt: null,			// [x,y,z] in its cell, 0..1: the middle of its open fire, which oil thrown on it bursts from (a
 							// gout: js/fire.js) and which lights an oiled monster touching it (js/monsters.js, oiled); from
@@ -1039,6 +1040,42 @@ BlockData.MINE_LINTEL_Y = {
 	textureStem: ['block/mine_timber.png','block/mine_timber.png','block/mine_timber_beam.png','block/mine_timber_beam.png','block/mine_timber_top.png','block/mine_timber_top.png'],
 };
 
+
+// A lift's deck (js/play.js, liftFrame; js/organizeMine.js): never in the world, only drawn moving
+// (Renderer.shapeBuffers), a hair inside its shaft's walls; indented, so all its faces are drawn.
+// Its buttons (Ken, 11 Dec 2026: "a button adjacent to the left that calls the lift to you. and then on the lift
+// itself ... an up button and a down button"): brass on an iron plate, against the cell's south face (the shaft
+// is always south of its landing: js/organizeMine.js). LIFT_CALL is in the world, on the landing's wall at the
+// shaft's left, a tap on it calling the lift (liftCall); LIFT_PANEL only drawn, riding the lift's south wall,
+// its upper button pointing up, its lower pointing down: js/play.js, liftTap.
+BlockData.LIFT_CALL = {
+	transparent: true,
+	passable: true,
+	spawnable: false,
+	liftCall: true,
+	parts: [
+		{ indent: [ 2/16, 9/16, 5/16, 11/16, 0, 1/16 ], textureStem: ['block/forged_iron.png'] },
+		{ indent: [ 4/16, 7/16, 6.5/16, 9.5/16, 1/16, 2.5/16 ], textureStem: ['block/brass.png'] },
+	],
+	textureStem: ['block/forged_iron.png'],
+};
+BlockData.LIFT_PANEL = {
+	transparent: true,
+	passable: true,
+	spawnable: false,
+	parts: [
+		{ indent: [ 1/16, 11/16, 5/16, 11/16, 0, 1/16 ], textureStem: ['block/forged_iron.png'] },
+		{ indent: [ 7/16, 10/16, 6.5/16, 9.5/16, 1/16, 2.5/16 ], top: [ 8/16, 8/16, 1/16, 2.5/16 ], textureStem: ['block/brass.png'] },
+		{ indent: [ 3/16, 6/16, 8/16, 8/16, 1/16, 2.5/16 ], top: [ 6.5/16, 9.5/16, 1/16, 2.5/16 ], textureStem: ['block/brass.png'] },
+	],
+	textureStem: ['block/forged_iron.png'],
+};
+BlockData.LIFT_DECK = {
+	transparent: true,
+	spawnable: false,
+	indent: [ 0, 1, 0.01, 0.99, 0.01, 0.99 ],
+	textureStem: ['block/oak_planks.png'],
+};
 
 BlockData.STONE_SLAB = {
 	transparent: true,

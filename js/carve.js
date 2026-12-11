@@ -98,6 +98,9 @@ Module.add('carve',function() {
 	for( let name of OilFluidMats ) Mat[name] = Object.keys(Mat).length;
 	// and a bookcase emptied (js/dress.js, furnish: most are), a prop as the BOOKSHELF with its book
 	Mat.BOOKSHELF_EMPTY = Object.keys(Mat).length;
+	// and a mine's lift's call button, on the wall beside its shaft at each landing (js/organizeMine.js;
+	// js/dataBlocks.js, LIFT_CALL; a tap calls the lift: js/play.js, liftTap): passable, open to the walk check
+	Mat.LIFT_CALL = Object.keys(Mat).length;
 	// and the town's pieces (js/dataPieces.js; js/town.js, shells: an anvil, a well, a fountain in place
 	// of their stand-ins), a block for each cell of each piece and each way it faces, each its block's
 	// own name: solid, as a stand-in was
@@ -133,6 +136,7 @@ Module.add('carve',function() {
 	let MouldingOf = new Uint8Array( MatName.length );	// 1: a moulding's block, looked up (cutAway asks it per block)
 	for( let name of MouldingMats ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// moulding has no collision (passable): air to the walk check
 	for( let name of RungMats ) OpenOf[ Mat[name] ] = 1;	// so have ladders and vines: open space, climbed (stepsFrom)
+	OpenOf[ Mat.LIFT_CALL ] = 1;	// a button on the wall: no collision
 	for( let name of PortcullisMats ) OpenOf[ Mat[name] ] = 1;	// a portcullis, as a plain door: one can always lift it
 	if( typeof PieceOpenNames == 'undefined' ) throw new Error( 'Carve: no PieceOpenNames (js/dataPieces.js)' );
 	for( let name of PieceOpenNames ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// decor pieces with no collision, or low enough to step over (js/dataPieces.js, buildPiece); the overview cuts them as moulding
@@ -264,6 +268,7 @@ Module.add('carve',function() {
 		STALAGMITE:	'STALAGMITE',
 		ORE:		{ IRON: 60, GOLD: 40 },
 		STAND_IN:	'STAND_IN',
+		LIFT_CALL:	'LIFT_CALL',
 	};
 	for( let name of MouldingMats ) CommonThings[name] = name;	// the moulding's blocks, each its material's name
 	for( let name of RungMats ) CommonThings[name] = name;		// and the ladders' and vines'

@@ -524,6 +524,17 @@ Module.add('body',function(){
 							if( s < 0 ? at > best : at < best ) best = at;
 						}
 					}
+			// What moves apart from the blocks (world.movers: a lift's deck, js/play.js, liftFrame): each a box,
+			// [ x0, y0, z0, x1, y1, z1 ] in world blocks, met as a slab's box is. Genuinely optional: most worlds have none.
+			let mv = this.world.movers;
+			if( mv ) for( let k=0 ; k<mv.length ; ++k ) {
+				let m = mv[k];
+				if( !( z < m[5]-e && z+h > m[2]+e && x-hw < m[3]-e && x+hw > m[0]+e && y-hw < m[4]-e && y+hw > m[1]+e ) ) continue;
+				if( ask == Meet.any ) return 1;
+				if( ask == Meet.top ) { if( m[5] > best ) best = m[5]; continue; }
+				let at = axis == 'z' ? ( s < 0 ? m[5] : m[2] - h - eps ) : axis == 'x' ? ( s < 0 ? m[3] + hw + eps : m[0] - hw - eps ) : ( s < 0 ? m[4] + hw + eps : m[1] - hw - eps );
+				if( s < 0 ? at > best : at < best ) best = at;
+			}
 			return ask == Meet.any ? 0 : best;
 		}
 

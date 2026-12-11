@@ -3701,20 +3701,20 @@ Module.add('boxes',function() {
 		],
 	};
 	// A flooded level (Ken, 10 Dec 2026: "the lower levels of a mine often flood, and sometimes an entire level
-	// or two could be flooded, with air pockets in rooms or on the ceiling"): abandoned gold mine 3, its
+	// or two could be flooded, with air pockets in rooms or on the ceiling"): abandoned mine 7, its
 	// bottom level full to its tunnels' tops: its dwellers swimmers, some in the water, running.
 	TestBoxes['mine-flooded'] = {
-		area: { kind: 'dungeon', plan: 'mines', seed: 3, state: 'abandoned' },
+		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: 'abandoned' },
 		monsters: [],
 		steps: [
 			{ run: 5 },
-			{ expect: '( lv => lv.flood == "whole" && lv.waterTop > lv.base )( play.carving.mine.levels[2] )', say: 'its bottom level flooded whole' },
+			{ expect: '( lv => lv.flood == "whole" && lv.waterTop > lv.base )( play.carving.mine.levels[ play.carving.mine.levels.length-1 ] )', say: 'its bottom level flooded whole' },
 			{ expect: '( w => w.length > 0 && w.some( m => play.world.getBlock( Math.floor( m.pos.x ), Math.floor( m.pos.y ), Math.floor( m.pos.z ) + 1 ).isFluid ) )( monsters.list.filter( m => m.mine == "drowned" ) )', say: 'its dwellers the drowned, some under water' },
 		],
 	};
 	// Digging in a mine (Ken, 10 Dec 2026: "the walls need to be mineable with pickaxe, and dirt diggable with
 	// shovel. shovel doesnt work on rock, pickaxe does work on dirt"; rock 3 strikes, salt 2; rock salt stacks
-	// 1; "an edge limit"): salt mine 5. A block of rock salt (Play.dig takes a tap's hit) struck by a shovel:
+	// 1; "an edge limit"): mine 5. A block of rock salt (Play.dig takes a tap's hit) struck by a shovel:
 	// it cracks, then it's gone and a rock salt is taken; a shovel on stone does nothing; the digging data
 	// (js/dataBlocks.js, DigKinds): bedrock never, salt 2 strikes, ore and rock 3, dirt anywhere.
 	TestBoxes['mine-dig'] = {
@@ -3731,6 +3731,57 @@ Module.add('boxes',function() {
 			{ do: 'window.rock = ( b => ({ x: 0, y: 0, z: 0, block: b, n: [0,0,1] }) )( BlockType.STONE ), play.dig( rock )' },
 			{ expect: 'play.noticeEl.textContent == "A shovel can\'t dig that here"', say: 'a shovel won\'t dig rock' },
 			{ expect: 'BlockType.BEDROCK.digs === null && BlockType.ROCK_SALT.digs.strikes == 2 && BlockType.GOLD.digs.strikes == 3 && BlockType.STONE.digs.strikes == 3 && BlockType.DIRT.digs.anywhere', say: 'bedrock never dug; salt 2 strikes, ore and rock 3; dirt anywhere' },
+		],
+	};
+	// A sealed gas chamber broken into (Ken, 10 Dec 2026: "mines need gas chambers ... one can accidentally bust
+	// into"; js/gas.js, pockets and opened): mine 2's, full and sealed; the block of rock between it and
+	// its tunnel dug out with a pickaxe (its strikes); then its gas spills out at the hole, or a flame there
+	// sets it off.
+	TestBoxes['mine-gas'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 2 },
+		monsters: [],
+		steps: [
+			{ run: 0.5 },
+			{ do: 'window.G = play.gas.now(), window.V = G.volumes.find( v => v.id == "gas chamber 0" ), play.fly = (sprite,from,to,k,done) => done()' },
+			{ expect: 'V && V.amount == V.cap && V.steady && ( !V.openings || V.openings.length == 0 )', say: 'a gas chamber, full and sealed' },
+			// The rock between: a solid block beside one of its columns with open air past it.
+			{ do: 'window.R = ( () => { let w = play.world; for( let [k,[z0]] of V.cols ) { let x = Math.floor( k/65536 ), y = k - x*65536; for( let [dx,dy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) { let b = w.getBlock( x+dx, y+dy, z0 ), past = w.getBlock( x+2*dx, y+2*dy, z0 ); if( b.digs && b.digs.tools.pickaxe && past.passable && !V.cols.has( (x+2*dx)*65536 + y+2*dy ) ) return { x: x+dx, y: y+dy, z: z0, block: b, n: [ dx, dy, 0 ] }; } } return null; } )()' },
+			{ expect: 'R && R.block.digs && R.block.digs.tools.pickaxe', say: 'a block of rock (salt) between it and its tunnel' },
+			{ do: '( play.held = play.thing( "pickaxe", 1 ), Array.from( { length: R.block.digs.strikes }, () => play.dig( R ) ) )' },
+			{ expect: 'play.world.getBlock( R.x, R.y, R.z ) === BlockType.AIR', say: 'dug through in its strikes' },
+			{ run: 2 },
+			{ expect: 'V.openings && V.openings.length > 0 && ( G.volumes.some( v => v !== V && v.amount > 0 ) || G.blasts.length > 0 || V.amount == 0 )', say: 'its gas spills out at the hole (or goes up)' },
+		],
+	};
+	// The lift (Ken, 10 Dec 2026: "such elevators are notorious for making everything jitter ... make sure that
+	// such a thing does not happen"; 11 Dec: no talk, "a button adjacent to the left that calls the lift to you.
+	// and then on the lift itself I would make an up button and a down button"; js/play.js, liftFrame and
+	// liftTap): mine 5's. Stood on its deck, its down button pressed (the ray from the eye to it): it carries one
+	// down a level, the feet on its deck every frame of the way (after each body's step, as the eye is
+	// drawn), and stops there; its up button is out of its way meanwhile. From level 1's landing, its call
+	// button pressed: it comes back up.
+	TestBoxes['mine-lift'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
+		monsters: [],
+		steps: [
+			{ run: 0.3 },
+			{ do: 'window.L = play.carving.liftNow, window.dev = 0, ( u => { P.update = () => { u(); if( L.to !== null ) dev = Math.max( dev, Math.abs( P.pos.z - L.z ) ); }; } )( P.update.bind( P ) )' },
+			{ expect: 'L && L.level == 0 && L.stops.length >= 2 && play.world.movers[0] === L.box', say: 'its deck at level 1, a box the bodies meet' },
+			{ do: '( P.pos.x = ( L.box[0] + L.box[3] )/2, P.pos.y = ( L.box[1] + L.box[4] )/2, P.pos.z = L.z + 0.5 )' },
+			{ run: 0.5 },
+			{ expect: 'Math.abs( P.pos.z - L.z ) < 1e-6', say: 'one stands on its deck' },
+			{ do: 'window.press = (x,y,z) => { let o = [ P.pos.x, P.pos.y, P.pos.z + 1.6 ], d = [ x - o[0], y - o[1], z - o[2] ], n = Math.hypot( ...d ); return play.liftTap( o, d.map( v => v/n ), 40 ); }' },
+			{ expect: 'press( L.panel[0] + 0.5, L.panel[1] + 0.1, L.z + 1 + 4.5/16 ) && L.to === 1', say: 'its down button sends it down a level' },
+			{ run: 1 },
+			{ expect: 'press( L.panel[0] + 0.5, L.panel[1] + 0.1, L.z + 1 + 8.5/16 ) && L.to === 1', say: 'its up button does nothing while it moves' },
+			{ until: 'L.to === null', max: 15 },
+			{ expect: 'L.level == 1 && Math.abs( P.pos.z - L.stops[1] ) < 1e-6 && dev < 1e-6', say: 'carried to level 2, its feet on the deck every frame of the way' },
+			{ do: '( P.pos.x = L.panel[0] + 1.5, P.pos.y = L.box[4] + 1.5, P.pos.z = L.stops[0] )' },
+			{ run: 0.3 },
+			{ expect: 'play.world.getBlock( L.panel[0] + 1, Math.floor( L.box[4] ) + 1, L.stops[0] + 1 ) === BlockType.LIFT_CALL', say: 'a call button by the shaft at level 1' },
+			{ expect: 'press( L.panel[0] + 1.5, Math.floor( L.box[4] ) + 1.08, L.stops[0] + 1 + 6/16 ) && L.to === 0', say: 'pressed, it calls the lift up' },
+			{ until: 'L.to === null', max: 15 },
+			{ expect: 'L.level == 0 && L.z == L.stops[0]', say: 'it comes' },
 		],
 	};
 	for( let state of [ 'kobold', 'abandoned', 'ancient' ] ) TestBoxes['mine-'+state] = {

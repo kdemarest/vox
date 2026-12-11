@@ -409,6 +409,7 @@ Module.add('gas',function() {
 		// The gas zones of the area of g (above): ZoneHalls of its halls, by its theme, and one in its chasm.
 		zones(g) {
 			let c = g.carving;
+			this.pockets( g );
 			if( !c.layout || !c.layout.plan_ ) return;	// genuinely optional: a town's carving and a Test Box's have no themed halls
 			let theme = c.layout.plan_.rooms, want = ZoneHalls[theme] || 0;	// most themes have no marsh gas
 			if( !want && !c.rift ) return;
@@ -453,6 +454,38 @@ Module.add('gas',function() {
 			v.steady = true; v.amount = v.cap; v.settle();
 			this.leak( g, i, water ? 1 : BlockType[ OilBlocks.GAS_SEEP.FRONT ].leaks, v, !water );
 			return true;
+		}
+		// A mine's sealed gas chambers (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one can
+		// accidentally bust into"; js/organizeMine.js, gasPockets): each a room volume of its own columns, full, a
+		// seep in its floor keeping it so. Sealed, it has no openings; a block dug beside it (opened) has them
+		// found again, and the gas spills out at the hole.
+		pockets(g) {
+			let c = g.carving, w = g.world;
+			for( let p of c.gasPockets || [] ) {	// genuinely optional: only a mine's carving has them
+				let list = [], cols = new Map();
+				for( let [gx,gy,feet,top] of p.cols ) {
+					let [x,y,z0] = c.worldPos( [ gx, gy, feet ] ), z1 = z0 + top - feet;
+					cols.set( x*65536 + y, [ z0, z1 ] );
+					for( let z=z0 ; z<=z1 ; ++z ) if( this.open( w, x, y, z ) ) list.push( [ x, y, z ] );
+				}
+				let v = new Volume( 'room', p.id, w, list, cols );
+				g.volumes.push( v );
+				let [x,y,z] = c.worldPos( p.seep ), seep = BlockType[ OilBlocks.GAS_SEEP.FRONT ];
+				w.setBlock( x, y, z, seep );
+				v.steady = true; v.amount = v.cap; v.settle();
+				this.leak( g, w.index( x, y, z ), seep.leaks, v );
+			}
+		}
+		// A block of the area the player is in dug out (js/play.js, dig): a room volume beside it has its
+		// openings found again at its next step, so a sealed chamber broken into spills.
+		opened(x,y,z) {
+			for( let v of this.now().volumes ) {
+				if( !v.cols ) continue;
+				for( let [dx,dy] of Side ) {
+					let c = v.cols.get( (x+dx)*65536 + (y+dy) );
+					if( c && z >= c[0] && z <= c[1] ) { v.openings = null; break; }
+				}
+			}
 		}
 		// A light that would light the gas, made one that won't (calm): a vent or oil put out (its dousesTo), a
 		// lamp a glow stick, as it was placed (on a wall, facing as it did; standing on a floor; else hung). Null:

@@ -60,6 +60,8 @@ Module.add('play',function() {
 	// Layout's does.
 
 	let GoldDepth = 3;			// blocks deeper for each dungeon level a chest's gold counts (levelOf)
+	let LiftSnap = 0.06;		// blocks a body's feet may be off a lift's deck and still ride it (liftFrame)
+	let LiftPad = 0.08;			// blocks round a lift panel's button a tap still meets it (liftTap): generous to a finger
 	let BarkLook = 0.5;			// game s between looks for a mine's dweller near enough to bark (mineFrame)
 	let TalkReach = 4;			// m from the eye to a townsperson, to talk to them (js/quests.js)
 	let Reach = 2.5;			// m from the eye to what's tapped, to take it (Layout's TAKE_REACH)
@@ -1594,6 +1596,12 @@ Module.add('play',function() {
 					if( !p.drawn ) p.drawn = r.shapeBuffers( this.world, rec.cells );
 					r.drawShape( p.drawn, 0, 0, this.liftOf( rec, now ) );
 				}
+				// A mine's lift's deck and its panel of buttons (liftFrame), made at its first draw at its first stop, drawn where it is now.
+				let L = this.carving.liftNow;
+				if( L ) {
+					if( !L.shape ) L.shape = r.shapeBuffers( this.world, L.cols.map( ([x,y]) => [ x, y, L.stops[0]-1, BlockType.LIFT_DECK ] ).concat( [ [ L.panel[0], L.panel[1], L.stops[0]+1, BlockType.LIFT_PANEL ] ] ) );
+					r.drawShape( L.shape, 0, 0, L.z - L.stops[0] );
+				}
 				// The weapon a rack holds, standing in it (racksOf), lit where it stands; a spear, a sprite (frame).
 				for( let key in this.racks ) {
 					let rk = this.racks[key];
@@ -2788,6 +2796,7 @@ Module.add('play',function() {
 			// (js/quests.js), else a leap toward them. With ?monsters=0 there are none.
 			let who = this.monsters ? this.monsters.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
 			if( who && who.m.mine && this.mineTalk( who ) ) return;
+			if( this.liftTap( o, d, who ? who.t : near ? near.t : hit ? hit.t : far ) ) return;	// a mine's lift (liftFrame)
 			if( who && who.m.person ) {
 				if( who.t <= TalkReach ) this.quests.talk( who.m );
 				else this.leapToward( d );
@@ -4094,6 +4103,94 @@ Module.add('play',function() {
 			this.bark( m );
 			return true;
 		}
+		// ---------- a mine's lift (js/organizeMine.js, lift) ----------
+		// Ken, 10 Dec 2026: "a lift that brings us down a one by one or two by two shaft. such elevators are
+		// notorious for making everything jitter ... make sure that such a thing does not happen ... someone
+		// who is on a lift and is in the middle of jumping it is okay for the lifts to descend without moving
+		// them downward". Its deck is a box apart from the blocks (world.movers: js/body.js, meets), its top
+		// at z. Each frame, before any body moves (Play.frame runs first: index.html, stepGame), it goes to
+		// where game time puts it (from z0 at t0, LiftSpeed a second toward its stop), and the same step
+		// carries each body standing on it (on its top, not rising: one in a jump is left to fall as it
+		// will) by the same dz; rising, any body it meets is lifted onto it. The body then moves from there,
+		// on a deck already where it is this frame, and the eye is drawn after (no step smoothing: eyeLag is
+		// only a step up's), so nothing lags a frame behind. Ken, 11 Dec 2026: "I don't think the lift needs
+		// to be talking to us ... we need simplicity": it says nothing; buttons only (liftTap).
+		liftFrame(now) {
+			let c = this.carving;
+			if( !c || !c.lift ) return;
+			let L = c.liftNow;
+			if( !L ) {
+				let cols = c.lift.cols.map( ([x,y]) => c.worldPos( [ x, y, c.lift.stops[0] ] ) );
+				// next: a level called while it moved, gone to when it stops (liftCall). panel: the column its
+				// buttons ride in, against the shaft's south wall at its east (js/dataBlocks.js, LIFT_PANEL).
+				L = c.liftNow = { cols: cols.map( ([x,y]) => [x,y] ), stops: c.lift.stops.map( z => c.worldPos( [ c.lift.cols[0][0], c.lift.cols[0][1], z ] )[2] ), level: 0, to: null, next: null, z0: 0, t0: 0, z: 0, box: new Float64Array( 6 ), movers: null, shape: null, panel: null, speed: c.lift.speed };	// movers: the world's list it's in (set below)
+				L.z = L.stops[0];
+				let xs = L.cols.map( q => q[0] ), ys = L.cols.map( q => q[1] );
+				L.box[0] = Math.min( ...xs ) + 0.01; L.box[3] = Math.max( ...xs ) + 0.99;
+				L.box[1] = Math.min( ...ys ) + 0.01; L.box[4] = Math.max( ...ys ) + 0.99;
+				L.panel = [ Math.max( ...xs ), Math.min( ...ys ) ];
+			}
+			if( this.world.movers !== L.movers ) this.world.movers = L.movers = [ L.box ];
+			let was = L.z;
+			if( L.to !== null ) {
+				let goal = L.stops[L.to], way = Math.sign( goal - L.z0 ), gone = L.speed*( now - L.t0 );
+				if( gone >= Math.abs( goal - L.z0 ) ) {
+					L.z = goal; L.level = L.to; L.to = null;
+					if( L.next !== null ) { let k = L.next; L.next = null; if( k != L.level ) this.liftGo( k ); }
+				}
+				else L.z = L.z0 + way*gone;
+			}
+			let dz = L.z - was, B = L.box;
+			B[2] = L.z - 1; B[5] = L.z;
+			if( dz === 0 ) return;
+			let carry = (b) => {
+				let hw = b.halfWidth(), p = b.pos;
+				if( p.x + hw <= B[0] || p.x - hw >= B[3] || p.y + hw <= B[1] || p.y - hw >= B[4] ) return;
+				let riding = Math.abs( p.z - was ) < LiftSnap && b.velocity.z <= LiftSnap && !b.climb;
+				if( riding ) { b.pos = new Vector( p.x, p.y, p.z + dz ); b.fallTop = null; }
+				else if( dz > 0 && p.z < L.z && p.z + b.getHeadHeight() > L.z - 1 ) b.pos = new Vector( p.x, p.y, L.z );	// met rising: onto it
+			};
+			carry( this.body );
+			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead ) carry( m.body );
+		}
+		// The lift sets off for level k's stop, from where it is, now.
+		liftGo(k) {
+			let L = this.carving.liftNow;
+			L.to = k; L.z0 = L.z; L.t0 = gameTime();
+		}
+		// A tap on the lift's buttons within Reach, before whatever else it meets (till): on its panel, up
+		// goes a level up, down a level down, if there is one and it isn't moving; a landing's call button
+		// (js/dataBlocks.js, liftCall) brings it to that landing, or after it stops if it's moving. True if
+		// it took the tap.
+		liftTap(o,d,till) {
+			let L = this.carving && this.carving.liftNow;
+			if( !L ) return false;
+			// Its panel faces north (the shaft is south of its landings: js/organizeMine.js): where the ray
+			// crosses its buttons' face, the button nearest, within LiftPad of it.
+			let far = Math.min( till, Reach ), parts = BlockType.LIFT_PANEL.parts, P = L.panel;
+			let face = P[1] + parts[1].indent[5], t = d[1] < 0 ? ( face - o[1] )/d[1] : -1;
+			if( t > 0 && t <= far ) {
+				let x = o[0] + d[0]*t - P[0], z = o[2] + d[2]*t - ( L.z + 1 ), best = null, bestD = Infinity;
+				for( let [part,way] of [ [ 1, -1 ], [ 2, 1 ] ] ) {
+					let n = parts[part].indent, top = parts[part].top || n.slice( 2 );	// its widest across, at its foot or its top
+					let x0 = Math.min( n[2], top[0] ) - LiftPad, x1 = Math.max( n[3], top[1] ) + LiftPad;
+					if( x < x0 || x > x1 || z < n[0] - LiftPad || z > n[1] + LiftPad ) continue;
+					let dist = Math.abs( z - ( n[0] + n[1] )/2 );
+					if( dist < bestD ) { bestD = dist; best = way; }
+				}
+				if( best !== null ) {
+					let k = L.level + best;
+					if( L.to === null && k >= 0 && k < L.stops.length ) this.liftGo( k );
+					return true;
+				}
+			}
+			let hit = castRay( this.world, o, d, far, (b) => b.liftCall );
+			if( !hit || !hit.block.liftCall ) return false;
+			let k = L.stops.reduce( (best,z,j) => Math.abs( z + 1 - hit.z ) < Math.abs( L.stops[best] + 1 - hit.z ) ? j : best, 0 );
+			if( L.to !== null ) L.next = k;
+			else if( k != L.level ) this.liftGo( k );
+			return true;
+		}
 		// A mine's dwellers' barks (js/organizeMine.js, MineTalk; Ken, 10 Dec 2026: "give miners interesting
 		// barks"): one near enough says a line now and then, by game time, each no oftener than BarkAgain,
 		// any two BarkApart apart. Looked at every BarkLook s, not every frame.
@@ -4319,6 +4416,7 @@ Module.add('play',function() {
 				if( d.n < dg.strikes ) { this.notice( 'It cracks ('+d.n+' of '+dg.strikes+')' ); return; }
 				this.digging = null;
 				this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
+				this.gas.opened( hit.x, hit.y, hit.z );	// a sealed gas chamber beside it spills (js/gas.js)
 				if( dg.yields ) this.takeDug( hit, this.thing( dg.yields, 1 ), 'Out comes a '+dg.yields );
 				return;
 			}
@@ -4860,6 +4958,7 @@ Module.add('play',function() {
 			let now = gameTime();
 			let dt = this.lastFrame === null ? 0 : Math.min( now - this.lastFrame, MaxStep );
 			this.lastFrame = now;
+			this.liftFrame( now );	// first: its riders carried before any body moves (index.html, stepGame)
 			// The game's clock (js/clock.js), everywhere; a town's sun goes by it (js/sun.js).
 			clock.advance( dt );
 			let minute = clock.time*60;

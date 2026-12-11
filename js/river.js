@@ -98,6 +98,7 @@ Module.add('river',function() {
 	KindOf[ Mat.SHEET ] = Air;
 	KindOf[ Mat.TELEPORT ] = Air;
 	KindOf[ Mat.TELEPORT_TOWN ] = Air;	// the entry's way to town (js/carve.js, cutTownDoor), cut after the river: never met, but named
+	KindOf[ Mat.LIFT_CALL ] = Air;	// a mine's lift's call button, in open air on its wall (js/organizeMine.js): never on a river's way
 	KindOf[ Mat.STAND_IN ] = Prop;	// a town's stand-in for an object not yet made (js/town.js): never in a dungeon, but named
 	for( let name of PieceBlockNames ) KindOf[ Mat[name] ] = Prop;	// a town's pieces (js/dataPieces.js), likewise
 	for( let m of [ 'OBELISK_BASE', 'OBELISK_MIDDLE', 'OBELISK_TOP' ] ) KindOf[ Mat[m] ] = Prop;	// decor (js/decor.js), placed after the river: never met, but named
