@@ -950,8 +950,11 @@ Module.add('organizeMine',function() {
 		}
 		nearMouth(o,x,y) {
 			if( o.mouths.some( ([mx,my]) => Math.abs(mx-x) + Math.abs(my-y) <= 1 ) ) return true;
-			let lv = this.levels[o.level];
-			return o.kind == 'landing' && [ lv.winze, lv.winzeUp ].some( w => w && Math.abs( x - w[0] ) + Math.abs( y - w[1] ) <= 1 );
+			let lv = this.levels[o.level], sh = this.shaft;
+			if( o.kind != 'landing' ) return false;
+			// the lift's mouth: the landing's row in front of its shaft (layLevel), where one steps off its deck
+			if( y - (sh.y + sh.size) <= 1 && x >= sh.x - 1 && x <= sh.x + sh.size ) return true;
+			return [ lv.winze, lv.winzeUp ].some( w => w && Math.abs( x - w[0] ) + Math.abs( y - w[1] ) <= 1 );
 		}
 		// A compartment's plain door, in its branch's last block (the mines' only doors), its lintel rock.
 		// Each compartment's doorway, the branch's last block: two high, walled over (its door the Finish's: record, CompartmentDoor).
