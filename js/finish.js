@@ -154,7 +154,7 @@ Module.add('finish',function() {
 		} },
 		{ name: 'oil', kit: true, skip: pieces( 'the oil keeps to the pieces\' walls and floors (layOil)' ), run: (c) => { c.oil = c.layOil(); } },
 		{ name: 'way home', kit: true, skip: role( 'home', 'the way home\'s teleporter is in its wall (homeDoor)' ), run: (c,comp) => {
-			c.homeDoor();
+			c.homeDoor( comp.role('home')[0] );
 			let entry = comp.role('entry');
 			if( entry.length != 1 ) throw new Error( 'Finish: the way home leads to the entry, but '+entry.length+' spaces are the entry' );
 			comp.connector( { id: 'the way home', kind: 'teleporter', joins: [ comp.role('home')[0].id, entry[0].id ], envelope: null, lock: null, piece: null, source: c.home } );
@@ -169,9 +169,15 @@ Module.add('finish',function() {
 			if( comp.role('entry').length ) return null;
 			if( !comp.carving.spawn ) throw new Error( 'Finish: no space is the entry, to spawn in, and the organizer '+comp.spec.organizer+' set no spawn of its own' );
 			return 'no space is the entry: the organizer set the spawn';
-		}, run: (c) => c.findSpawn() },
+		}, run: (c,comp) => {
+			let entry = comp.role('entry');
+			if( entry.length != 1 ) throw new Error( 'Finish: the spawn is in the entry, but '+entry.length+' spaces are the entry' );
+			let o = comp.organizer;
+			if( typeof o.waypoints != 'function' ) throw new Error( 'Finish: organizer '+comp.spec.organizer+' has no waypoints(carving, comp): the walk check\'s places past the spawn (design.md, Kits, K2)' );
+			c.spawnIn( entry[0], () => o.waypoints( c, comp ) );
+		} },
 		{ name: 'way to town', kit: true, skip: role( 'entry', 'the way to town is in the entry\'s wall (cutTownDoor)' ), run: (c,comp) => {
-			c.cutTownDoor();
+			c.cutTownDoor( comp.role('entry')[0] );
 			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
 		} },
 		{ name: 'walk', skip: null, run: walk },

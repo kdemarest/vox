@@ -620,6 +620,13 @@ Module.add('carve',function() {
 	// trap, loot), and, once placed, its transform into the whole: { x, y, z, turns }, its footprint's
 	// corner at x,y. The Massive's pieces (js/massive.js) and the ordinary dungeons' rooms
 	// (RoomPiece) are each one. Here, not in js/massive.js, because carve.js loads first.
+	// A space's site (js/compose.js, Space: sites), a function the organizer gave it; a loud error naming
+	// the space and the site where it gave none (design.md, Kits, K2).
+	let siteOf = (space,name) => {
+		let f = space.sites && space.sites[name];
+		if( typeof f != 'function' ) throw new Error( 'Carving: the space '+space.id+' (its role '+space.role+') offers no site '+name+': its organizer gives its record sites.'+name+' (design.md, Kits, K2)' );
+		return f;
+	};
 	class Piece {
 		constructor(name,w,d,h,look) {
 			if( !(w > 0 && d > 0 && h > 0) ) throw new Error( 'Piece '+name+': a size of '+w+'×'+d+'×'+h );
@@ -1759,14 +1766,11 @@ Module.add('carve',function() {
 		// it and a block of wall either side, as far from the spur's doorway as the room allows. Cut
 		// after the chasm and the river, from the blocks as they now are; if they left no such wall
 		// it throws. this.home: { room, at: its foot block, blocks, facing: the step out of it }.
-		homeDoor() {
-			let story = this.story;
-			if( !story.home ) throw new Error( 'Carving: the story has no way home (js/story.js, makeHomeSpur)' );
-			let id = story.home.end.id;
-			let way = this.doorways.find( d => d.room == id && d.hall == story.home.hall.id );
-			if( !way ) throw new Error( 'Carving: '+id+' has no doorway from '+story.home.hall.id+' (hallDoorways)' );
-			let [ix,iy] = way.cols[1];
-			let best = this.wallRecess( id, { far: (x,y) => Math.abs(x-ix) + Math.abs(y-iy) } );
+		// home: the home space's record (js/compose.js; its sites: columns, enteredAt), whatever organized it.
+		homeDoor(home) {
+			let id = home.id;
+			let [ix,iy] = siteOf( home, 'enteredAt' )();
+			let best = this.wallRecess( id, siteOf( home, 'columns' )(), { far: (x,y) => Math.abs(x-ix) + Math.abs(y-iy) } );
 			if( !best ) throw new Error( 'Carving: no flat stretch of wall in '+id+' for the way home\'s teleporter (homeDoor): the chasm or the river may have taken it' );
 			this.home = this.cutRecess( id, best, Mat.TELEPORT );
 		}
@@ -1785,16 +1789,16 @@ Module.add('carve',function() {
 		// check walks into it (a waypoint), and takes no step from it: it leads out of the dungeon, not
 		// to the spawn (steps). The origin is calm (js/traps.js, Traps.calm; tr1), so no trap is near it.
 		// If no wall fits, it throws. this.townDoor: { room, at: its foot block, blocks, facing }.
-		cutTownDoor() {
-			let g = this.grid, story = this.story;
-			if( !story.entry ) throw new Error( 'Carving: the story has no entry, the origin room (js/story.js)' );
-			if( !this.spawn ) throw new Error( 'Carving: no spawn to keep the way to town off (findSpawn runs before cutTownDoor)' );
-			let id = story.entry.id, [sx,sy,sz] = this.spawn;
+		// entry: the entry space's record (js/compose.js; its sites: columns, doorMids), whatever organized it.
+		cutTownDoor(entry) {
+			let g = this.grid;
+			if( !this.spawn ) throw new Error( 'Carving: no spawn to keep the way to town off (spawnIn runs before cutTownDoor)' );
+			let id = entry.id, [sx,sy,sz] = this.spawn;
 			let doorMat = new Uint8Array( MatName.length );	// 1: a door's block, looked up
 			for( let name of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH' ].concat( PortcullisMats ) ) doorMat[ Mat[name] ] = 1;
-			let mid = this.doorways.filter( d => d.room == id ).map( d => d.cols[1] );
-			if( !mid.length ) throw new Error( 'Carving: the entry '+id+' has no doorway (hallDoorways)' );
-			let best = this.wallRecess( id, {
+			let mid = siteOf( entry, 'doorMids' )();
+			if( !mid.length ) throw new Error( 'Carving: the entry '+id+' has no doorway (its sites\' doorMids)' );
+			let best = this.wallRecess( id, siteOf( entry, 'columns' )(), {
 				far: (x,y) => Math.min( Math.abs(x-sx) + Math.abs(y-sy), ...mid.map( ([u,v]) => Math.abs(x-u) + Math.abs(y-v) ) ),
 				keep: (x,y,z,wx,wy) => {
 					if( x == sx && y == sy ) return false;	// the spawn's own column (beside it is far enough: far prefers more)
@@ -1819,9 +1823,10 @@ Module.add('carve',function() {
 		// farthest wins); o.keep(x,y,z,wx,wy), optional: false rules out the front x,y,z with its recess
 		// wx,wy; o.clears, optional: what may stand before it and give way (a material table; HomeClears
 		// and the open, if not said). A clear wall first. { far, x, y, z: the recess, front, c }, or null.
-		wallRecess(id,o) {
-			let g = this.grid, room = this.layout.rooms[id], columns = this.columns[id];
-			if( !room || !columns ) throw new Error( 'Carving: the faux doorway\'s room '+id+' isn\'t carved' );
+		// columns: the space's floor columns (its sites' columns: { key: { x, y, feet, stair } }).
+		wallRecess(id,columns,o) {
+			let g = this.grid;
+			if( !columns ) throw new Error( 'Carving: the faux doorway\'s room '+id+' has no floor columns' );
 			let solid = (x,y,z) => !isOpen( g.get(x,y,z) );
 			// Room to stand before it: open, or a prop against the wall (a bookshelf, rubble) that
 			// gives way to it, cleared in cutRecess; never a Notable, a column or the like.
@@ -1957,14 +1962,20 @@ Module.add('carve',function() {
 		// The player starts in the entry, facing its door on along the main path. The walk goes
 		// down the main path to the climax, then into the climax's spur room and home by its
 		// teleporter (homeDoor; design.md, The way home).
-		findSpawn() {
-			let story = this.story;
-			let entry = this.layout.rooms[story.entry.id];
-			this.spawn = this.standIn(entry);
-			let on = entry.doors.find( d => d.hall == story.main[1].id );
-			if( !on ) throw new Error( 'Carving: the entry has no door to '+story.main[1].id );
-			this.spawnYaw = Math.atan2( Compass[on.dir].x, Compass[on.dir].y );
+		// entry: the entry space's record (its sites: standIn, facing), whatever organized it; more, the
+		// waypoints its organizer adds (the blu's: bluWaypoints).
+		spawnIn(entry,more) {
+			this.spawn = siteOf( entry, 'standIn' )();
+			let f = siteOf( entry, 'facing' )();
+			this.spawnYaw = Math.atan2( f.x, f.y );
 			this.waypoints = [ { at: this.spawn, what: entry.id } ];
+			this.waypoints.push( ...more() );
+		}
+		// The waypoints only the blu's rooms and halls have (the blu organizer's waypoints), after the spawn's.
+		bluWaypoints() {
+			let story = this.story, entry = this.layout.rooms[story.entry.id], out = [];
+			let was = this.waypoints;
+			this.waypoints = out;
 			for( let beat of story.main ) {
 				if( beat.kind != 'room' || beat === story.entry ) continue;
 				this.waypoints.push( { at: this.standIn(this.layout.rooms[beat.id]), what: beat.id } );
@@ -2015,6 +2026,8 @@ Module.add('carve',function() {
 			this.waypoints.push( { at: this.spawn, what: entry.id+', home' } );
 			// The river's end, RV, and its teleporter (js/river.js), when it has them.
 			if( this.river && this.river.waypoints ) this.waypoints.push( ...this.river.waypoints );
+			this.waypoints = was;
+			return out;
 		}
 
 		// A place to stand at a hall's block p (a block of its line, js/hall.js: x, y, feet): the block

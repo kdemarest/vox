@@ -37,6 +37,30 @@ Module.add('organizers',function() {
 			comp.walk = 'check';
 			this.record( comp, c );
 		}
+		// A room's sites, for the Finish's kit steps (design.md, Kits, K2): read from the carving when asked,
+		// as the cuts may have moved them since (the chasm's pull).
+		sitesOf(c,id,room) {
+			let story = this.story;
+			return {
+				columns: () => c.columns[id],
+				doorMids: () => c.doorways.filter( d => d.room == id ).map( d => d.cols[1] ),
+				standIn: () => c.standIn( room ),
+				// The way on from the entry: its door into the main path's first hall.
+				facing: () => {
+					let on = room.doors.find( d => d.hall == story.main[1].id );
+					if( !on ) throw new Error( this.constructor.name+': the entry '+id+' has no door to '+story.main[1].id );
+					return CarveParts.Compass[on.dir];
+				},
+				// Where one comes in to the home: its doorway from the climax's spur hall.
+				enteredAt: () => {
+					let way = c.doorways.find( d => d.room == id && d.hall == story.home.hall.id );
+					if( !way ) throw new Error( this.constructor.name+': '+id+' has no doorway from '+story.home.hall.id+' (hallDoorways)' );
+					return way.cols[1];
+				},
+			};
+		}
+		// The waypoints only the blu's rooms and halls have, after the spawn's (the Finish's spawn step: Carving.waypointsOf).
+		waypoints(c) { return c.bluWaypoints(); }
 		// The records: the rock round it all (its volume), each room a carved space in it, each hall a
 		// carved connector between two rooms (or off another hall's side), each doorway where a hall
 		// meets a room.
@@ -51,7 +75,7 @@ Module.add('organizers',function() {
 					id: id, volume: 'rock', envelope: 'carved', deploys: 'rock',
 					purpose: room.plan.program.purpose, role: roleOf( beat ),
 					box: [ Math.min( ...rects.map( r => r[0] ) ), Math.min( ...rects.map( r => r[1] ) ), room.feet, Math.max( ...rects.map( r => r[2] ) ), Math.max( ...rects.map( r => r[3] ) ), room.top ],
-					piece: c.roomPieces[id], source: room,
+					piece: c.roomPieces[id], source: room, sites: this.sitesOf( c, id, room ),
 				} );
 			}
 			for( let id in layout.halls ) {

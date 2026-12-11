@@ -700,7 +700,6 @@ Module.add('organizeMine',function() {
 			this.lights();
 			this.doors();
 			this.gate();
-			this.townDoorCut();
 		}
 
 		// A flooded level's water (lay: lv.flood, FloodDepths): every open block of its columns up to its
@@ -982,16 +981,6 @@ Module.add('organizeMine',function() {
 			this.gateAt = { blocks: blocks, front: [ x+bx, y+by, f ], foreman: [ x+bx - rx, y+by - ry, f ], across: across };
 			if( !isOpen( g.get( ...this.gateAt.foreman ) ) ) this.gateAt.foreman = [ x+bx + rx*w, y+by + ry*w, f ];
 		}
-		// The way to town (as the Massive's): a teleporter two high in the adit's back wall, away from its tunnel.
-		townDoorCut() {
-			let a = this.adit, g = this.carving.grid, [ox,oy] = Dirs[(a.side+2)%4];	// the adit lies out from the landing on side a.side; its back is farther out
-			let [dx,dy] = Dirs[a.side];
-			let x = dx > 0 ? a.x+a.w : dx < 0 ? a.x-1 : a.x + (a.w>>1), y = dy > 0 ? a.y+a.d : dy < 0 ? a.y-1 : a.y + (a.d>>1);
-			g.set( x, y, a.feet, Mat.TELEPORT_TOWN ); g.set( x, y, a.feet+1, Mat.TELEPORT_TOWN );
-			this.townAt = [ x, y, a.feet ];
-			this.townFront = [ x - dx, y - dy, a.feet ];
-			void ox; void oy;
-		}
 
 		// ---------- who is there, and what lies about ----------
 
@@ -1061,11 +1050,9 @@ Module.add('organizeMine',function() {
 				o.standAt = [ best[1].x, best[1].y, o.feet ];
 				c.layout.rooms[o.id] = { id: o.id, beat: o.beat, z0: o.feet, dress: o.dress, standAt: o.standAt, level: o.level, kind: o.kind };
 			}
-			let a = this.adit, [fx,fy] = this.townFront, spawn = [ fx, fy, a.feet ];
-			let [tx,ty] = this.townAt;
 			Object.assign( c, {
-				spawn: spawn, spawnYaw: Math.atan2( fx - tx, fy - ty ),	// facing away from the way to town, into the adit
-				waypoints: [ { at: spawn, what: 'the adit' } ].concat( this.spaces.filter( o => o.kind != 'compartment' ).map( o => ({ at: o.standAt, what: o.id+'\'s middle ('+o.purpose+')' }) ) ),
+				// No doorway's lips are framed in a mine (frames: the blu's hallDoorways), and no light was cut away yet.
+				frames: new Uint8Array( g.mat.length ), lightsCutAway: 0,
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
 				mine: this,
@@ -1084,9 +1071,27 @@ Module.add('organizeMine',function() {
 			c.levels = () => [ 0, 0 ];
 			c.whose = (x,y,z) => this.whose(x,y,z);
 			c.text = () => this.text();
-			c.townDoor = { room: a.id, at: this.townAt, blocks: [ this.townAt, [ tx, ty, a.feet+1 ] ], facing: { x: fx-tx, y: fy-ty } };
-			c.waypoints.push( { at: this.townAt, what: 'the way to town' } );
 			c.problems = null;
+		}
+		// The walk check's places past the spawn (the Finish's spawn step: design.md, Kits, K2): each room's
+		// middle but a compartment's; the way to town's the Finish adds (cutTownDoor).
+		waypoints() {
+			return this.spaces.filter( o => o.kind != 'compartment' && o.kind != 'adit' ).map( o => ({ at: o.standAt, what: o.id+'\'s middle ('+o.purpose+')' }) );
+		}
+		// A room's sites, for the Finish's kit steps (design.md, Kits, K2): its floor columns, its mouths, its
+		// middle, and the way on from it, out of its first mouth (the adit's, toward the landing).
+		sitesOf(o) {
+			let c = this.carving;
+			return {
+				columns: () => c.columns[o.id],
+				doorMids: () => o.mouths.map( ([x,y]) => [ x, y ] ),
+				standIn: () => o.standAt,
+				facing: () => {
+					if( !o.mouths.length ) throw new Error( 'MineOrganizer: '+o.id+' has no mouth to face' );
+					let [dx,dy] = Dirs[ o.mouths[0][2] ];
+					return { x: dx, y: dy };
+				},
+			};
 		}
 		whose(x,y,z) {
 			let lv = this.levels.find( l => z >= l.floorLow && z <= l.ceilHigh );
@@ -1107,12 +1112,11 @@ Module.add('organizeMine',function() {
 				cuts: { chasm: null, river: null, why: 'a mine\'s rock is dug through by its own tunnels (js/organizeMine.js)' } } );
 			for( let o of this.spaces ) {
 				comp.space( { builders: 'human', dwellers: 'human', id: o.id, volume: 'rock', envelope: 'carved', deploys: 'rock', purpose: o.purpose,
-					role: o.kind == 'adit' ? 'arrival' : o.kind == 'landing' ? 'landing' : o.beat.role,
-					box: [ o.x, o.y, o.feet, o.x+o.w, o.y+o.d, o.feet+o.h ], piece: null, source: o } );
+					role: o.kind == 'adit' ? 'entry' : o.kind == 'landing' ? 'landing' : o.beat.role,
+					box: [ o.x, o.y, o.feet, o.x+o.w, o.y+o.d, o.feet+o.h ], piece: null, source: o, sites: this.sitesOf( o ) } );
 			}
 			for( let t of this.tunnels ) comp.connector( { id: t.id, kind: 'tunnel', joins: [ t.from.id, t.to.id ], envelope: 'carved', lock: null, piece: null, source: t } );
 			for( let lv of this.levels ) if( lv.winze ) comp.connector( { id: 'winze '+lv.n, kind: 'ladder', joins: [ 'L'+lv.n, 'L'+(lv.n+1) ], envelope: 'carved', lock: null, piece: null, source: lv.winze } );
-			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ this.adit.id, 'area:town' ], envelope: null, lock: null, piece: null, source: this.carving.townDoor } );
 		}
 
 		// ---------- in words ----------
@@ -1165,8 +1169,6 @@ Module.add('organizeMine',function() {
 		traps:			'not yet (K4): the mine\'s rooms offer the kit no sites',
 		classical:		'not yet (K4); and a mine is rough-hewn, so likely never',
 		doors:			'not yet (K3): the mine hangs its own (doors), its doorways not yet connectors',
-		spawn:			'not yet (K2): the mine sets its own (ready), on its landing',
-		'way to town':	'not yet (K2): the mine cuts its own (townDoorCut), in its adit',
 	};
 	Organizers.mine = MineOrganizer;
 
