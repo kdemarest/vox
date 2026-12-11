@@ -102,6 +102,7 @@ let BlockDataDefaults = {
 	spreads: 0,				// burning, the chance each second its fire spreads to a burnable block beside it
 	breaks: null,			// what blows break (Breakables, below): { hp, as, bits }
 	chips: null,			// what a pickaxe on it chips off, a thing's name (Rocky, below): rock's
+	digs: null,				// how it's dug out whole (DigKinds, below), or null: never
 	fills: null,			// what an empty flask in Use mode on it fills to, a thing's name; the block is taken (Fills, below; js/play.js, fill)
 };
 
@@ -1537,6 +1538,37 @@ for( let key in BlockData ) {
 	if( NotRock.has(key) || b.passable || b.isFluid || b.transparent || b.wood || b.parts || b.indent || b.notable || b.door || b.bones || b.breaks || b.light || b.isUnknown || b.neverRender || key.includes('DIRT') ) continue;
 	b.chips = 'rock';
 }
+// Digging (Ken, 10 Dec 2026: "the walls need to be mineable with pickaxe, and dirt diggable with shovel.
+// shovel doesnt work on rock, pickaxe does work on dirt"; "salt can definitely be mined, and shovel
+// works"; "make ore 3 strikes, same as rock"; js/play.js, dig). What a block takes out whole, by its
+// kind: the strikes it takes, the tools that dig it, whether anywhere or only where the area lets its
+// rock be dug (a mine: carving.digs; elsewhere a pickaxe only chips rock off a wall, chips), and what
+// it yields, a thing's name, or null: nothing to carry (dirt, sand, gravel spill away).
+let DigKinds = {
+	dirt:		{ strikes: 1, tools: { pickaxe: true, shovel: true }, anywhere: true,  yields: null },
+	sand:		{ strikes: 1, tools: { shovel: true },                anywhere: true,  yields: null },
+	gravel:		{ strikes: 1, tools: { shovel: true },                anywhere: true,  yields: null },
+	salt:		{ strikes: 2, tools: { pickaxe: true, shovel: true }, anywhere: false, yields: 'rock salt' },	// Ken: heavy, worth little till refined
+	'fine salt':{ strikes: 2, tools: { pickaxe: true, shovel: true }, anywhere: false, yields: 'salt' },		// Ken: "such high quality salt that it is just a refined salt"
+	rock:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'rock' },
+	gold:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'gold ore' },
+	ore:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'rock' },	// iron, copper, coal: rock till they've a use
+};
+// Each block's kind of digging; every other block a pickaxe chips rock off (chips) digs as rock. Never
+// the bedrock: the edge one can't dig past (Ken: "an edge limit probably exists").
+let DigsAs = {
+	DIRT: 'dirt', SAND: 'sand', GRAVEL: 'gravel',
+	ROCK_SALT: 'salt', ROCK_SALT_PINK: 'salt', ROCK_SALT_GREY: 'salt', FINE_SALT: 'fine salt',
+	GOLD: 'gold', IRON: 'ore', COPPER: 'ore', COAL: 'ore', QUARTZ: 'rock',
+};
+let NeverDug = [ 'BEDROCK' ];
+for( let key in DigsAs ) {
+	if( !BlockData[key] ) throw new Error( 'DigsAs (js/dataBlocks.js) names '+key+', which is no block' );
+	if( !DigKinds[ DigsAs[key] ] ) throw new Error( 'DigsAs.'+key+' digs as '+DigsAs[key]+', none of DigKinds' );
+	BlockData[key].digs = DigKinds[ DigsAs[key] ];
+}
+for( let key in BlockData ) if( !BlockData[key].digs && BlockData[key].chips == 'rock' ) BlockData[key].digs = DigKinds.rock;
+for( let key of NeverDug ) { if( !BlockData[key] ) throw new Error( 'NeverDug (js/dataBlocks.js) names '+key+', which is no block' ); BlockData[key].digs = null; }
 // What an empty flask takes up (Ken, 7 Dec 2026: "Use mode on naptha, pitch, or water removes said
 // block (with no water dynamics yet) and give a Vial of X"; 8 Dec: vials and flasks are one glass
 // flask): by block, the flask it fills. Not burning oil: fire first goes out.

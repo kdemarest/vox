@@ -55,13 +55,16 @@ Module.add('organizeMine',function() {
 			vein: null, fine: { block: 'FINE_SALT', pockets: [2,4] } },
 	};
 	// Who dug it and who is there now (Ken, 10 Dec 2026). abandonedLevels: % of its levels below the
-	// first given up (a working mine's: the vermin's, unlit). lit: % of tunnel lanterns lit.
+	// first given up (a working mine's: the vermin's, unlit). lit: % of tunnel lanterns lit. flood: %
+	// chance its bottom level is flooded, then the one over it, and so on, up to most levels, never the
+	// first (Ken: "the lower levels of a mine often flood, and sometimes an entire level or two could be
+	// flooded ... parts of even sanctioned mines, maybe entire levels, can still be flooded").
 	let MineStates = {
-		working:		{ share: 35, diggers: 'people',   dwellers: 'miners',      lit: 100, gate: true,  abandonedLevels: 25 },
-		unsanctioned:	{ share: 15, diggers: 'people',   dwellers: 'wildcatters', lit: 70,  gate: false, abandonedLevels: 0 },
-		kobold:			{ share: 20, diggers: 'kobolds',  dwellers: 'kobolds',     lit: 30,  gate: false, abandonedLevels: 0 },
-		abandoned:		{ share: 20, diggers: 'people',   dwellers: 'vermin',      lit: 10,  gate: false, abandonedLevels: 0 },
-		ancient:		{ share: 10, diggers: 'ancients', dwellers: 'guardians',   lit: 20,  gate: false, abandonedLevels: 0 },
+		working:		{ share: 35, diggers: 'people',   dwellers: 'miners',      lit: 100, gate: true,  abandonedLevels: 25, flood: { chance: 30, most: 1 } },
+		unsanctioned:	{ share: 15, diggers: 'people',   dwellers: 'wildcatters', lit: 70,  gate: false, abandonedLevels: 0, flood: { chance: 30, most: 1 } },
+		kobold:			{ share: 20, diggers: 'kobolds',  dwellers: 'kobolds',     lit: 30,  gate: false, abandonedLevels: 0, flood: { chance: 25, most: 1 } },
+		abandoned:		{ share: 20, diggers: 'people',   dwellers: 'vermin',      lit: 10,  gate: false, abandonedLevels: 0, flood: { chance: 60, most: 2 } },
+		ancient:		{ share: 10, diggers: 'ancients', dwellers: 'guardians',   lit: 20,  gate: false, abandonedLevels: 0, flood: { chance: 50, most: 2 } },
 	};
 	// How they dig: a drift's and a main way's width and height; mainShare, % of tunnels between rooms
 	// that are main ways; timber, a set every that many blocks along a straight level run (0 none);
@@ -82,7 +85,21 @@ Module.add('organizeMine',function() {
 		kobolds:		{ kinds: { 'kobold miner': 4, 'kobold foreman': 1 }, perRoom: [1,3], branchEnds: 20, peaceful: false },
 		vermin:			{ kinds: { 'giant rat': 3, 'giant bat': 2, 'cave spider': 2, 'giant slug': 1, goblin: 1 }, perRoom: [0,2], branchEnds: 15, peaceful: false },
 		guardians:		{ kinds: { skeleton: 2, 'skeleton warrior': 1, wraith: 1 }, perRoom: [1,2], branchEnds: 10, peaceful: false },
+		// A flooded level's, whatever the mine's state: they swim, or need no air (wet: placed in the water too).
+		drowned:		{ kinds: { 'drowned one': 2, 'water snake': 2, 'giant frog': 1 }, perRoom: [0,2], branchEnds: 10, peaceful: false, wet: true },
 	};
+	// How deep a flooded level's water stands, by weight: over its floor a block (knee: its low places
+	// deeper), two (chest: a drift full, a main way's top row air), or its every tunnel full (whole: air
+	// only in a taller room's top and the pockets). Wherever the water is over one's head, a pocket of
+	// air in the ceiling within PocketReach blocks of swimming (pockets: Ken, "with air pockets in rooms
+	// or on the ceiling").
+	let FloodDepths = { knee: 30, chest: 30, whole: 40 };
+	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
+	// Sealed chambers behind thin rock (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one
+	// can accidentally bust into"): how many a level, their size, and the rock between them and the way
+	// (a block: a pickaxe's few strikes). Breaking into water does nothing yet (Ken: "we will make full
+	// water flowing later").
+	let Chambers = { water: [0,2], size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1 };
 	// Each level's look (Ken: "each floor's rooms should look quite different"): its floor, its steps
 	// (a block with stairs: js/dataBlocks.js, Stairs), its timber, how many lanterns it hangs (% of the
 	// places one could), and a word on it. Drawn without repeats, one a level, the rock band its own too.
@@ -242,6 +259,7 @@ Module.add('organizeMine',function() {
 					feet: new Int16Array( this.W*this.D ).fill( NoFeet ), top: new Int16Array( this.W*this.D ), owner: new Int16Array( this.W*this.D ).fill( -1 ) };
 				this.levels.push( lv );
 			}
+			for( let L=n-1, k=0 ; L>0 && k<this.S.flood.most && r.chance100( this.S.flood.chance ) ; --L, ++k ) this.levels[L].flood = weighted( r, FloodDepths );
 			this.veins = this.layVeins( r );
 			for( let lv of this.levels ) this.layLevel( lv, r );
 			this.layWinzes();
@@ -648,6 +666,8 @@ Module.add('organizeMine',function() {
 				for( let z=below.base ; z<lv.base ; ++z ) { let j = g.index(x,y,z); mat[j] = Mat.OPEN; g.floor[j] = below.base; }
 				for( let z=below.base ; z<lv.base ; ++z ) mat[ g.index(x,y,z) ] = Mat['LADDER_'+side];	// its wall is x-: the alcove's far side; its top a block under the landing's feet, so one steps off over it (Carving.stepsFrom)
 			}
+			this.flood();
+			this.waterChambers();
 			this.lookRock();
 			this.timber();
 			this.lights();
@@ -656,6 +676,92 @@ Module.add('organizeMine',function() {
 			this.townDoorCut();
 		}
 
+		// A flooded level's water (lay: lv.flood, FloodDepths): every open block of its columns up to its
+		// water's top; then pockets of air dug up into the ceiling wherever the water is over one's head
+		// farther than PocketReach from air, the farthest first, till none is.
+		flood() {
+			let g = this.carving.grid, mat = g.mat, { W, D } = this;
+			this.pockets = 0;
+			for( let lv of this.levels ) {
+				if( !lv.flood ) continue;
+				let tops = [];
+				for( let i=0 ; i<W*D ; ++i ) if( lv.feet[i] != NoFeet && lv.owner[i] < 0 ) tops.push( lv.top[i] );
+				let wt = lv.flood == 'knee' ? lv.base : lv.flood == 'chest' ? lv.base+1 : Math.max( ...tops ) - 1;
+				lv.waterTop = wt;
+				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
+					let i = x*D+y, f = lv.feet[i];
+					if( f == NoFeet ) continue;
+					for( let z=f ; z<=wt && z<lv.top[i] ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN ) mat[j] = Mat.WATER; }
+				}
+				for( let t=0 ; ; ++t ) {
+					if( t > 200 ) throw new Error( 'MineOrganizer: level '+lv.n+' still has water too far from air after 200 pockets' );
+					let far = this.farthestUnder( lv );
+					if( !far ) break;
+					let [x,y] = far, i = x*D+y;
+					// The pocket: the column's ceiling raised to a block over the water, its top air.
+					for( let z=lv.top[i] ; z<=wt+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= wt ? Mat.WATER : Mat.OPEN; g.floor[j] = lv.feet[i]; g.cut[j] = lv.ceilHigh + 1; }
+					mat[ g.index( x, y, wt+2 ) ] = Mat.CEILING;
+					lv.top[i] = wt+2;
+					lv.ceilHigh = Math.max( lv.ceilHigh, wt+2 );
+					this.pockets += 1;
+				}
+			}
+		}
+		// The column of level lv whose water is farthest from air, if farther than PocketReach (flood):
+		// a breadth-first walk through the water from the air over it.
+		farthestUnder(lv) {
+			let g = this.carving.grid, mat = g.mat, { W, D } = this;
+			let z0 = lv.floorLow, z1 = lv.waterTop, H = z1 - z0 + 1;
+			let dist = new Int16Array( W*D*H ).fill( -1 ), q = [];
+			let at = (x,y,z) => ( x*D + y )*H + ( z - z0 );
+			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) for( let z=z0 ; z<=z1 ; ++z ) {
+				if( mat[ g.index(x,y,z) ] != Mat.WATER ) continue;
+				if( [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1] ].some( ([dx,dy,dz]) => { let m = g.get( x+dx, y+dy, z+dz ); return isOpen(m) && m != Mat.WATER; } ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
+			}
+			let far = null, most = PocketReach;
+			for( let k=0 ; k<q.length ; k += 3 ) {
+				let x = q[k], y = q[k+1], z = q[k+2], d = dist[ at(x,y,z) ];
+				if( d > most ) { most = d; far = [x,y]; }
+				for( let [dx,dy,dz] of [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1] ] ) {
+					let u = x+dx, v = y+dy, w = z+dz;
+					if( u < 0 || v < 0 || u >= W || v >= D || w < z0 || w > z1 || dist[ at(u,v,w) ] >= 0 || mat[ g.index(u,v,w) ] != Mat.WATER ) continue;
+					dist[ at(u,v,w) ] = d+1;
+					q.push( u, v, w );
+				}
+			}
+			return far;
+		}
+		// Sealed chambers of water behind a block of rock from a tunnel (Chambers): each a box of water off a
+		// tunnel's side, with rock all round it (none of it open, nor the grid's edge, nor another chamber).
+		waterChambers() {
+			let g = this.carving.grid, mat = g.mat, r = this.rng( 'chambers' ), C = Chambers;
+			this.chambers = [];
+			for( let lv of this.levels ) {
+				let want = roll( r, C.water );
+				for( let n=0, t=0 ; n<want && t<60 && lv.tunnels.length ; ++t ) {
+					let tun = lv.tunnels[ r.intRange( 0, lv.tunnels.length ) ];
+					let k = r.intRange( 1, tun.path.length-1 ), [x,y,d] = tun.path[k], f = tun.feet[k];
+					// Off its right (side 1: the tunnel's w blocks run that way from its path: carveTunnel) or its left.
+					let side = r.chance100(50) ? 1 : 3, [sx,sy] = Dirs[(d+side)%4], [ax,ay] = Dirs[d];
+					let w = roll( r, C.size.w ), dd = roll( r, C.size.d ), h = roll( r, C.size.h );
+					let out = ( side == 1 ? tun.size.w : 1 ) + C.rock;	// the chamber's near face: past the tunnel's side and the rock
+					let cells = [];
+					for( let a=-(w>>1) ; a<w-(w>>1) ; ++a ) for( let b=0 ; b<dd ; ++b ) cells.push( [ x + sx*(out+b) + ax*a, y + sy*(out+b) + ay*a ] );
+					// Rock all round it, a block thick (that's the rock between it and the tunnel too), inside the plan.
+					let ok = cells.every( ([u,v]) => {
+						for( let du=-1 ; du<=1 ; ++du ) for( let dv=-1 ; dv<=1 ; ++dv ) for( let z=f-1 ; z<=f+h ; ++z ) {
+							let U = u+du, V = v+dv;
+							if( U < 1 || V < 1 || U >= this.W-1 || V >= this.D-1 || mat[ g.index(U,V,z) ] != Mat.WALL ) return false;
+						}
+						return true;
+					} );
+					if( !ok ) continue;
+					for( let [u,v] of cells ) for( let z=f ; z<f+h ; ++z ) mat[ g.index(u,v,z) ] = Mat.WATER;
+					this.chambers.push( { kind: 'water', level: lv.n, at: [ x + sx*out, y + sy*out, f ], size: [ w, dd, h ] } );
+					n += 1;
+				}
+			}
+		}
 		// Each block's rock by its height: each level's band its own rock, from midway to the level above
 		// to midway to the one below, a band of another a block or two thick now and then in it.
 		bands() {
@@ -696,7 +802,7 @@ Module.add('organizeMine',function() {
 			let i = 0;
 			for( let x=g.x0 ; x<g.x0+g.sx ; ++x ) for( let y=g.y0 ; y<g.y0+g.sy ; ++y ) for( let z=g.z0 ; z<g.z0+g.sz ; ++z, ++i ) {
 				let m = mat[i];
-				if( m == Mat.OPEN || m == Mat.FLOOR || m == Mat.STEP || m == Mat.LADDER_LEFT || m == Mat.LADDER_RIGHT ) continue;
+				if( m == Mat.OPEN || m == Mat.FLOOR || m == Mat.STEP || m == Mat.LADDER_LEFT || m == Mat.LADDER_RIGHT || m == Mat.WATER ) continue;
 				let band = this.rockAt[ z - g.z0 ], lv = band.level, what = null;
 				if( x == g.x0 || y == g.y0 || z == g.z0 || x == g.x0+g.sx-1 || y == g.y0+g.sy-1 || z == g.z0+g.sz-1 ) what = 'edge';
 				else if( this.veins.length && this.veinAt( x, y, z ) ) what = 'vein';
@@ -863,13 +969,14 @@ Module.add('organizeMine',function() {
 					o.dress.props.push( prop );
 				}
 				if( o.kind == 'landing' || o.kind == 'adit' ) continue;	// Ken: "entering a level has to not have a monster"
-				let lv = this.levels[o.level], who = lv.abandoned ? 'vermin' : this.S.dwellers;
+				let lv = this.levels[o.level], who = lv.flood ? 'drowned' : lv.abandoned ? 'vermin' : this.S.dwellers;
+				let wet = (m) => m == Mat.OPEN || ( Dwellers[who].wet && m == Mat.WATER );	// a swimmer's place may be in the water
 				let n = roll( r, Dwellers[who].perRoom ) + ( o.level == this.levels.length-1 ? 1 : 0 );
 				if( o.kind == 'compartment' ) n = Math.min( n, 1 );
 				for( let k=0, t=0 ; k<n && t<40 ; ++t ) {
 					let x = r.intRange( o.x+1, o.x+o.w-1 ), y = r.intRange( o.y+1, o.y+o.d-1 );
 					if( o.w < 3 || o.d < 3 ) { x = o.x + (o.w>>1); y = o.y + (o.d>>1); }
-					if( !free(x,y) || o.dress.monsters.some( m => m.bx == x-o.x && m.by == y-o.y ) ) continue;
+					if( !wet( g.get( x, y, o.feet ) ) || !wet( g.get( x, y, o.feet+1 ) ) || this.nearMouth( o, x, y ) || o.dress.monsters.some( m => m.bx == x-o.x && m.by == y-o.y ) ) continue;
 					o.dress.monsters.push( this.dweller( who, r, x-o.x, y-o.y ) );	// who: Dwellers' key
 					k += 1;
 				}
@@ -913,6 +1020,7 @@ Module.add('organizeMine',function() {
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
 				mine: this,
+				digs: true,	// its rock dug out whole (js/play.js, dig; js/dataBlocks.js, DigKinds): a mine's, not other areas'
 			} );
 			c.standIn = (room) => room.standAt;
 			c.keyItems = () => [];
@@ -960,10 +1068,10 @@ Module.add('organizeMine',function() {
 				let rooms = lv.rooms.filter( o => o.kind == 'room' ), comps = lv.rooms.filter( o => o.kind == 'compartment' ).length;
 				let ends = {};
 				for( let b of lv.branches ) ends[b.end] = ( ends[b.end] || 0 ) + 1;
-				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
+				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+( lv.flood ? ', flooded '+lv.flood+' deep (to '+lv.waterTop+')' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
 					lv.tunnels.length+' tunnels ('+lv.tunnels.filter( t => t.main ).length+' main), '+lv.branches.length+' branches of '+lv.branchesWanted+' wanted ('+Object.keys(ends).map( k => ends[k]+' '+k ).join(', ')+')'+( comps ? ', '+comps+' compartments' : '' ) );
 			}
-			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+this.doorsHung+' doors, '+this.monsterCount+' monsters'+( this.gateAt ? ', the gate and its foreman' : '' )+
+			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+this.doorsHung+' doors, '+this.monsterCount+' monsters, '+this.chambers.length+' water chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+( this.gateAt ? ', the gate and its foreman' : '' )+
 				( this.unplaced.length ? '; the story\'s '+this.unplaced.join(', ')+' had no room left' : '' ) );
 			let c = this.carving;
 			if( c.checked ) out.push( '  walk check: passed: '+c.checked.reached+' places walked to, '+c.checked.waypoints+' waypoints' );

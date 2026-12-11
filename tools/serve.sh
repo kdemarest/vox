@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Starts vox's dev server detached (tools/serve.py, caching off) and prints its address;
+# Starts vox's server detached (tools/serve.py: the published game at /index.html, the working files at /dev/) and prints its address;
 # `serve.sh stop` stops it. PORT=8093 by default.
 set -e
 PORT="${PORT:-8093}"

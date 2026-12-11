@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Serves vox at http://127.0.0.1:<port>/ (default 8093) with caching off, so a reload always
-gets the files as they are now (a plain static server let the browser keep a stale js/ file).
-Started and stopped by tools/serve.sh."""
+"""Serves vox at http://127.0.0.1:<port>/ (default 8093). Started and stopped by tools/serve.sh.
+
+Two ways in (Ken, 9 Dec 2026: the game plays only what's published, tools/publish.sh):
+- /index.html (and /): Ken's game, the published snapshot named by LATEST, redirected to
+  /v/<id>/index.html; everything under /v/<id>/ is that snapshot's, cached for good (its path
+  changes with each publish, so old and new files never mix).
+- /dev/...: the working files, caching off, as they are now: Test Boxes (tools/box.js), the walk
+  check (tools/walk.js). Any other path (/map.html, /js/...) is the working files too.
+GET <...>/version answers for the page asking: a snapshot's, the newest published; the working
+files', their newest change (js/reloadOnReturn.js)."""
 import base64
 import functools
 import http.server
@@ -26,10 +33,48 @@ SHOT_NAME = re.compile(r'^[a-z0-9-]{1,60}\.(jpg|json)$')
 LAGS = os.path.join(ROOT, 'logs', 'lag.jsonl')
 
 
+# The page's errors (POST /error, index.html's voxReportError: { message, stack, page, area, standing, at }): each
+# appended to logs/errors.jsonl, with the code it ran (code: a snapshot's id, or 'dev'); one from a page that isn't
+# a Test Box (?box=) also written alone, readable, to logs/_lastErr.log (Ken, 10 Dec 2026: "of course there should
+# be a lasterror log ... make it diagnosable"). tools/errors.js prints the latest.
+ERRORS = os.path.join(ROOT, 'logs', 'errors.jsonl')
+LAST_ERROR = os.path.join(ROOT, 'logs', '_lastErr.log')
+
+
 # What the page is made of (GET /version): the newest change among them is the code's version.
 # js/reloadOnReturn.js asks each time the game is returned to, and reloads if it changed (Ken, 8 Dec
 # 2026: "when I return to the game I wanted to Auto reload if the source code is changed").
 SOURCES = ['index.html', 'js', 'style', 'media']
+
+# The published snapshots (tools/publish.sh): VOX_PUBLISHED, or ~/.cache/vox/published; LATEST names the newest.
+PUBLISHED = os.environ.get('VOX_PUBLISHED') or os.path.join(os.path.expanduser('~'), '.cache', 'vox', 'published')
+SNAPSHOT = re.compile(r'^/v/([0-9]{8}-[0-9]{6})(/.*)?$')
+
+
+# An error report (POST /error's, with its code) as text: what, then where and when, then its stack.
+def error_text(e):
+    return '\n'.join([
+        e['message'],
+        '',
+        'When:     ' + str(e.get('at')),
+        'Code:     ' + ('published snapshot ' + e['code'] if e['code'] != 'dev' else 'the working files (/dev/)'),
+        'Page:     ' + e['page'],
+        'Area:     ' + json.dumps(e.get('area')),
+        'Standing: ' + json.dumps(e.get('standing')),
+        '',
+        e.get('stack') or '(no stack: what was thrown wasn\'t an Error)',
+    ]) + '\n'
+
+
+def latest():
+    path = os.path.join(PUBLISHED, 'LATEST')
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        name = f.read().strip()
+    if not os.path.isdir(os.path.join(PUBLISHED, name)):
+        raise FileNotFoundError('tools/serve.py: ' + path + ' names ' + name + ', which is not in ' + PUBLISHED)
+    return name
 
 
 def version():
@@ -45,19 +90,64 @@ def version():
                 m = os.stat(path).st_mtime_ns
                 if m > newest:
                     newest, which = m, path
-    return {'version': str(newest), 'file': os.path.relpath(which, ROOT), 'age': time.time() - newest / 1e9}
+    return {'version': str(newest), 'mode': 'dev', 'file': os.path.relpath(which, ROOT), 'age': time.time() - newest / 1e9}
 
 
 class NoCache(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        snap = SNAPSHOT.match(self.path.split('?')[0])
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if snap and not self.path.split('?')[0].endswith('/version') else 'no-store')
         super().end_headers()
 
+    # A path to a file: a snapshot's under /v/<id>/, the working files' under /dev/ and anywhere else.
+    def translate_path(self, path):
+        p = path.split('?')[0].split('#')[0]
+        snap = SNAPSHOT.match(p)
+        # Set each request: a kept-alive connection's handler serves several.
+        self.directory = os.path.join(PUBLISHED, snap.group(1)) if snap else ROOT
+        if snap:
+            return super().translate_path(snap.group(2) or '/')
+        if p == '/dev' or p.startswith('/dev/'):
+            return super().translate_path(p[len('/dev'):] or '/')
+        return super().translate_path(path)
+
     def do_GET(self):
-        if self.path.split('?')[0] != '/version':
-            super().do_GET()
+        p, _, query = self.path.partition('?')
+        snap = SNAPSHOT.match(p)
+        if p in ('/', '/index.html') or ( snap and not os.path.isdir(os.path.join(PUBLISHED, snap.group(1))) ):
+            self.to_latest(query)
             return
-        body = json.dumps(version()).encode()
+        if p.endswith('/version'):
+            self.answer(self.published(snap.group(1)) if snap else version())
+            return
+        super().do_GET()
+
+    # Ken's game: to the newest snapshot, its query kept; none published yet, a page that says what to run.
+    def to_latest(self, query):
+        name = latest()
+        if name is None:
+            body = ('<!DOCTYPE html><title>vox: nothing published</title><p style="font: 20px sans-serif">vox: nothing is published yet. '
+                    'Run <code>bash tools/publish.sh</code> in vox (' + PUBLISHED + ' has no LATEST). The working files are at <a href="/dev/index.html">/dev/index.html</a>.</p>').encode()
+            self.send_response(503)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(302)
+        self.send_header('Location', '/v/' + name + '/index.html' + ('?' + query if query else ''))
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    # A snapshot's /version: the newest published, which the page moves to if it isn't its own.
+    def published(self, mine):
+        name = latest()
+        if name is None:
+            raise FileNotFoundError('tools/serve.py: a page of snapshot ' + mine + ' asked /version, and ' + PUBLISHED + ' has no LATEST')
+        return {'version': name, 'mode': 'published', 'mine': mine}
+
+    def answer(self, value):
+        body = json.dumps(value).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
@@ -68,9 +158,12 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         if self.path == '/lag':
             self.lag()
             return
+        if self.path == '/error':
+            self.error()
+            return
         name = self.path[len('/shot/'):] if self.path.startswith('/shot/') else ''
         if not SHOT_NAME.match(name):
-            self.send_error(404, 'POST only to /lag or /shot/<name>.jpg or .json, not ' + self.path)
+            self.send_error(404, 'POST only to /lag, /error or /shot/<name>.jpg or .json, not ' + self.path)
             return
         n = int(self.headers.get('Content-Length', 0))
         if n > 8_000_000:
@@ -88,6 +181,30 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+
+    def error(self):
+        n = int(self.headers.get('Content-Length', 0))
+        if n > 200_000:
+            self.send_error(413, 'an error report over 200 KB')
+            return
+        try:
+            e = json.loads(self.rfile.read(n))
+        except ValueError as x:
+            self.send_error(400, 'the error report is not JSON: ' + str(x))
+            return
+        if not isinstance(e, dict) or not isinstance(e.get('message'), str) or not isinstance(e.get('page'), str):
+            self.send_error(400, 'the error report is { message, stack, page, area, at }')
+            return
+        snap = SNAPSHOT.match(e['page'].split('?')[0].rsplit('/', 1)[0] + '/')
+        e['code'] = snap.group(1) if snap else 'dev'
+        os.makedirs(os.path.dirname(ERRORS), exist_ok=True)
+        with open(ERRORS, 'a') as f:
+            f.write(json.dumps(e, separators=(',', ':')) + '\n')
+        if 'box=' not in e['page']:
+            with open(LAST_ERROR, 'w') as f:
+                f.write(error_text(e))
+        self.send_response(204)
+        self.end_headers()
 
     def lag(self):
         n = int(self.headers.get('Content-Length', 0))

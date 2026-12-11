@@ -6,7 +6,7 @@
 // A box with no shots runs here, in Node: vox's own modules, with linkedom's DOM for what the pack
 // and HUD build (no GL: nothing is drawn), in well under a second of game work. A box with a shot,
 // or with --page, runs in a real browser: it serves vox (tools/serve.sh, left running) and loads
-// index.html?box=<box>&fast=1 in Ocular's hidden page "vox-box" (lens/drive.js; it stays open for
+// /dev/index.html?box=<box>&fast=1 (the working files, not the published game: tools/serve.py) in Ocular's hidden page "vox-box" (lens/drive.js; it stays open for
 // the next run, until Ocular's idle time closes it). Shots go to /sdcard/Download/preview.png side
 // by side, and each to $TMPDIR/vox-box/<box>-<shot>.jpg.
 //
@@ -118,7 +118,7 @@ async function runPage(spec, raw) {
     execFileSync("bash", [path.join(VOX, "tools", "serve.sh")], { env: { ...process.env, PORT }, stdio: ["ignore", "ignore", "inherit"] });
     execFileSync("runOcular", { stdio: "ignore" });	// starts Ocular if it isn't running; quick if it is
     drive("console", "--clear");
-    drive("open", `http://localhost:${PORT}/index.html?box=${encodeURIComponent(raw)}&fast=1`);	// drive.js waits for Ocular if it's gone
+    drive("open", `http://localhost:${PORT}/dev/index.html?box=${encodeURIComponent(raw)}&fast=1`);	// drive.js waits for Ocular if it's gone
     let state;
     for (let i = 0; i < 600 && !state; i++) {
         state = await js("window.boxReport ? 'done' : (document.getElementById('voxErrors') || {}).textContent || ''");

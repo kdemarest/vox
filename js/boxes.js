@@ -3700,6 +3700,39 @@ Module.add('boxes',function() {
 			{ expect: '!play.carving.mine.gateAt', say: 'no gate' },
 		],
 	};
+	// A flooded level (Ken, 10 Dec 2026: "the lower levels of a mine often flood, and sometimes an entire level
+	// or two could be flooded, with air pockets in rooms or on the ceiling"): abandoned gold mine 3, its
+	// bottom level full to its tunnels' tops: its dwellers swimmers, some in the water, running.
+	TestBoxes['mine-flooded'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 3, state: 'abandoned' },
+		monsters: [],
+		steps: [
+			{ run: 5 },
+			{ expect: '( lv => lv.flood == "whole" && lv.waterTop > lv.base )( play.carving.mine.levels[2] )', say: 'its bottom level flooded whole' },
+			{ expect: '( w => w.length > 0 && w.some( m => play.world.getBlock( Math.floor( m.pos.x ), Math.floor( m.pos.y ), Math.floor( m.pos.z ) + 1 ).isFluid ) )( monsters.list.filter( m => m.mine == "drowned" ) )', say: 'its dwellers the drowned, some under water' },
+		],
+	};
+	// Digging in a mine (Ken, 10 Dec 2026: "the walls need to be mineable with pickaxe, and dirt diggable with
+	// shovel. shovel doesnt work on rock, pickaxe does work on dirt"; rock 3 strikes, salt 2; rock salt stacks
+	// 1; "an edge limit"): salt mine 5. A block of rock salt (Play.dig takes a tap's hit) struck by a shovel:
+	// it cracks, then it's gone and a rock salt is taken; a shovel on stone does nothing; the digging data
+	// (js/dataBlocks.js, DigKinds): bedrock never, salt 2 strikes, ore and rock 3, dirt anywhere.
+	TestBoxes['mine-dig'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
+		monsters: [],
+		steps: [
+			{ run: 0.3 },
+			{ do: 'window.salt = ( () => { let c = play.carving, g = c.grid; for( let x=0 ; x<g.sx ; ++x ) for( let y=0 ; y<g.sy ; ++y ) for( let z=0 ; z<g.sz ; ++z ) { let [X,Y,Z] = c.worldPos( [ x+g.x0, y+g.y0, z+g.z0 ] ); if( play.world.getBlock(X,Y,Z).id.startsWith( "ROCK_SALT" ) ) return { x: X, y: Y, z: Z, block: play.world.getBlock(X,Y,Z), n: [0,0,1] }; } } )()' },
+			{ do: 'window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (a,t) => a + t.count, 0 ), play.fly = (sprite,from,to,k,done) => done()' },
+			{ do: 'play.held = play.thing( "shovel", 1 ), play.dig( salt )' },
+			{ expect: 'play.world.getBlock( salt.x, salt.y, salt.z ) === salt.block && play.noticeEl.textContent.includes( "1 of 2" )', say: 'a shovel on rock salt: it cracks, one of two' },
+			{ do: 'play.dig( salt )' },
+			{ expect: 'play.world.getBlock( salt.x, salt.y, salt.z ) === BlockType.AIR && has( "rock salt" ) == 1', say: 'the second strike: gone, a rock salt taken' },
+			{ do: 'window.rock = ( b => ({ x: 0, y: 0, z: 0, block: b, n: [0,0,1] }) )( BlockType.STONE ), play.dig( rock )' },
+			{ expect: 'play.noticeEl.textContent == "A shovel can\'t dig that here"', say: 'a shovel won\'t dig rock' },
+			{ expect: 'BlockType.BEDROCK.digs === null && BlockType.ROCK_SALT.digs.strikes == 2 && BlockType.GOLD.digs.strikes == 3 && BlockType.STONE.digs.strikes == 3 && BlockType.DIRT.digs.anywhere', say: 'bedrock never dug; salt 2 strikes, ore and rock 3; dirt anywhere' },
+		],
+	};
 	for( let state of [ 'kobold', 'abandoned', 'ancient' ] ) TestBoxes['mine-'+state] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: state },
 		monsters: [],

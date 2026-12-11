@@ -174,7 +174,10 @@ Module.add('play',function() {
 		lantern: { reach: 3, what: 'light a vent or oil, or catch light from a fire', on: (block) => !!( block.lightsTo || block.dousesTo ), act: 'kindle', meets: true },
 		// A pickaxe (Ken: "instantly makes any dirt block vanish"); on a wall of stone, it chips a rock
 		// off (Ken, 7 Dec 2026: a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, chips).
-		pickaxe: { reach: 2, what: 'dig dirt, or chip rock off a wall', on: (block) => block.id.includes('DIRT') || !!block.chips, act: 'dig' },
+		pickaxe: { reach: 2, what: 'dig dirt, salt, or a mine\'s rock, or chip rock off a wall', on: (block) => !!( ( block.digs && block.digs.tools.pickaxe ) || block.chips ), act: 'dig' },
+		// A shovel (Ken, 10 Dec 2026: "dirt diggable with shovel. shovel doesnt work on rock"; "salt can
+		// definitely be mined, and shovel works"): dirt, sand, gravel and salt (js/dataBlocks.js, digs).
+		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig' },
 		'bone meal': { reach: 2, act: 'grow' },	// Vegetates; the pickaxe's reach
 		// An empty flask (Ken, 7 Dec 2026: "an item Empty Vial"; 8 Dec: "merge flasks and vials into glass
 		// flask only"): on naphtha, pitch or water (js/dataBlocks.js, fills), the block is taken up, and
@@ -735,6 +738,23 @@ Module.add('play',function() {
 	}
 	// Things whose look is their own, by their id (Play.thing): so many looks, name0.. (spriteNow).
 	let Varies = { rock: RockLooks };
+	// The shovel (dig): a spade's iron blade on a wooden haft, a grip across its top.
+	Sprites.shovel = [
+		'...kkkkk....',
+		'...kWWWk....',
+		'...kkwkk....',
+		'....kwk.....',
+		'....kwk.....',
+		'....kwk.....',
+		'....kwk.....',
+		'..kkkwkkk...',
+		'..kIIIIIk...',
+		'..kIiiiIk...',
+		'...kIiIk....',
+		'....kkk.....' ];
+	// Rock salt and gold ore (dig): a rock's lump in salt's crystal colours, and with gold in its lit faces.
+	Sprites.rockSalt = { from: 'rock2', swap: { d: 's', D: 'S', e: 'Z' } };
+	Sprites.goldOre = { from: 'rock1', swap: { D: 'g' } };
 	// The wrench (Ken, 7 Dec 2026: "the key tool for gnomish activities"): a spanner, its jaw open.
 	Sprites.wrench = [
 		'..kk....kk..',
@@ -860,7 +880,8 @@ Module.add('play',function() {
 	// food), and its sprite.
 	let Things = {
 		'gold': 'gold', 'food': 'food', 'key': 'key',
-		'iron key': 'key', 'lever': 'lever', 'drain lever': 'drainLever', 'pickaxe': 'pickaxe',
+		'iron key': 'key', 'lever': 'lever', 'drain lever': 'drainLever', 'pickaxe': 'pickaxe', 'shovel': 'shovel',
+		'rock salt': 'rockSalt', 'gold ore': 'goldOre',	// dug in a mine (dig; js/dataBlocks.js, DigKinds)
 		'hammer': 'hammer', 'crowbar': 'crowbar', 'gate wheel': 'wheel',
 		'torch': 'torch', 'rope': 'rope', 'dead flesh': 'deadFlesh',
 		'golden fish': 'goldenFish', 'golden spider': 'goldenSpider', 'golden frog': 'goldenFrog',
@@ -1019,6 +1040,7 @@ Module.add('play',function() {
 		'wrench': 1, 'spear': 10, 'door': 1, 'chest lid': 1,
 		'empty flask': 10, 'flask of naphtha': 10, 'flask of pitch': 10, 'flask of water': 10,
 		'book': 5, 'salt': 20, 'stalk plank': 15,	// Ken, 8 Dec 2026: "planks pile to 15"; books and salt ours
+		'shovel': 1, 'rock salt': 1, 'gold ore': 1,	// Ken, 10 Dec 2026: rock salt "is heavy ... it stacks 1x in inventory. same with gold ore"
 	};
 	// Things no longer in the game, which an old save may still carry: dropped as it loads (fromSave),
 	// each with why. Not a fallback: the save is right, the thing is gone (Ken's order).
@@ -1045,7 +1067,7 @@ Module.add('play',function() {
 	// How many of name pile in the hand or a slot: the Countable ones without end in the hand.
 	let pileMax = (name) => Countable[name] ? Infinity : PileMax[name];
 	// The tools a chest may hold, among the treasures (chestTreasures): the wrench (Ken named no place for it: ours, as the weapons).
-	let ChestTools = [ 'wrench' ];
+	let ChestTools = [ 'wrench', 'shovel' ];	// the shovel ours too (Ken, 10 Dec 2026, named none)
 	for( let name of ChestTools ) if( !Things[name] ) throw new Error( 'Play: ChestTools names a '+name+', which isn\'t one of Things (js/play.js)' );
 	let UrnBoneMeal = 1;	// bone meal in an urn: a crypt has many urns (Ken, 2 Dec 2026: "urns now hold bone meal")
 	// The containers (Ken, 2 Dec 2026: "there is a general idea of a Container: chest, barrel, urn,
@@ -4285,14 +4307,30 @@ Module.add('play',function() {
 			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
 			this.notice( 'Alight' );
 		}
-		// A pickaxe on dirt: it's gone. On a wall of stone (chips), a rock comes off it, into the hand
-		// or the pack, or, no room, onto the floor before it (as a container's would, open).
+		// A pickaxe or a shovel on a block it digs (js/dataBlocks.js, digs), anywhere or where the area
+		// lets it (a mine: carving.digs): struck its strikes in a row, it's gone, and what it yields is
+		// taken, as below. Else a pickaxe on a wall of stone (chips) chips a rock off it, into the hand or
+		// the pack, or, no room, onto the floor before it (as a container's would, open).
 		dig(hit) {
-			if( !hit.block.chips ) { this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR ); return; }
-			let t = this.thing( hit.block.chips, 1 ), b = this.body;
+			let tool = this.held.name, dg = hit.block.digs;
+			if( dg && dg.tools[tool] && ( dg.anywhere || this.carving.digs ) ) {
+				let k = hit.x+','+hit.y+','+hit.z, d = this.digging;
+				this.digging = d = d && d.at == k ? { at: k, n: d.n+1 } : { at: k, n: 1 };
+				if( d.n < dg.strikes ) { this.notice( 'It cracks ('+d.n+' of '+dg.strikes+')' ); return; }
+				this.digging = null;
+				this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
+				if( dg.yields ) this.takeDug( hit, this.thing( dg.yields, 1 ), 'Out comes a '+dg.yields );
+				return;
+			}
+			if( !hit.block.chips || tool != 'pickaxe' ) { this.notice( 'A '+tool+' can\'t dig that here' ); return; }
+			this.takeDug( hit, this.thing( hit.block.chips, 1 ), 'A '+hit.block.chips+' chips off' );
+		}
+		// What a dig gives (dig), from the face struck: into the hand or the pack, or, no room, onto the floor before it.
+		takeDug(hit,t,said) {
+			let b = this.body;
 			let face = [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ];
 			if( hit.n ) for( let k=0 ; k<3 ; ++k ) face[k] += hit.n[k]*0.6;	// the cell before the face struck
-			if( !this.fits( t ) ) { this.putDown( t, this.fall( this.world.getBlock( ...face.map( Math.floor ) ).passable ? face : [ b.pos.x, b.pos.y, b.pos.z+0.5 ] ) ); this.notice( 'A '+t.name+' chips off; no room for it, left on the floor' ); return; }
+			if( !this.fits( t ) ) { this.putDown( t, this.fall( this.world.getBlock( ...face.map( Math.floor ) ).passable ? face : [ b.pos.x, b.pos.y, b.pos.z+0.5 ] ) ); this.notice( said+'; no room for it, left on the floor' ); return; }
 			this.pickUp( t, face, () => this.notice( '+1 '+t.name ) );
 		}
 		// An empty flask on a fluid it takes up (Uses['empty flask']): the block is gone (no water flows

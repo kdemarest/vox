@@ -44,7 +44,7 @@ const js = (expr) => JSON.parse(run('js', expr));
 
 let failed = false;
 for (const seed of seeds) {
-	run('open', `http://127.0.0.1:${port}/index.html?seed=${seed}&plan=${plan}`);
+	run('open', `http://127.0.0.1:${port}/dev/index.html?seed=${seed}&plan=${plan}`);
 	run('wait', 'window.player && player.body.onGround', '60');
 	const errors = js('document.getElementById("voxErrors").innerText');
 	const survey = js('JSON.stringify(new WalkTest(player.body).survey(player.body.world))');

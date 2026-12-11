@@ -34,8 +34,27 @@ Module.add('fire',function() {
 	// losing a total of 2 HP"): one soaked whose body is in a block of open fire (flameAt: a candle, a font, a
 	// bowl, lava) or of fire (burned, as any fire's touch, a trap's too) catches (Monsters.ignite).
 
+	// Flames (Ken, 10 Dec 2026: "once you have a box ... for each of these flame types, it kind of feels to me
+	// like you should be using the same box for damaging monsters or other detections that flame exists, as
+	// well as for setting off this gas"; d1, d2 agreed). Every fire has one shape, a box (x0,y0,z0,x1,y1,z1,
+	// world blocks), and says what it does to what touches it: Burns (a body is burned), Oil (one soaked in oil
+	// catches), Gas (marsh gas goes up: js/gas.js, catches). Each test of a fire asks its box:
+	//   - a block on fire (its fire: a lit vent, burning oil): its whole block; a fluid's (burning oil) up
+	//     FluidFlame over its top too, its flames. Burns, Oil, Gas.
+	//   - a block's open fire (flameAt: a candle, a lamp, a font, a bowl, a forge's or a furnace's mouth): OpenFlame
+	//     blocks round its middle each way, so a forge's reaches out of its face (d1). Oil, Gas.
+	//   - lava (a fluid with an open fire): its top, FluidFlame under it to FluidFlame over it (d2). Oil, Gas.
+	//   - a gout of oil (gouts): a box round each point GoutStep apart along it, GoutHalf each way. Burns, Oil, Gas.
+	//   - a fire gout trap's flame, its column; a fireball (js/traps.js, columnBox, ballBox). Burns, Oil, Gas.
+	//   - a monster or the player burning: its body. Gas.
+	// A block's (blockFlame) are asked round where they're looked for (a body: touch; the gas: js/gas.js); the
+	// rest are walked (flamesTouch). Burning (Burns) and catching (Oil) by the moving ones are their own (a gout's
+	// goutBurns, a trap's roast and scorch), each by its box.
+	let FlameBurns = 1, FlameOil = 2, FlameGas = 4;
+	let OpenFlame = 0.3, FluidFlame = 0.25;
 	let { floor, hypot, atan2, sin, cos } = Math;
 	let GoutStep = 0.2;			// blocks between the points along a gout a body is looked for at (goutBurns)
+	let GoutHalf;				// blocks each way of a point along a gout its flame reaches (Gout.wide, below)
 	let FireTick = 1;			// seconds between spread's rolls
 	let SpreadMost = 4;			// new fires a tick at most
 	let BurnEvery = 1;			// seconds a body touching fire waits before it's burned again
@@ -45,6 +64,7 @@ Module.add('fire',function() {
 	// how long it burns, how fast it shoots out, blocks long at most (up to the first block not open), its
 	// width (times a trap gout's flame's: js/flame.js), and how many burn at once at most (made once).
 	let Gout = { seconds: 0.5, rise: 0.12, long: 2, wide: 1.8, most: 8 };
+	GoutHalf = Gout.wide*0.3;
 	// Oil sprayed from a vent put out (sprays): seconds between its drops, their size, how near it one must be
 	// for them to be made, its least slant up (radians), its drops' wobble in slant, the nearest share of its
 	// reach they come down at; a fountain's slants (a floor's crack: straight up), and how high it reaches
@@ -53,10 +73,10 @@ Module.add('fire',function() {
 	let SprayFountain = [ 1.25, 1.45 ], SprayHigh = 1.4, SprayTop = 1.2, SprayBelow = 0.5;
 	// Fire's facts by block index, for the frame's lookups: whether it burns one touching it, and
 	// what spreads.
-	let Burns = new Uint8Array( BlockList.length ), Spreads = new Float32Array( BlockList.length ), Flames = new Uint8Array( BlockList.length );
+	let Flames = new Uint8Array( BlockList.length ), Spreads = new Float32Array( BlockList.length );	// Flames: a block's (FlameBurns...)
 	let PerfGas = Perf.section( 'gas' ), PerfGasVolumes = Perf.section( '#gas' );	// the marsh gas's time, and its volumes (js/perf.js)
 	let Leaks = new Float32Array( BlockList.length );	// blocks of marsh gas a second it leaks (js/gas.js): a gas pipe left open
-	for( let b of BlockList ) { Burns[b.index] = b.fire ? 1 : 0; Spreads[b.index] = b.spreads; Flames[b.index] = b.flameAt || b.fire ? 1 : 0; Leaks[b.index] = b.leaks; }
+	for( let b of BlockList ) { Flames[b.index] = b.fire ? FlameBurns|FlameOil|FlameGas : b.flameAt ? FlameOil|FlameGas : 0; Spreads[b.index] = b.spreads; Leaks[b.index] = b.leaks; }
 	// What a gout burns one with: burning oil's touch (js/dataBlocks.js, Burn).
 	let GoutBurn = BlockType.NAPHTHA_BURNING.fire;
 	if( !GoutBurn ) throw new Error( 'Fire: burning naphtha has no fire (js/dataBlocks.js, Burn): a gout burns as it does' );
@@ -78,6 +98,8 @@ Module.add('fire',function() {
 			for( let i=0 ; i<Gout.most ; ++i ) this.gouts.push( { live: false, world: null, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1, long: 0, t0: 0, burned: [], n: 0 } );
 			this.goutsLive = 0;
 			this.gout_ = Gout;		// js/flame.js draws by it
+			this.box = new Float64Array( 6 );	// a block's flame (blockFlame), reused
+			this.at = [ 0, 0, 0 ];	// where one was found (blockFlameAt), reused
 			play.fire = this;
 		}
 		start(world) {
@@ -95,6 +117,51 @@ Module.add('fire',function() {
 			return f;
 		}
 		coords(w,i) { let x = floor( i/w.strideX ), r = i - x*w.strideX, y = floor( r/w.strideY ); return [ x, y, r - y*w.strideY ]; }
+		// ---------- flames (above) ----------
+		// Block b's flame at x,y,z, if it has one: what it does (FlameBurns...), its box put in box; else 0.
+		blockFlame(b,x,y,z,box) {
+			let does = Flames[b.index];
+			if( !does ) return 0;
+			if( b.fire ) { box[0] = x; box[1] = y; box[2] = z; box[3] = x+1; box[4] = y+1; box[5] = z+1 + ( b.isFluid ? FluidFlame : 0 ); }
+			else if( b.isFluid ) { box[0] = x; box[1] = y; box[2] = z+1-FluidFlame; box[3] = x+1; box[4] = y+1; box[5] = z+1+FluidFlame; }
+			else { let f = b.flameAt; box[0] = x+f[0]-OpenFlame; box[1] = y+f[1]-OpenFlame; box[2] = z+f[2]-OpenFlame; box[3] = x+f[0]+OpenFlame; box[4] = y+f[1]+OpenFlame; box[5] = z+f[2]+OpenFlame; }
+			return does;
+		}
+		// Whether body's box (its width each way, feet to head) meets box x0..z1.
+		bodyIn(body,x0,y0,z0,x1,y1,z1) {
+			let p = body.pos, hw = body.halfWidth();
+			return p.x+hw > x0 && p.x-hw < x1 && p.y+hw > y0 && p.y-hw < y1 && p.z + body.getHeadHeight() > z0 && p.z < z1;
+		}
+		// The first block flame in world w that does what (FlameBurns...) and meets body's box, its block put in at
+		// ([x,y,z]); false if none. Its own blocks and those round them: a flame reaches a little out of its block.
+		blockFlameAt(w,body,what,at) {
+			let p = body.pos, hw = body.halfWidth(), h = body.getHeadHeight(), box = this.box;
+			for( let x=floor(p.x-hw)-1 ; x<=floor(p.x+hw)+1 ; ++x ) for( let y=floor(p.y-hw)-1 ; y<=floor(p.y+hw)+1 ; ++y ) for( let z=floor(p.z)-1 ; z<=floor(p.z+h)+1 ; ++z ) {
+				if( !w.inside(x,y,z) || !( Flames[ w.cells[ w.index(x,y,z) ] ] & what ) ) continue;
+				this.blockFlame( w.getBlock(x,y,z), x, y, z, box );
+				if( !this.bodyIn( body, box[0], box[1], box[2], box[3], box[4], box[5] ) ) continue;
+				at[0] = x; at[1] = y; at[2] = z;
+				return true;
+			}
+			return false;
+		}
+		// Each moving flame in world w at time t that does what (FlameBurns...): gouts, a trap's (js/traps.js,
+		// flamesTouch), one burning (FlameGas only), each box to touches( x0,y0,z0,x1,y1,z1 ), till it says true.
+		flamesTouch(w,t,what,touches) {
+			let play = this.play;
+			for( let g of this.gouts ) {
+				if( !g.live || g.world !== w ) continue;
+				for( let s=0 ; s<=g.long ; s+=GoutStep ) {
+					let x = g.x+g.dx*s, y = g.y+g.dy*s, z = g.z+g.dz*s;
+					if( touches( x-GoutHalf, y-GoutHalf, z-GoutHalf, x+GoutHalf, y+GoutHalf, z+GoutHalf ) ) return true;
+				}
+			}
+			if( play.traps && play.traps.world === w && play.traps.flamesTouch( t, touches ) ) return true;
+			if( !( what & FlameGas ) || w !== play.world ) return false;
+			let body = (b) => { let p = b.pos, hw = b.halfWidth(); return touches( p.x-hw, p.y-hw, p.z, p.x+hw, p.y+hw, p.z + b.getHeadHeight() ); };
+			if( play.monsters ) for( let m of play.monsters.list ) if( !m.dead && play.monsters.under( m, 'burning', t ) && body( m.body ) ) return true;
+			return !play.elsewhere && play.burningNow( t ) && body( play.body );
+		}
 		// Whether one could stand in, or burn over, the block at x,y,z: passable and no fluid (Ken: "air like space").
 		airy(w,x,y,z) { let b = w.getBlock(x,y,z); return b.passable && !b.isFluid; }
 		// Whether a lantern's touch, or a fire's spread, can light the block at x,y,z now.
@@ -217,10 +284,9 @@ Module.add('fire',function() {
 		goutBurns(g,body,m,reach,t) {
 			let who = m || body;
 			for( let i=0 ; i<g.n ; ++i ) if( g.burned[i] === who ) return;
-			let p = body.pos, hw = body.halfWidth() + Gout.wide*0.3, h = body.getHeadHeight();
 			for( let s=0 ; s<=reach ; s+=GoutStep ) {
 				let x = g.x+g.dx*s, y = g.y+g.dy*s, z = g.z+g.dz*s;
-				if( Math.abs( x-p.x ) > hw || Math.abs( y-p.y ) > hw || z < p.z - 0.1 || z > p.z + h + 0.1 ) continue;
+				if( !this.bodyIn( body, x-GoutHalf, y-GoutHalf, z-GoutHalf, x+GoutHalf, y+GoutHalf, z+GoutHalf ) ) continue;	// its box (flamesTouch's)
 				g.burned[g.n++] = who;
 				let way = hypot( g.dx, g.dy ) > 0.05 ? atan2( g.dx, g.dy ) : body.yaw + Math.PI;
 				if( m ) { this.play.monsters.burned( m, GoutBurn.hurt, way, GoutBurn.knock, [ x, y, z ] ); return; }
@@ -266,19 +332,14 @@ Module.add('fire',function() {
 				if( !m.dead && m.conditions.oiled !== undefined && play.monsters.under( m, 'oiled', t ) ) this.catches( m, t );
 			}
 		}
-		// Monster m, soaked in oil (js/monsters.js, oiled): its body in a block of open fire (flameAt: a
-		// candle, a font, a bowl, lava) or of fire, it catches (Monsters.ignite).
+		// Monster m, soaked in oil (js/monsters.js, oiled): its body in a block's flame that lights oil (blockFlame:
+		// a candle's, a bowl's, a forge's mouth, lava's top, a fire), it catches (Monsters.ignite).
 		catches(m,t) {
 			if( this.inFlame( m.body ) ) this.play.monsters.ignite( m, t );
 		}
-		// Whether body is in a block of open fire or of fire (catches; the player soaked: js/play.js, oil).
-		inFlame(body) {
-			let w = this.play.world, p = body.pos, hw = body.halfWidth(), h = body.getHeadHeight();
-			for( let x=floor(p.x-hw) ; x<=floor(p.x+hw) ; ++x ) for( let y=floor(p.y-hw) ; y<=floor(p.y+hw) ; ++y ) for( let z=floor(p.z) ; z<=floor(p.z+h-0.01) ; ++z ) {
-				if( w.inside(x,y,z) && Flames[ w.cells[ w.index(x,y,z) ] ] ) return true;
-			}
-			return false;
-		}
+		// Whether body is in a block's flame that lights oil (catches; the player soaked: js/play.js, oil). The
+		// moving ones (gouts, a trap's) light it as they burn it.
+		inFlame(body) { return this.blockFlameAt( this.play.world, body, FlameOil, this.at ); }
 		// A tick's spreading: each burning block that can spread rolls; at most SpreadMost catch.
 		spread(f) {
 			let w = this.play.world, lit = this.lit, near = this.near;
@@ -297,13 +358,13 @@ Module.add('fire',function() {
 			}
 			for( let k=0 ; k<lit.length ; k+=3 ) this.light( lit[k], lit[k+1], lit[k+2] );
 		}
-		// body (a monster m's, or the player's with m null) touching a fire's block: burned, once each BurnEvery seconds.
+		// body (a monster m's, or the player's with m null) touching a fire's flame (blockFlame): burned, once each BurnEvery seconds.
 		touch(body,m,t) {
 			let who = m || body;
 			if( who.burnAt !== undefined && t < who.burnAt + BurnEvery ) return;
-			let w = this.play.world, p = body.pos, hw = body.halfWidth(), h = body.getHeadHeight();
-			for( let x=floor(p.x-hw) ; x<=floor(p.x+hw) ; ++x ) for( let y=floor(p.y-hw) ; y<=floor(p.y+hw) ; ++y ) for( let z=floor(p.z) ; z<=floor(p.z+h-0.01) ; ++z ) {
-				if( !w.inside(x,y,z) || !Burns[ w.cells[ w.index(x,y,z) ] ] ) continue;
+			let w = this.play.world, p = body.pos, h = body.getHeadHeight(), at = this.at;
+			if( this.blockFlameAt( w, body, FlameBurns, at ) ) {
+				let [x,y,z] = at;
 				who.burnAt = t;
 				let burn = w.getBlock(x,y,z).fire, dx = p.x - (x+0.5), dy = p.y - (y+0.5);
 				// Away from the block's middle; from right over it, back the way one faces.
@@ -319,6 +380,7 @@ Module.add('fire',function() {
 		}
 	}
 
+	Fire.Burns = FlameBurns; Fire.Oil = FlameOil; Fire.Gas = FlameGas;	// what a flame does (above)
 	return {
 		Fire: Fire,
 	};

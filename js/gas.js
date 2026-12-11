@@ -81,25 +81,53 @@ Module.add('gas',function() {
 	let WispEvery = 0.12;		// seconds between a leak's wisps
 	let SpillWispEvery = 0.35;	// between an opening's, while it spills
 	let Drawn = 64;				// blocks from the eye a volume's gas is drawn
-	let SheetTint = 0.26, BoxTint = 0.26;	// how much green over the rippled world, on average: a room's sheet, a box's faces (the swirls, SwirlLeast to SwirlMost of it)
-	let SwirlLeast = 0.5, SwirlMost = 1.7;
-	let Warp = 0.01;			// how far the world seen through the gas is pulled aside, at most, of the screen's height (near; less far off)
+	// The swirls: how much green over the rippled world, SwirlLeast where thin to SwirlMost where thick, times the
+	// tint (a room's sheet, a box's faces; InsideTint the whole view's, the eye in gas). Ken, 9 Dec 2026:
+	// "lets make them vary all the way to complete solidity. going over the top like that is often a good way to
+	// start finding a workable middle ground" (they were 0.13 to 0.44: unseen).
+	let SheetTint = 1, BoxTint = 1, InsideTint = 0.7;
+	// The eye in a box's gas: the whole view ripples, but has no swirls of its own; the box's faces round it swirl
+	// (Ken, 10 Dec 2026: "let's try commenting out the full screen effect of the palette cycle when you are inside the
+	// box only"). In a room's, InsideTint still.
+	let InsideBoxTint = 0;
+	// Ken, 10 Dec 2026: "only go to half opaque instead of fully opaque"; and "it pulsates, which it should not ... at
+	// any moment 25% translucency should be the average": clear to half, a quarter on average, the phases even (makeNoise).
+	let SwirlLeast = 0, SwirlMost = 0.5;
+	// A box's faces drawn solid green, unlit and unfogged (Ken, 10 Dec 2026: "I want you to draw the box that contains
+	// the gas with solid color now. I want it to be a green solid box"): to see where a zone's box is. Off, they swirl.
+	let SolidBoxes = false;	// true only to see the boxes (it showed the near faces weren't drawn: GasDraw.volume's culling)
+	let SolidColour = [ 0.2, 0.85, 0.3 ];
+	// The swirls stay in place and cycle (Ken, 10 Dec 2026: "pretty much stay in place and do ... a palette cycle ...
+	// I don't think scrolling it is the right idea"): each spot's noise is a phase, and thin and thick come round
+	// at every spot, one after another, once each SwirlCycle seconds.
+	let SwirlCycle = 4;
+	let SwirlScale = 0.25;		// the swirls' noise across the world (its units a block): patches about a block across, at most (Ken, 10 Dec 2026: at 0.025 they were "about 10 times as large as they should be")
+	// The ripple (Ken: "if it is happening I can not detect it. i thought everything inside the gas would ripple,
+	// in a noticeable way"): how far the world seen through the gas is pulled aside, at most, of the screen's
+	// height (near; less far off); the noise's scale across the world (blocks to its unit: smaller is finer)
+	// and how fast it drifts (units a second); the whole view's, the eye in gas, across the screen.
+	// Then (Ken, 10 Dec 2026: "it should probably be about a third as much ... I would increase the scale three-fold"):
+	// a third the pull, ripples three times as large, drifting as fast across the world.
+	let Warp = 0.01;			// was 0.03
+	let RippleScale = 0.35/3, RippleSpeed = 0.18/3;	// were 0.08 and 0.02 (broad and slow, so the world only slid), then 0.35 and 0.18
+	let InsideWall = 2;		// the eye in gas: the view's ripples and swirls drawn as on a face this many blocks ahead (Ken, 10 Dec 2026: "as if they were two blocks in front of me, not six")
 	let WarpNear = 6;			// blocks from the eye within which it's pulled aside fully; past it, less, as far off (down to a third)
 	let NoiseSize = 64;			// texels across the noise the ripples and swirls are drawn from (made once: GasDraw.noise)
 	let SheetColour = [ 0.32, 0.9, 0.42 ];
-	let SheetGlow = 0.3;		// of its colour, what it shows in no light (marsh gas faintly glows)
+	let SheetGlow = 0.55;		// of its colour, what it shows in no light (marsh gas glows; was 0.3, and its thick patches read as shadow in a dark place)
 	// The gas zones (above): halls by theme (the themes marsh gas belongs to: the green vents' too, js/carve.js,
 	// oil), and one in each chasm. A zone's seep is a block (js/oilLights.js, gasSeep).
 	let ZoneHalls = { sewer: 2, cave: 2, cistern: 2 };
 	let Side = [ [1,0], [-1,0], [0,1], [0,-1] ];
 	let Six = [ [0,0,0], [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1] ];
 
-	// What lights gas (an open flame: a block's flameAt, or fire), by block; and each lamp's place, for calm.
-	let Ignites = null, LampPlace = null;
+	// Each lamp's place, for calm. (What lights gas is a flame's box: js/fire.js, Flames.)
+	let LampPlace = null;
+	// The blocks round a block, and it: a block's flame reaches a little out of its block (js/fire.js, OpenFlame).
+	let Round = [];
+	for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) for( let dz=-1 ; dz<=1 ; ++dz ) Round.push( dx, dy, dz );
 	let tables = () => {
-		if( Ignites ) return;
-		Ignites = new Uint8Array( BlockList.length );
-		for( let b of BlockList ) Ignites[b.index] = b.flameAt || b.fire ? 1 : 0;
+		if( LampPlace ) return;
 		LampPlace = new Map();	// a lamp's block → its side ('FRONT'...: on a wall), or null (it stands, or hangs, alone)
 		for( let name in OilBlocks ) {
 			let f = OilBlocks[name];
@@ -116,10 +144,12 @@ Module.add('gas',function() {
 		uniform vec3 uLight;
 		uniform vec3 uColour;
 		uniform float uGlow;
+		uniform float uFull;
+		uniform float uWarpNear;
 		attribute vec3 aPos;
 		attribute vec2 aSpan;
 		varying float vDist;
-		varying vec3 vWorld;
+		varying vec2 vPlane;
 		varying vec3 vColour;
 		BRIGHTEN
 		void main() {
@@ -127,15 +157,27 @@ Module.add('gas',function() {
 			// floor and its ceiling's top); else from the level (0) to the box's top (1). A column's quad not
 			// shown is folded to a point off the screen: no discard in the fragment shader, which would cost
 			// the depth test before it (early z), and so the whole shader under every wall the gas is behind.
+			vColour = uColour * ( uGlow + ( 1.0 - uGlow ) * brighten( uLight, uBright ) );	// one light for the volume: here, not in each pixel
+			if( uFull > 0.5 ) {	// the whole view (GasDraw.full): a quad over the screen, its noise read across it, near
+				gl_Position = vec4( aPos.xy, 0.0, 1.0 );
+				vDist = uWarpNear;
+				// The screen read as a wall InsideWall blocks ahead (its half-width and half-height there, from the
+				// projection), so its ripples and swirls are the size a face that near shows them (Ken, 10 Dec 2026:
+				// the inside one "is zoomed out. try to make the inside act more like the outside does")
+				vPlane = aPos.xy * INSIDE_WALL / vec2( uProjMatrix[0][0], uProjMatrix[1][1] );
+				return;
+			}
 			float z = aPos.z < 0.0 ? uLevel : mix( uLevel, uTop, aPos.z );
 			float show = aPos.z < 0.0 ? step( aSpan.x, uLevel ) * step( uLevel, aSpan.y ) : 1.0;
 			vec4 viewPos = uViewMatrix * vec4( aPos.xy, z, 1.0 );
 			gl_Position = show > 0.5 ? uProjMatrix * viewPos : vec4( 2.0, 2.0, 2.0, 1.0 );
 			vDist = length( viewPos.xyz );
-			vWorld = vec3( aPos.xy, z );
-			vColour = uColour * ( uGlow + ( 1.0 - uGlow ) * brighten( uLight, uBright ) );	// one light for the volume: here, not in each pixel
+			// The point in its face's own plane, blocks square (Ken, 10 Dec 2026: the swirls were "stretched top left to
+			// bottom right": read across x and y with z slanted in): a room's sheet and a box's top and underside,
+			// x and y; a box's sides, along it and up (aSpan.x: the axis the face is square to, mesh).
+			vPlane = aPos.z < 0.0 || aSpan.x > 1.5 ? aPos.xy : aSpan.x > 0.5 ? vec2( aPos.x, z ) : vec2( aPos.y, z );
 		}
-	`.replace( 'BRIGHTEN', BrightenSource );
+	`.replace( 'BRIGHTEN', BrightenSource ).replace( 'INSIDE_WALL', InsideWall.toFixed(4) );
 	// The world seen through the gas (uScene: the screen as drawn before it, GasDraw.begin), each pixel taken
 	// from a little aside (uWarp, of the screen, as near as it is: WarpNear) by the ripple noise (uNoise, drifting
 	// in game time); over it the gas's green, as thick as the slow swirls make it there (uTint, SwirlLeast to
@@ -153,28 +195,37 @@ Module.add('gas',function() {
 		uniform vec2 uScreen;
 		uniform sampler2D uScene;
 		uniform sampler2D uNoise;
+		uniform float uSolid;
+		uniform vec3 uSolidColour;
 		varying float vDist;
-		varying vec3 vWorld;
+		varying vec2 vPlane;
 		varying vec3 vColour;
 		void main() {
+			if( uSolid > 0.5 ) { gl_FragColor = vec4( uSolidColour, 1.0 ); return; }	// SolidBoxes
 			float fog = clamp( ( vDist - uFogRange.x ) / ( uFogRange.y - uFogRange.x ), 0.0, 1.0 );
 			if( fog >= 1.0 ) { gl_FragColor = vec4( uFogColor, 1.0 ); return; }	// lost in the fog, as all past it is: none of the work
-			vec2 p = vec2( vWorld.x + vWorld.z*0.71, vWorld.y - vWorld.z*0.53 );
+			vec2 p = vPlane;
 			float t = uTime;
 			// the swirls: coarse noise drifting slowly, thicker and thinner; it also bends the ripple's noise
 			// (read through it), so the ripple boils rather than slides; two reads of the noise in all
-			vec4 s = texture2D( uNoise, p*0.0093 + vec2( t*0.0021, -t*0.0013 ) );
-			float thick = smoothstep( 0.3, 0.7, s.b );
-			vec4 r = texture2D( uNoise, p*0.08 + vec2( t*0.021, t*0.012 ) + ( s.rg - 0.5 )*( 0.6 + 0.2*sin( t*0.7 ) ) );
+			vec4 s = texture2D( uNoise, p*SWIRL_SCALE );	// still: the swirls cycle in place (SwirlCycle)
+			float phase = fract( s.b + t/SWIRL_CYCLE );
+			// Thin to thick and back, smoothly round the cycle (Ken, 10 Dec 2026: "no color or 50% color, rather than a
+			// beautiful gradient from zero to 50%": it was a steep step, kept from when they went to full solidity).
+			float thick = 0.5 - 0.5*cos( phase*6.2832 );
+			vec4 r = texture2D( uNoise, p*RIPPLE_SCALE + vec2( t*RIPPLE_SPEED, t*RIPPLE_SPEED*0.6 ) + ( s.rg - 0.5 )*( 0.6 + 0.2*sin( t*0.7 ) ) );
 			vec2 wob = ( r.rg - 0.5 ) * 2.0;
 			float near = clamp( uWarpNear / max( vDist, 0.001 ), 0.33, 1.0 );
-			vec2 uv = gl_FragCoord.xy * uScreen + wob * uWarp * near * ( 1.0 - fog );
+			// The fog takes the gas only past most of its range (it took it evenly from the eye: at 10 blocks of
+			// 20, half the green and the ripple were gone).
+			float keep = 1.0 - smoothstep( 0.6, 1.0, fog );
+			vec2 uv = gl_FragCoord.xy * uScreen + wob * uWarp * near * keep;
 			vec3 seen = texture2D( uScene, uv ).rgb;
-			vec3 c = mix( vColour, uFogColor, fog );
-			float tint = uTint * mix( uSwirl.x, uSwirl.y, thick ) * ( 1.0 - fog );
+			vec3 c = mix( vColour, uFogColor, fog*fog );
+			float tint = uTint * mix( uSwirl.x, uSwirl.y, thick ) * keep;
 			gl_FragColor = vec4( mix( seen, c, clamp( tint, 0.0, 1.0 ) ), 1.0 );
 		}
-	`;
+	`.replaceAll( 'SWIRL_SCALE', SwirlScale.toFixed(4) ).replaceAll( 'SWIRL_CYCLE', SwirlCycle.toFixed(4) ).replaceAll( 'RIPPLE_SCALE', RippleScale.toFixed(4) ).replaceAll( 'RIPPLE_SPEED', RippleSpeed.toFixed(4) );
 
 	// A volume (above): kind 'room' or 'box', id; its bounds, world blocks x0..x1 and so on, inclusive; its
 	// open blocks (cells: world indices, from the top down) and how many in each layer (layer[z-z0]); its gas
@@ -224,6 +275,7 @@ Module.add('gas',function() {
 			this.play = play;
 			this.smellAt = -1e9;
 			this.drawer = null;		// made at the first draw: a Test Box in Node never draws
+			this.flameBox = new Float64Array( 6 );	// a block's flame (js/fire.js, blockFlame), reused
 			render.drawGas = (r) => this.draw( r );
 			play.gas = this;
 		}
@@ -381,12 +433,14 @@ Module.add('gas',function() {
 			console.log( 'Gas zones: '+( said.join(', ') || 'none' )+' ('+theme+( want ? ', '+want+' halls wanted' : '' )+')' );
 		}
 		// A zone at world block x,y,z: its seep there (under water, a spring with no block), its box full round it
-		// (resting on that block, rest), its lights calmed. False if a light in the box can't be (lava, a forge).
+		// (resting on that block, rest), its lights calmed: each flame that would light it (js/fire.js, Flames), its box
+		// meeting the zone's, in it or beside it. False if one can't be (lava, a forge).
 		zone(g,x,y,z,rest) {
-			let w = g.world, h = Box/2, z0 = rest ? z : z - h, calm = [];
-			for( let bx=max(0,x-h) ; bx<min(w.sx,x+h) ; ++bx ) for( let by=max(0,y-h) ; by<min(w.sy,y+h) ; ++by ) for( let bz=max(0,z0) ; bz<min(w.sz,z0+Box) ; ++bz ) {
+			let w = g.world, h = Box/2, z0 = rest ? z : z - h, calm = [], box = this.flameBox;
+			for( let bx=max(0,x-h-1) ; bx<min(w.sx,x+h+1) ; ++bx ) for( let by=max(0,y-h-1) ; by<min(w.sy,y+h+1) ; ++by ) for( let bz=max(0,z0-1) ; bz<min(w.sz,z0+Box+1) ; ++bz ) {
 				let b = w.getBlock( bx, by, bz );
-				if( !Ignites[b.index] ) continue;
+				if( !( this.play.fire.blockFlame( b, bx, by, bz, box ) & Fire.Gas ) ) continue;
+				if( box[3] <= x-h || box[0] >= x+h || box[4] <= y-h || box[1] >= y+h || box[5] <= z0 || box[2] >= z0+Box ) continue;	// beside it, its flame not reaching it
 				let to = this.calmed( w, b, bx, by, bz );
 				if( !to ) { console.log( 'Gas zone at '+x+','+y+','+z+': refused, a '+b.id+' in it can\'t be made safe' ); return false; }
 				calm.push( [ bx, by, bz, to ] );
@@ -449,24 +503,35 @@ Module.add('gas',function() {
 			}
 			for( let v of g.volumes ) { if( v.amount < GasLeast ) v.amount = 0; v.settle(); }
 		}
-		// What sets it off (above): a flame in a volume's gas, one burning in it, a gout through it.
+		// What sets it off (above): any flame (js/fire.js, Flames) whose box meets a volume's gas, any part of it
+		// (Ken, 10 Dec 2026: "what if any part of its complete extent is inside the box"): a block's, in its gas or
+		// beside it; a gout, a trap's flame or fireball, one burning (Fire.flamesTouch).
 		catches(g,t) {
-			let play = this.play, w = g.world;
-			for( let v of g.volumes ) {
-				if( v.amount <= 0 ) continue;
-				for( let k=0 ; k<v.n ; ++k ) if( Ignites[ w.cells[ v.cells[k] ] ] ) { this.blast( g, v, v.cells[k], t ); return; }
-			}
-			let spark = (x,y,z) => {
-				for( let v of g.volumes ) if( v.inGas( x, y, z ) ) { this.blast( g, v, w.index( floor(x), floor(y), floor(z) ), t ); return true; }
+			let play = this.play, w = g.world, fire = play.fire, box = this.flameBox, sx = w.strideX, sy = w.strideY;
+			// Box x0,y0,z0..x1,y1,z1 in a volume's gas: a block of the volume within it, its part of the box over the level.
+			let touches = (x0,y0,z0,x1,y1,z1) => {
+				for( let v of g.volumes ) {
+					if( v.amount <= 0 || x1 < v.x0 || y1 < v.y0 || z1 < v.z0 || x0 >= v.x1+1 || y0 >= v.y1+1 || z0 >= v.z1+1 ) continue;
+					for( let x = floor(x0) ; x < x1 ; ++x ) for( let y = floor(y0) ; y < y1 ; ++y ) for( let z = floor(z0) ; z < z1 ; ++z ) {
+						if( max( z0, z, v.level ) >= min( z1, z+1 ) || !v.has( x, y, z ) ) continue;
+						this.blast( g, v, w.index( x, y, z ), t );
+						return true;
+					}
+				}
 				return false;
 			};
-			let body = (b) => spark( b.pos.x, b.pos.y, b.pos.z + b.getHeadHeight() - 0.05 ) || spark( b.pos.x, b.pos.y, b.pos.z + 0.05 );
-			if( play.monsters ) for( let m of play.monsters.list ) if( !m.dead && play.monsters.under( m, 'burning', t ) && body( m.body ) ) return;
-			if( !play.elsewhere && play.burningNow( t ) && body( play.body ) ) return;
-			for( let q of play.fire.gouts ) {
-				if( !q.live || q.world !== w ) continue;
-				for( let s=0 ; s<=q.long ; s+=0.25 ) if( spark( q.x+q.dx*s, q.y+q.dy*s, q.z+q.dz*s ) ) return;
+			for( let v of g.volumes ) {
+				if( v.amount <= 0 ) continue;
+				for( let k=0 ; k<v.n ; ++k ) {
+					let i = v.cells[k], x = floor( i/sx ), r = i - x*sx, y = floor( r/sy ), z = r - y*sy;
+					for( let n=0 ; n<Round.length ; n+=3 ) {
+						let bx = x+Round[n], by = y+Round[n+1], bz = z+Round[n+2];
+						if( !w.inside( bx, by, bz ) || !( fire.blockFlame( w.getBlock( bx, by, bz ), bx, by, bz, box ) & Fire.Gas ) ) continue;
+						if( touches( box[0], box[1], box[2], box[3], box[4], box[5] ) ) return;
+					}
+				}
 			}
+			fire.flamesTouch( w, t, Fire.Gas, touches );
 		}
 		// Volume v's gas goes up from cell i0, and every volume's with gas touching it (theirs too): its blocks,
 		// each with when it burns (as far from the spark as it is, at BlastSpeed), taken from the volumes now.
@@ -617,18 +682,26 @@ Module.add('gas',function() {
 		draw(r) {
 			let play = this.play;
 			if( r.world !== play.world ) return;
-			let g = this.now(), body = play.body, me = body.pos, w = g.world, d = null, n = 0;
+			let g = this.now(), body = play.body, me = body.pos, w = g.world, d = null, n = 0, ez = me.z + body.getEyeHeight(), inside = null;
 			for( let v of g.volumes ) {
 				if( v.amount <= 0 ) continue;
 				if( me.x < v.x0-Drawn || me.x > v.x1+1+Drawn || me.y < v.y0-Drawn || me.y > v.y1+1+Drawn || me.z < v.z0-Drawn || me.z > v.z1+1+Drawn ) continue;
 				if( !d ) { if( !this.drawer ) this.drawer = new GasDraw( r.gl ); d = this.drawer; d.look( r ); }
+				// The eye in its gas: the whole view ripples and swirls (full). A box's far faces don't do it: the walls
+				// round one, nearer, hide them (Ken, 10 Dec 2026, in a cistern's zone: "this just isn't any sign that
+				// this gas area has the effects you described").
+				if( !inside && v.inGas( me.x, me.y, ez ) ) { inside = v; d.lookAll(); }
 				if( !d.inView( v ) ) continue;
 				if( n < d.shown.length ) d.shown[n] = v; else d.shown.push( v );	// grows to the most ever shown, never shrinks: no allocation once there
 				n += 1;
 			}
-			if( !n ) return;
+			if( !n && !inside ) return;
 			d.begin( r );
-			let ez = me.z + body.getEyeHeight();
+			// The eye in gas: the whole view first, then the screen copied again, so the box's faces round the eye (its
+			// far ones, the edge of the gas) show over it, swirling (Ken, 10 Dec 2026: "when I'm inside of the box I want
+			// to see the inside faces as well so that I can know where the edge of the effect is"). Drawn after, the
+			// whole view hid them.
+			if( inside ) { d.full( w.cellLight( inside.cells[ max( 0, inside.n-1 ) ], d.light ), inside.kind == 'box' ? InsideBoxTint : InsideTint ); d.copy(); }
 			for( let k=0 ; k<n ; ++k ) {
 				let v = d.shown[k];
 				d.shown[k] = null;
@@ -643,8 +716,8 @@ Module.add('gas',function() {
 	// A volume's mesh (its own buffer, made once): a room's, a quad over each of its columns, at the level
 	// (aPos.z -1), with the column's floor and ceiling's top (aSpan); a box's, its six faces, from its level
 	// (0) to its top (1), the underside at the level, each wound counterclockwise seen from outside (in the
-	// world's x, y, z); the view mirrors that (js/render.js), so to GL they're back faces: volume culls front
-	// faces to draw the near ones only, back faces to draw the far ones (from inside).
+	// world's x, y, z), so to GL they're front faces: volume culls back faces to draw the near ones only, front
+	// faces to draw the far ones (from inside).
 	//
 	// The ripple (above) needs the world as drawn before the gas: begin copies the screen into a texture (unit
 	// TexScene), only the part the gas in view covers on it (inView's rect, past it by the most the ripple
@@ -655,7 +728,7 @@ Module.add('gas',function() {
 			this.gl = gl;
 			this.shaders = new ShaderSet().fetch( vertex, gl.VERTEX_SHADER ).fetch( fragment, gl.FRAGMENT_SHADER ).link();
 			let p = this.shaders.program;
-			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uFogColor', 'uFogRange', 'uBright', 'uLight', 'uColour', 'uGlow', 'uTime', 'uTint', 'uSwirl', 'uWarp', 'uWarpNear', 'uScreen', 'uScene', 'uNoise', 'uLevel', 'uTop' ] ) {
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uFogColor', 'uFogRange', 'uBright', 'uLight', 'uColour', 'uGlow', 'uTime', 'uTint', 'uSwirl', 'uWarp', 'uWarpNear', 'uScreen', 'uScene', 'uNoise', 'uLevel', 'uTop', 'uFull', 'uSolid', 'uSolidColour' ] ) {
 				this[u] = gl.getUniformLocation( p, u );
 				if( this[u] === null ) throw new Error( 'GasDraw: the gas shader has no uniform '+u+' (js/gas.js, vertex, fragment): used, or optimised away?' );
 			}
@@ -669,7 +742,40 @@ Module.add('gas',function() {
 			this.rect = new Float64Array( 4 );		// the screen the gas in view covers, NDC: x0, y0, x1, y1 (inView)
 			this.scene = gl.createTexture(); this.sceneW = 0; this.sceneH = 0;
 			this.noise = this.makeNoise();
+			// The whole view's quad (full), made once: two triangles over the screen, its span unused.
+			this.screenQuad = gl.createBuffer();
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.screenQuad );
+			gl.bufferData( gl.ARRAY_BUFFER, new Float32Array( [ -1,-1,0,0,0, 1,-1,0,0,0, 1,1,0,0,0, -1,-1,0,0,0, 1,1,0,0,0, -1,1,0,0,0 ] ), gl.STATIC_DRAW );
 		}
+		// The whole view as in the gas (the eye in a volume's: everything round one ripples and swirls, not only what's
+		// past its sheet or faces), lit by its light. Over all drawn, so no depth test.
+		full(light,tint) {
+			let gl = this.gl;
+			gl.uniform3fv( this.uLight, light );
+			gl.uniform1f( this.uTint, tint );
+			gl.uniform1f( this.uSolid, 0 );
+			gl.uniform1f( this.uFull, 1 );
+			gl.disable( gl.CULL_FACE );
+			gl.disable( gl.DEPTH_TEST );
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.screenQuad );
+			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, 20, 0 );
+			gl.vertexAttribPointer( this.aSpan, 2, gl.FLOAT, false, 20, 12 );
+			gl.drawArrays( gl.TRIANGLES, 0, 6 );
+			gl.enable( gl.DEPTH_TEST );
+			gl.uniform1f( this.uFull, 0 );
+		}
+		// The screen under the gas in view (rect) copied into the scene's texture (unit TexScene, bound by begin).
+		copy() {
+			let gl = this.gl, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+			let q = this.rect, pad = Warp*H + 2;	// past the gas by the most the ripple pulls aside (wob at most 1)
+			let x0 = max( 0, floor( ( q[0]+1 )/2*W - pad ) ), y0 = max( 0, floor( ( q[1]+1 )/2*H - pad ) );
+			let x1 = min( W, Math.ceil( ( q[2]+1 )/2*W + pad ) ), y1 = min( H, Math.ceil( ( q[3]+1 )/2*H + pad ) );
+			gl.activeTexture( gl.TEXTURE0 + TexScene );
+			if( x1 > x0 && y1 > y0 ) gl.copyTexSubImage2D( gl.TEXTURE_2D, 0, x0, y0, x0, y0, x1-x0, y1-y0 );
+			gl.activeTexture( gl.TEXTURE0 );
+		}
+		// The whole screen to be copied (the eye in gas: full).
+		lookAll() { let q = this.rect; q[0] = q[1] = -1; q[2] = q[3] = 1; }
 		// The noise (made once): NoiseSize square, four channels of it, each smoothed (so the ripples and
 		// swirls flow, read with LINEAR between its texels), tiling (REPEAT).
 		makeNoise() {
@@ -683,6 +789,10 @@ Module.add('gas',function() {
 				lo[c] = min( lo[c], v ); hi[c] = max( hi[c], v );
 			}
 			for( let k=0 ; k<sm.length ; ++k ) { let c = k & 3; out[k] = Math.round( 255*( sm[k] - lo[c] )/( hi[c] - lo[c] ) ); }	// stretched to the whole range again
+			// Its blue, the swirls' phase (fragment), made even: each texel by its rank, so every phase is as common as
+			// any other, and the swirls, cycling, are as thick on the whole at every moment: no pulsing (Ken, 10 Dec 2026).
+			let order = Array.from( { length: N*N }, (_,i) => i ).sort( (a,b) => sm[a*4+2] - sm[b*4+2] );
+			order.forEach( (i,rank) => { out[i*4+2] = Math.floor( 256*( rank + 0.5 )/( N*N ) ); } );
 			let t = gl.createTexture();
 			gl.activeTexture( gl.TEXTURE0 + TexNoise );
 			gl.bindTexture( gl.TEXTURE_2D, t );
@@ -731,13 +841,14 @@ Module.add('gas',function() {
 				}
 			}
 			else {	// each face counterclockwise seen from outside, in the world (volume culls by it)
-				let x0 = v.x0, y0 = v.y0, x1 = v.x1+1, y1 = v.y1+1, s = [ 0, 0 ];
-				quad( [ x0, y0, 0 ], [ x0, y1, 0 ], [ x1, y1, 0 ], [ x1, y0, 0 ], s );		// its underside, at the level
-				quad( [ x0, y0, 1 ], [ x1, y0, 1 ], [ x1, y1, 1 ], [ x0, y1, 1 ], s );		// its top
-				quad( [ x0, y0, 0 ], [ x1, y0, 0 ], [ x1, y0, 1 ], [ x0, y0, 1 ], s );		// its sides: -y, +y, -x, +x
-				quad( [ x0, y1, 0 ], [ x0, y1, 1 ], [ x1, y1, 1 ], [ x1, y1, 0 ], s );
-				quad( [ x0, y1, 0 ], [ x0, y0, 0 ], [ x0, y0, 1 ], [ x0, y1, 1 ], s );
-				quad( [ x1, y0, 0 ], [ x1, y1, 0 ], [ x1, y1, 1 ], [ x1, y0, 1 ], s );
+				// span: [ the axis the face is square to (0 x, 1 y, 2 z), 0 ], so its swirls lie square on it (vPlane)
+				let x0 = v.x0, y0 = v.y0, x1 = v.x1+1, y1 = v.y1+1, X = [ 0, 0 ], Y = [ 1, 0 ], Z = [ 2, 0 ];
+				quad( [ x0, y0, 0 ], [ x0, y1, 0 ], [ x1, y1, 0 ], [ x1, y0, 0 ], Z );		// its underside, at the level
+				quad( [ x0, y0, 1 ], [ x1, y0, 1 ], [ x1, y1, 1 ], [ x0, y1, 1 ], Z );		// its top
+				quad( [ x0, y0, 0 ], [ x1, y0, 0 ], [ x1, y0, 1 ], [ x0, y0, 1 ], Y );		// its sides: -y, +y, -x, +x
+				quad( [ x0, y1, 0 ], [ x0, y1, 1 ], [ x1, y1, 1 ], [ x1, y1, 0 ], Y );
+				quad( [ x0, y1, 0 ], [ x0, y0, 0 ], [ x0, y0, 1 ], [ x0, y1, 1 ], X );
+				quad( [ x1, y0, 0 ], [ x1, y1, 0 ], [ x1, y1, 1 ], [ x1, y0, 1 ], X );
 			}
 			let gl = this.gl, buffer = gl.createBuffer();
 			gl.bindBuffer( gl.ARRAY_BUFFER, buffer );
@@ -761,6 +872,8 @@ Module.add('gas',function() {
 			gl.uniform2f( this.uWarp, Warp*H/W, Warp );
 			gl.uniform1f( this.uWarpNear, WarpNear );
 			gl.uniform2f( this.uScreen, 1/W, 1/H );
+			gl.uniform1f( this.uFull, 0 );
+			gl.uniform3fv( this.uSolidColour, SolidColour );
 			gl.activeTexture( gl.TEXTURE0 + TexNoise );
 			gl.bindTexture( gl.TEXTURE_2D, this.noise );
 			gl.activeTexture( gl.TEXTURE0 + TexScene );
@@ -773,11 +886,7 @@ Module.add('gas',function() {
 				gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE );
 				this.sceneW = W; this.sceneH = H;
 			}
-			let q = this.rect, pad = Warp*H + 2;	// past the gas by the most the ripple pulls aside (wob at most 1)
-			let x0 = max( 0, floor( ( q[0]+1 )/2*W - pad ) ), y0 = max( 0, floor( ( q[1]+1 )/2*H - pad ) );
-			let x1 = min( W, Math.ceil( ( q[2]+1 )/2*W + pad ) ), y1 = min( H, Math.ceil( ( q[3]+1 )/2*H + pad ) );
-			if( x1 > x0 && y1 > y0 ) gl.copyTexSubImage2D( gl.TEXTURE_2D, 0, x0, y0, x0, y0, x1-x0, y1-y0 );
-			gl.activeTexture( gl.TEXTURE0 );
+			this.copy();
 			this.blend = gl.isEnabled( gl.BLEND );
 			gl.disable( gl.BLEND );		// it draws the world behind it, rippled, and its green over it: all of the pixel
 			gl.depthMask( false );
@@ -792,11 +901,12 @@ Module.add('gas',function() {
 			gl.uniform1f( this.uLevel, level );
 			gl.uniform1f( this.uTop, v.z1+1 );
 			gl.uniform1f( this.uTint, v.kind == 'room' ? SheetTint : BoxTint );
+			gl.uniform1f( this.uSolid, v.kind == 'box' && SolidBoxes ? 1 : 0 );
 			if( v.kind == 'room' ) gl.disable( gl.CULL_FACE );
 			else {
 				let inside = ex >= v.x0 && ex <= v.x1+1 && ey >= v.y0 && ey <= v.y1+1 && ez >= level && ez <= v.z1+1;
 				gl.enable( gl.CULL_FACE );
-				gl.cullFace( inside ? gl.BACK : gl.FRONT );	// GL's front faces are the mesh's inward ones (mesh)
+				gl.cullFace( inside ? gl.FRONT : gl.BACK );	// the mesh is wound counterclockwise from outside, so GL's front faces are its outward ones: outside, the near faces are kept; inside, the far ones (Ken, 10 Dec 2026: "no face is drawing in front of me")
 			}
 			gl.bindBuffer( gl.ARRAY_BUFFER, v.mesh.buffer );
 			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, 20, 0 );

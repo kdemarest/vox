@@ -113,7 +113,17 @@
 
 // A tap on the errors clears them away (Ken, 1 Dec 2026: "the red warning encroaches too much. let
 // me tap them away"); a drag scrolls a long one (no click comes of it). The next error shows again.
-window.voxShowError = (msg) => {
+// Each error shown is also sent to vox's server (tools/serve.py, POST /error), which appends it to logs/errors.jsonl
+// and, from a page that isn't a Test Box, writes it alone to logs/_lastErr.log (Ken, 10 Dec 2026: "of course there
+// should be a lasterror log ... make it diagnosable"): its stack, the page and the snapshot it played, the area and
+// where one stood, the time; node tools/errors.js prints the latest. detail: its stack, if it has one. A send that
+// fails says so in the console.
+window.voxReportError = (msg,detail) => {
+	let body = JSON.stringify( { message: String(msg), stack: detail || null, page: location.pathname + location.search, area: window.areas && areas.current && areas.current.spec || null, standing: window.play && play.body ? [ play.body.pos.x, play.body.pos.y, play.body.pos.z ].map( v => Math.round( v*10 )/10 ) : null, at: new Date().toISOString() } );
+	fetch( '/error', { method: 'POST', body: body } ).then( r => { if( !r.ok ) console.error( 'voxReportError: the server refused the error ('+r.status+'): is this page served by tools/serve.py?' ); }, e => console.error( 'voxReportError: couldn\'t send the error to the server: '+e.message ) );
+};
+window.voxShowError = (msg,detail) => {
+	window.voxReportError( msg, detail );
 	let box = document.getElementById('voxErrors');
 	if( !box.dataset.tapAway ) {
 		box.dataset.tapAway = '1';
@@ -128,13 +138,13 @@ window.voxShowError = (msg) => {
 	box.style.display = 'block';
 };
 window.addEventListener('error', (event) => {
-	window.voxShowError( event.message + (event.filename ? ' (' + event.filename.replace(/^.*\//,'') + ':' + event.lineno + ')' : '') );
+	window.voxShowError( event.message + (event.filename ? ' (' + event.filename.replace(/^.*\//,'') + ':' + event.lineno + ')' : ''), event.error && event.error.stack || null );
 });
 window.addEventListener('unhandledrejection', (event) => {
 	let r = event.reason;
 	// Where it came from: the first lines of its stack (a rejection has no file and line of its own).
 	let at = r && r.stack ? r.stack.split('\n').slice(1,4).map( l => l.trim().replace(/https?:\/\/[^/]+\//,'') ).join(' < ') : '';
-	window.voxShowError( 'Unhandled: ' + (r && r.message ? r.message : r) + ( at ? ' (' + at + ')' : '' ) );
+	window.voxShowError( 'Unhandled: ' + (r && r.message ? r.message : r) + ( at ? ' (' + at + ')' : '' ), r && r.stack || null );
 });
 
 let consoleLog = console.log;
@@ -357,6 +367,7 @@ RoomBrush
 		// The area this is (js/areas.js), for the saved game; what ?chasm=, ?river= and the
 		// like change isn't kept: going on from the save builds the seed's dungeon as it rolls.
 		areaSpec = { kind: 'dungeon', plan: planName, seed: pseudoRandomSeed };
+		for( let k of [ 'purpose', 'state' ] ) if( composeSpec[k] ) areaSpec[k] = composeSpec[k];	// a mine's, asked for: kept, so it's made again as it was (js/areas.js)
 	}
 	else if( maker == 'wright' ) {
 		let pathControls = {
@@ -367,7 +378,6 @@ RoomBrush
 			rgRoof: new Roller.Range(1,2,'intBell',0,5),
 			rgWidth: new Roller.Range(2,2,'intBell',1,2),
 			lightSpacing: 12,
-		for( let k of [ 'purpose', 'state' ] ) if( composeSpec[k] ) areaSpec[k] = composeSpec[k];	// a mine's, asked for: kept, so it's made again as it was (js/areas.js)
 		}
 		// The Wright builds in a vast, sparse map (an empty cell costs nothing), so the path never meets
 		// an edge; the world is then made just big enough to hold what it built. A 192^3 world, as

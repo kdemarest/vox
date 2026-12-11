@@ -612,8 +612,10 @@ Module.add('monsters',function() {
 		// Ken, 2 Dec 2026: "Kobolds tall thin and light tan. goblins obviously short and sallow green."
 		'kobold miner': [ 0.84, 0.72, 0.54 ], 'kobold foreman': [ 0.84, 0.72, 0.54 ],
 		goblin: [ 0.6, 0.66, 0.34 ], 'goblin archer': [ 0.6, 0.66, 0.34 ],
-		// Ken, 3 Dec 2026: "elves, near white ... men, somewhat tanned ... dwarves, dirty brown".
-		elf: [ 0.93, 0.92, 0.88 ], man: [ 0.76, 0.56, 0.4 ], dwarf: [ 0.47, 0.37, 0.25 ],
+		// Ken, 3 Dec 2026: "elves, near white ... men, somewhat tanned ... dwarves, dirty brown"; since 11 Dec,
+		// folk are clothed (Clothes) and this is their skin, "flesh colored": the elves' pale, the men's tanned,
+		// the dwarves' ruddy (their dirty brown now their clothes').
+		elf: [ 0.95, 0.87, 0.8 ], man: [ 0.76, 0.56, 0.4 ], dwarf: [ 0.8, 0.58, 0.46 ],
 		'cave bear': [ 0.42, 0.3, 0.2 ],
 	};
 
@@ -1267,6 +1269,9 @@ Module.add('monsters',function() {
 			// genuinely optional: most kinds are all one height, 1).
 			let vary = sensesOf( kind ).vary || 0;
 			m.stature = vary ? 1 + (Random.Play.randomFloat*2-1)*vary : 1;
+			// Folk dress as they please (Clothes): each its own shirt, trousers, shoes and hair; others none.
+			let cl = Clothes[kind], pick = (list) => list[ Math.floor( Random.Play.randomFloat*list.length ) ];
+			m.clothes = cl ? { shirt: pick( cl.shirt ), pants: pick( cl.pants ), shoes: pick( cl.shoes ), hair: pick( cl.hair ) } : null;
 			if( activity == 'patrol' && !route ) throw new Error( 'Monsters.add: a '+kind+' to patrol with no route' );
 			m.route = route || null;
 			Activities[activity].start( m );
@@ -2249,15 +2254,15 @@ Module.add('monsters',function() {
 		// Its boxes as drawn now, in the world: [ { c, h, yaw, color } ], each box's middle, half its
 		// sides, its turn, and colour (MonsterDraw's, unlit), its arm too: what flies apart (die).
 		boxesOf(m) {
-			let shape = shapeOf( m.kind ), out = [], yaw = m.body.yaw, base = shownColorOf( m ), eye = [ 0.9, 0.1, 0.05 ];
+			let shape = shapeOf( m.kind ), out = [], yaw = m.body.yaw, pal = paletteOf( m );
 			for( let [bx,by,bz,sx,sy,sz,ci] of Shapes[shape] ) {
-				let col = ci == 1 ? eye : ci == 2 ? base.map( v => v*Dark ) : base;
+				let col = pal[ci].slice();
 				out.push( { c: toWorld( m, [ bx+sx/2, by+sy/2, ( bz+sz/2 )*m.stature ] ), h: [ sx/2, sy/2, sz*m.stature/2 ], yaw: yaw, color: col } );
 			}
 			let arm = Arms[shape];
 			if( arm ) {
 				let sh = shoulderOf( m, arm );
-				out.push( { c: toWorld( m, [ sh[0], sh[1]+0.05, sh[2]-arm.length/2 ] ), h: [ 0.07, 0.07, arm.length/2 ], yaw: yaw, color: base.map( v => v*0.7 ) } );
+				out.push( { c: toWorld( m, [ sh[0], sh[1]+0.05, sh[2]-arm.length/2 ] ), h: [ 0.07, 0.07, arm.length/2 ], yaw: yaw, color: pal[3].map( v => v*0.7 ) } );	// its sleeve: its shirt (unclothed, its own)
 			}
 			return out;
 		}
@@ -2998,9 +3003,18 @@ Module.add('monsters',function() {
 	// a narrow body and head, ears jutting out either side up high. Dwarf, 1.2, short thick legs, a
 	// body as broad as a goblin's, and a beard from under its eyes down over its chest.
 	let Shapes = {
-		man: [ [ -0.17, -0.1, 0, 0.14, 0.2, 0.68, 0 ], [ 0.03, -0.1, 0, 0.14, 0.2, 0.68, 0 ], [ -0.22, -0.13, 0.68, 0.44, 0.26, 0.54, 0 ], [ -0.13, -0.13, 1.22, 0.26, 0.26, 0.26, 0 ], [ -0.14, -0.15, 1.42, 0.28, 0.29, 0.08, 2 ], [ -0.09, 0.13, 1.32, 0.05, 0.02, 0.04, 2 ], [ 0.04, 0.13, 1.32, 0.05, 0.02, 0.04, 2 ] ],
-		elf: [ [ -0.13, -0.08, 0, 0.11, 0.16, 0.95, 0 ], [ 0.02, -0.08, 0, 0.11, 0.16, 0.95, 0 ], [ -0.17, -0.11, 0.95, 0.34, 0.22, 0.7, 0 ], [ -0.11, -0.12, 1.65, 0.22, 0.24, 0.3, 0 ], [ -0.21, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ 0.11, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ -0.08, 0.12, 1.8, 0.05, 0.02, 0.035, 2 ], [ 0.03, 0.12, 1.8, 0.05, 0.02, 0.035, 2 ] ],
-		dwarf: [ [ -0.26, -0.14, 0, 0.22, 0.28, 0.38, 0 ], [ 0.04, -0.14, 0, 0.22, 0.28, 0.38, 0 ], [ -0.32, -0.2, 0.38, 0.64, 0.4, 0.5, 0 ], [ -0.17, -0.17, 0.88, 0.34, 0.32, 0.32, 0 ], [ -0.16, 0.14, 0.6, 0.32, 0.09, 0.42, 2 ], [ -0.11, 0.15, 1.06, 0.06, 0.02, 0.04, 2 ], [ 0.05, 0.15, 1.06, 0.06, 0.02, 0.04, 2 ] ],
+		// Folk (Ken, 11 Dec 2026: "give sentient species a different color shirt and pants and maybe shoes as
+		// well. and try to make their heads flesh colored"): legs in trousers (4) over shoes a little longer
+		// and wider (5, last, so the eyes keep their places: EyeBoxes), the body a shirt (3), head and ears
+		// skin (0), hair and beard (2), eyes (6). Colours: Clothes, paletteOf.
+		man: [ [ -0.17, -0.1, 0.09, 0.14, 0.2, 0.59, 4 ], [ 0.03, -0.1, 0.09, 0.14, 0.2, 0.59, 4 ], [ -0.22, -0.13, 0.68, 0.44, 0.26, 0.54, 3 ], [ -0.13, -0.13, 1.22, 0.26, 0.26, 0.26, 0 ], [ -0.14, -0.15, 1.42, 0.28, 0.29, 0.08, 2 ], [ -0.09, 0.13, 1.32, 0.05, 0.02, 0.04, 6 ], [ 0.04, 0.13, 1.32, 0.05, 0.02, 0.04, 6 ],
+			[ -0.18, -0.11, 0, 0.16, 0.26, 0.09, 5 ], [ 0.02, -0.11, 0, 0.16, 0.26, 0.09, 5 ] ],
+		elf: [ [ -0.13, -0.08, 0.1, 0.11, 0.16, 0.85, 4 ], [ 0.02, -0.08, 0.1, 0.11, 0.16, 0.85, 4 ], [ -0.17, -0.11, 0.95, 0.34, 0.22, 0.7, 3 ], [ -0.11, -0.12, 1.65, 0.22, 0.24, 0.3, 0 ], [ -0.21, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ 0.11, -0.03, 1.76, 0.1, 0.04, 0.17, 0 ], [ -0.08, 0.12, 1.8, 0.05, 0.02, 0.035, 6 ], [ 0.03, 0.12, 1.8, 0.05, 0.02, 0.035, 6 ],
+			[ -0.115, -0.12, 1.88, 0.23, 0.26, 0.07, 2 ],
+			[ -0.14, -0.09, 0, 0.13, 0.22, 0.1, 5 ], [ 0.01, -0.09, 0, 0.13, 0.22, 0.1, 5 ] ],
+		dwarf: [ [ -0.26, -0.14, 0.1, 0.22, 0.28, 0.28, 4 ], [ 0.04, -0.14, 0.1, 0.22, 0.28, 0.28, 4 ], [ -0.32, -0.2, 0.38, 0.64, 0.4, 0.5, 3 ], [ -0.17, -0.17, 0.88, 0.34, 0.32, 0.32, 0 ], [ -0.16, 0.14, 0.6, 0.32, 0.09, 0.42, 2 ], [ -0.11, 0.15, 1.06, 0.06, 0.02, 0.04, 6 ], [ 0.05, 0.15, 1.06, 0.06, 0.02, 0.04, 6 ],
+			[ -0.18, -0.18, 1.15, 0.36, 0.36, 0.05, 2 ],
+			[ -0.27, -0.15, 0, 0.24, 0.33, 0.1, 5 ], [ 0.03, -0.15, 0, 0.24, 0.33, 0.1, 5 ] ],
 		upright: [ [ -0.28, -0.18, 0, 0.56, 0.36, 1.25, 0 ], [ -0.2, -0.2, 1.25, 0.4, 0.4, 0.4, 0 ], [ -0.14, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ], [ 0.06, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ] ],
 		thin: [ [ -0.17, -0.13, 0, 0.34, 0.26, 1.45, 0 ], [ -0.14, -0.15, 1.45, 0.28, 0.32, 0.36, 0 ], [ -0.07, 0.17, 1.48, 0.14, 0.14, 0.12, 0 ], [ -0.11, 0.17, 1.66, 0.06, 0.03, 0.06, 1 ], [ 0.05, 0.17, 1.66, 0.06, 0.03, 0.06, 1 ] ],
 		squat: [ [ -0.3, -0.2, 0, 0.6, 0.4, 0.72, 0 ], [ -0.22, -0.2, 0.72, 0.44, 0.4, 0.36, 0 ], [ -0.36, -0.04, 0.88, 0.14, 0.06, 0.1, 0 ], [ 0.22, -0.04, 0.88, 0.14, 0.06, 0.1, 0 ], [ -0.15, 0.2, 0.88, 0.09, 0.03, 0.08, 1 ], [ 0.06, 0.2, 0.88, 0.09, 0.03, 0.08, 1 ] ],
@@ -3023,9 +3037,53 @@ Module.add('monsters',function() {
 	let HeadNear = 0.06;		// blocks round the head a blow still counts on it
 	for( let name in Shapes ) if( Heads[name] === undefined ) throw new Error( 'Monsters: the shape '+name+' has no entry in Heads (js/monsters.js)' );
 	let Dark = 0.45;			// colour 2's share of its own colour
+	// What folk wear (Ken, 11 Dec 2026: "give sentient species a different color shirt and pants and maybe
+	// shoes as well"): by kind, each one's shirt, trousers, shoes and hair drawn from these as it's made
+	// (Monsters.add), so no two crowds look alike; its eyes Eyes. Every folk kind (Senses, folk) has its
+	// own. Hostile, its shirt draws red, warned yellow (paletteOf): its skin and the rest stay.
+	let Clothes = {
+		man: {
+			shirt: [ [ 0.86, 0.82, 0.7 ], [ 0.45, 0.55, 0.68 ], [ 0.55, 0.6, 0.38 ], [ 0.7, 0.52, 0.28 ], [ 0.42, 0.4, 0.5 ], [ 0.62, 0.66, 0.66 ] ],
+			pants: [ [ 0.36, 0.28, 0.2 ], [ 0.3, 0.32, 0.36 ], [ 0.5, 0.42, 0.3 ], [ 0.22, 0.25, 0.35 ] ],
+			shoes: [ [ 0.22, 0.15, 0.1 ], [ 0.15, 0.13, 0.12 ], [ 0.35, 0.24, 0.14 ] ],
+			hair: [ [ 0.2, 0.14, 0.09 ], [ 0.1, 0.08, 0.07 ], [ 0.55, 0.4, 0.2 ], [ 0.6, 0.58, 0.55 ], [ 0.45, 0.2, 0.1 ] ],
+		},
+		elf: {
+			shirt: [ [ 0.35, 0.55, 0.4 ], [ 0.7, 0.75, 0.55 ], [ 0.5, 0.6, 0.75 ], [ 0.85, 0.85, 0.8 ] ],
+			pants: [ [ 0.3, 0.38, 0.28 ], [ 0.45, 0.42, 0.35 ], [ 0.3, 0.33, 0.4 ] ],
+			shoes: [ [ 0.38, 0.3, 0.2 ], [ 0.28, 0.3, 0.22 ] ],
+			hair: [ [ 0.9, 0.85, 0.6 ], [ 0.85, 0.85, 0.85 ], [ 0.3, 0.2, 0.12 ], [ 0.12, 0.1, 0.1 ] ],
+		},
+		dwarf: {
+			shirt: [ [ 0.47, 0.37, 0.25 ], [ 0.55, 0.3, 0.2 ], [ 0.35, 0.38, 0.3 ], [ 0.5, 0.45, 0.4 ], [ 0.3, 0.32, 0.42 ] ],
+			pants: [ [ 0.3, 0.24, 0.18 ], [ 0.25, 0.25, 0.25 ], [ 0.4, 0.32, 0.22 ] ],
+			shoes: [ [ 0.2, 0.14, 0.1 ], [ 0.14, 0.12, 0.11 ] ],
+			hair: [ [ 0.45, 0.2, 0.08 ], [ 0.25, 0.16, 0.1 ], [ 0.12, 0.1, 0.08 ], [ 0.55, 0.53, 0.5 ], [ 0.75, 0.55, 0.3 ] ],
+		},
+	};
+	let Eyes = [ 0.12, 0.1, 0.09 ];
+	// A box's colour by its colour number (Shapes): 0 its own, 1 a red eye, 2 its own darker (Dark), or a folk's
+	// hair; 3 its shirt, 4 its trousers, 5 its shoes, 6 its eyes (Clothes): in its own arrays, filled each
+	// time (m.palette, made once). Unclothed, 3 to 6 are its own. Lit (MonsterDraw): all but the red eye.
+	let RedEye = [ 0.9, 0.1, 0.05 ];
+	let paletteOf = (m) => {
+		let pal = m.palette || ( m.palette = [ [0,0,0], RedEye, [0,0,0], [0,0,0], [0,0,0], [0,0,0], [0,0,0] ] );
+		let cl = m.clothes, look = lookOf( m ), tint = look ? look.tint : 1;
+		let own = cl ? colorOf( m.kind ) : shownColorOf( m );	// clothed, its skin stays its own whatever its mood
+		let shirt = cl ? ( hostileNow(m) ? HostileColor : m.warned ? WarnedColor : cl.shirt ) : own;
+		let set = (k,c,f) => { let o = pal[k]; o[0] = c[0]*f; o[1] = c[1]*f; o[2] = c[2]*f; };
+		set( 0, own, cl ? tint : 1 );	// shownColorOf tints its own already
+		set( 2, cl ? cl.hair : own, cl ? tint : Dark );
+		set( 3, shirt, cl ? tint : 1 );
+		set( 4, cl ? cl.pants : own, cl ? tint : 1 );
+		set( 5, cl ? cl.shoes : own, cl ? tint : 1 );
+		set( 6, cl ? Eyes : own, cl ? 1 : Dark );
+		return pal;
+	};
 	// Each shape's eyes, where they aren't its colour 1 boxes: the folk's, in colour 2 as their hair is
 	// (indices in Shapes). Blinded, each is drawn as an X (MonsterDraw).
 	let EyeBoxes = { man: [ 5, 6 ], elf: [ 6, 7 ], dwarf: [ 5, 6 ] };
+	for( let k in Senses ) if( Senses[k].folk && !Clothes[k] ) throw new Error( 'Monsters: the '+k+' is folk (Senses) with no Clothes (js/monsters.js): give it its own' );
 	let EyeBar = 1.5, EyeBarThin = 0.25;	// an X's bar, times its eye's size long, and times that thick
 	let XBars = [ PI/4, -PI/4 ], NoBars = [ 0 ];	// an X's two bars' turns; a box drawn as itself
 	for( let name in EyeBoxes ) for( let i of EyeBoxes[name] ) if( !Shapes[name] || !Shapes[name][i] ) throw new Error( 'Monsters: EyeBoxes.'+name+' names box '+i+', not one of its shape\'s (Shapes)' );
@@ -3034,7 +3092,7 @@ Module.add('monsters',function() {
 		ShapeTop[name] = max( ...Shapes[name].map( b => b[2]+b[5] ) );
 		if( HeadTop[name] === undefined ) HeadTop[name] = ShapeTop[name] + 0.15;
 	}
-	let MaxBoxes = 9;			// boxes a monster draws at most: its shape's, and an arm
+	let MaxBoxes = 12;		// boxes a monster draws at most: its shape's, and an arm (folk: clothed, an elf 11 and its arm)
 	for( let name in Shapes ) if( Shapes[name].length + ( Arms[name] ? 1 : 0 ) > MaxBoxes ) throw new Error( 'Monsters: the shape '+name+' has more boxes than MaxBoxes (js/monsters.js)' );
 	let SmallTop = 0.8;			// a small one's crawling body's height (js/body.js): its shape draws under it
 	let shapeOf = (kind) => {
@@ -3092,7 +3150,7 @@ Module.add('monsters',function() {
 				let look = lookOf( m ), lr = Lit[0], lg = Lit[1], lb = Lit[2], gloss = max( glossOf( m.kind ), look ? look.gloss : 0 ) * max( lr, lg, lb );	// oiled, it shines (Conditions, look)
 				// Hostile now (angered, panicked) it draws red; one within its warn, yellow (Ken, 1 Dec 2026),
 				// unlit by the world (monsterLight).
-				let base = shownColorOf( m ), eye = [ 0.9, 0.1, 0.05 ];	// warned: Monsters.warnings
+				let pal = paletteOf( m ), base = pal[3];	// its arm's (a sleeve: its shirt, or unclothed its own); warned: Monsters.warnings
 				// Its shape; crouching ever lower, readying a leap (Ken: "they crouch ever lower until springing").
 				let shape = shapeOf( m.kind ), boxes = Shapes[shape], crouch = k && k.leap && k.phase == 'ready' ? 1 - blowOf( m.kind ).crouch*min( 1, (now - k.t0)/blowOf( m.kind ).ready ) : 1;
 				// Its arm: a box from its shoulder along the arm's way now (shapes with one in Arms only;
@@ -3112,7 +3170,7 @@ Module.add('monsters',function() {
 				}
 				for( let i=0 ; i<boxes.length ; ++i ) {
 					let [bx,by,bz,sx,sy,sz,ci] = boxes[i];
-					let col = ci == 1 ? eye : base, dim = ci == 2 ? Dark : 1;
+					let col = pal[ci], lit = ci != 1;
 					let top = bob && bz >= 0.5*ShapeTop[shape];	// a box of its top half, bobbling
 					bz *= crouch*m.stature; sz *= m.stature; if( ci != 1 ) sz *= crouch;	// its own height (stature); crouched, all lower; its eyes keep their size
 					if( top ) { bx += bob*Bobble.amp; sz *= 1 + bob*Bobble.squash; }
@@ -3131,9 +3189,9 @@ Module.add('monsters',function() {
 							if( bar ) { let u = (v[0]-0.5)*L, w = (v[2]-0.5)*T; lx = mx + u*ca - w*sa; lz = mz + u*sa + w*ca; ly = by + v[1]*sy + 0.004; }
 							// Its own frame in the world (basisOf): standing, turned by its yaw; up a wall, its underside to it.
 							d[n++] = p.x + lx*R[0] + ly*F[0] + lz*U[0]; d[n++] = p.y + lx*R[1] + ly*F[1] + lz*U[1]; d[n++] = p.z + lx*R[2] + ly*F[2] + lz*U[2];
-							let f = col === base ? shade*dim : 0;	// its eyes, red, unlit
+							let f = lit ? shade : 0;	// its eyes, red, unlit
 							d[n++] = f ? col[0]*f*lr : col[0]; d[n++] = f ? col[1]*f*lg : col[1]; d[n++] = f ? col[2]*f*lb : col[2];
-							d[n++] = nx; d[n++] = ny; d[n++] = nz; d[n++] = col === base ? gloss : 0;
+							d[n++] = nx; d[n++] = ny; d[n++] = nz; d[n++] = lit ? gloss : 0;
 						}
 					}
 					}

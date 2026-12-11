@@ -326,11 +326,8 @@ Module.add('traps',function() {
 			if( plate.flares ) { plate.flares = false; plate.flareUntil = t + Flare.time; }
 			if( lights ) this.lit( traps, trap, plate, t );
 		},
-		// Whether body is in plate's flame: its feet over the plate's block, under the flame's top.
-		inColumn(plate,body) {
-			let p = body.pos;
-			return Math.floor( p.x ) == plate.x && Math.floor( p.y ) == plate.y && p.z > plate.z+0.5 && p.z < plate.z+1+plate.high;
-		},
+		// Whether body is in plate's flame, unflared: its feet in its column (columnBox; js/fire.js, Flames).
+		inColumn(plate,body) { return inBox( body, columnBox( plate, 1 ) ); },
 		// plate just lit: whoever's in its flame takes lights (a flare's times that), thrown back, and is
 		// spared its burning while the throw carries them out (spare).
 		lit(traps,trap,plate,t) {
@@ -440,6 +437,8 @@ Module.add('traps',function() {
 		'empty flask': true, 'flask of naphtha': true, 'flask of pitch': true, 'flask of water': true,
 		// A book jammed in; salt, a heap of crystals, pours out as bone meal does; a plank, longer than a spear.
 		'book': true, 'salt': false, 'stalk plank': 'Too big',
+		// The mines' (js/organizeMine.js): a shovel, a tool; a lump of rock salt or gold ore, as a rock.
+		'shovel': 'Too big', 'rock salt': true, 'gold ore': true,
 	};
 	// Plugs that break as their trap goes off (Ken, 8 Dec 2026, d4: flasks plug, "but always break when the
 	// trap triggers. naphtha and pitch plugs double the width and damage of the gout for 1 second when they
@@ -459,6 +458,22 @@ Module.add('traps',function() {
 	// A flare (PlugBreaks): time, s a gout's flame flares; wide, times its width (and a fireball's size);
 	// times, of the harm it does (a fireball's hit, a gout's burning) (Ken: "double the width and damage ... for 1 second").
 	let Flare = { time: 1, wide: 2, times: 2 };
+	// The flames' boxes (js/fire.js, Flames), each in FlameBox (reused: read it before the next): a fire gout
+	// plate's column, wide times a block across (Flare.wide flared), from the plate's middle (a body's feet over
+	// it) to the flame's top; a fireball's, its radius each way. inBox: whether body's feet are in one (a body is
+	// in a column of flame by where it stands).
+	let FlameBox = new Float64Array( 6 );
+	let columnBox = (plate,wide) => {
+		let b = FlameBox, r = 0.5*wide, cx = plate.x+0.5, cy = plate.y+0.5;
+		b[0] = cx-r; b[1] = cy-r; b[2] = plate.z+0.5; b[3] = cx+r; b[4] = cy+r; b[5] = plate.z+1+plate.high;
+		return b;
+	};
+	let ballBox = (ball) => {
+		let b = FlameBox, r = ball.radius;
+		b[0] = ball.x-r; b[1] = ball.y-r; b[2] = ball.z-r; b[3] = ball.x+r; b[4] = ball.y+r; b[5] = ball.z+r;
+		return b;
+	};
+	let inBox = (body,b) => { let p = body.pos; return p.x >= b[0] && p.x < b[3] && p.y >= b[1] && p.y < b[4] && p.z > b[2] && p.z < b[5]; };
 	// The hp a trap's hit takes, the player's or a monster's (Ken, 8 Dec 2026: "all trap hits do 1 damage").
 	let TrapHurt = 1;
 	let Fizzle = 'Fizzle';	// the sound of a trap misfiring (play.sound adds the "!")
@@ -621,8 +636,10 @@ Module.add('traps',function() {
 			if( !trap.plug && wakes && ( trap.seenAt != traps.tick || !trap.target ) ) { trap.seenAt = traps.tick; trap.target = body; }
 			for( let i=0 ; i<trap.balls.length ; ++i ) {
 				let b = trap.balls[i];
-				if( !b.live || Math.hypot( b.x - p.x, b.y - p.y ) > b.radius + HalfWidth ) continue;
-				if( b.z - b.radius >= top || b.z + b.radius <= p.z ) continue;	// over its head (a crawler's), or under its feet
+				if( !b.live ) continue;
+				let q = ballBox( b );	// its box (js/fire.js, Flames) met by the body's
+				if( q[0] >= p.x + HalfWidth || q[3] <= p.x - HalfWidth || q[1] >= p.y + HalfWidth || q[4] <= p.y - HalfWidth ) continue;
+				if( q[2] >= top || q[5] <= p.z ) continue;	// over its head (a crawler's), or under its feet
 				b.live = false; --traps.flying;
 				++trap.hits;
 				// A held shield facing it meets it (Ken, 8 Dec 2026: "shield blocks fireballs, but not floor gouts"): from, the way back along its flight.
@@ -1339,11 +1356,28 @@ Module.add('traps',function() {
 		// Whether plate is flared now (Flare: a flask of oil broke on it), and how much wider its flame is drawn (js/flame.js).
 		flaring(plate,t) { return t < plate.flareUntil; }
 		get flareWide() { return Flare.wide; }
+		// Each flame of the traps now, its box to touches( x0,y0,z0,x1,y1,z1 ) till it says true (js/fire.js,
+		// flamesTouch: what sets marsh gas off; Ken, 10 Dec 2026): a fire gout's lit plates, the fireballs in flight.
+		flamesTouch(t,touches) {
+			for( let trap of this.list ) {
+				if( trap.kindName != 'fire gout' ) continue;
+				for( let p of trap.plates ) {
+					if( !p.flaming ) continue;
+					let b = columnBox( p, this.flaring( p, t ) ? Flare.wide : 1 );
+					if( touches( b[0], b[1], b[2], b[3], b[4], b[5] ) ) return true;
+				}
+			}
+			for( let ball of this.balls ) {
+				if( !ball.live ) continue;
+				let b = ballBox( ball );
+				if( touches( b[0], b[1], b[2], b[3], b[4], b[5] ) ) return true;
+			}
+			return false;
+		}
 		// A flared plate's flame, twice as wide, burning the player and the monsters beside the plate
 		// too (those on it its touch burns).
 		nearFlare(trap,plate,t) {
-			let reach = 0.5*Flare.wide, cx = plate.x+0.5, cy = plate.y+0.5;
-			let near = (b) => Math.abs( b.pos.x-cx ) < reach && Math.abs( b.pos.y-cy ) < reach && b.pos.z > plate.z+0.5 && b.pos.z < plate.z+1+plate.high;
+			let near = (b) => inBox( b, columnBox( plate, Flare.wide ) );	// its flared column (columnBox)
 			let onPlate = (b) => Math.floor( b.pos.x ) == plate.x && Math.floor( b.pos.y ) == plate.y;
 			let k = trap.kind, rate = k.burns.perSecond*Flare.times;
 			if( near( this.player ) && !onPlate( this.player ) ) this.roast( this.player, null, trap, t, rate, k.burns.every );
