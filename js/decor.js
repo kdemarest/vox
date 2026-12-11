@@ -90,14 +90,11 @@ Module.add('decor',function() {
 			mats: [ 'OBELISK_BASE', 'OBELISK_MIDDLE', 'OBELISK_TOP' ],
 			sites(c,fit) {
 				let out = [];
-				for( let d of c.doorways ) {
+				for( let d of c.kit.doorways ) {	// the kit's (js/finish.js, Sites)
 					let why = 'beside the door from '+d.hall+' into '+d.room;
-					if( !c.story.main.some( b => b.id == d.hall ) ) { out.push( { why: why, skipped: 'off the main path' } ); continue; }
-					let room = c.layout.rooms[d.room];
-					if( !room ) throw new Error( 'Decor: the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t' );
-					let worked = room.plan.program.worked;
-					if( typeof worked != 'boolean' ) throw new Error( 'Decor: room '+d.room+'\'s program has no worked (planRoom, js/room.js)' );
-					if( !worked ) { out.push( { why: why, skipped: 'into a natural room' } ); continue; }
+					if( !d.mainPath ) { out.push( { why: why, skipped: 'off the main path' } ); continue; }
+					if( !d.worked ) { out.push( { why: why, skipped: 'into a room not worked' } ); continue; }
+					if( d.cols.length != 3 ) throw new Error( 'Decor: the doorway from '+d.hall+' into '+d.room+' is '+d.cols.length+' wide: an obelisk stands either side of a doorway 3 wide' );
 					// A doorway the chasm took (js/rift.js, Pull.unframe): its lips are gone.
 					if( d.blocks.some( ([x,y,z]) => !c.frames[ c.grid.index(x,y,z) ] ) ) { out.push( { why: why, skipped: 'the chasm took its doorway' } ); continue; }
 					let [sx,sy] = d.into, rx = Math.abs(sy), ry = Math.abs(sx);	// into the room; along the doorway's row
@@ -128,7 +125,7 @@ Module.add('decor',function() {
 			mats: MouldingSides.map( s => 'LADDER_'+s.name ),
 			whole: true,
 			sites(c) {
-				let { Mat, MatName, ck } = parts(), g = c.grid, out = [];
+				let { Mat, MatName } = parts(), g = c.grid, out = [];
 				if( typeof c.palette.classical != 'boolean' ) throw new Error( 'Decor: the theme has no classical (CarvePalettes, js/carve.js)' );
 				if( c.palette.classical ) return out;
 				let floorOf = new Uint8Array( MatName.length );	// 1: floor a ladder stands on
@@ -136,47 +133,40 @@ Module.add('decor',function() {
 					if( Mat[m] === undefined ) throw new Error( 'Decor: the ladder\'s floor '+m+' is no material (Mat, js/carve.js)' );
 					floorOf[ Mat[m] ] = 1;
 				}
-				for( let id in c.layout.rooms ) {
-					let room = c.layout.rooms[id], cols = c.columns[id];
-					if( !cols ) throw new Error( 'Decor: room '+id+' has no block columns (Carving.carveRoom, js/carve.js)' );
-					for( let t of room.inside.taken ) {
-						if( t.feature != 'columns' ) continue;
-						for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
-							// Where carveFeatures stands a column: its site's block (js/room.js, in blocks).
-							let col = cols[ ck( bx, by ) ];
-							if( !col ) throw new Error( 'Decor: room '+id+'\'s column at local '+bx+','+by+' has no block column (js/carve.js, carveFeatures)' );
-							let r = c.story.rng( 'ladder', id, bx, by );
-							if( !r.chance100( LadderChance ) ) continue;
-							let why = 'up a column in '+id;
-							let x = col.x, y = col.y, foot = col.feet;
-							if( g.get( x, y, foot ) != Mat.CAPITAL || g.get( x, y, foot+1 ) != Mat.COLUMN ) {
-								out.push( { why: why, skipped: 'ladder: its column isn\'t whole (the chasm took it?)' } );
-								continue;
-							}
-							let top = foot+1;
-							while( g.get( x, y, top+1 ) == Mat.COLUMN ) ++top;	// the shaft's top block
-							let sides = Array.shuffle( MouldingSides.slice(), r ), no = null, set = null;
-							for( let side of sides ) {
-								let lx = x+side.x, ly = y+side.y;
-								let fits = (() => {
-									if( !g.has( lx, ly, foot-1 ) || !g.has( lx, ly, top ) ) return 'ladder: off the grid';
-									if( !floorOf[ g.get( lx, ly, foot-1 ) ] ) return 'ladder: no floor in front';
-									for( let z=foot ; z<=top ; ++z ) {
-										let m = g.get( lx, ly, z );
-										if( m != Mat.OPEN ) return 'ladder: something in front ('+MatName[m]+')';
-										if( c.frames[ g.index( lx, ly, z ) ] ) return 'ladder: in a doorway';
-									}
-									return null;
-								})();
-								if( fits ) { no = no || fits; continue; }
-								// Its block's side the column is on: opposite the step out to it.
-								let on = MouldingSides.find( o => o.x == -side.x && o.y == -side.y );
-								set = [];
-								for( let z=foot ; z<=top ; ++z ) set.push( [ lx, ly, z, 'LADDER_'+on.name ] );
-								break;
-							}
-							out.push( set ? { why: why, set: set } : { why: why, skipped: no } );
+				for( let room of c.kit.rooms ) {	// the kit's (js/finish.js, Sites)
+					let id = room.id;
+					for( let col of room.pillars ) {
+						let r = c.story.rng( 'ladder', id, col.bx, col.by );
+						if( !r.chance100( LadderChance ) ) continue;
+						let why = 'up a column in '+id;
+						let x = col.x, y = col.y, foot = col.feet;
+						if( g.get( x, y, foot ) != Mat.CAPITAL || g.get( x, y, foot+1 ) != Mat.COLUMN ) {
+							out.push( { why: why, skipped: 'ladder: its column isn\'t whole (the chasm took it?)' } );
+							continue;
 						}
+						let top = foot+1;
+						while( g.get( x, y, top+1 ) == Mat.COLUMN ) ++top;	// the shaft's top block
+						let sides = Array.shuffle( MouldingSides.slice(), r ), no = null, set = null;
+						for( let side of sides ) {
+							let lx = x+side.x, ly = y+side.y;
+							let fits = (() => {
+								if( !g.has( lx, ly, foot-1 ) || !g.has( lx, ly, top ) ) return 'ladder: off the grid';
+								if( !floorOf[ g.get( lx, ly, foot-1 ) ] ) return 'ladder: no floor in front';
+								for( let z=foot ; z<=top ; ++z ) {
+									let m = g.get( lx, ly, z );
+									if( m != Mat.OPEN ) return 'ladder: something in front ('+MatName[m]+')';
+									if( c.frames[ g.index( lx, ly, z ) ] ) return 'ladder: in a doorway';
+								}
+								return null;
+							})();
+							if( fits ) { no = no || fits; continue; }
+							// Its block's side the column is on: opposite the step out to it.
+							let on = MouldingSides.find( o => o.x == -side.x && o.y == -side.y );
+							set = [];
+							for( let z=foot ; z<=top ; ++z ) set.push( [ lx, ly, z, 'LADDER_'+on.name ] );
+							break;
+						}
+						out.push( set ? { why: why, set: set } : { why: why, skipped: no } );
 					}
 				}
 				return out;
@@ -213,13 +203,11 @@ Module.add('decor',function() {
 				}
 				let wallAt = (x,y,z) => g.has(x,y,z) && wall[ g.get(x,y,z) ] !== 0 && !c.frames[ g.index(x,y,z) ];
 				let pillarAt = (x,y,z) => g.has(x,y,z) && wall[ g.get(x,y,z) ] === 2 && !c.frames[ g.index(x,y,z) ];
-				for( let id in c.layout.rooms ) {
-					let room = c.layout.rooms[id], program = room.plan.program, why = 'round '+id;
-					if( typeof program.worked != 'boolean' ) throw new Error( 'Decor: room '+id+'\'s program has no worked (planRoom, js/room.js)' );
-					if( !program.worked ) { out.push( { why: why, skipped: 'moulding: a natural room' } ); continue; }
-					let cols = c.columns[id];
-					if( !cols ) throw new Error( 'Decor: room '+id+' has no block columns (Carving.carveRoom, js/carve.js)' );
-					let z = c.roomFeet(room) + Math.min( MouldingUp, program.wall-1 );
+				for( let room of c.kit.rooms ) {	// the kit's (js/finish.js, Sites)
+					let id = room.id, why = 'round '+id;
+					if( !room.worked ) { out.push( { why: why, skipped: 'moulding: a room not worked' } ); continue; }
+					let cols = room.columns;
+					let z = room.feet + Math.min( MouldingUp, room.wallHigh-1 );
 					let laid = new Map(), set = [];	// grid index → the sides its wall is on (bits, MouldingSides)
 					let wrapped = new Map();	// grid index → [x,y]: each pillar a laid block lies against
 					// Whether the column can hold moulding at z: null, or why not.

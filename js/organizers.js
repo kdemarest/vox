@@ -40,8 +40,54 @@ Module.add('organizers',function() {
 		// A room's sites, for the Finish's kit steps (design.md, Kits, K2): read from the carving when asked,
 		// as the cuts may have moved them since (the chasm's pull).
 		sitesOf(c,id,room) {
-			let story = this.story;
+			let story = this.story, program = room.plan.program;
+			for( let f of [ 'natural', 'worked' ] ) if( typeof program[f] != 'boolean' ) throw new Error( this.constructor.name+': room '+id+'\'s program has no '+f+' (planRoom, js/room.js)' );
 			return {
+				purpose: () => program.purpose,
+				features: () => room.inside.taken,
+				ceiling: () => program.ceiling,
+				feet: () => c.roomFeet( room ),
+				wallHigh: () => {
+					if( typeof program.wall != 'number' ) throw new Error( this.constructor.name+': room '+id+'\'s program has no wall (planRoom, js/room.js)' );
+					return program.wall;
+				},
+				// Where carveFeatures stands a column: its columns feature's sites' blocks (js/room.js, in blocks).
+				pillars: () => {
+					let cols = c.columns[id], out = [];
+					for( let t of room.inside.taken ) {
+						if( t.feature != 'columns' ) continue;
+						for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
+							let col = cols[ CarveParts.ck( bx, by ) ];
+							if( !col ) throw new Error( this.constructor.name+': room '+id+'\'s column at local '+bx+','+by+' has no block column (js/carve.js, carveFeatures)' );
+							out.push( { x: col.x, y: col.y, feet: col.feet, bx: bx, by: by } );
+						}
+					}
+					return out;
+				},
+				natural: () => program.natural,
+				worked: () => program.worked,
+				// Its balconies and loggias (js/room.js, placeStubs: its columns' stub, form 'ledge'; carveLedge):
+				// a balcony's front its edge, a loggia's the columns over a drop.
+				ledges: () => {
+					let { Mat, Compass, ck } = CarveParts, g = c.grid, cols = c.columns[id], ledges = new Map(), out = [];
+					if( !cols ) throw new Error( this.constructor.name+': room '+id+' has no block columns (carveRoom)' );
+					for( let col of Object.values( cols ) ) if( col.stub && col.stub.form == 'ledge' ) {
+						if( !ledges.has( col.stub ) ) ledges.set( col.stub, [] );
+						ledges.get( col.stub ).push( col );
+					}
+					for( let [st,on] of ledges ) {
+						let bf = on[0].feet, front;
+						if( st.kind == 'balcony' ) front = st.edge.map( ([lbx,lby]) => {
+							let q = cols[ck(lbx,lby)];
+							if( !q ) throw new Error( this.constructor.name+': '+id+'\'s balcony\'s edge at ('+ck(lbx,lby)+') has no block column' );
+							return [ q.x, q.y, bf ];
+						} );
+						else if( st.kind == 'loggia' ) front = on.filter( q => Compass.some( C => g.get( q.x+C.x, q.y+C.y, bf-1 ) == Mat.OPEN && g.get( q.x+C.x, q.y+C.y, bf-2 ) == Mat.OPEN ) ).map( q => [ q.x, q.y, bf ] );
+						else throw new Error( this.constructor.name+': '+id+' has a ledge of kind '+st.kind+', not a balcony or a loggia (js/room.js, placeStubs)' );
+						out.push( { kind: st.kind, front: front } );
+					}
+					return out;
+				},
 				columns: () => c.columns[id],
 				doorMids: () => c.doorways.filter( d => d.room == id ).map( d => d.cols[1] ),
 				standIn: () => c.standIn( room ),
@@ -56,6 +102,80 @@ Module.add('organizers',function() {
 					let way = c.doorways.find( d => d.room == id && d.hall == story.home.hall.id );
 					if( !way ) throw new Error( this.constructor.name+': '+id+' has no doorway from '+story.home.hall.id+' (hallDoorways)' );
 					return way.cols[1];
+				},
+				// Its own flights (a raised floor's, js/room.js; not the districts' between rooms): each its
+				// steps' columns, and the floor it climbs from (design.md, Kits, K4).
+				stairs: () => {
+					let plan = room.plan, o = plan.outline, columns = c.columns[id], seen = new Set(), out = [], ck = CarveParts.ck;
+					for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
+						if( seen.has( ck(x,y) ) || plan.floor.up(x,y) < 0 ) continue;
+						let flight = [], todo = [ [x,y] ];
+						seen.add( ck(x,y) );
+						while( todo.length ) {
+							let [a,b] = todo.pop();
+							flight.push( [a,b] );
+							for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) { let k = ck(a+dx,b+dy); if( !seen.has(k) && o.has(a+dx,b+dy) && plan.floor.up(a+dx,b+dy) >= 0 ) { seen.add(k); todo.push( [a+dx,b+dy] ); } }
+						}
+						let cols = [], feet = null;
+						for( let [a,b] of flight ) {
+							let col = columns[ ck(a,b) ];
+							if( !col ) throw new Error( this.constructor.name+': '+id+'\'s stair at local ('+ck(a,b)+') has no block column (js/carve.js, carveRoom)' );
+							cols.push( [ col.x, col.y ] );
+							feet = col.floor;
+						}
+						out.push( { cols: cols, feet: feet } );
+					}
+					return out;
+				},
+			};
+		}
+		// A hall's sites, for the Finish's kit steps (design.md, Kits, K4): its piece's (js/hall.js), in the
+		// grid's blocks, through the chasm's pull (js/rift.js, Pull).
+		hallSitesOf(c,id) {
+			let piece = () => {
+				let h = c.hallPieces[id];
+				if( !h ) throw new Error( this.constructor.name+': hall '+id+' has no piece (Carving.buildHallPiece)' );
+				return h;
+			};
+			let W = (h) => ([x,y,z]) => [ ...c.pullAt( x+h.piece.at.x, y+h.piece.at.y ), z+h.piece.at.z ];
+			return {
+				ends: () => {
+					let e = this.layout.ends[id];
+					if( !e ) throw new Error( this.constructor.name+': hall '+id+' has no ends in the layout (js/bluLayout.js, asLayout: ends)' );
+					return { from: e.from, to: e.to };
+				},
+				traps: () => {
+					let h = piece(), w = W( h );
+					return h.traps.map( t => {
+						if( !Array.isArray( t.kinds ) ) throw new Error( this.constructor.name+': '+id+'\'s trap site '+t.site+' names no kinds (js/hall.js, trapSites)' );
+						let site = { site: t.site, why: id+'\'s '+t.why, kinds: t.kinds };
+						if( t.plates ) site.plates = t.plates.map( w );
+						if( t.nozzle ) { site.nozzle = w( t.nozzle ); site.face = t.face; }
+						if( t.button ) { site.button = w( t.button ); site.walls = t.walls.map( w ); }
+						return site;
+					} );
+				},
+				turns: () => {
+					let h = piece(), a = h.piece.at;
+					return h.spots.filter( s => s.junction ).map( s => ({ door: c.pullAt( s.door[0]+a.x, s.door[1]+a.y ), into: s.into, feet: s.feet, room: s.room }) );
+				},
+				worked: () => {
+					let hall = this.layout.halls[id];
+					if( typeof hall.worked != 'boolean' ) throw new Error( this.constructor.name+': hall '+id+' has no worked (js/dress.js, Dressing.hallWorked)' );
+					return hall.worked;
+				},
+				piece: piece,
+				run: () => {
+					let h = piece();
+					if( !h.cols || !h.line ) throw new Error( this.constructor.name+': hall '+id+'\'s piece has no columns and line (js/hall.js)' );
+					return { cols: [ ...h.cols.values() ], line: h.line };
+				},
+				ledges: () => {
+					let h = piece(), w = W( h );
+					return h.addons.filter( ad => ad.kind == 'balcony' || ad.kind == 'loggia' ).map( ad => {
+						if( !ad.front ) throw new Error( this.constructor.name+': '+id+'\'s '+ad.kind+' has no front (js/hall.js, ledgeAt)' );
+						return { kind: ad.kind, front: ad.front.map( w ) };
+					} );
 				},
 			};
 		}
@@ -78,18 +198,21 @@ Module.add('organizers',function() {
 					piece: c.roomPieces[id], source: room, sites: this.sitesOf( c, id, room ),
 				} );
 			}
-			for( let id in layout.halls ) {
+			for( let id in layout.halls ) if( !c.hallPieces[id] ) throw new Error( this.constructor.name+': hall '+id+' was not built as a piece (Carving.buildHallPiece)' );
+			// In the order they were built (the kit's halls are read in it: js/finish.js, Sites).
+			for( let id in c.hallPieces ) {
 				let hall = layout.halls[id], lock = story.keyLocks.find( kl => kl.hall == id );
-				if( !c.hallPieces[id] ) throw new Error( this.constructor.name+': hall '+id+' was not built as a piece (Carving.buildHallPiece)' );
-				comp.connector( { id: id, kind: 'hall', joins: [ hall.via ? hall.via.hall : hall.from, hall.to ], envelope: 'carved', lock: lock ? lock.id : null, piece: c.hallPieces[id], source: hall } );
+				if( !hall ) throw new Error( this.constructor.name+': hall piece '+id+' is no hall of the layout' );
+				comp.connector( { id: id, kind: 'hall', joins: [ hall.via ? hall.via.hall : hall.from, hall.to ], envelope: 'carved', lock: lock ? lock.id : null, piece: c.hallPieces[id], source: hall, sites: this.hallSitesOf( c, id ) } );
 			}
 			for( let d of c.doorways ) {
 				let room = layout.rooms[d.room];
 				if( !room ) throw new Error( this.constructor.name+': the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t' );
-				let natural = room.plan.program.natural;
-				if( typeof natural != 'boolean' ) throw new Error( this.constructor.name+': room '+d.room+'\'s program has no natural (js/room.js)' );
-				// Its door's site (design.md, Kits, K3): the theme's frequency and mix.
-				comp.connector( { id: 'doorway '+d.hall+' '+d.room, kind: 'doorway', joins: [ d.hall, d.room ], envelope: null, lock: null, piece: null, source: d, site: { of: d, natural: natural, door: null } } );
+				let natural = room.plan.program.natural, worked = room.plan.program.worked;
+				if( typeof natural != 'boolean' || typeof worked != 'boolean' ) throw new Error( this.constructor.name+': room '+d.room+'\'s program has no natural or worked (js/room.js)' );
+				// Its door's site (design.md, Kits, K3): the theme's frequency and mix; and the kit's (K4).
+				comp.connector( { id: 'doorway '+d.hall+' '+d.room, kind: 'doorway', joins: [ d.hall, d.room ], envelope: null, lock: null, piece: null, source: d,
+					site: { of: d, natural: natural, door: null, mainPath: story.main.some( b => b.id == d.hall ), worked: worked } } );
 			}
 		}
 	}

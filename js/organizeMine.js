@@ -58,13 +58,16 @@ Module.add('organizeMine',function() {
 	// first given up (a working mine's: the vermin's, unlit). lit: % of tunnel lanterns lit. flood: %
 	// chance its bottom level is flooded, then the one over it, and so on, up to most levels, never the
 	// first (Ken: "the lower levels of a mine often flood, and sometimes an entire level or two could be
-	// flooded ... parts of even sanctioned mines, maybe entire levels, can still be flooded").
+	// flooded ... parts of even sanctioned mines, maybe entire levels, can still be flooded"). traps: its
+	// story's traps level (js/traps.js, Levels; the kit's traps, design.md, Kits, K4): none where folk
+	// work it or worked it (Ken: "nobody attacks you"), low where the paranoid and the kobolds guard
+	// their claims, medium in the lost civilization's.
 	let MineStates = {
-		working:		{ share: 35, diggers: 'people',   dwellers: 'miners',      lit: 100, gate: true,  abandonedLevels: 25, flood: { chance: 30, most: 1 } },
-		unsanctioned:	{ share: 15, diggers: 'people',   dwellers: 'wildcatters', lit: 70,  gate: false, abandonedLevels: 0, flood: { chance: 30, most: 1 } },
-		kobold:			{ share: 20, diggers: 'kobolds',  dwellers: 'kobolds',     lit: 30,  gate: false, abandonedLevels: 0, flood: { chance: 25, most: 1 } },
-		abandoned:		{ share: 20, diggers: 'people',   dwellers: 'vermin',      lit: 10,  gate: false, abandonedLevels: 0, flood: { chance: 60, most: 2 } },
-		ancient:		{ share: 10, diggers: 'ancients', dwellers: 'guardians',   lit: 20,  gate: false, abandonedLevels: 0, flood: { chance: 50, most: 2 } },
+		working:		{ share: 35, diggers: 'people',   dwellers: 'miners',      lit: 100, gate: true,  abandonedLevels: 25, flood: { chance: 30, most: 1 }, traps: 'none' },
+		unsanctioned:	{ share: 15, diggers: 'people',   dwellers: 'wildcatters', lit: 70,  gate: false, abandonedLevels: 0, flood: { chance: 30, most: 1 }, traps: 'low' },
+		kobold:			{ share: 20, diggers: 'kobolds',  dwellers: 'kobolds',     lit: 30,  gate: false, abandonedLevels: 0, flood: { chance: 25, most: 1 }, traps: 'low' },
+		abandoned:		{ share: 20, diggers: 'people',   dwellers: 'vermin',      lit: 10,  gate: false, abandonedLevels: 0, flood: { chance: 60, most: 2 }, traps: 'none' },
+		ancient:		{ share: 10, diggers: 'ancients', dwellers: 'guardians',   lit: 20,  gate: false, abandonedLevels: 0, flood: { chance: 50, most: 2 }, traps: 'medium' },
 	};
 	// How they dig: a drift's and a main way's width and height; mainShare, % of tunnels between rooms
 	// that are main ways; timber, a set every that many blocks along a straight level run (0 none);
@@ -152,6 +155,7 @@ Module.add('organizeMine',function() {
 	let CompartmentDoor = { frequency: 1, mix: { plain: 100 } };
 	let LiftSpeed = 2;
 	let BranchLength = [2,8];
+	let TrapEnd = 3;		// blocks of a tunnel's ends (its mouths) with no trap site (tunnelSites)
 	let Gap = 3;			// blocks of rock at least between two rooms, and between a room and a tunnel it doesn't join
 	let Margin = 3;			// blocks of rock at least between anything and the plan's edge
 	let Band = 2;			// blocks of rock round the plan, the outer one bedrock (the edge one can't dig past)
@@ -212,7 +216,6 @@ Module.add('organizeMine',function() {
 			this.spec = spec;
 			this.seed = spec.seed;
 			this.plan = spec.areaKind;
-			this.storyPlan = spec.storyPlan || plan;
 			let r = this.rng( 'what' );
 			// Optional: the spec says them (?purpose=, ?state=; a town's gate, its plan's gateState), else the seed draws them.
 			this.purpose = spec.purpose || weighted( r, Object.fromEntries( Object.keys(MineKinds).map( k => [ k, MineKinds[k].share ] ) ) );
@@ -224,6 +227,8 @@ Module.add('organizeMine',function() {
 			this.dig = Diggers[this.S.diggers];
 			if( !this.dig ) throw new Error( 'MineOrganizer: MineStates.'+this.state+' is dug by '+this.S.diggers+', not one of the Diggers' );
 			if( !Dwellers[this.S.dwellers] ) throw new Error( 'MineOrganizer: MineStates.'+this.state+' is dwelt in by '+this.S.dwellers+', not one of the Dwellers' );
+			// Optional: the spec's plan (?traps= and the tools change it) keeps its own traps; else the state's.
+			this.storyPlan = spec.storyPlan || Object.assign( {}, plan, { traps: this.S.traps } );
 		}
 		rng(...parts) {
 			let g = new Random.PseudoGenerator();
@@ -495,7 +500,7 @@ Module.add('organizeMine',function() {
 					if( o && o != t.from && o != t.to ) throw new LayoutMiss( t.id+' runs into '+o.id );
 					if( o ) continue;	// its own room's floor: the room's columns
 					this.column( lv, u, v, t.feet[k], t.feet[k] + t.size.h, -1 );
-					t.cols.push( [ u, v, t.feet[k] ] );
+					t.cols.push( [ u, v, t.feet[k], k ] );	// k: its block along the path
 				}
 			} );
 		}
@@ -1087,11 +1092,61 @@ Module.add('organizeMine',function() {
 				columns: () => c.columns[o.id],
 				doorMids: () => o.mouths.map( ([x,y]) => [ x, y ] ),
 				standIn: () => o.standAt,
+				stairs: () => [],	// a mine's rooms are dug level (room): no flight of their own
+				purpose: () => o.purpose,
+				natural: () => false,	// people (or kobolds, or the ancients) dug it
+				worked: () => false,	// rough-hewn: no dressed stone (the obelisks, the moulding, the classical dress)
+				ledges: () => [],
+				pillars: () => [],	// a salt chamber's pillars are its rock left standing (carve), no built column
+				feet: () => o.feet,
+				wallHigh: () => o.h,
+				features: () => [],	// nothing built in a mine's room (its pillars are its rock: pillars)
+				ceiling: () => 'flat',
 				facing: () => {
 					if( !o.mouths.length ) throw new Error( 'MineOrganizer: '+o.id+' has no mouth to face' );
 					let [dx,dy] = Dirs[ o.mouths[0][2] ];
 					return { x: dx, y: dy };
 				},
+			};
+		}
+		// A tunnel's sites, for the Finish's kit steps (design.md, Kits, K4): its ends, and its trap sites,
+		// each kind checking its own as it places it (js/traps.js). Along its path (k a block of it), the
+		// step into k from the one before:
+		// - a flight's foot: where it climbs on from a level block, or comes down to one, the row across it
+		//   at that block (a fire gout's plates, the floor's blocks);
+		// - a turn: a block met straight on, two blocks of level run before it, and the rock straight ahead
+		//   of it, the second block up (a fireball shooter's nozzle, facing back the way one came);
+		// - its middle: a way 3 wide's, the level block nearest it with straight level run either side,
+		//   the button its middle block, the walls two out either side (a wall spear's).
+		// None within TrapEnd blocks of either end (its mouths). Its turns are none: the router keeps no
+		// record of where its tunnels cross.
+		tunnelSites(t) {
+			let id = t.id;
+			let sites = () => {
+				let p = t.path, f = t.feet, n = p.length, out = [], w = t.size.w;
+				let step = (k) => [ p[k][0] - p[k-1][0], p[k][1] - p[k-1][1] ];
+				let same = (a,b) => a[0] == b[0] && a[1] == b[1];
+				let across = (k,[dx,dy]) => { let [rx,ry] = [ -dy, dx ], cols = [ [ p[k][0], p[k][1] ] ]; if( w >= 2 ) cols.push( [ p[k][0]+rx, p[k][1]+ry ] ); if( w >= 3 ) cols.push( [ p[k][0]-rx, p[k][1]-ry ] ); return cols; };
+				let mid = null;
+				for( let k=TrapEnd ; k<n-TrapEnd ; ++k ) {
+					let a = step(k), b = step(k+1);
+					if( ( f[k-1] == f[k] && f[k+1] > f[k] ) || ( f[k-1] > f[k] && f[k+1] == f[k] ) ) out.push( { site: 'foot', why: id+'\'s flight\'s foot at block '+k, kinds: [ 'fire gout' ], plates: across( k, a ).map( ([x,y]) => [ x, y, f[k]-1 ] ) } );
+					if( !same( a, b ) && same( a, step(k-1) ) && f[k-2] == f[k] && f[k-1] == f[k] ) out.push( { site: 'turn', why: id+'\'s turn at block '+k, kinds: [ 'fireball shooter' ], nozzle: [ p[k][0]+a[0], p[k][1]+a[1], f[k]+1 ], face: [ -a[0], -a[1] ] } );
+					if( w == 3 && same( a, b ) && same( a, step(k-1) ) && f[k-1] == f[k] && f[k+1] == f[k] && ( !mid || Math.abs( k - n/2 ) < Math.abs( mid - n/2 ) ) ) mid = k;
+				}
+				if( mid !== null ) {
+					let [dx,dy] = step(mid), [x,y] = p[mid];
+					out.push( { site: 'middle', why: id+'\'s middle', kinds: [ 'wall spear' ], button: [ x, y, f[mid]-1 ], walls: [ [ x-2*dy, y+2*dx, f[mid] ], [ x+2*dy, y-2*dx, f[mid] ] ] } );
+				}
+				return out;
+			};
+			return {
+				ends: () => ({ from: t.from.id, to: t.to.id }),
+				traps: sites,
+				turns: () => [],
+				worked: () => false,	// rough-hewn
+				run: () => ({ cols: t.cols.map( ([x,y,feet,k]) => ({ x: x, y: y, feet: feet, top: feet + t.size.h, i: k }) ), line: t.path.map( (p,k) => ({ rise: k > 0 && t.feet[k] != t.feet[k-1] }) ) }),
+				ledges: () => [],
 			};
 		}
 		whose(x,y,z) {
@@ -1116,14 +1171,14 @@ Module.add('organizeMine',function() {
 					role: o.kind == 'adit' ? 'entry' : o.kind == 'landing' ? 'landing' : o.beat.role,
 					box: [ o.x, o.y, o.feet, o.x+o.w, o.y+o.d, o.feet+o.h ], piece: null, source: o, sites: this.sitesOf( o ) } );
 			}
-			for( let t of this.tunnels ) comp.connector( { id: t.id, kind: 'tunnel', joins: [ t.from.id, t.to.id ], envelope: 'carved', lock: null, piece: null, source: t } );
+			for( let t of this.tunnels ) comp.connector( { id: t.id, kind: 'tunnel', joins: [ t.from.id, t.to.id ], envelope: 'carved', lock: null, piece: null, source: t, sites: this.tunnelSites( t ) } );
 			// The branches to compartments, and their doorways, where the Finish hangs each its door (design.md, Kits, K3).
 			for( let lv of this.levels ) for( let b of lv.branches ) {
 				if( !b.compartment ) continue;
 				comp.connector( { id: b.id, kind: 'passage', joins: [ b.tunnel.id, b.compartment.id ], envelope: 'carved', lock: null, piece: null, source: b } );
 				let [x,y] = b.cells[b.cells.length-1];
 				comp.connector( { id: 'doorway '+b.id+' '+b.compartment.id, kind: 'doorway', joins: [ b.id, b.compartment.id ], envelope: null, lock: null, piece: null, source: b,
-					site: { of: { hall: b.id, room: b.compartment.id, cols: [ [ x, y ] ], blocks: [], into: Dirs[b.way], feet: b.feet, rough: false }, natural: false, door: CompartmentDoor } } );
+					site: { of: { hall: b.id, room: b.compartment.id, cols: [ [ x, y ] ], blocks: [], into: Dirs[b.way], feet: b.feet, rough: false, main: false }, natural: false, door: CompartmentDoor, mainPath: false, worked: false } } );
 			}
 			for( let lv of this.levels ) if( lv.winze ) comp.connector( { id: 'winze '+lv.n, kind: 'ladder', joins: [ 'L'+lv.n, 'L'+(lv.n+1) ], envelope: 'carved', lock: null, piece: null, source: lv.winze } );
 		}
@@ -1167,17 +1222,12 @@ Module.add('organizeMine',function() {
 		}
 	}
 
-	// The Finish's kit steps a mine skips, and why (design.md, Kits, k2). Most aren't right for it: they
-	// wait on the area kit reading the composition's records (K2–K4), when the mine's own copies go.
+	// The Finish's kit steps a mine skips, and why (design.md, Kits, k2): none is owed it; each is not
+	// right for a mine. Every other kit step reads the mine's sites (K2–K4).
 	MineOrganizer.prototype.skips = {
 		locks:			'a pickaxe goes round any lock in a mine, so its story has none',
 		doors:			'only when it has no compartment: its compartments\' doorways are its only ones (CompartmentDoor)',
 		'way home':		'one walks back out of a mine through its adit; its story has no home',
-		niches:			'not yet (K4): the mine\'s rooms offer the kit no sites',
-		oil:			'not yet (K4): the mine\'s rooms offer the kit no sites',
-		decor:			'not yet (K4): the mine\'s rooms offer the kit no sites',
-		traps:			'not yet (K4): the mine\'s rooms offer the kit no sites',
-		classical:		'not yet (K4); and a mine is rough-hewn, so likely never',
 	};
 	Organizers.mine = MineOrganizer;
 

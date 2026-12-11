@@ -481,7 +481,7 @@ Module.add('carve',function() {
 		crypt:		{ WATER: 90, PITCH: 10 },
 		cistern:	{ WATER: 100 },
 	};
-	let OilSeepPct = 12, OilSeepEnd = 3, OilSeepPitchPct = 45, OilSeepLitPct = 50;
+	let OilSeepPct = 12, OilSeepEnd = 3, OilSeepPitchPct = 45, OilSeepLitPct = 50, OilSeepCross = 3;
 	// Blue jets (Ken, 6 Dec 2026, d3: "blue now in the pit and chasms"), OilBlue[0] to OilBlue[1] in the
 	// chasm's and the shaft's walls; green marsh-gas vents, OilGreen of them over the water in a cave,
 	// a sewer or a cistern (a cistern's where its walls cracked).
@@ -489,7 +489,7 @@ Module.add('carve',function() {
 	// Lamps hung in mid air (Ken: "just put them in mid air"): LampHigh blocks over a room's floor, as a
 	// town's (js/town.js), or as near as its ceiling lets, never under LampLow; one for each LampEvery of
 	// its floor's blocks, LampApart from each other at least, the first over its middle. In the rooms
-	// people kept (HungIn): a crypt's shrines, the mines' working rooms, the sewer's inhabited bits, and
+	// people kept (OilThemes' hungIn): a crypt's shrines, the mines' working rooms, the sewer's inhabited bits, and
 	// every worked room of a cistern (its green gas lanterns, hung from its vaults). And a pair on each
 	// balcony and loggia (Ken: "think 1800s opera house"; "i actually want them in the balcony space, so
 	// the player can see the light from below and know to go explore there"): over its front row's two
@@ -514,11 +514,20 @@ Module.add('carve',function() {
 	// glowing mushrooms grow if it can be, else another the seed picks; hidden in the rock one time in
 	// OneHidden of 100, else on a wall if one can be, else hung. (Beekeeping is the towns' kept hives.)
 	let HiveIn = { grotto: { wall: 1, hang: 1 }, 'mushroom garden': { wall: 1, hang: 2, hidden: 1 } }, HiveShare = 25, HiddenShare = 30, ManyHives = 2, OneHidden = 30, HiveApart = 6, HiveLow = 3, HangMost = 3, WallLeast = 3, WallMost = 10;
-	let HungIn = {
-		crypt: [ 'shrine' ],
-		deephall: [ 'gallery', 'ore face', 'winch room', 'deep working', 'tool store', 'miners\' bunks' ],
-		sewer: [ 'smugglers\' den', 'storeroom', 'sluice' ],
-		cistern: 'worked',
+	// Each theme's oil, by data (design.md, Kits, K4; Ken: every behaviour is data, never code keyed to a
+	// kind): overWater, the vents just over its water ({ pitch, green }: how many of each kind, OilVents or
+	// OilGreen, or none: false); hungIn, the rooms whose lamps are hung (their purposes,
+	// 'worked' for every worked room, or none: null); doorLamps, its gas lamps flanking the main path's
+	// doorways (hangDoorLamps); hives, its wild hives (hangHives).
+	let OilThemes = {
+		crypt:		{ overWater: null, hungIn: [ 'shrine' ], doorLamps: false, hives: false },
+		deephall:	{ overWater: null, hungIn: [ 'gallery', 'ore face', 'winch room', 'deep working', 'tool store', 'miners\' bunks' ], doorLamps: false, hives: false },
+		sewer:		{ overWater: { pitch: true, green: true }, hungIn: [ 'smugglers\' den', 'storeroom', 'sluice' ], doorLamps: false, hives: false },
+		cave:		{ overWater: { pitch: false, green: true }, hungIn: null, doorLamps: false, hives: true },
+		cistern:	{ overWater: { pitch: false, green: true }, hungIn: 'worked', doorLamps: true, hives: false },
+		// The mines (js/organizeMine.js): marsh gas over a flooded level's water; its lanterns on its walls
+		// (lights), so none hung.
+		mines:		{ overWater: { pitch: false, green: true }, hungIn: null, doorLamps: false, hives: false },
 	};
 	let hash100 = (x,y,z) => {
 		let h = Math.imul( x, 73856093 ) ^ Math.imul( y, 19349663 ) ^ Math.imul( z, 83492791 );
@@ -1593,8 +1602,10 @@ Module.add('carve',function() {
 				if( fill !== null ) g.set( x, y, z, fill );	// a broken niche's head end stays empty
 			} );
 		}
-		// The halls' niches: the rooms' are filled in their own grids (buildRoom).
+		// The halls' niches: the rooms' are filled in their own grids (buildRoom). The niches are the
+		// carving's (each { blocks, niche, room, filled }; none where none were dug: a mine's).
 		fillNiches() {
+			if( !Array.isArray( this.niches ) ) throw new Error( 'Carving.fillNiches: the carving has no niches, even none: its organizer says them (design.md, Kits, K4)' );
 			for( let { blocks, niche, room, filled } of this.niches ) if( room === undefined && !filled ) this.fillNiche( this.grid, blocks, niche );	// filled: a hall piece's, filled in its own grid
 		}
 
@@ -2579,11 +2590,12 @@ Module.add('carve',function() {
 		// - Blue jets (VENT_BLUE) in the chasm's and the shaft's walls as the pitch vents are, OilBlue of
 		//   them; green marsh-gas vents (VENT_GREEN) just over the water in a cave, a sewer or a cistern.
 		// - Lamps hung in mid air (LANTERN_HUNG; the theme's palette says which: a cistern's are green):
-		//   on each balcony and loggia, a pair; and in the rooms people kept (HungIn).
+		//   on each balcony and loggia, a pair; and in the rooms people kept (OilThemes' hungIn).
 		// { vents: [ [x,y,z,where,mat] ], seeps: [ { hall, oil, lit, at: [[x,y,z]] } ], lamps: [ [x,y,z,where] ] }
 		layOil() {
 			let g = this.grid, mat = g.mat, out = { vents: [], seeps: [], lamps: [] };
-			let theme = this.layout.plan_.rooms;
+			let theme = this.layout.plan_.rooms, oil = OilThemes[theme];
+			if( !oil ) throw new Error( 'Carving.layOil: no OilThemes.'+theme+' (js/carve.js): say its oil' );
 			let ventable = (x,y,z) => g.has(x,y,z) && mat[ g.index(x,y,z) ] == Mat.OPEN && !this.frames[ g.index(x,y,z) ] && Compass.some( C => WallTier[ g.get( x+C.x, y+C.y, z ) ] <= 2 );
 			let vents = (where,cands,n,rand,m) => {
 				for( let k=cands.length-1 ; k>0 ; --k ) { let j = rand.intRange( 0, k+1 ), t = cands[k]; cands[k] = cands[j]; cands[j] = t; }
@@ -2614,20 +2626,22 @@ Module.add('carve',function() {
 				vents( 'the shaft', cands, rand.intRange( OilVents[0]+1, OilVents[1]+2 ), rand, Mat.VENT_PITCH );
 				vents( 'the shaft', cands, rand.intRange( OilBlue[0], OilBlue[1]+1 ), rand, Mat.VENT_BLUE );
 			}
-			if( theme == 'sewer' || theme == 'cave' || theme == 'cistern' ) {
+			if( oil.overWater ) {
 				let rand = this.story.rng( 'oil', 'water' ), sz = g.sz;
 				let cands = walls( i => mat[i] == Mat.OPEN && i % sz > 0 && mat[i-1] == Mat.WATER );
-				if( theme == 'sewer' ) vents( 'over the water', cands, rand.intRange( OilVents[0], OilVents[1]+1 ), rand, Mat.VENT_PITCH );
-				vents( 'over the water', cands, rand.intRange( OilGreen[0], OilGreen[1]+1 ), rand, Mat.VENT_GREEN );
+				if( oil.overWater.pitch ) vents( 'over the water', cands, rand.intRange( OilVents[0], OilVents[1]+1 ), rand, Mat.VENT_PITCH );
+				if( oil.overWater.green ) vents( 'over the water', cands, rand.intRange( OilGreen[0], OilGreen[1]+1 ), rand, Mat.VENT_GREEN );
 			}
-			// The seeps.
-			for( let id of Object.keys( this.layout.halls ).sort() ) {
-				let rand = this.story.rng( 'oil', 'seep', id );
+			// The seeps: along each hall's run (the kit's sites, js/finish.js, Sites).
+			for( let hall of this.kit.halls.slice().sort( (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0 ) ) {
+				let id = hall.id, rand = this.story.rng( 'oil', 'seep', id );
 				if( !rand.chance100( OilSeepPct ) ) continue;
-				let h = this.hallPieces[id];
-				if( !h || !h.cols || !h.line ) throw new Error( 'Carving.layOil: hall '+id+' has no piece with its columns and line (buildHallPiece; js/hall.js)' );
-				let n = h.line.length, cols = new Map();
-				for( let q of h.cols.values() ) cols.set( q.x+','+q.y, q );
+				let h = hall.run;
+				let n = h.line.length, cols = new Map(), across = new Map();
+				for( let q of h.cols ) { cols.set( q.x+','+q.y, q ); across.set( q.i, ( across.get( q.i ) || 0 ) + 1 ); }
+				// Across a way narrower than OilSeepCross it never takes every column at a block (a mine's drift is
+				// one wide): one walks past it. Across a wider one it may: four blocks at most, it takes one row whole, which one jumps.
+				let leaves = (q,at) => across.get( q.i ) >= OilSeepCross || at.filter( o => o.i == q.i ).length + 1 < across.get( q.i );
 				let level = (q) => {
 					if( q.i < OilSeepEnd || q.i >= n-OilSeepEnd ) return false;
 					for( let j=q.i-1 ; j<=q.i+1 ; ++j ) if( h.line[j] && h.line[j].rise ) return false;
@@ -2636,14 +2650,14 @@ Module.add('carve',function() {
 					if( g.get( q.x, q.y, f ) != Mat.OPEN || g.get( q.x, q.y, f+1 ) != Mat.OPEN || this.frames[ g.index( q.x, q.y, f ) ] ) return false;
 					return Compass.every( C => { let o = cols.get( (q.x+C.x)+','+(q.y+C.y) ); return !o || o.feet == f; } );
 				};
-				let starts = [ ...cols.values() ].filter( q => level(q) && Compass.some( C => !cols.has( (q.x+C.x)+','+(q.y+C.y) ) && WallTier[ g.get( q.x+C.x, q.y+C.y, q.feet ) ] <= 2 ) );
+				let starts = [ ...cols.values() ].filter( q => level(q) && leaves( q, [] ) && Compass.some( C => !cols.has( (q.x+C.x)+','+(q.y+C.y) ) && WallTier[ g.get( q.x+C.x, q.y+C.y, q.feet ) ] <= 2 ) );
 				if( !starts.length ) continue;
 				let first = starts[ rand.intRange( 0, starts.length ) ], at = [ first ], want = rand.intRange( 1, 5 );
 				while( at.length < want ) {
 					let next = [];
 					for( let q of at ) for( let C of Compass ) {
 						let o = cols.get( (q.x+C.x)+','+(q.y+C.y) );
-						if( o && o.feet == first.feet && !at.includes(o) && !next.includes(o) && level(o) ) next.push(o);
+						if( o && o.feet == first.feet && !at.includes(o) && !next.includes(o) && level(o) && leaves( o, at ) ) next.push(o);
 					}
 					if( !next.length ) break;
 					at.push( next[ rand.intRange( 0, next.length ) ] );
@@ -2667,10 +2681,10 @@ Module.add('carve',function() {
 				out.seeps.push( { hall: id, oil: pitch ? 'pitch' : 'naphtha', lit: lit, at: at.map( q => [ q.x, q.y, q.feet-1 ] ) } );
 			}
 			this.hangLedgeLamps( out );
-			this.hangRoomLamps( out, theme );
-			if( theme == 'cistern' ) this.hangDoorLamps( out );
+			this.hangRoomLamps( out, oil.hungIn );
+			if( oil.doorLamps ) this.hangDoorLamps( out );
 			this.hidden = [];	// what's hidden in the blocks, a tap's to find (js/play.js, Hidden): { what, cells: [ { at (grid), block } ] }
-			out.hives = theme == 'cave' ? this.hangHives() : [];
+			out.hives = oil.hives ? this.hangHives() : [];
 			return out;
 		}
 		// The wild hives (ManyHives; HiveIn, HiveShare, else one, OneHidden): each in a cave's room, over its floor (not a stair, a ledge or
@@ -2684,7 +2698,9 @@ Module.add('carve',function() {
 		// [ [x,y,z (its top),room,kind ('wall', 'hang' or 'hidden'),blocks high] ]; this.manyHives
 		// whether the cave rolled many.
 		hangHives() {
-			let g = this.grid, out = [], rooms = this.layout.rooms, ids = Object.keys( rooms ).sort();
+			let g = this.grid, out = [], rooms = {};
+			for( let r of this.kit.rooms ) rooms[r.id] = r;	// the kit's (js/finish.js, Sites)
+			let ids = Object.keys( rooms ).sort();
 			let areaRand = this.story.rng( 'hives' );
 			this.manyHives = areaRand.chance100( ManyHives );
 			let shuffle = (list,rand) => { for( let k=list.length-1 ; k>0 ; --k ) { let j = rand.intRange( 0, k+1 ), t = list[k]; list[k] = list[j]; list[j] = t; } return list; };
@@ -2701,7 +2717,7 @@ Module.add('carve',function() {
 				let rand = this.story.rng( 'hives', id ), before = out.length;
 				let hides = [];
 				let walls = [], low = [], high = [];
-				for( let col of Object.values( this.columns[id] ) ) {
+				for( let col of Object.values( rooms[id].columns ) ) {
 					if( col.stair || col.stub ) continue;
 					let under = g.get( col.x, col.y, col.feet-1 ), z = col.top;
 					if( ( !SolidOf[under] && !FluidOf[under] ) || z < col.feet+2 || !SolidOf[ g.get( col.x, col.y, z+1 ) ] ) continue;
@@ -2761,15 +2777,15 @@ Module.add('carve',function() {
 			};
 			if( this.manyHives ) {
 				for( let id of ids ) {
-					let program = rooms[id].plan.program, rand = this.story.rng( 'hives many', id );
-					let want = HiveIn[program.purpose] ? Object.assign( { hidden: 0 }, HiveIn[program.purpose] ) : rand.chance100( HiveShare ) ? { wall: 1, hang: 0, either: true, hidden: 0 } : { wall: 0, hang: 0, hidden: 0 };
-					if( !HiveIn[program.purpose] && rand.chance100( HiddenShare ) ) want.hidden = 1;
+					let purpose = rooms[id].purpose, rand = this.story.rng( 'hives many', id );
+					let want = HiveIn[purpose] ? Object.assign( { hidden: 0 }, HiveIn[purpose] ) : rand.chance100( HiveShare ) ? { wall: 1, hang: 0, either: true, hidden: 0 } : { wall: 0, hang: 0, hidden: 0 };
+					if( !HiveIn[purpose] && rand.chance100( HiddenShare ) ) want.hidden = 1;
 					if( want.wall || want.hang || want.hidden ) layIn( id, want );
 				}
 				return out;
 			}
 			let order = shuffle( ids.slice(), areaRand );
-			order.sort( (a,b) => ( HiveIn[ rooms[b].plan.program.purpose ] ? 1 : 0 ) - ( HiveIn[ rooms[a].plan.program.purpose ] ? 1 : 0 ) );	// the glowing mushrooms' rooms first
+			order.sort( (a,b) => ( HiveIn[ rooms[b].purpose ] ? 1 : 0 ) - ( HiveIn[ rooms[a].purpose ] ? 1 : 0 ) );	// the glowing mushrooms' rooms first
 			let wants = areaRand.chance100( OneHidden ) ? [ { wall: 0, hang: 0, hidden: 1 } ] : [];
 			wants.push( { wall: 1, hang: 0, either: true, hidden: 0 } );	// else, or if none could be hidden, on a wall or hung
 			for( let want of wants ) for( let id of order ) if( layIn( id, want ) ) return out;
@@ -2782,11 +2798,8 @@ Module.add('carve',function() {
 		// behind it, no floor under it or something there already goes without.
 		hangDoorLamps(out) {
 			let g = this.grid;
-			for( let d of this.doorways ) {
-				if( !this.story.main.some( b => b.id == d.hall ) ) continue;
-				let room = this.layout.rooms[d.room];
-				if( !room ) throw new Error( 'Carving.hangDoorLamps: the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t' );
-				if( !room.plan.program.worked ) continue;
+			for( let d of this.kit.doorways ) {
+				if( !d.mainPath || !d.worked ) continue;
 				if( d.blocks.some( ([x,y,z]) => !this.frames[ g.index(x,y,z) ] ) ) continue;	// the chasm took its doorway (js/rift.js, Pull.unframe)
 				let [sx,sy] = d.into, rx = Math.abs(sy), ry = Math.abs(sx), [L,M,R] = d.cols;
 				if( L[0]+rx != M[0] || L[1]+ry != M[1] || M[0]+rx != R[0] || M[1]+ry != R[1] ) continue;	// the chasm parted it
@@ -2818,45 +2831,21 @@ Module.add('carve',function() {
 				let ends = front.length > 1 ? [ front[0], front[front.length-1] ] : [ front[0] ];
 				for( let [x,y,bf] of ends ) this.hangLamp( out, x, y, bf+2, where );
 			};
-			for( let id of Object.keys( this.layout.rooms ).sort() ) {
-				let cols = this.columns[id], ledges = new Map();
-				if( !cols ) throw new Error( 'Carving.hangLedgeLamps: room '+id+' has no block columns (carveRoom)' );
-				for( let col of Object.values( cols ) ) if( col.stub && col.stub.form == 'ledge' ) {
-					if( !ledges.has( col.stub ) ) ledges.set( col.stub, [] );
-					ledges.get( col.stub ).push( col );
-				}
-				for( let [st,on] of ledges ) {
-					let bf = on[0].feet, front;
-					if( st.kind == 'balcony' ) front = st.edge.map( ([lbx,lby]) => {
-						let c = cols[ck(lbx,lby)];
-						if( !c ) throw new Error( 'Carving.hangLedgeLamps: '+id+'\'s balcony\'s edge at ('+ck(lbx,lby)+') has no block column' );
-						return [ c.x, c.y, bf ];
-					} );
-					else if( st.kind == 'loggia' ) front = on.filter( c => Compass.some( C => g.get( c.x+C.x, c.y+C.y, bf-1 ) == Mat.OPEN && g.get( c.x+C.x, c.y+C.y, bf-2 ) == Mat.OPEN ) ).map( c => [ c.x, c.y, bf ] );
-					else throw new Error( 'Carving.hangLedgeLamps: '+id+' has a ledge of kind '+st.kind+', not a balcony or a loggia (js/room.js, placeStubs)' );
-					pair( front, id+'\'s '+st.kind );
-				}
-			}
-			for( let id of Object.keys( this.hallPieces ).sort() ) {
-				let h = this.hallPieces[id], a = h.piece.at;
-				for( let ad of h.addons ) {
-					if( ad.kind != 'balcony' && ad.kind != 'loggia' ) continue;
-					if( !ad.front ) throw new Error( 'Carving.hangLedgeLamps: '+id+'\'s '+ad.kind+' has no front (js/hall.js, ledgeAt)' );
-					pair( ad.front.map( ([x,y,z]) => [ ...this.pullAt( x+a.x, y+a.y ), z+a.z ] ), id+'\'s '+ad.kind );
-				}
-			}
+			let byId = (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+			for( let r of this.kit.rooms.slice().sort( byId ) ) for( let l of r.ledges ) pair( l.front, r.id+'\'s '+l.kind );
+			for( let h of this.kit.halls.slice().sort( byId ) ) for( let l of h.ledges ) pair( l.front, h.id+'\'s '+l.kind );
 		}
-		// Lamps hung in the rooms people kept (HungIn, by theme): over the floor, LampHigh up or as
+		// Lamps hung in the rooms people kept (kept: the theme's OilThemes hungIn): over the floor, LampHigh up or as
 		// near as the room's ceiling lets (LampLow at least), never over a stair, a ledge or a gap; the
 		// first nearest the room's middle, then each the farthest from those hung, LampApart at least.
-		hangRoomLamps(out,theme) {
-			let g = this.grid, kept = HungIn[theme];
+		hangRoomLamps(out,kept) {
+			let g = this.grid;
 			if( !kept ) return;
-			for( let id of Object.keys( this.layout.rooms ).sort() ) {
-				let program = this.layout.rooms[id].plan.program;
-				if( kept == 'worked' ? program.natural : !kept.includes( program.purpose ) ) continue;
+			for( let r of this.kit.rooms.slice().sort( (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0 ) ) {
+				let id = r.id;
+				if( kept == 'worked' ? r.natural : !kept.includes( r.purpose ) ) continue;
 				let cands = [];
-				for( let col of Object.values( this.columns[id] ) ) {
+				for( let col of Object.values( r.columns ) ) {
 					if( col.stair || col.stub ) continue;
 					let under = g.get( col.x, col.y, col.feet-1 );
 					if( !SolidOf[under] && !FluidOf[under] ) continue;
@@ -2876,7 +2865,7 @@ Module.add('carve',function() {
 					if( !far ) break;
 					hung.push( far );
 				}
-				for( let [x,y,z] of hung ) this.hangLamp( out, x, y, z, id+', the '+program.purpose );
+				for( let [x,y,z] of hung ) this.hangLamp( out, x, y, z, id+', the '+r.purpose );
 			}
 		}
 		oilText() {

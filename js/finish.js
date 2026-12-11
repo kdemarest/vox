@@ -15,8 +15,8 @@ Module.add('finish',function() {
 	// and the old and new compositions built the same dungeon block for block; the swap (M7, 9 Dec 2026)
 	// deleted the old, and the steps are the Finish's alone. M2 (9 Dec 2026): towns run it too. What decides a step there: a literal volume (a
 	// Test Box's) takes no step that changes blocks; doors hang only in doorways into carved spaces; the
-	// steps that work on pieces' records (niches, oil, decor, traps, the classical dress, the wall lights)
-	// leave out an area of none (a town's spaces are built and open); the ways home and to town need the
+	// steps that read the kit's sites (niches, oil, decor, traps, the classical dress: Sites, K4) leave out
+	// an area none of whose rooms or halls gives them (a town's spaces are built and open); the ways home and to town need the
 	// story's home and entry; the spawn is the organizer's own where no space is the entry (a town's
 	// arrival, a box's player).
 	//
@@ -27,9 +27,8 @@ Module.add('finish',function() {
 
 	let Options = [ 'lookAnyway', 'chasm', 'river', 'classical' ];
 
-	// Left out where no space is one of the layers' rooms (Composition.pieces): what the step works on
-	// (doorways, lights, niches, halls' floors, sites) is theirs.
-	let pieces = (what) => (comp) => comp.pieces().length ? null : 'none of the layers\' rooms: '+what;
+	// Left out where no room or hall gives the kit its sites (Sites; design.md, Kits, K4).
+	let sited = (what) => (comp) => comp.connectors.some( x => x.sites ) || comp.spaces.some( s => s.sites && s.envelope == 'carved' ) ? null : 'no room or hall gives sites: '+what;
 	let role = (r,what) => (comp) => comp.role(r).length ? null : 'no space is the '+r+': '+what;
 	// Left out where the area's volume is literal (Volume.literal: a Test Box's blocks are exactly as said).
 	let literal = (what) => (comp) => comp.literal() ? 'the area\'s volume is literal: '+what : null;
@@ -138,6 +137,78 @@ Module.add('finish',function() {
 		if( !x.site ) throw new Error( 'Finish: the doorway '+x.id+' into a carved space has no site for its door (Carving.hangDoors; design.md, Kits, K3)' );
 		return true;
 	} );
+	// The sites the kit steps read (design.md, Kits, K4), whatever organized the area: each carved space's
+	// that gives sites (its rooms), each connector's that gives them (its halls: a blu's halls, a mine's
+	// tunnels), and each doorway's door site (K3). The steps read these, never an organizer's own layout,
+	// so a new organizer gets the traps, the oil and the decor by giving its sites. SiteNames is the
+	// contract: what each site is; a step reading one its organizer didn't give is a loud error naming it.
+	// Each is read when first asked (after the cuts, which may move them: the chasm's pull), then kept.
+	// All in the grid's blocks.
+	let SiteNames = {
+		room: {
+			columns:	'its floor\'s columns, by local "x,y": { x, y (the grid\'s), feet, top, and the blu\'s floor, stair, stub }',
+			doorMids:	'its doorways\' middle columns, [x,y] each (K2)',
+			standIn:	'where one stands in it, [x,y,feet] (K2)',
+			facing:		'the way on from it, a Compass step (K2: the entry\'s)',
+			enteredAt:	'where one comes in to it (K2: the home\'s)',
+			stairs:		'its own flights of stairs, each { cols: [[x,y]...], feet: the floor it climbs from } (a fire gout at its foot)',
+			purpose:	'what it is for (js/purposes.js): its lamps, its hives',
+			natural:	'true where no one made it (a cave\'s): no lamps hung where the theme hangs them in every worked room',
+			worked:		'true where people dressed its stone (js/room.js, program.worked): the obelisks, the moulding, the classical dress',
+			ledges:		'its balconies and loggias, each { kind, front: [[x,y,feet]...] } (a pair of lamps over its front row\'s ends)',
+			pillars:	'its free-standing columns (built: a capital at its foot, the column\'s shaft over it), each { x, y, feet, bx, by: local, the seed\'s key } (a ladder up one)',
+			feet:		'its floor\'s height (its moulding\'s band over it)',
+			wallHigh:	'how high its walls are, from its floor (its moulding under its ceiling)',
+			features:	'what is built in it, each { feature (columns, pilasters, dais, chasm...), sites: [{ blocks: [[bx,by] local]... }] } (js/room.js, inside.taken: the classical dress)',
+			ceiling:	'its ceiling\'s kind (js/room.js, program.ceiling: the classical dress\'s coffers)',
+		},
+		hall: {
+			ends:		'{ from, to }: the spaces it runs from and to, as the story walks it',
+			traps:		'its trap sites: [{ site, why, kinds: [TrapKinds\' names], and plates, or nozzle and face, or button and walls }] (js/hall.js, trapSites)',
+			turns:		'where it opens into another\'s side: [{ door: [x,y], into: a Compass index, feet, room }] (a fireball shooter in the far wall)',
+			run:		'its floor along its way: { cols: [{ x, y, feet, top, i: its block along line }...], line: [{ rise: a step there }...] } (the oil\'s seeps)',
+			ledges:		'its balconies and loggias, as a room\'s',
+			worked:		'true where people dressed its stone (js/dress.js, hallWorked: the classical dress)',
+			piece:		'its piece (js/hall.js, Hall): its bays and its at(), for the classical dress (a blu\'s hall\'s; read only in a classical theme)',
+		},
+		// A doorway's (its connector's site, K3): its of ({ hall, room, cols, blocks, into, feet, rough, main }), and
+		// mainPath, on the story's main path (the obelisks, the cistern's door lamps); worked, into a worked room.
+		doorway: {
+			mainPath:	'true where its hall is on the story\'s main path',
+			worked:		'true where the room it leads into is worked',
+		},
+	};
+	class Sites {
+		constructor(comp) {
+			let one = (r) => { let s = comp.role(r); if( s.length > 1 ) throw new Error( 'Finish: '+s.length+' spaces are the '+r+' ('+s.map( x => x.id ).join(', ')+'), not one at most' ); return s.length ? s[0].id : null; };
+			this.entry = one( 'entry' );	// null: no space is (a town's, a box's)
+			this.home = one( 'home' );		// null: no space is (a mine's: its story has none)
+			this.rooms = comp.spaces.filter( s => s.envelope == 'carved' && s.sites ).map( s => this.view( s, 'room' ) );
+			this.halls = comp.connectors.filter( x => x.sites ).map( x => this.view( x, 'hall' ) );
+			this.comp = comp;
+		}
+		// Read when first asked, as the cuts may have moved them (the chasm's pull).
+		get doorways() {
+			if( !this.doorways_ ) this.doorways_ = doorways( this.comp ).map( x => {
+				for( let name in SiteNames.doorway ) if( typeof x.site[name] != 'boolean' ) throw new Error( 'Finish: the doorway '+x.id+'\'s site has no '+name+' ('+SiteNames.doorway[name]+'): its organizer gives it (design.md, Kits, K4)' );
+				return Object.assign( {}, x.site.of, { mainPath: x.site.mainPath, worked: x.site.worked } );
+			} );
+			return this.doorways_;
+		}
+		view(rec,kind) {
+			let out = { id: rec.id, role: rec.role === undefined ? null : rec.role }, kept = {};	// a connector has no role
+			for( let name in SiteNames[kind] ) Object.defineProperty( out, name, { get() {
+				if( !( name in kept ) ) {
+					let f = rec.sites[name];
+					if( typeof f != 'function' ) throw new Error( 'Finish: the '+kind+' '+rec.id+' gives no site '+name+' ('+SiteNames[kind][name]+'): its organizer gives it, for the kit steps (design.md, Kits, K4)' );
+					kept[name] = f();
+				}
+				return kept[name];
+			} } );
+			return out;
+		}
+	}
+
 	// The steps, in order (each says why it comes where it does). kit: a step every organizer's area should
 	// have, which one skips only saying why (its skips; design.md, Kits, k2).
 	let FinishSteps = [
@@ -145,7 +216,7 @@ Module.add('finish',function() {
 		// Rock no open block touches, emptied (as the layers' grid holds only sealed rock): a cavern's masses
 		// are built solid (the Massive's hub, its raised districts, the wall's fill), and it is never seen.
 		{ name: 'hollow', skip: (comp) => areaVolume( comp ).kind == 'cavern' ? null : 'the area\'s volume is no cavern: only a cavern\'s masses are built solid', run: (c) => { c.hollowed = hollow( c.grid ); } },
-		{ name: 'niches', kit: true, skip: pieces( 'the niches are the pieces\' (fillNiches)' ), run: (c) => c.fillNiches() },
+		{ name: 'niches', kit: true, skip: sited( 'the niches are the rooms\' and halls\' (fillNiches)' ), run: (c) => c.fillNiches() },
 		{ name: 'locks', kit: true, skip: (comp) => comp.connectors.some( x => x.kind == 'hall' ) ? null : 'no hall to lock (lockDoors: the story\'s locks are on halls\' doorways)', run: (c) => c.lockDoors() },
 		{ name: 'cuts', skip: literal( 'no cut crosses it' ), run: cuts },
 		// A wall light left with no wall: a cut, or a piece laid over another's wall (a dungeon's, uncut: sewer
@@ -158,7 +229,7 @@ Module.add('finish',function() {
 			for( let i=0 ; i<g.mat.length ; ++i ) if( g.mat[i] == Mat.FONT_LARGE && !c.wallSide( ...g.coords(i) ) ) { g.mat[i] = Mat.LANTERN_HUNG; ++c.lanternsHung; }
 			return null;
 		} },
-		{ name: 'oil', kit: true, skip: pieces( 'the oil keeps to the pieces\' walls and floors (layOil)' ), run: (c) => { c.oil = c.layOil(); } },
+		{ name: 'oil', kit: true, skip: sited( 'the oil keeps to the halls\' runs and the rooms\' floors (layOil)' ), run: (c) => { c.oil = c.layOil(); } },
 		{ name: 'way home', kit: true, skip: role( 'home', 'the way home\'s teleporter is in its wall (homeDoor)' ), run: (c,comp) => {
 			c.homeDoor( comp.role('home')[0] );
 			let entry = comp.role('entry');
@@ -169,7 +240,7 @@ Module.add('finish',function() {
 		// theme's doorFrequency); a built space's stays open, 3 wide and 3 high, for monsters up to 2.8 tall (js/town.js).
 		{ name: 'doors', kit: true, skip: (comp) => doorways( comp ).length ? null
 			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c,comp) => c.hangDoors( doorways( comp ).map( x => x.site ) ) },
-		{ name: 'decor', kit: true, skip: pieces( 'the decor stands by the pieces\' doorways and walls (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
+		{ name: 'decor', kit: true, skip: sited( 'the decor stands by the rooms\' doorways, walls and pillars (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
 		{ name: 'half steps', skip: literal( 'its steps are as said' ), run: (c) => c.halfSteps() },
 		{ name: 'spawn', kit: true, skip: (comp) => {
 			if( comp.role('entry').length ) return null;
@@ -187,15 +258,17 @@ Module.add('finish',function() {
 			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
 		} },
 		{ name: 'walk', skip: null, run: walk },
-		{ name: 'traps', kit: true, skip: pieces( 'the traps\' rules place them by the pieces\' doorways, floors and walls (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
-		{ name: 'classical', kit: true, skip: pieces( 'the classical dress is the pieces\' (Decor.dress)' ), run: classical },
+		{ name: 'traps', kit: true, skip: sited( 'the traps\' rules place them by the halls\' and rooms\' sites (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
+		{ name: 'classical', kit: true, skip: sited( 'the classical dress keeps to the rooms\' and halls\' sites (Decor.dress)' ), run: classical },
 		{ name: 'wall lights', skip: literal( 'its lights are as said' ), run: (c) => c.checkWallLights() },	// every light on a wall has its wall
 	];
 
 	let Finish = {
 		steps: FinishSteps,
+		SiteNames: SiteNames,
 		run(comp,options) {
 			for( let k in options ) if( !Options.includes(k) ) throw new Error( 'Finish: option '+k+' is not one of '+Options.join(', ') );
+			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
 				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the

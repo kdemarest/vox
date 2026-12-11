@@ -2,7 +2,7 @@
 // Whether the areas compose to the same blocks as before (design.md, Kits: the area kit for every
 // organizer, K2–K5): each move of a Finish step to the composition's records must leave the dungeons
 // that already had it block for block the same. Hashes each area's blocks (its grid's materials and
-// looks, and the carving's spawn, waypoints and ways home and to town) for seeds 1..N of each plan and organizer.
+// looks, the carving's spawn, waypoints and ways home and to town, and the traps', oil's, decor's and dress's places) for seeds 1..N of each plan and organizer.
 //   node tools/sameBlocks.js --save [N]    hash them and keep the hashes (tools/.sameBlocks.json, untracked)
 //   node tools/sameBlocks.js [N]           hash them again and name every area that changed
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -26,6 +26,8 @@ for (const a of areas) for (let seed = 1; seed <= N; ++seed) {
 	h.update(Buffer.from(c.grid.mat.buffer));
 	if (c.grid.look) h.update(Buffer.from(c.grid.look.buffer));
 	h.update(JSON.stringify([c.spawn || null, c.spawnYaw === undefined ? null : c.spawnYaw, c.waypoints || null, c.townDoor || null, c.home || null]));	// genuinely optional: a town has no way home
+	// And what the kit steps placed that isn't in the blocks, or is but should be named (K4): the traps' sites, the oil's, the decor's and the dress's places.
+	h.update(JSON.stringify([c.trapSites || null, c.oil || null, c.decor ? c.decor.placed : null, c.classical ? c.classical.placed : null]));	// genuinely optional: an area whose step didn't run has none
 	hashes[key] = h.digest('hex');
 }
 if (save) { fs.writeFileSync(file, JSON.stringify(hashes, null, 1)); console.log(`sameBlocks: kept ${Object.keys(hashes).length} areas' hashes in ${file}`); process.exit(0); }

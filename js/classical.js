@@ -315,27 +315,27 @@ Module.add('classical',function() {
 	};
 	// Why room isn't dressed, or null: a classical theme's worked rooms but the entry (the spawn and the
 	// way to town are there) and the foyer (the way home's: plain walls, Ken's call, l3).
+	// The rooms, halls and doorways are the kit's (js/finish.js, Sites; design.md, Kits, K4).
 	let notDressed = (c,room) => {
 		if( !classicalTheme( c ) ) return 'not a classical theme';
-		let program = room.plan.program;
-		if( typeof program.worked != 'boolean' ) throw new Error( 'Classical: room '+room.id+'\'s program has no worked (js/room.js, planRoom)' );
-		if( !program.worked ) return 'a natural room';
-		if( room.beat.role == 'entry' ) return 'the entry';
-		if( program.purpose == 'foyer' ) return 'the foyer, plain';
+		if( !room.worked ) return 'a room not worked';
+		if( room.role == 'entry' ) return 'the entry';
+		if( room.purpose == 'foyer' ) return 'the foyer, plain';
 		return null;
+	};
+	let roomOf = (c,id) => {
+		let room = c.kit.rooms.find( r => r.id == id );
+		if( !room ) throw new Error( 'Classical: no room '+id+' gives the kit its sites (js/finish.js, Sites)' );
+		return room;
 	};
 	// A room's order (Ken's c4, c9): doric (the triglyph frieze, Doric capitals, fluted shafts) or roman
 	// (the meander and dentils, Tuscan capitals, plain shafts), half each, by the seed.
 	let orderOf = (c,room) => c.story.rng( 'classical order', room.id ).chance100( 50 ) ? 'doric' : 'roman';
-	let columnsOf = (c,room) => {
-		let cols = c.columns[room.id];
-		if( !cols ) throw new Error( 'Classical: room '+room.id+' has no block columns (js/carve.js, carveRoom)' );
-		return cols;
-	};
+	let columnsOf = (c,room) => room.columns;
 	let dressedRooms = (c,out,label) => {
 		let rooms = [];
-		for( let id in c.layout.rooms ) {
-			let room = c.layout.rooms[id], no = notDressed( c, room );
+		for( let room of c.kit.rooms ) {
+			let no = notDressed( c, room );
 			if( no ) continue;	// the theme's or the room's nature: nothing to report per kind
 			rooms.push( room );
 		}
@@ -347,17 +347,12 @@ Module.add('classical',function() {
 	// line), stair where its block or the one either side along the line is a step.
 	let dressedHalls = (c) => {
 		if( !classicalTheme( c ) ) return [];
-		if( !c.hallPieces ) throw new Error( 'Classical: the carving has no hall pieces (js/carve.js, buildHallPiece)' );
 		let out = [];
-		for( let id of Object.keys( c.layout.halls ).sort() ) {
-			let hall = c.layout.halls[id];
-			if( typeof hall.worked != 'boolean' ) throw new Error( 'Classical: hall '+id+' has no worked (js/dress.js, Dressing.hallWorked)' );
+		for( let hall of c.kit.halls.slice().sort( (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0 ) ) {
 			if( !hall.worked ) continue;
-			let h = c.hallPieces[id];
-			if( !h || !h.cols || !h.line ) throw new Error( 'Classical: hall '+id+' has no piece with its columns and line (js/carve.js, buildHallPiece; js/hall.js)' );
-			let l = h.line, stair = (i) => [ i-1, i, i+1 ].some( j => l[j] && l[j].rise );
-			let cols = [ ...h.cols.values() ].map( q => ({ x: q.x, y: q.y, feet: q.feet, top: q.top, i: q.i, stair: stair( q.i ) }) );
-			out.push( { id: id, hall: hall, h: h, cols: cols } );
+			let run = hall.run, l = run.line, stair = (i) => [ i-1, i, i+1 ].some( j => l[j] && l[j].rise );
+			let cols = run.cols.map( q => ({ x: q.x, y: q.y, feet: q.feet, top: q.top, i: q.i, stair: stair( q.i ) }) );
+			out.push( { id: hall.id, h: hall.piece, cols: cols } );
 		}
 		return out;
 	};
@@ -443,7 +438,7 @@ Module.add('classical',function() {
 				let { Mat, MatName } = parts(), g = c.grid, out = [], isWall = walls( c );
 				for( let p of ctx.placed ) {
 					if( p.kind != 'cornice' ) continue;
-					let room = c.layout.rooms[p.room], set = [], feet = c.roomFeet( room );
+					let room = roomOf( c, p.room ), set = [], feet = room.feet;
 					for( let [x,y,z] of p.at ) {
 						let name = MatName[ g.get(x,y,z) ];
 						let m = /^PIECE_CORNICE_(DORIC|ROMAN)_(RUN|IN|NUB)/.exec( name );
@@ -483,7 +478,7 @@ Module.add('classical',function() {
 				let impost = ClassicalPieces.impost.cells[0].blocks.FRONT;
 				for( let room of dressedRooms( c, out, 'columns' ) ) {
 					let cols = columnsOf( c, room ), stacks = [];
-					for( let t of room.inside.taken ) {
+					for( let t of room.features ) {
 						if( t.feature != 'columns' ) continue;
 						for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
 							let col = cols[ ck( bx, by ) ];
@@ -536,7 +531,7 @@ Module.add('classical',function() {
 				let impost = ClassicalPieces.impost.cells[0].blocks.FRONT;
 				for( let room of dressedRooms( c, out, 'pilasters' ) ) {
 					let cols = columnsOf( c, room ), half = c.story.rng( 'classical pilasters', room.id ).chance100( 50 ), kind = half ? 'halfColumn' : 'pilaster';
-					for( let t of room.inside.taken ) {
+					for( let t of room.features ) {
 						if( t.feature != 'pilasters' ) continue;
 						for( let s of t.sites ) for( let [bx,by] of s.blocks ) {
 							let col = cols[ ck( bx, by ) ];
@@ -567,11 +562,10 @@ Module.add('classical',function() {
 			whole: true,
 			sites(c,fit) {
 				let out = [];
-				for( let d of c.doorways ) {
-					let room = c.layout.rooms[d.room];
-					if( !room ) throw new Error( 'Classical: a doorway names room '+d.room+', which the layout hasn\'t' );
+				for( let d of c.kit.doorways ) {
+					let room = roomOf( c, d.room );
 					if( notDressed( c, room ) || doorwayDress( c, d ) != 'herms' ) continue;
-					if( c.story.main.some( h => h.id == d.hall ) && room.plan.program.worked ) continue;	// the obelisks' door (js/decor.js): theirs
+					if( d.mainPath && d.worked ) continue;	// the obelisks' door (js/decor.js): theirs
 					let why = 'herms at the door from '+d.hall+' into '+d.room;
 					let [sx,sy] = d.into, [L,,R] = d.cols;
 					let at = [ [ L[0]+sx, L[1]+sy, d.feet ], [ R[0]+sx, R[1]+sy, d.feet ] ];
@@ -593,9 +587,8 @@ Module.add('classical',function() {
 			sites(c) {
 				let { Mat } = parts(), g = c.grid, out = [];
 				let air = (x,y,z) => g.has(x,y,z) && g.get(x,y,z) == Mat.OPEN && !c.frames[ g.index(x,y,z) ];
-				for( let d of c.doorways ) {
-					let room = c.layout.rooms[d.room];
-					if( !room ) throw new Error( 'Classical: a doorway names room '+d.room+', which the layout hasn\'t' );
+				for( let d of c.kit.doorways ) {
+					let room = roomOf( c, d.room );
 					if( notDressed( c, room ) ) continue;
 					let why = 'a pediment over the door from '+d.hall+' into '+d.room;
 					let [sx,sy] = d.into, [L,M,R] = d.cols, z = d.feet+2;
@@ -604,8 +597,8 @@ Module.add('classical',function() {
 					if( ![ L, M, R ].every( q => air( q[0]+sx, q[1]+sy, z ) ) ) { out.push( { why: why, skipped: 'pediment: something over the door (obelisks?)' } ); continue; }
 					// The room's face, and the hall's where the hall is worked (its first block, a row as
 					// wide as the doorway's): a pediment over the door, and for an aedicula its strips.
-					let hall = c.layout.halls[d.hall];
-					if( !hall || typeof hall.worked != 'boolean' ) throw new Error( 'Classical: doorway into '+d.room+' names hall '+d.hall+', which has no worked (js/dress.js)' );
+					let hall = c.kit.halls.find( h => h.id == d.hall );
+					if( !hall ) throw new Error( 'Classical: the doorway into '+d.room+' names hall '+d.hall+', which gives the kit no sites (js/finish.js, Sites)' );
 					let aedicula = doorwayDress( c, d ) == 'aedicula';
 					for( let [fx,fy,face] of hall.worked ? [ [ sx, sy, 'room' ], [ -sx, -sy, 'hall' ] ] : [ [ sx, sy, 'room' ] ] ) {
 						let whyF = why+( face == 'hall' ? ', the hall\'s side' : '' );
@@ -754,7 +747,7 @@ Module.add('classical',function() {
 					if( set.length ) out.push( { why: 'niches ('+key.replace( 'niche', '' ).toLowerCase()+') in '+id, room: id, set: set } );
 				};
 				for( let room of dressedRooms( c, out, 'niche' ) ) {
-					if( room.plan.program.purpose == 'ossuary' ) continue;
+					if( room.purpose == 'ossuary' ) continue;
 					niches( room.id, Object.values( columnsOf( c, room ) ), 5, 6 );
 				}
 				// A hall's, sparer: its straight level stretches 7 long or more, one each 9 blocks.
@@ -772,7 +765,7 @@ Module.add('classical',function() {
 				let { Mat } = parts(), g = c.grid, out = [];
 				let plain = (x,y,z) => g.has(x,y,z) && g.get(x,y,z) == Mat.WALL && !c.frames[ g.index(x,y,z) ];
 				for( let room of dressedRooms( c, out, 'stele' ) ) {
-					if( ![ 'tomb', 'shrine' ].includes( room.plan.program.purpose ) ) continue;
+					if( ![ 'tomb', 'shrine' ].includes( room.purpose ) ) continue;
 					let n = 0, taken = new Set();
 					let cols = Object.values( columnsOf( c, room ) ).sort( (p,q) => p.x - q.x || p.y - q.y );
 					for( let col of cols ) {
@@ -850,7 +843,7 @@ Module.add('classical',function() {
 				let { Mat } = parts(), g = c.grid, out = [];
 				let isDais = (x,y,z) => g.has(x,y,z) && g.get(x,y,z) == Mat.DAIS;
 				for( let room of dressedRooms( c, out, 'crepidoma' ) ) {
-					if( !room.inside.taken.some( t => t.feature == 'dais' ) ) continue;
+					if( !room.features.some( t => t.feature == 'dais' ) ) continue;
 					let set = layBand( c, Object.values( columnsOf( c, room ) ), col => col.stair ? null : col.feet, isDais, 'crepidoma',
 						(col,z) => c.solid( col.x, col.y, z-1 ) && !parts().FluidOf[ g.get( col.x, col.y, z-1 ) ] ? null : 'crepidoma: no floor under it', () => {} );
 					out.push( set.length ? { why: 'the crepidoma round '+room.id+'\'s dais', room: room.id, set: set } : { why: 'the crepidoma in '+room.id, skipped: 'crepidoma: no floor beside the dais' } );
@@ -870,7 +863,7 @@ Module.add('classical',function() {
 				let drop = (x,y,z) => air(x,y,z) && air(x,y,z-1) && air(x,y,z-2);
 				for( let room of dressedRooms( c, out, 'balustrade' ) ) {
 					let cols = Object.values( columnsOf( c, room ) ), spots = new Map();
-					let chasm = room.inside.taken.some( t => t.feature == 'chasm' );
+					let chasm = room.features.some( t => t.feature == 'chasm' );
 					for( let col of cols ) {
 						// A ledge's floor; a balcony's edge (its BALCONY block over the room's floor); a chasm's rim.
 						if( col.stub && air( col.x, col.y, col.feet ) ) spots.set( g.index( col.x, col.y, col.feet ), [ col.x, col.y, col.feet ] );
@@ -910,7 +903,7 @@ Module.add('classical',function() {
 					return set;
 				};
 				for( let room of dressedRooms( c, out, 'coffers' ) ) {
-					let kind = room.plan.program.ceiling;
+					let kind = room.ceiling;
 					if( kind != 'flat' && kind != 'barrel' && kind != 'dome' ) throw new Error( 'Classical: room '+room.id+'\'s ceiling is '+kind+', not flat, barrel or dome (js/room.js)' );
 					if( kind == 'flat' && !c.story.rng( 'classical coffers', room.id ).chance100( 50 ) ) continue;
 					let set = ceiling( Object.values( columnsOf( c, room ) ) );

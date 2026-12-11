@@ -106,27 +106,16 @@ Module.add('traps',function() {
 		return true;
 	};
 
-	// A blu layout's halls are pieces (js/hall.js; js/carve.js, buildHallPiece), each offering its
-	// own trap sites (its trapSites: a flight's foot, a turn, its middle, a 1-wide alcove's back wall),
-	// and the kinds take a hall's sites from there instead of reading its path. The sites of one kind,
-	// in the carving's blocks, hall by hall in the layout's order: [{ hall, site: { site, why, and its
-	// plates, nozzle and face, or button and walls } }]. (The old layout's carved halls, read from their
-	// paths, went in u2; their readers here went in u3.)
+	// Each hall offers its own trap sites (the kit's sites, js/finish.js, Sites: a blu's hall's piece's,
+	// js/hall.js, trapSites: a flight's foot, a turn, its middle, a 1-wide alcove's back wall; a mine's
+	// tunnel's), and the kinds take a hall's sites from there instead of reading its path. The sites of
+	// one kind, in the carving's blocks, hall by hall in the area's order: [{ hall, site: { site, why, and
+	// its plates, nozzle and face, or button and walls } }].
 	let pieceSites = (c,kind) => {
-		if( !c.hallPieces ) throw new Error( 'Traps.sites: the carving has no hall pieces (js/carve.js, buildHallPiece): every hall is one since u2' );
 		let out = [];
-		for( let id in c.hallPieces ) {
-			let h = c.hallPieces[id], a = h.piece.at, W = ([x,y,z]) => [ ...c.pullAt( x+a.x, y+a.y ), z+a.z ];	// through the chasm's pull (js/rift.js, Pull)
-			for( let t of h.traps ) {
-				if( !Array.isArray( t.kinds ) ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names no kinds (js/hall.js, trapSites)' );
-				for( let k of t.kinds ) if( !TrapKinds[k] ) throw new Error( 'Traps.sites: '+id+'\'s trap site '+t.site+' names kind "'+k+'", not one of '+Object.keys(TrapKinds).join(', ')+' (js/hall.js, trapSites)' );
-				if( !t.kinds.includes( kind ) ) continue;
-				let site = { site: t.site, why: id+'\'s '+t.why };
-				if( t.plates ) site.plates = t.plates.map( W );
-				if( t.nozzle ) { site.nozzle = W( t.nozzle ); site.face = t.face; }
-				if( t.button ) { site.button = W( t.button ); site.walls = t.walls.map( W ); }
-				out.push( { hall: id, site: site } );
-			}
+		for( let h of c.kit.halls ) for( let t of h.traps ) {
+			for( let k of t.kinds ) if( !TrapKinds[k] ) throw new Error( 'Traps.sites: '+h.id+'\'s trap site '+t.site+' names kind "'+k+'", not one of '+Object.keys(TrapKinds).join(', ') );
+			if( t.kinds.includes( kind ) ) out.push( { hall: h.id, site: t } );
 		}
 		return out;
 	};
@@ -214,39 +203,18 @@ Module.add('traps',function() {
 			}
 			// The rooms' own stairs (a raised floor's, js/room.js; not the districts' between them):
 			// each flight, its steps' block columns, its foot the floor it climbs from.
-			for( let id in c.layout.rooms ) {
-				let room = c.layout.rooms[id], plan = room.plan, o = plan.outline, columns = c.columns[id];
-				let seen = new Set();
-				for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
-					if( seen.has( ck(x,y) ) || plan.floor.up(x,y) < 0 ) continue;
-					let flight = [], todo = [ [x,y] ];
-					seen.add( ck(x,y) );
-					while( todo.length ) {
-						let [a,b] = todo.pop();
-						flight.push( [a,b] );
-						for( let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] ) { let k = ck(a+dx,b+dy); if( !seen.has(k) && o.has(a+dx,b+dy) && plan.floor.up(a+dx,b+dy) >= 0 ) { seen.add(k); todo.push( [a+dx,b+dy] ); } }
-					}
-					let cols = [], feet = null;
-					for( let [a,b] of flight ) {
-						let col = columns[ ck(a,b) ];
-						if( !col ) throw new Error( 'Traps.sites: '+id+'\'s stair at local ('+ck(a,b)+') has no block column (js/carve.js, carveRoom)' );
-						cols.push( [ col.x, col.y ] );
-						feet = col.floor;
-					}
-					if( rand.chance100( stairChance ) && id != calm.room ) foot( id+'\'s stair\'s foot', cols, feet );	// none in the origin (Traps.calm)
-				}
+			for( let r of c.kit.rooms ) for( let { cols, feet } of r.stairs ) {
+				if( rand.chance100( stairChance ) && r.id != calm.room ) foot( r.id+'\'s stair\'s foot', cols, feet );	// none in the origin (Traps.calm)
 			}
 			// The doorways into rooms: 5 across the door's middle, doorDeep into the room past the
 			// doorway's row; the block straight in front of the door must take a plate. Only a main
 			// door (Ken, 3 Dec 2026, h8: "only 'main' doors are trap-eligible, not doors that lead
 			// internally"): the doorway records say (js/carve.js, Carving.doorways' main).
-			for( let d of c.doorways ) {
-				if( typeof d.main != 'boolean' ) throw new Error( 'Traps.sites: '+d.hall+'\'s doorway into '+d.room+' doesn\'t say whether it is a main door (js/carve.js, hallDoorways sets main)' );
+			for( let d of c.kit.doorways ) {
+				if( typeof d.main != 'boolean' ) throw new Error( 'Traps.sites: '+d.hall+'\'s doorway into '+d.room+' doesn\'t say whether it is a main door (its site, design.md, Kits, K3; js/carve.js, hallDoorways sets main)' );
 				if( !d.main ) continue;	// a door that leads internally: never a trap's
-				let room = c.layout.rooms[d.room];
-				let door = room.doors.find( q => q.hall == d.hall );
-				if( !door ) throw new Error( 'Traps.sites: '+d.hall+' has no door into '+d.room+' (js/carve.js, hallDoorways found one)' );
-				let sx = -Compass[door.dir].x, sy = -Compass[door.dir].y;	// into the room (door.dir faces out of it)
+				if( d.cols.length != 3 ) continue;	// a 1-wide doorway (a mine's compartment's): no row of 5 in front of it
+				let [sx,sy] = d.into;				// into the room
 				let rx = Math.abs( sy ), ry = Math.abs( sx );		// along the doorway's row
 				let [x,y] = d.cols[1];
 				let feet = Math.min( ...d.blocks.map( b => b[2] ) );	// its lips stand on the floor
@@ -255,7 +223,7 @@ Module.add('traps',function() {
 				if( !plateable( c, x+sx, y+sy, feet, taken ) ) continue;	// a stair, a chest, a light in front of the door: no patch here
 				let cols = [], half = this.doorWide >> 1;
 				for( let k=1 ; k<=this.doorDeep ; ++k ) for( let a=-half ; a<=half ; ++a ) cols.push( [ x + sx*k + rx*a, y + sy*k + ry*a ] );
-				patch( 'the door from '+d.hall+' into '+room.id, cols, feet );
+				patch( 'the door from '+d.hall+' into '+d.room, cols, feet );
 			}
 			return out;
 		},
@@ -568,13 +536,12 @@ Module.add('traps',function() {
 			// wall and turns. A nozzle in that wall, the second block up, facing back up the spur (Ken, 8 Dec
 			// 2026: "the fireball trap should be on hall turns too"). After the pieces' sites, so theirs roll as before.
 			let { Compass } = parts();
-			for( let id in c.hallPieces ) {
-				let h = c.hallPieces[id], a = h.piece.at;
-				for( let s of h.spots ) {
-					if( !s.junction ) continue;
+			for( let h of c.kit.halls ) {
+				let id = h.id;
+				for( let s of h.turns ) {
 					if( !rand.chance100( chance ) ) continue;
 					if( calm.halls.has( id ) || calm.halls.has( s.room ) ) continue;
-					let C = Compass[s.into], [dx,dy] = c.pullAt( s.door[0]+a.x, s.door[1]+a.y ), z = s.feet+1, k = 1;
+					let C = Compass[s.into], [dx,dy] = s.door, z = s.feet+1, k = 1;
 					while( k < 8 && g.get( dx+C.x*k, dy+C.y*k, z ) == Mat.OPEN ) ++k;
 					let nx = dx+C.x*k, ny = dy+C.y*k, fx = nx-C.x, fy = ny-C.y;
 					if( k < 3 || g.get( nx, ny, z ) != Mat.WALL || g.get( fx, fy, z-1 ) != Mat.OPEN || c.frames[ g.index( nx, ny, z ) ] ) continue;
@@ -1060,21 +1027,18 @@ Module.add('traps',function() {
 		// cutTownDoor: in the origin's wall, so calm already; this says so in the blocks) }. The kinds roll as
 		// ever and drop a site here after its roll, so every other trap stays where it was.
 		static calm(c) {
-			if( !c.story.entry ) throw new Error( 'Traps.calm: the story has no entry, the origin room (js/story.js)' );
-			if( !c.home ) throw new Error( 'Traps.calm: the carving has no way home (js/carve.js, homeDoor runs before Traps.sites)' );
+			let kit = c.kit;
+			if( !kit.entry ) throw new Error( 'Traps.calm: no space is the entry, the origin room (js/finish.js, Sites)' );
+			if( kit.home && !c.home ) throw new Error( 'Traps.calm: the carving has no way home (js/carve.js, homeDoor runs before Traps.sites)' );
 			if( !c.townDoor ) throw new Error( 'Traps.calm: the carving has no way to town (js/carve.js, cutTownDoor runs before Traps.sites)' );
 			let g = c.grid, [tx,ty,tz] = c.townDoor.at, f = c.townDoor.facing, townFloor = [ g.index( tx, ty, tz-1 ) ];
 			for( let k=1 ; k<=3 ; ++k ) for( let a=-1 ; a<=1 ; ++a ) {
 				let x = tx + f.x*k + f.y*a, y = ty + f.y*k + f.x*a;
 				if( g.has( x, y, tz-1 ) ) townFloor.push( g.index( x, y, tz-1 ) );
 			}
-			let room = c.story.entry.id, halls = new Set();
-			for( let id in c.layout.halls ) {
-				let ends = c.layout.ends[id];
-				if( !ends ) throw new Error( 'Traps.calm: hall '+id+' has no ends in the layout (js/bluLayout.js, asLayout: ends)' );
-				if( ends.from == room || ends.to == room ) halls.add( id );
-			}
-			return { room: room, halls: halls, doors: new Set( [ room, c.home.room ] ), townFloor: townFloor };
+			let room = kit.entry, halls = new Set();
+			for( let h of kit.halls ) if( h.ends.from == room || h.ends.to == room ) halls.add( h.id );
+			return { room: room, halls: halls, doors: new Set( kit.home ? [ room, c.home.room ] : [ room ] ), townFloor: townFloor };	// no home: no foyer to keep calm (a mine's)
 		}
 		// What sites holds, for Carving.text: each kind's count, and the gouts' by where.
 		static text(sites) {
