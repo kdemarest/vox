@@ -425,7 +425,7 @@ Module.add('organizeTown',function() {
 
 		record(comp) {
 			let { W, D } = this, list = this.districts, ceil = this.ceil;
-			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, -1, W, D, this.Top ], parent: null, literal: false, wallLights: 'hang',
+			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, -1, W, D, this.Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
 				cuts: { chasm: null, river: null, why: 'no cut is written for a town\'s cavern yet' } } );
 			let top = (d) => { let t = 1; for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) t = Math.max( t, ceil[x*D+y] ); return t; };
 			for( let d of list ) {

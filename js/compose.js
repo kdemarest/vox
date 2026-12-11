@@ -48,6 +48,7 @@ Module.add('compose',function() {
 	let Deploys = [ 'rock', 'floor', 'wall', 'high', 'air' ];
 	let ConnectorKinds = [ 'doorway', 'hall', 'stair', 'ladder', 'balcony', 'tunnel', 'passage', 'lane', 'bridge', 'teleporter', 'lift' ];
 	let CutKinds = [ 'chasm', 'river', 'shaft' ];
+	let Beyonds = [ 'rock', 'air' ];	// Volume.beyond
 	// How a cut may cross a volume (Volume.cuts: each cut kind → one of these, or null: it may not).
 	//   chasm 'pull'   the far side pulled apart along a line (js/rift.js, Pull: Method B)
 	//   river 'carve'  its course carved through, with its banks (js/river.js)
@@ -68,9 +69,13 @@ Module.add('compose',function() {
 		// with no wall beside it: 'drop', it goes (the rock's: its wall was cut away), or 'hang', it hangs
 		// in mid air as a lantern (a cavern's: a font set on a landing out in the open; js/oilLights.js).
 		// flood, genuinely optional (most volumes don't flood): { base, depth }, water over its open blocks
-		// from its floor (Carving.flood: FloodTops; the Finish's flood step, design.md, Kits, K5).
+		// from its floor (Carving.flood: FloodTops; the Finish's flood step, design.md, Kits, K5). beyond, the
+		// area's own volume's alone: what the world holds where the area built nothing (Carving.toWorld),
+		// 'rock' (dug into, since every plain block digs: Ken, 11 Dec 2026), bedrock at the grid's edge, or
+		// 'air' (a Test Box's: its blocks are as said).
 		constructor(o) {
 			need( o, [ 'id', 'kind', 'box', 'parent', 'cuts', 'literal', 'wallLights' ], 'Volume '+o.id );
+			if( o.parent === null ? !Beyonds.includes( o.beyond ) : o.beyond !== undefined ) throw new Error( 'Volume '+o.id+': beyond is '+o.beyond+'; the area\'s own volume (parent null) says '+Beyonds.join(' or ')+', and only it' );
 			if( o.wallLights != 'drop' && o.wallLights != 'hang' ) throw new Error( 'Volume '+o.id+': wallLights is '+o.wallLights+', not drop or hang' );
 			if( typeof o.literal != 'boolean' ) throw new Error( 'Volume '+o.id+': literal is '+o.literal+', not true or false' );
 			for( let k in o.cuts ) {

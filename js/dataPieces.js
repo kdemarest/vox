@@ -582,6 +582,7 @@ Module.add('pieces',function() {
 					if( e.out ) { let [ox,oy] = turnAt( side, [ e.out[0], e.out[1], 0 ] ); def.bees.out = [ ox, oy ]; }
 				}
 				if( cell.combs !== undefined ) def.combs = cell.combs;	// a hive's full combs, each tapped for wax and honey (js/play.js, takeComb)
+				if( cell.honey ) def.honey = cell.honey;	// a kept hive's honey, made as one plays and tapped out (js/play.js, takeHoney)
 				if( cell.outOf ) def.outOf = cell.outOf;	// a lamp put out: the lamp's key, so two lamps alike put out stay two blocks (js/oilLights.js, Lamps)
 				if( cell.climbable ) def.climbable = true;
 				if( cell.refines ) def.refines = cell.refines;	// a tap on it with what it takes refines that (js/play.js, Refines)	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade

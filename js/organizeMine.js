@@ -29,7 +29,7 @@ Module.add('organizeMine',function() {
 	// adit too, where one arrives from town, joined to its landing by a main way; a working mine's has
 	// its gate, a portcullis, and its foreman beside it.
 	//
-	// The blocks (carve): all rock, every block of it, since a pickaxe digs into it (carving.digs); the
+	// The blocks (carve): all rock, every block of it, since a pickaxe digs into it (js/dataBlocks.js, DigKinds); the
 	// grid's own shell bedrock. The features are the Finish's, from its records and its plan (design.md,
 	// Kits, K5): a flooded level's water and air pockets (each level a volume, its flood), the lift's
 	// shaft (a lift connector), the sealed chambers and the gate (its plan's chambers and gate). Then the
@@ -947,7 +947,6 @@ Module.add('organizeMine',function() {
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				trapSites: [],
 				mine: this,
-				digs: true,	// its rock dug out whole (js/play.js, dig; js/dataBlocks.js, DigKinds): a mine's, not other areas'
 			} );
 			c.standIn = (room) => room.standAt;
 			c.keyItems = () => [];
@@ -1043,7 +1042,7 @@ Module.add('organizeMine',function() {
 
 		record(comp) {
 			let { W, D } = this, g = this.carving.grid;
-			comp.volume( { id: 'rock', kind: 'rock', box: [ 0, 0, g.z0, W, D, g.z0+g.sz ], parent: null, literal: false, wallLights: 'drop',
+			comp.volume( { id: 'rock', kind: 'rock', box: [ 0, 0, g.z0, W, D, g.z0+g.sz ], parent: null, literal: false, wallLights: 'drop', beyond: 'rock',
 				cuts: { chasm: null, river: null, why: 'a mine\'s rock is dug through by its own tunnels (js/organizeMine.js)' } } );
 			// Each level, a volume in the rock; a flooded one's water (lay: lv.flood), which the Finish fills
 			// from its landing's floor (js/carve.js, Carving.flood; design.md, Kits, K5).

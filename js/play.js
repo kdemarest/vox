@@ -180,9 +180,10 @@ Module.add('play',function() {
 		// The lantern held (Ken: "touching one with your lit Use mode lantern lights it"): lit, it lights
 		// what can be lit, oil only with air over it; out, held to a fire, it catches (kindle).
 		lantern: { reach: 3, what: 'light a vent or oil, or catch light from a fire', on: (block) => !!( block.lightsTo || block.dousesTo ), act: 'kindle', meets: true },
-		// A pickaxe (Ken: "instantly makes any dirt block vanish"); on a wall of stone, it chips a rock
-		// off (Ken, 7 Dec 2026: a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, chips).
-		pickaxe: { reach: 2, what: 'dig dirt, salt, or a mine\'s rock, or chip rock off a wall', on: (block) => !!( ( block.digs && block.digs.tools.pickaxe ) || block.chips ), act: 'dig' },
+		// A pickaxe (Ken: "instantly makes any dirt block vanish"): digs out any plain block, in every area
+		// (Ken, 11 Dec 2026: "lets just make all plain blocks diggable"); stone gives a rock (Ken, 7 Dec 2026:
+		// a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, DigKinds).
+		pickaxe: { reach: 2, what: 'dig out dirt, stone, brick, salt or ore', on: (block) => !!( block.digs && block.digs.tools.pickaxe ), act: 'dig' },
 		// A shovel (Ken, 10 Dec 2026: "dirt diggable with shovel. shovel doesnt work on rock"; "salt can
 		// definitely be mined, and shovel works"): dirt, sand, gravel and salt (js/dataBlocks.js, digs).
 		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig' },
@@ -898,7 +899,7 @@ Module.add('play',function() {
 		'wax': 'wax', 'honey': 'honey',	// a wild hive's, a comb's each (takeComb)
 		'little sun': 'littleSun', 'town sun': 'sun', 'great sun': 'greatSun',	// the magic suns (js/sun.js, SunModels; takeSun, hang)
 		'club': 'club', 'war hammer': 'warHammer',	// the weapons (js/combat.js, Weapons): from chests and a rack (rackTake)
-		'rock': 'rock',			// thrown (Hurled), a plug (js/traps.js, Plugs): from sacks, and chipped off a wall by a pickaxe (chip)
+		'rock': 'rock',			// thrown (Hurled), a plug (js/traps.js, Plugs): from sacks, and dug out of stone by a pickaxe (dig)
 		'lantern': 'lantern',	// the light one carries (Lights; LightSlot); its sprite out: Lights' unlit
 		'gas lantern': 'gasLantern',	// a green gas lantern taken off its pipe by the wrench (unpipe): no gas, no light
 		'wrench': 'wrench',		// takes a trap apart, jams a portcullis (Uses.wrench): from chests, as the weapons
@@ -1708,7 +1709,7 @@ Module.add('play',function() {
 		// The game saved (SaveKey), as a dungeon loads; with none saved, a new game: full food (99:
 		// only a brand-new game gets it), nothing else, and a full stomach.
 		load() {
-			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsAll).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] } } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026)
+			Object.assign( this, { food: StartFood, gold: 0, keys: 0, stomach: StomachFull, held: null, slots: new Array(SlotsAll).fill(null), ills: {}, savedArea: null, townSpot: null, suns: { taken: [], placed: [] }, hiveHoney: {} } );	// every dungeon starts with ten food and a full belly (Ken, 2 Dec 2026)
 			this.slots[LightSlot] = this.thing( 'lantern', 1, null, LightSlot );	// a new game's lantern, in its slot, lit
 			this.slots[LightSlot].lit = true;
 			clock.reset();	// a new game's morning (js/clock.js), till the saved game says
@@ -1742,6 +1743,7 @@ Module.add('play',function() {
 			this.quests.fromSave( s.quest );	// undefined in a game saved before quests (9 Dec 2026)
 			// The suns moved (takeSun, hang): a game saved before suns could be taken (3 Dec 2026) moved none.
 			this.suns = s.suns || { taken: [], placed: [] };
+			this.hiveHoney = s.hiveHoney || {};	// a game saved before kept hives' honey (11 Dec 2026) took none
 			if( !Array.isArray( this.suns.taken ) || !Array.isArray( this.suns.placed ) ) throw new Error( 'Play: the saved game\'s suns are { taken: [], placed: [] }, not '+JSON.stringify( s.suns )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
 			for( let p of this.suns.placed ) sunScale( p.name );	// a model no longer made says so now
 			if( this.slots.length > SlotsAll ) throw new Error( 'Play: the saved game has '+this.slots.length+' pack slots, more than '+SlotsAll+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
@@ -1794,7 +1796,7 @@ Module.add('play',function() {
 			let strip = (t) => t && Object.assign( { name: t.name, count: t.count, slot: t.slot, id: t.id }, Lights[t.name] ? { lit: t.lit } : {} );
 			// The area: the one played now; on a page with none (a Test Box, the Massive), the one saved before.
 			let area = this.areas && this.areas.current.spec ? this.areas.current.spec : this.savedArea || null;
-			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.illsLeft(), clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, nextId: this.nextId, quest: this.quests.toSave(), lantern: false };	// lantern false: the lantern is a thing in a slot or the hand now (fromSave), none if it was thrown away
+			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.illsLeft(), clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, nextId: this.nextId, quest: this.quests.toSave(), hiveHoney: this.hiveHoney, lantern: false };	// lantern false: the lantern is a thing in a slot or the hand now (fromSave), none if it was thrown away
 		}
 		// The saved game's area (js/areas.js: { kind, plan, seed }), for index.html to go back to on a
 		// page with no area asked for; null: none saved (a new game), or saved before areas.
@@ -2859,6 +2861,11 @@ Module.add('play',function() {
 				else this.leapToward( d );
 				return;
 			}
+			if( hit && hit.block.honey ) {	// a kept hive's block (js/oilLights.js, KeptHoney): its honey
+				if( hit.t <= Reach ) this.takeHoney( hit );
+				else this.leapToward( d );
+				return;
+			}
 			if( hit && hit.block.door ) {
 				if( hit.t <= Reach ) this.unlock( hit );
 				else this.leapToward( d );
@@ -3111,6 +3118,30 @@ Module.add('play',function() {
 			if( this.fits( honey ) ) { this.pickUp( honey, from, () => this.notice( '+1 wax, +1 honey, from the comb; '+left ) ); return; }
 			this.putDown( honey, this.fall( from ) );
 			this.notice( '+1 wax, from the comb; no room for the honey, left on the floor; '+left );
+		}
+		// A kept hive's honey taken (Ken, 11 Dec 2026; js/oilLights.js, KeptHoney): one made every so many
+		// seconds of play, by the game's clock (js/clock.js, saved with the game), up to its most; one never
+		// tapped full. A tap takes what it holds that fits; what doesn't stays in it. Each hive by its area and
+		// its column (hiveHoney: { left, at: the clock's hours when it held left }), kept in the saved game.
+		takeHoney(hit) {
+			let H = hit.block.honey, every = H.seconds * 24 / ( ClockDayMinutes*60 );	// in the clock's hours
+			let g = this.carving.grid, gx = hit.x + g.x0, gy = hit.y + g.y0, spec = this.areas && this.areas.current.spec;	// its column in the carving's grid (Carving.worldPos, turned back)
+			let key = ( spec ? spec.kind+' '+spec.plan+' '+spec.seed : 'here' )+' '+gx+','+gy;	// 'here': a page with no area (a Test Box), which saves nothing
+			let was = this.hiveHoney[key] || { left: H.most, at: clock.time };	// never tapped: full
+			let made = Math.floor( ( clock.time - was.at ) / every ), has = Math.min( H.most, was.left + made );
+			// Its next honey's progress kept, unless it was full (then none was being made).
+			let since = has == H.most ? clock.time : was.at + made*every;
+			if( !has ) {
+				let mins = Math.ceil( ( since + every - clock.time ) / every * H.seconds / 60 );
+				this.notice( 'No honey yet; more in about '+mins+' minute'+( mins == 1 ? '' : 's' ) );
+				return;
+			}
+			let honey = this.thing( 'honey', has ), fits = Math.min( has, this.fits( honey ) );
+			if( !fits ) { this.notice( 'No room for the honey: '+this.noRoomFor( honey ) ); return; }
+			this.hiveHoney[key] = { left: has - fits, at: since };
+			honey.count = fits;
+			this.pickUp( honey, [ hit.x+0.5, hit.y+0.5, hit.z+0.6 ], () => this.notice( '+'+fits+' honey, from the hive'+( has > fits ? '; no room for the rest, left in it' : '' ) ) );
+			this.save();
 		}
 		// What one carries refined where it's worked (Refines; a block's refines): all of it at once, each
 		// into each of what it makes, piled up to its pile's limit; what has no room left on the floor before it.
@@ -4119,12 +4150,17 @@ Module.add('play',function() {
 			if( m.mine == 'foreman' ) {
 				let at = c.gate;
 				if( !at ) throw new Error( 'Play.mineTalk: a foreman in a mine with no gate (js/carve.js, hangGate)' );
+				// Whether the gate is up, by its blocks in the world (not by whether one talked: it may have been
+				// let down again, and the page reloaded since).
+				let [x,y,z] = c.worldPos( at.blocks[0] ), b = this.world.getBlock(x,y,z), shut = b.portcullis && !b.swung && !b.moving;
 				let raise = () => {
 					this.mineGateTalked = c;
-					let [x,y,z] = c.worldPos( at.blocks[0] );
-					if( this.world.getBlock(x,y,z).portcullis && !this.world.getBlock(x,y,z).swung && !this.world.getBlock(x,y,z).moving ) { this.lift( x, y, z ); this.notice( 'The portcullis rises' ); }
+					let b = this.world.getBlock(x,y,z);
+					if( b.portcullis && !b.swung && !b.moving ) { this.lift( x, y, z ); this.notice( 'The portcullis rises' ); }
 				};
-				if( this.mineGateTalked === c ) this.quests.say( T.who.foreman+': "'+T.foreman.again+'"', [ [ 'OK', null ] ] );
+				// Up, he says so in passing, nothing to answer (Ken, 11 Dec 2026: "you have to click ok forever
+				// after he lets you through"); shut, he asks.
+				if( !shut ) this.notice( T.who.foreman+': "'+T.foreman.again+'"' );
 				else this.quests.say( T.who.foreman+': "'+T.foreman.greet+'"', [ [ T.foreman.open, raise ], [ T.foreman.wait, null ] ] );
 				return true;
 			}
@@ -4434,13 +4470,13 @@ Module.add('play',function() {
 			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
 			this.notice( 'Alight' );
 		}
-		// A pickaxe or a shovel on a block it digs (js/dataBlocks.js, digs), anywhere or where the area
-		// lets it (a mine: carving.digs): struck its strikes in a row, it's gone, and what it yields is
-		// taken, as below. Else a pickaxe on a wall of stone (chips) chips a rock off it, into the hand or
-		// the pack, or, no room, onto the floor before it (as a container's would, open).
+		// A pickaxe or a shovel on a block it digs (js/dataBlocks.js, digs), in any area: struck its strikes
+		// in a row, it's gone, and what it yields is taken, into the hand or the pack, or, no room, onto the
+		// floor before it (as a container's would, open). What it leaves (a lamp on a wall dug away) stays
+		// as it is for now (Ken, 11 Dec 2026: "dont worry about correcting anomalies ... yet").
 		dig(hit) {
 			let tool = this.held.name, dg = hit.block.digs;
-			if( dg && dg.tools[tool] && ( dg.anywhere || this.carving.digs ) ) {
+			if( dg && dg.tools[tool] ) {
 				let k = hit.x+','+hit.y+','+hit.z, d = this.digging;
 				this.digging = d = d && d.at == k ? { at: k, n: d.n+1 } : { at: k, n: 1 };
 				if( d.n < dg.strikes ) { this.notice( 'It cracks ('+d.n+' of '+dg.strikes+')' ); return; }
@@ -4450,8 +4486,7 @@ Module.add('play',function() {
 				if( dg.yields ) this.takeDug( hit, this.thing( dg.yields, 1 ), 'Out comes a '+dg.yields );
 				return;
 			}
-			if( !hit.block.chips || tool != 'pickaxe' ) { this.notice( 'A '+tool+' can\'t dig that here' ); return; }
-			this.takeDug( hit, this.thing( hit.block.chips, 1 ), 'A '+hit.block.chips+' chips off' );
+			this.notice( 'A '+tool+' can\'t dig that' );
 		}
 		// What a dig gives (dig), from the face struck: into the hand or the pack, or, no room, onto the floor before it.
 		takeDug(hit,t,said) {

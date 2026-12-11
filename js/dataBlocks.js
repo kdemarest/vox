@@ -54,6 +54,7 @@ let BlockDataDefaults = {
 	flames: null,			// flames drawn over it (js/flame.js, OilFlames): an oil light's, burning oil's
 	bees: null,				// bees flying round it (js/bees.js): a hive's, { n, at, reach } (js/oilLights.js)
 	combs: null,			// a wild hive's full combs, each a tap's wax and honey (js/play.js, takeComb)
+	honey: null,			// a kept hive's honey: { seconds: of play to make one, most: it holds } (js/play.js, takeHoney)
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
 	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
 	climbIn: null,			// a ladder or vine, passable: the compass step into the wall it's on, {x,y}; one in it climbs that wall (js/body.js, onWall)
@@ -103,7 +104,6 @@ let BlockDataDefaults = {
 	burnable: false,		// fire beside it may spread to it (spreads), lighting it (lightsTo)
 	spreads: 0,				// burning, the chance each second its fire spreads to a burnable block beside it
 	breaks: null,			// what blows break (Breakables, below): { hp, as, bits }
-	chips: null,			// what a pickaxe on it chips off, a thing's name (Rocky, below): rock's
 	digs: null,				// how it's dug out whole (DigKinds, below), or null: never
 	fills: null,			// what an empty flask in Use mode on it fills to, a thing's name; the block is taken (Fills, below; js/play.js, fill)
 };
@@ -1557,43 +1557,41 @@ for( let key in Breakables ) {
 	if( !BreakKinds[as] ) throw new Error( 'Breakables.'+key+' breaks as '+as+', not one of '+Object.keys(BreakKinds).join(', ') );
 	BlockData[key].breaks = { hp: BreakKinds[as].hp, as: as, bits: bits, whole: whole === undefined ? BreakKinds[as].whole : whole };
 }
-// What a pickaxe chips off a wall (Ken, 7 Dec 2026: a rock appears "when i hit a wall with a pick
-// axe"): a rock, from any plain solid block of stone: whole (no shape), seen through by nothing, not
-// wood, not a fluid, nothing one opens, searches or carries, no light, and not dirt (a pickaxe digs
-// dirt away: js/play.js, Uses). NotRock: whole solid blocks that aren't a wall's stone: a trap's
-// parts (a tap on them is the trap's), furniture, bone, sand, the ores and the old test blocks.
-let NotRock = new Set( [ 'PLATE', 'NOZZLE', 'SPEAR_BUTTON', 'SPEAR_WALL', 'ALTAR', 'RUNNER', 'SKULL_WALL', 'BONE_WALL', 'SKULL_BAND', 'SAND', 'IRON', 'GOLD', 'DIAMOND', 'SPONGE', 'TNT', 'COAL', 'COPPER', 'QUARTZ', 'ROCK_SALT', 'ROCK_SALT_PINK', 'ROCK_SALT_GREY', 'FINE_SALT' ] );
-for( let key of NotRock ) if( !BlockData[key] ) throw new Error( 'NotRock (js/dataBlocks.js) names '+key+', which is no block' );
-// Bricks give none (Ken, 7 Dec 2026, d2: "not from brick, but climbable stone yes as well as other
-// stone blocks"): laid courses, not living rock. AlsoRock: stone the rule above would pass over (the
-// climbable stone's glowing moss gives light).
-let AlsoRock = [ 'CLIMBING_MOSS' ];
-for( let key of AlsoRock ) if( !BlockData[key] ) throw new Error( 'AlsoRock (js/dataBlocks.js) names '+key+', which is no block' );
-for( let key of AlsoRock ) BlockData[key].chips = 'rock';
-for( let key in BlockData ) {
+// The plain blocks, all dug out whole (Ken, 11 Dec 2026: "lets just make all plain blocks diggable", in
+// every area, not only a mine's rock): any whole solid block of stone or brick, seen through by nothing,
+// not wood, not a fluid, nothing one opens, searches or carries, no light. Stone digs as rock, brick as
+// brick (Ken, 7 Dec 2026, d2: no rock "from brick, but climbable stone yes as well as other stone
+// blocks"). NotPlain: whole solid blocks that aren't: a trap's parts (a tap on them is the trap's),
+// furniture, bone, and the old test blocks; the dirt, sand, salt and ores dig as their own (DigsAs).
+let NotPlain = new Set( [ 'PLATE', 'NOZZLE', 'SPEAR_BUTTON', 'SPEAR_WALL', 'ALTAR', 'RUNNER', 'SKULL_WALL', 'BONE_WALL', 'SKULL_BAND', 'DIAMOND', 'SPONGE', 'TNT' ] );
+for( let key of NotPlain ) if( !BlockData[key] ) throw new Error( 'NotPlain (js/dataBlocks.js) names '+key+', which is no block' );
+// Stone the rule passes over (the climbable stone's glowing moss gives light).
+let AlsoPlain = [ 'CLIMBING_MOSS' ];
+for( let key of AlsoPlain ) if( !BlockData[key] ) throw new Error( 'AlsoPlain (js/dataBlocks.js) names '+key+', which is no block' );
+let plainOf = (key) => {
 	let b = BlockData[key];
-	if( key.includes('BRICK') ) continue;
-	if( NotRock.has(key) || b.passable || b.isFluid || b.transparent || b.wood || b.parts || b.indent || b.notable || b.door || b.bones || b.breaks || b.light || b.isUnknown || b.neverRender || key.includes('DIRT') ) continue;
-	b.chips = 'rock';
-}
+	if( AlsoPlain.includes(key) ) return 'rock';
+	if( NotPlain.has(key) || b.passable || b.isFluid || b.transparent || b.wood || b.parts || b.indent || b.notable || b.door || b.bones || b.breaks || b.light || b.isUnknown || b.neverRender ) return null;
+	return key.includes('BRICK') ? 'brick' : 'rock';
+};
 // Digging (Ken, 10 Dec 2026: "the walls need to be mineable with pickaxe, and dirt diggable with shovel.
 // shovel doesnt work on rock, pickaxe does work on dirt"; "salt can definitely be mined, and shovel
-// works"; "make ore 3 strikes, same as rock"; js/play.js, dig). What a block takes out whole, by its
-// kind: the strikes it takes, the tools that dig it, whether anywhere or only where the area lets its
-// rock be dug (a mine: carving.digs; elsewhere a pickaxe only chips rock off a wall, chips), and what
-// it yields, a thing's name, or null: nothing to carry (dirt, sand, gravel spill away).
+// works"; "make ore 3 strikes, same as rock"; js/play.js, dig), in every area (Ken, 11 Dec 2026). What
+// a block takes out whole, by its kind: the strikes it takes, the tools that dig it, and what it yields,
+// a thing's name, or null: nothing to carry (dirt, sand, gravel and broken brick spill away).
 let DigKinds = {
-	dirt:		{ strikes: 1, tools: { pickaxe: true, shovel: true }, anywhere: true,  yields: null },
-	sand:		{ strikes: 1, tools: { shovel: true },                anywhere: true,  yields: null },
-	gravel:		{ strikes: 1, tools: { shovel: true },                anywhere: true,  yields: null },
-	salt:		{ strikes: 2, tools: { pickaxe: true, shovel: true }, anywhere: false, yields: 'rock salt' },	// Ken: heavy, worth little till refined
-	'fine salt':{ strikes: 2, tools: { pickaxe: true, shovel: true }, anywhere: false, yields: 'salt' },		// Ken: "such high quality salt that it is just a refined salt"
-	rock:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'rock' },
-	gold:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'gold ore' },
-	ore:		{ strikes: 3, tools: { pickaxe: true },               anywhere: false, yields: 'rock' },	// iron, copper, coal: rock till they've a use
+	dirt:		{ strikes: 1, tools: { pickaxe: true, shovel: true }, yields: null },
+	sand:		{ strikes: 1, tools: { shovel: true },                yields: null },
+	gravel:		{ strikes: 1, tools: { shovel: true },                yields: null },
+	salt:		{ strikes: 2, tools: { pickaxe: true, shovel: true }, yields: 'rock salt' },	// Ken: heavy, worth little till refined
+	'fine salt':{ strikes: 2, tools: { pickaxe: true, shovel: true }, yields: 'salt' },		// Ken: "such high quality salt that it is just a refined salt"
+	rock:		{ strikes: 3, tools: { pickaxe: true },               yields: 'rock' },
+	brick:		{ strikes: 3, tools: { pickaxe: true },               yields: null },
+	gold:		{ strikes: 3, tools: { pickaxe: true },               yields: 'gold ore' },
+	ore:		{ strikes: 3, tools: { pickaxe: true },               yields: 'rock' },	// iron, copper, coal: rock till they've a use
 };
-// Each block's kind of digging; every other block a pickaxe chips rock off (chips) digs as rock. Never
-// the bedrock: the edge one can't dig past (Ken: "an edge limit probably exists").
+// Each block's kind of digging; every other plain block (plainOf) digs as rock or brick. Never the
+// bedrock: the edge one can't dig past (Ken: "an edge limit probably exists").
 let DigsAs = {
 	DIRT: 'dirt', SAND: 'sand', GRAVEL: 'gravel',
 	ROCK_SALT: 'salt', ROCK_SALT_PINK: 'salt', ROCK_SALT_GREY: 'salt', FINE_SALT: 'fine salt',
@@ -1605,7 +1603,7 @@ for( let key in DigsAs ) {
 	if( !DigKinds[ DigsAs[key] ] ) throw new Error( 'DigsAs.'+key+' digs as '+DigsAs[key]+', none of DigKinds' );
 	BlockData[key].digs = DigKinds[ DigsAs[key] ];
 }
-for( let key in BlockData ) if( !BlockData[key].digs && BlockData[key].chips == 'rock' ) BlockData[key].digs = DigKinds.rock;
+for( let key in BlockData ) if( !BlockData[key].digs && plainOf(key) ) BlockData[key].digs = DigKinds[ plainOf(key) ];
 for( let key of NeverDug ) { if( !BlockData[key] ) throw new Error( 'NeverDug (js/dataBlocks.js) names '+key+', which is no block' ); BlockData[key].digs = null; }
 // What an empty flask takes up (Ken, 7 Dec 2026: "Use mode on naptha, pitch, or water removes said
 // block (with no water dynamics yet) and give a Vial of X"; 8 Dec: vials and flasks are one glass

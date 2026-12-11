@@ -186,7 +186,7 @@ Module.add('organizers',function() {
 		// meets a room.
 		record(comp,c) {
 			let story = this.story, layout = this.layout;
-			comp.volume( { id: 'rock', kind: 'rock', box: null, parent: null, cuts: this.cuts(), literal: false, wallLights: 'drop' } );
+			comp.volume( { id: 'rock', kind: 'rock', box: null, parent: null, cuts: this.cuts(), literal: false, wallLights: 'drop', beyond: 'rock' } );
 			for( let id in layout.rooms ) {
 				let room = layout.rooms[id], rects = room.rects;
 				let beat = story.beats.find( b => b.id == id );
@@ -244,7 +244,7 @@ Module.add('organizers',function() {
 		organize(comp) {
 			let spec = this.spec.box, c = comp.carving = TestBox.lay( spec ), g = c.grid;
 			comp.walk = 'walk';
-			comp.volume( { id: 'the box', kind: 'box', box: [ g.x0, g.y0, g.z0, g.x0+g.sx, g.y0+g.sy, g.z0+g.sz ], parent: null, literal: true, wallLights: 'drop', cuts: { chasm: null, river: null, why: 'a Test Box is laid as its spec says' } } );
+			comp.volume( { id: 'the box', kind: 'box', box: [ g.x0, g.y0, g.z0, g.x0+g.sx, g.y0+g.sy, g.z0+g.sz ], parent: null, literal: true, wallLights: 'drop', beyond: 'air', cuts: { chasm: null, river: null, why: 'a Test Box is laid as its spec says' } } );
 			comp.space( { builders: 'human', dwellers: 'human', id: 'inside', volume: 'the box', envelope: 'carved', deploys: 'rock', purpose: 'test', role: null, box: TestBox.inside( spec ), piece: null, source: spec } );
 			// The box's rooms (Carving.columns, for js/gas.js): open spaces on its floor.
 			for( let id in c.columns ) {

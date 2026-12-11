@@ -2285,6 +2285,26 @@ Module.add('boxes',function() {
 	// each (Play.takeComb; Ken: "1 wax and 1 honey per comb, and the comb changes visuals but doesn't
 	// vanish"), the low hive's three and a comb of the wall's foot, the bees still round them; shots.
 	let HiveB = (key,side) => OilBlocks[ key.replace( /([A-Z])/g, '_$1' ).toUpperCase() ][ side || 'FRONT' ];
+	// A kept hive's honey (Ken, 11 Dec 2026: "tapping a kept hive collects honey, which respawns in, I dont
+	// know, however long it respawns in valheim"; js/oilLights.js, KeptHoney: Valheim's one every 20
+	// minutes, 4 at most): never tapped, a tap takes 4; then none, saying when; 20 minutes of the game's
+	// clock later, one; long after, 4 again, no more.
+	TestBoxes['kept-honey'] = {
+		size: [8,8,4], light: 15, monsters: [],
+		player: { at: [4,2], face: [4,5] },
+		terrain: [ { from: [4,4,0], mat: KeptHive.cells[0].blocks.FRONT }, { from: [4,4,1], mat: KeptHive.cells[1].blocks.FRONT } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), play.fly = (sprite,from,to,k,done) => done(), play.debugName = () => {}, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (a,t) => a + t.count, 0 ), window.aim = (x,y,z) => { play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = at( x, y, z ), d = [ m[0]+0.5-e[0], m[1]+0.5-e[1], m[2]+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, ( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); } )( at( 4, 3, 0 ) ), aim( 4, 4, 1 )' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'has( "honey" ) == 4', say: 'never tapped, it holds 4: all taken' },
+			{ do: 'play.tap( 0, 0 )' },
+			{ expect: 'has( "honey" ) == 4 && play.noticeEl.textContent.startsWith( "No honey yet; more in about 20 minutes" )', say: 'then none, and it says when' },
+			{ do: 'clock.advance( 1200 ), aim( 4, 4, 0 ), play.tap( 0, 0 )' },
+			{ expect: 'has( "honey" ) == 5', say: '20 minutes of the game\'s clock later, one more (its foot tapped: the hive\'s, as its top)' },
+			{ do: 'clock.advance( 1200*10 ), play.tap( 0, 0 )' },
+			{ expect: 'has( "honey" ) == 9', say: 'long after, 4: no more than it holds' },
+		],
+	};
 	TestBoxes['bees'] = {
 		size: [14,10,5], light: 1, monsters: [],
 		player: { at: [7,1], face: [7,6], pitch: 8 },
@@ -2449,6 +2469,21 @@ Module.add('boxes',function() {
 	// Empty flasks lying about (Ken, 8 Dec 2026: "make them something that appears both on tables and
 	// bookshelves"): in a crypt with bookcases, some on a bookcase's upper shelf, resting on it, inside its cell;
 	// and lanterns (Ken, 9 Dec 2026), a fifth of what's on shelves.
+	// Every plain block digs, in any area (Ken, 11 Dec 2026: "lets just make all plain blocks diggable"):
+	// crypt 3's wall beside the spawn, struck its strikes with a pickaxe, is gone; past it, rock (the
+	// area's beyond: js/compose.js, Volume), not air; the grid's edge bedrock, never dug.
+	TestBoxes['dig-dungeon'] = {
+		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, monsters: [],
+		steps: [
+			{ run: 0.3 },
+			{ do: 'window.W = ( () => { let w = play.world, p = P.pos; for( let r=1 ; r<8 ; ++r ) for( let [dx,dy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) { let x = Math.floor( p.x ) + dx*r, y = Math.floor( p.y ) + dy*r, z = Math.floor( p.z ) + 1, b = w.getBlock( x, y, z ); if( !b.passable ) return b.digs && b.digs.tools.pickaxe ? { x: x, y: y, z: z, block: b, n: [ -dx, -dy, 0 ], past: [ x+dx, y+dy, z ] } : null; } return null; } )()' },
+			{ expect: 'W && W.block.digs.tools.pickaxe', say: 'a wall near the spawn a pickaxe digs' },
+			{ do: '( play.held = play.thing( "pickaxe", 1 ), Array.from( { length: W.block.digs.strikes }, () => play.dig( W ) ) )' },
+			{ expect: 'play.world.getBlock( W.x, W.y, W.z ) === BlockType.AIR', say: 'dug out in its strikes' },
+			{ expect: '!play.world.getBlock( ...W.past ).passable', say: 'past it, rock, not air' },
+			{ expect: '( c => { let g = c.grid, [x,y,z] = c.worldPos( [ g.x0, g.y0, g.z0 ] ); return play.world.getBlock( x, y, z ) === BlockType.BEDROCK && BlockType.BEDROCK.digs === null; } )( play.carving )', say: 'the grid\'s edge bedrock, never dug' },
+		],
+	};
 	TestBoxes['flasks-found'] = {
 		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, monsters: [],
 		steps: [
@@ -3243,7 +3278,8 @@ Module.add('boxes',function() {
 	// and when i hit a wall with a pick axe ... when wielded, and tap at a distance of up to 10, it is
 	// thrown like any item to the spot, same arc and everything, but it does 1 damage with all the
 	// usual effects. a rock can plug a wall shooter ... a rock csn plug it [a gout] as well ... Throwing
-	// a rock into a pluggable hole works"): a pickaxe on the wall chips one off; a rock thrown at a
+	// a rock into a pluggable hole works"): a pickaxe digs one out of the stone wall (Ken, 11 Dec 2026:
+	// "lets just make all plain blocks diggable"), none out of brick; a rock thrown at a
 	// kobold hurts it for 1; two at a crate six off break it; one thrown at a shooter's nozzle, and
 	// one onto a gout's plate, plug them; a tap on the plate takes its rock back.
 	TestBoxes['rocks'] = {
@@ -3257,9 +3293,11 @@ Module.add('boxes',function() {
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), window.lying = () => play.things.filter( t => t.name == "rock" && !t.flight ).length, play.setUse( true )' },
 			// the pickaxe
 			{ do: 'put( 12, 11 )' }, { run: 0.1 },
-			{ expect: 'play.world.getBlock( ...at( 12, 13, 1 ) ).chips == "rock" && !play.world.getBlock( ...at( 6, 13, 1 ) ).chips', say: 'the climbable stone is a rock\'s to chip; the brick wall isn\'t (Ken, d2)' },
-			{ do: 'keep.wall = blockAt( 12, 13, 1 ), hit( 12, 13, 1, 0.5 )' }, { run: 1 },
-			{ expect: 'blockAt( 12, 13, 1 ) == keep.wall && has( "rock" ) == 1', say: 'the pickaxe chips a rock off it, the wall unharmed' },
+			{ expect: 'play.world.getBlock( ...at( 12, 13, 1 ) ).digs.yields == "rock" && play.world.getBlock( ...at( 6, 13, 1 ) ).digs.yields === null', say: 'the climbable stone digs out a rock; the brick wall nothing (Ken, d2: no rock from brick)' },
+			{ do: 'hit( 12, 13, 1, 0.5 )' }, { run: 0.2 }, { do: 'hit( 12, 13, 1, 0.5 )' }, { run: 0.2 },
+			{ expect: 'blockAt( 12, 13, 1 ) != "AIR" && has( "rock" ) == 0', say: 'two strikes: it cracks, still there' },
+			{ do: 'hit( 12, 13, 1, 0.5 )' }, { run: 1 },
+			{ expect: 'blockAt( 12, 13, 1 ) == "AIR" && has( "rock" ) == 1', say: 'the third: dug out, a rock taken' },
 			{ expect: '( () => { let n = 0; for( let i=0 ; i<60 ; ++i ) n += !!play.sackRocks( { x: i, y: 3, z: 1 } ); return n > 10 && n < 40; } )()', say: 'about four sacks in ten have rocks in them (SackRocks)' },
 			// at a kobold
 			{ do: 'play.held = play.thing( "rock", 5 ), put( 6, 3 )' }, { run: 0.1 },
@@ -3685,6 +3723,8 @@ Module.add('boxes',function() {
 			{ do: '( f => ( play.quests.shut(), f() ) )( play.quests.choices[0][1] )' },
 			{ run: 3 },
 			{ expect: '!play.world.getBlock( ...Gw ).portcullis || play.world.getBlock( ...Gw ).swung', say: 'raised: the foreman\'s choice' },
+			{ do: 'play.mineTalk( { m: F, t: 1 } )' },
+			{ expect: 'play.quests.line === null && play.noticeEl.textContent.includes( "Gate\'s up" )', say: 'talked to again, he says so in passing: nothing to answer' },
 			{ do: '( m => { P.pos.x = m.pos.x+1; P.pos.y = m.pos.y; P.pos.z = m.pos.z; } )( monsters.list.find( m => m.mine == "miners" ) )' },
 			{ run: 1 },
 			{ expect: 'monsters.list.some( m => m.mine == "miners" && m.barked !== undefined )', say: 'a miner near barks' },
@@ -3729,8 +3769,8 @@ Module.add('boxes',function() {
 			{ do: 'play.dig( salt )' },
 			{ expect: 'play.world.getBlock( salt.x, salt.y, salt.z ) === BlockType.AIR && has( "rock salt" ) == 1', say: 'the second strike: gone, a rock salt taken' },
 			{ do: 'window.rock = ( b => ({ x: 0, y: 0, z: 0, block: b, n: [0,0,1] }) )( BlockType.STONE ), play.dig( rock )' },
-			{ expect: 'play.noticeEl.textContent == "A shovel can\'t dig that here"', say: 'a shovel won\'t dig rock' },
-			{ expect: 'BlockType.BEDROCK.digs === null && BlockType.ROCK_SALT.digs.strikes == 2 && BlockType.GOLD.digs.strikes == 3 && BlockType.STONE.digs.strikes == 3 && BlockType.DIRT.digs.anywhere', say: 'bedrock never dug; salt 2 strikes, ore and rock 3; dirt anywhere' },
+			{ expect: 'play.noticeEl.textContent == "A shovel can\'t dig that"', say: 'a shovel won\'t dig rock' },
+			{ expect: 'BlockType.BEDROCK.digs === null && BlockType.ROCK_SALT.digs.strikes == 2 && BlockType.GOLD.digs.strikes == 3 && BlockType.STONE.digs.strikes == 3 && BlockType.STONE_BRICKS.digs.strikes == 3 && BlockType.DIRT.digs.strikes == 1', say: 'bedrock never dug; salt 2 strikes, ore, rock and brick 3; dirt 1' },
 		],
 	};
 	// A sealed gas chamber broken into (Ken, 10 Dec 2026: "mines need gas chambers ... one can accidentally bust

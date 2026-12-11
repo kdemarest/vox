@@ -336,7 +336,7 @@ Module.add('organizeMassive',function() {
 
 		record(comp) {
 			let { W, D, F, Top } = this, d = this.districts;
-			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang',
+			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
 				cuts: { chasm: null, river: null, why: 'no cut is written for the Massive\'s cavern yet' } } );
 			let piece = (name) => { let p = this.pieces.find( q => q.name == name ); if( !p ) throw new Error( 'MassiveOrganizer: no piece '+name+' (Massive.compose)' ); return p; };
 			let id = (name) => name == 'main' ? 'hub' : name;

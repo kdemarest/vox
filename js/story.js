@@ -138,6 +138,9 @@ Module.add('story',function() {
 	StoryPlans.cave = Object.assign( {}, StoryPlans.crypt, {
 		name:			'cave',
 		called:			'the cave',
+		// Sealed chambers behind a hall's wall, of water and of marsh gas, dug into by chance (Ken, 11 Dec
+		// 2026: every plain block digs; the Finish's chambers step, js/carve.js, sealChambers): for every 4 halls.
+		chambers:		{ kinds: { water: [0,1], gas: [0,1] }, size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1, halls: 4 },
 		pacing:			'EMEMH',
 		descend:		75,
 		climb:			65,

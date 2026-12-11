@@ -288,6 +288,7 @@ Module.add('finish',function() {
 		run(comp,options) {
 			for( let k in options ) if( !Options.includes(k) ) throw new Error( 'Finish: option '+k+' is not one of '+Options.join(', ') );
 			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
+			comp.carving.beyond = areaVolume( comp ).beyond;	// what the world holds where nothing was built (Carving.toWorld)
 			// What the feature steps make (K5): none, where they don't run (the game reads them all).
 			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null } );
 			for( let step of FinishSteps ) {

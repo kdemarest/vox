@@ -33,7 +33,7 @@ What each part does today, briefly:
 - **The hands.**
   - A tap takes or leaps. A drag throws.
   - In Use mode, a tap uses what's held:
-    - the pickaxe digs and chips rock;
+    - the pickaxe digs out any plain block (stone gives a rock), in every area;
     - the wrench takes traps apart, jams portcullises, takes doors and lids off and shuts gas pipes;
     - the hammer builds;
     - bone meal and salt paint the floor;
@@ -367,7 +367,7 @@ What one holds and uses (Use mode, `Uses` in `js/play.js`), what else is carried
 |---|---|
 | hand (empty) | puts out a fire; puts out or lights a lamp; punches (1) |
 | lantern | lights a vent or oil; catches light from a fire; lights the way (light slot) |
-| pickaxe | digs dirt; chips a rock off a stone wall; opens a rockfall or collapsed tunnel (story) |
+| pickaxe | digs out dirt, stone (a rock), brick, salt and ore, in any area; opens a rockfall or collapsed tunnel (story) |
 | wrench | takes a trap apart; jams or frees a portcullis; takes a door off its hinges, a chest's lid off, a gas lamp off its pipe; shuts or opens a gas pipe |
 | hammer | builds on a floor from stalk planks |
 | empty flask | takes up naphtha, pitch or water, then is thrown |

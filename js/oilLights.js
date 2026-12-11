@@ -278,11 +278,14 @@ Module.add('oilLights',function() {
 	HivePieces.hiveHole = hiveHole;
 
 	// A kept hive, in a town (its park): a stone foot, and on it a clay hive of rings narrowing to a
-	// domed top, near two blocks high, the bees' door low at its front.
+	// domed top, near two blocks high, the bees' door low at its front. A tap on it takes its honey (Ken,
+	// 11 Dec 2026: "tapping a kept hive collects honey, which respawns in, I dont know, however long it
+	// respawns in valheim"): Valheim's beehive makes one honey every 20 minutes and holds 4.
+	let KeptHoney = { seconds: 1200, most: 4 };
 	let ring = (z0,z1,w,more) => b( z0, z1, 8-w, 8+w, 8-w, 8+w, Clay, more );
 	let keptHive = { symmetric: true, cells: [
-		{ at: [0,0,0], parts: [ b( 0, 2, 1.5, 14.5, 1.5, 14.5, Stone ), ring( 2, 7, 6.5 ), ring( 7, 12, 6.8 ), ring( 12, 16, 6.3 ), b( 3, 5, 6.5, 9.5, 1.3, 1.5, Scorch ) ] },	// its door
-		{ at: [0,0,1], bees: { n: 14, at: [ 8, 8, 4 ], reach: 2.6 }, parts: [ ring( 0, 4, 5.8 ), ring( 4, 7.5, 4.8 ), ring( 7.5, 10, 3.5, { top: [ 6, 10, 6, 10 ] } ) ] } ] };
+		{ at: [0,0,0], honey: KeptHoney, parts: [ b( 0, 2, 1.5, 14.5, 1.5, 14.5, Stone ), ring( 2, 7, 6.5 ), ring( 7, 12, 6.8 ), ring( 12, 16, 6.3 ), b( 3, 5, 6.5, 9.5, 1.3, 1.5, Scorch ) ] },	// its door
+		{ at: [0,0,1], honey: KeptHoney, bees: { n: 14, at: [ 8, 8, 4 ], reach: 2.6 }, parts: [ ring( 0, 4, 5.8 ), ring( 4, 7.5, 4.8 ), ring( 7.5, 10, 3.5, { top: [ 6, 10, 6, 10 ] } ) ] } ] };
 
 	// The pieces, by key; OilBlocks names each family as a palette does (CANDLES, OIL_FONT_SMALL...).
 	let OilPieces = {

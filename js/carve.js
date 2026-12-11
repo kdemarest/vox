@@ -2687,12 +2687,11 @@ Module.add('carve',function() {
 		// [lo,hi] }, size: { w, d, h }, rock, halls }): for every so many halls (halls) of the kit's, so many of
 		// each kind, each a box behind rock blocks of a hall's wall, with rock all round it a block thick (none
 		// of it open, nor the grid's edge, nor another chamber; void there made rock). One breaks into one by
-		// digging (js/play.js, dig), so only an area whose rock is dug (carving.digs) may have them. A gas
+		// digging (js/play.js, dig: any area's plain blocks, js/dataBlocks.js, DigKinds). A gas
 		// chamber is air full of marsh gas, a seep in its floor keeping it full (js/gas.js, pockets): broken
 		// into, it spills out at the hole, and a flame there sets it off. Breaking into water does nothing yet
 		// (Ken: "we will make full water flowing later"). this.chambers; this.gasPockets, for the gas.
 		sealChambers(spec,halls,r) {
-			if( !this.digs ) throw new Error( 'Carving.sealChambers: the area asks for sealed chambers (StoryPlans\' chambers), but its rock is not dug (carving.digs), so no one could break into one' );
 			for( let f of [ 'kinds', 'size', 'rock', 'halls' ] ) if( spec[f] === undefined ) throw new Error( 'Carving.sealChambers: its plan\'s chambers have no '+f+' (design.md, Kits, K5)' );
 			let g = this.grid, mat = g.mat, roll = ([lo,hi]) => r.intRange( lo, hi+1 );
 			let inside = (x,y,z) => x > g.x0 && y > g.y0 && z > g.z0 && x < g.x0+g.sx-1 && y < g.y0+g.sy-1 && z < g.z0+g.sz-1;
@@ -3106,10 +3105,18 @@ Module.add('carve',function() {
 				return out;
 			} ) );
 			let gone = cut ? this.cutAway(top) : null;
+			// Where nothing was built, the area's beyond (its own volume's: js/compose.js, Volume): rock one
+			// may dig into, as a wall of its look, and bedrock at the grid's edge, where digging ends; or air.
+			if( this.beyond != 'rock' && this.beyond != 'air' ) throw new Error( 'Carving.toWorld: beyond is '+this.beyond+', not rock or air: the Finish sets it from the area\'s volume (js/finish.js)' );
+			let rock = this.beyond == 'rock', sx1 = g.x0+g.sx-1, sy1 = g.y0+g.sy-1, sz1 = g.z0+g.sz-1;
 			world.init( g.sx, g.sy, g.sz );
 			world.origin = { x: g.x0, y: g.y0, z: g.z0 };	// the grid's corner, at world 0,0,0
 			world.bulkChangeBegin();
 			g.forEach( (x,y,z,m,i) => {
+				if( m == Mat.VOID && rock && !(gone && gone[i]) ) {
+					if( x == g.x0 || y == g.y0 || z == g.z0 || x == sx1 || y == sy1 || z == sz1 ) { world.setBlock( x-g.x0, y-g.y0, z-g.z0, BlockType.BEDROCK ); return; }
+					m = Mat.WALL;
+				}
 				if( m == Mat.VOID || m == Mat.OPEN || (gone && gone[i]) ) return;
 				let mix = types[g.look[i]][m];
 				let block = mix[0][0];
