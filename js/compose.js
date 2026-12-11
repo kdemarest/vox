@@ -46,7 +46,7 @@ Module.add('compose',function() {
 	};
 	for( let e of Envelopes ) if( !EnvelopeRules[e] ) throw new Error( 'EnvelopeRules: no rules for the envelope '+e+' (js/compose.js)' );
 	let Deploys = [ 'rock', 'floor', 'wall', 'high', 'air' ];
-	let ConnectorKinds = [ 'doorway', 'hall', 'stair', 'ladder', 'balcony', 'tunnel', 'passage', 'lane', 'bridge', 'teleporter' ];
+	let ConnectorKinds = [ 'doorway', 'hall', 'stair', 'ladder', 'balcony', 'tunnel', 'passage', 'lane', 'bridge', 'teleporter', 'lift' ];
 	let CutKinds = [ 'chasm', 'river', 'shaft' ];
 	// How a cut may cross a volume (Volume.cuts: each cut kind → one of these, or null: it may not).
 	//   chasm 'pull'   the far side pulled apart along a line (js/rift.js, Pull: Method B)
@@ -67,6 +67,8 @@ Module.add('compose',function() {
 		// its terrain is what's tested), else false; wallLights, what becomes of a light on a wall left
 		// with no wall beside it: 'drop', it goes (the rock's: its wall was cut away), or 'hang', it hangs
 		// in mid air as a lantern (a cavern's: a font set on a landing out in the open; js/oilLights.js).
+		// flood, genuinely optional (most volumes don't flood): { base, depth }, water over its open blocks
+		// from its floor (Carving.flood: FloodTops; the Finish's flood step, design.md, Kits, K5).
 		constructor(o) {
 			need( o, [ 'id', 'kind', 'box', 'parent', 'cuts', 'literal', 'wallLights' ], 'Volume '+o.id );
 			if( o.wallLights != 'drop' && o.wallLights != 'hang' ) throw new Error( 'Volume '+o.id+': wallLights is '+o.wallLights+', not drop or hang' );

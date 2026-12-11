@@ -456,12 +456,12 @@ Module.add('gas',function() {
 			return true;
 		}
 		// A mine's sealed gas chambers (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one can
-		// accidentally bust into"; js/organizeMine.js, gasPockets): each a room volume of its own columns, full, a
+		// accidentally bust into"; js/carve.js, sealChambers: gasPockets): each a room volume of its own columns, full, a
 		// seep in its floor keeping it so. Sealed, it has no openings; a block dug beside it (opened) has them
 		// found again, and the gas spills out at the hole.
 		pockets(g) {
 			let c = g.carving, w = g.world;
-			for( let p of c.gasPockets || [] ) {	// genuinely optional: only a mine's carving has them
+			for( let p of c.gasPockets ) {	// the Finish's chambers step's (js/carve.js, sealChambers): none where it didn't run
 				let list = [], cols = new Map();
 				for( let [gx,gy,feet,top] of p.cols ) {
 					let [x,y,z0] = c.worldPos( [ gx, gy, feet ] ), z1 = z0 + top - feet;

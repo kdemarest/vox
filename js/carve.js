@@ -529,6 +529,13 @@ Module.add('carve',function() {
 		// (lights), so none hung.
 		mines:		{ overWater: { pitch: false, green: true }, hungIn: null, doorLamps: false, hives: false },
 	};
+	// The features any area's data switches on (design.md, Kits, K5: the Finish's flood, lift, chambers
+	// and gate steps). FloodTops: a flood's water's top (Volume.flood's depth), in blocks over its base, or
+	// null: its halls' highest top less one (Ken, 10 Dec 2026: "the lower levels of a mine often flood, and
+	// sometimes an entire level or two could be flooded, with air pockets in rooms or on the ceiling").
+	let FloodTops = { knee: 0, chest: 1, whole: null };
+	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
+	let ChamberWalk = 4;	// blocks walked at most from a column of a hall's run to its wall, where a sealed chamber is dug behind (sealChambers)
 	let hash100 = (x,y,z) => {
 		let h = Math.imul( x, 73856093 ) ^ Math.imul( y, 19349663 ) ^ Math.imul( z, 83492791 );
 		h = Math.imul( h ^ (h >>> 13), 0x5bd1e995 );
@@ -2576,6 +2583,184 @@ Module.add('carve',function() {
 				if( !this.wallSide(x,y,z) ) { mat[i] = Mat.OPEN; ++gone; }
 			}
 			return gone;
+		}
+		// ---------- the features any area's data switches on (design.md, Kits, K5) ----------
+
+		// A volume flooded (Volume.flood: { base, depth }; the Finish's flood step): every open block of its
+		// box from its floor to the water's top (FloodTops: knee at its base, chest a block over, whole its
+		// halls' highest top less one); then a pocket of air dug up into the ceiling wherever the water is
+		// farther than PocketReach from air, the farthest first, till none is. halls: the kit's (Sites).
+		// { id, depth, top, box, pockets }
+		flood(vol,halls) {
+			let f = vol.flood, g = this.grid, mat = g.mat;
+			if( !f || !Number.isInteger( f.base ) || !( f.depth in FloodTops ) ) throw new Error( 'Carving.flood: volume '+vol.id+'\'s flood is '+JSON.stringify(f)+', not { base: a whole z, depth: '+Object.keys(FloodTops).join(' or ')+' } (design.md, Kits, K5)' );
+			if( !vol.box ) throw new Error( 'Carving.flood: volume '+vol.id+' floods, but has no box to fill' );
+			let [x0,y0,z0,x1,y1,z1] = vol.box, inBox = (x,y) => x >= x0 && x < x1 && y >= y0 && y < y1;
+			if( !g.has(x0,y0,z0) || !g.has(x1-1,y1-1,z1-1) ) throw new Error( 'Carving.flood: volume '+vol.id+'\'s box '+JSON.stringify(vol.box)+' is not inside the grid' );
+			let top = FloodTops[f.depth];
+			if( top === null ) {
+				let tops = [];
+				for( let h of halls ) for( let col of h.run.cols ) if( inBox( col.x, col.y ) && col.feet >= z0 && col.feet < z1 ) tops.push( col.top );
+				if( !tops.length ) throw new Error( 'Carving.flood: volume '+vol.id+' floods whole, to its halls\' tops, but no hall runs in it' );
+				top = Math.max( ...tops ) - 1;
+			}
+			else top += f.base;
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top && z<z1 ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN ) mat[j] = Mat.WATER; }
+			let pockets = 0;
+			for( let t=0 ; ; ++t ) {
+				if( t > 2000 ) throw new Error( 'Carving.flood: volume '+vol.id+' still has water too far from air after 2000 pockets' );
+				let far = this.farthestUnder( vol.box, top );
+				if( !far ) break;
+				// The pocket: the ceiling of its column and those round it (3 by 3) raised to a block over the
+				// water, its top air; any void beside it made rock.
+				let raised = [];
+				for( let x=far[0]-1 ; x<=far[0]+1 ; ++x ) for( let y=far[1]-1 ; y<=far[1]+1 ; ++y ) {
+					if( !inBox(x,y) ) continue;
+					let foot = null;
+					for( let z=z0 ; z<=top && foot === null ; ++z ) if( mat[ g.index(x,y,z) ] == Mat.WATER ) foot = z;
+					if( foot === null ) continue;
+					let roof = foot;
+					while( isOpen( mat[ g.index(x,y,roof) ] ) ) ++roof;
+					if( roof > top+1 ) continue;
+					let cut = Math.max( g.cut[ g.index(x,y,foot) ], top+2 );
+					for( let z=roof ; z<=top+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= top ? Mat.WATER : Mat.OPEN; g.floor[j] = foot; g.cut[j] = cut; raised.push( [x,y,z] ); }
+					mat[ g.index( x, y, top+2 ) ] = Mat.CEILING;
+				}
+				if( !raised.length ) throw new Error( 'Carving.flood: volume '+vol.id+': water at ('+far+') too far from air, and no ceiling there to raise' );
+				for( let [x,y,z] of raised ) for( let c of Compass ) if( g.get( x+c.x, y+c.y, z ) == Mat.VOID ) g.set( x+c.x, y+c.y, z, Mat.WALL );
+				pockets += 1;
+			}
+			return { id: vol.id, depth: f.depth, top: top, box: vol.box, pockets: pockets };
+		}
+		// The column of box's whose water is farthest from air, if farther than PocketReach (flood): a
+		// breadth-first walk through the water, up to top, from the air over it.
+		farthestUnder(box,top) {
+			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = box, D = y1 - y0, H = top - z0 + 1;
+			let dist = new Int16Array( (x1-x0)*D*H ).fill( -1 ), q = [];
+			let at = (x,y,z) => ( (x-x0)*D + (y-y0) )*H + ( z - z0 );
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top ; ++z ) {
+				if( mat[ g.index(x,y,z) ] != Mat.WATER ) continue;
+				if( [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1] ].some( ([dx,dy,dz]) => { let m = g.get( x+dx, y+dy, z+dz ); return isOpen(m) && m != Mat.WATER; } ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
+			}
+			let far = null, most = PocketReach;
+			for( let k=0 ; k<q.length ; k += 3 ) {
+				let x = q[k], y = q[k+1], z = q[k+2], d = dist[ at(x,y,z) ];
+				if( d > most ) { most = d; far = [x,y]; }
+				for( let [dx,dy,dz] of [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1] ] ) {
+					let u = x+dx, v = y+dy, w = z+dz;
+					if( u < x0 || v < y0 || u >= x1 || v >= y1 || w < z0 || w > top || dist[ at(u,v,w) ] >= 0 || mat[ g.index(u,v,w) ] != Mat.WATER ) continue;
+					dist[ at(u,v,w) ] = d+1;
+					q.push( u, v, w );
+				}
+			}
+			return far;
+		}
+		// A lift (Ken, 10 Dec 2026: "a lift that brings us down a one by one or two by two shaft"; a connector
+		// of kind lift, its site { cols: [[x,y]...], stops: [{ feet, call: [x,y,z] }], top, speed }): its
+		// shaft open from a block under its lowest stop (where its deck rests) to top (its highest landing's
+		// ceiling), its floor and its roof; a call button at each stop (Ken, 11 Dec 2026: "a button adjacent
+		// to the left that calls the lift to you"); water in it up to the highest flood it stands in (floods:
+		// the flood step's). this.lift, for the game (js/play.js, liftFrame): its columns, each stop's feet,
+		// and its speed in blocks a second.
+		cutLift(site,floods) {
+			let g = this.grid, mat = g.mat;
+			for( let f of [ 'cols', 'stops', 'top', 'speed' ] ) if( site[f] === undefined ) throw new Error( 'Carving.cutLift: its site has no '+f+' (design.md, Kits, K5)' );
+			let bottom = Math.min( ...site.stops.map( s => s.feet ) ) - 1, top = site.top;
+			for( let [u,v] of site.cols ) for( let z=bottom-1 ; z<=top ; ++z ) {
+				let m = g.get(u,v,z);
+				if( m != Mat.WALL && m != Mat.FLOOR && m != Mat.CEILING && m != Mat.VOID ) throw new Error( 'Carving.cutLift: its shaft at ('+bk(u,v,z)+') meets '+MatName[m]+' '+this.whose(u,v,z)+': its organizer keeps the shaft clear of all else' );
+			}
+			for( let [u,v] of site.cols ) {
+				for( let z=bottom ; z<top ; ++z ) { let j = g.index(u,v,z); mat[j] = Mat.OPEN; g.floor[j] = bottom; g.cut[j] = top; }
+				mat[ g.index( u, v, bottom-1 ) ] = Mat.FLOOR;
+				mat[ g.index( u, v, top ) ] = Mat.CEILING;
+			}
+			for( let s of site.stops ) mat[ g.index( ...s.call ) ] = Mat.LIFT_CALL;
+			let inBox = (f) => site.cols.every( ([u,v]) => u >= f.box[0] && u < f.box[3] && v >= f.box[1] && v < f.box[4] ) && f.top >= bottom;
+			let wet = floods.filter( inBox ).map( f => f.top );
+			let wt = wet.length ? Math.max( ...wet ) : null;	// null: it stands in no flood
+			if( wt !== null ) for( let [u,v] of site.cols ) for( let z=bottom ; z<=wt && z<top ; ++z ) mat[ g.index(u,v,z) ] = Mat.WATER;
+			this.lift = { cols: site.cols, stops: site.stops.map( s => s.feet ), speed: site.speed, wet: wt };
+		}
+		// Sealed chambers of water and of gas behind rock (Ken, 10 Dec 2026: "mines need gas chambers and water
+		// chambers one can accidentally bust into"; StoryPlans' chambers: { kinds: { water: [lo,hi], gas:
+		// [lo,hi] }, size: { w, d, h }, rock, halls }): for every so many halls (halls) of the kit's, so many of
+		// each kind, each a box behind rock blocks of a hall's wall, with rock all round it a block thick (none
+		// of it open, nor the grid's edge, nor another chamber; void there made rock). One breaks into one by
+		// digging (js/play.js, dig), so only an area whose rock is dug (carving.digs) may have them. A gas
+		// chamber is air full of marsh gas, a seep in its floor keeping it full (js/gas.js, pockets): broken
+		// into, it spills out at the hole, and a flame there sets it off. Breaking into water does nothing yet
+		// (Ken: "we will make full water flowing later"). this.chambers; this.gasPockets, for the gas.
+		sealChambers(spec,halls,r) {
+			if( !this.digs ) throw new Error( 'Carving.sealChambers: the area asks for sealed chambers (StoryPlans\' chambers), but its rock is not dug (carving.digs), so no one could break into one' );
+			for( let f of [ 'kinds', 'size', 'rock', 'halls' ] ) if( spec[f] === undefined ) throw new Error( 'Carving.sealChambers: its plan\'s chambers have no '+f+' (design.md, Kits, K5)' );
+			let g = this.grid, mat = g.mat, roll = ([lo,hi]) => r.intRange( lo, hi+1 );
+			let inside = (x,y,z) => x > g.x0 && y > g.y0 && z > g.z0 && x < g.x0+g.sx-1 && y < g.y0+g.sy-1 && z < g.z0+g.sz-1;
+			let rock = (m) => m == Mat.WALL || m == Mat.VOID;
+			this.chambers = [];
+			let turns = halls.length ? Math.ceil( halls.length / spec.halls ) : 0;
+			for( let k=0 ; k<turns ; ++k ) for( let kind in spec.kinds ) {
+				let want = roll( spec.kinds[kind] );
+				for( let n=0, t=0 ; n<want && t<60 ; ++t ) {
+					let hall = halls[ r.intRange( 0, halls.length ) ], cols = hall.run.cols, last = Math.max( ...cols.map( q => q.i ) );
+					let col = cols[ r.intRange( 0, cols.length ) ];
+					if( col.i < 1 || col.i >= last ) continue;
+					let d = Compass[ r.intRange( 0, 4 ) ], f = col.feet, x = col.x, y = col.y, s = 0;
+					while( s < ChamberWalk && isOpen( g.get( x, y, f ) ) ) { x += d.x; y += d.y; ++s; }
+					if( s == ChamberWalk ) continue;
+					// x,y: the hall's wall; the chamber's near face spec.rock blocks past it, its width along the wall.
+					let w = roll( spec.size.w ), dd = roll( spec.size.d ), h = roll( spec.size.h ), cells = [];
+					let nx = x + d.x*spec.rock, ny = y + d.y*spec.rock;
+					for( let a=-(w>>1) ; a<w-(w>>1) ; ++a ) for( let b=0 ; b<dd ; ++b ) cells.push( [ nx + d.x*b + d.y*a, ny + d.y*b - d.x*a ] );
+					let ok = cells.every( ([u,v]) => {
+						for( let du=-1 ; du<=1 ; ++du ) for( let dv=-1 ; dv<=1 ; ++dv ) for( let z=f-1 ; z<=f+h ; ++z ) if( !inside( u+du, v+dv, z ) || !rock( g.get( u+du, v+dv, z ) ) ) return false;
+						return true;
+					} );
+					if( !ok ) continue;
+					for( let [u,v] of cells ) for( let du=-1 ; du<=1 ; ++du ) for( let dv=-1 ; dv<=1 ; ++dv ) for( let z=f-1 ; z<=f+h ; ++z ) if( g.get( u+du, v+dv, z ) == Mat.VOID ) g.set( u+du, v+dv, z, Mat.WALL );
+					for( let [u,v] of cells ) for( let z=f ; z<f+h ; ++z ) { let j = g.index(u,v,z); mat[j] = kind == 'water' ? Mat.WATER : Mat.OPEN; g.floor[j] = f; g.cut[j] = f+h; }
+					if( kind == 'gas' ) for( let [u,v] of cells ) { mat[ g.index( u, v, f-1 ) ] = Mat.FLOOR; mat[ g.index( u, v, f+h ) ] = Mat.CEILING; }
+					this.chambers.push( { kind: kind, hall: hall.id, at: [ nx, ny, f ], size: [ w, dd, h ], cells: cells, feet: f, top: f+h-1 } );
+					n += 1;
+				}
+			}
+			// Each gas chamber's columns, grid x,y and feet and top z (inclusive), and its seep, in its floor's middle.
+			this.gasPockets = this.chambers.filter( k => k.kind == 'gas' ).map( (k,n) => ({ id: 'gas chamber '+n, cols: k.cells.map( ([u,v]) => [ u, v, k.feet, k.top ] ), seep: [ k.cells[ k.cells.length >> 1 ][0], k.cells[ k.cells.length >> 1 ][1], k.feet ] }) );
+		}
+		// A gate (Ken, 10 Dec 2026: "the civilized mine has a gated (probably portcullis) entrance with a
+		// foreman standing beside it. chat with the foreman before entering"; StoryPlans' gate: true): a
+		// portcullis across the hall that leaves the entry, where it leaves it, two high, an arch over it to
+		// the hall's ceiling, held shut till one talks with its keeper (js/play.js, mineGateHeld), who stands
+		// beside it on the entry's side. kit: the kit's sites (Sites). this.gate: { blocks (the portcullis's),
+		// cols and feet (where it stands), front (the block before it), keeper (where its keeper stands),
+		// across (X or Y: the way its bars run), hall }.
+		hangGate(kit) {
+			if( kit.entry === null ) throw new Error( 'Carving.hangGate: the area asks for a gate (StoryPlans\' gate), across the hall that leaves the entry, but no space is the entry' );
+			let halls = kit.halls.filter( h => h.ends.from == kit.entry || h.ends.to == kit.entry );
+			if( halls.length != 1 ) throw new Error( 'Carving.hangGate: the gate is across the hall that leaves the entry '+kit.entry+', but '+halls.length+' halls do ('+halls.map( h => h.id ).join(', ')+')' );
+			let g = this.grid, hall = halls[0], cols = hall.run.cols, last = Math.max( ...cols.map( q => q.i ) );
+			let k = hall.ends.from == kit.entry ? 0 : last, k1 = k == 0 ? 1 : last-1;
+			let at = cols.filter( q => q.i == k ), next = cols.filter( q => q.i == k1 );
+			if( !at.length || !next.length ) throw new Error( 'Carving.hangGate: '+hall.id+'\'s run has no columns at its blocks '+k+' and '+k1 );
+			let mid = (qs,f) => qs.reduce( (a,q) => a + q[f], 0 ) / qs.length;
+			// the way through, from the entry: along x or y
+			let alongX = at.length > 1 ? at[0].x == at[1].x : next[0].x != at[0].x;
+			let way = Math.sign( alongX ? mid(next,'x') - mid(at,'x') : mid(next,'y') - mid(at,'y') );
+			if( !way ) throw new Error( 'Carving.hangGate: '+hall.id+' doesn\'t leave the entry along x or y at its end' );
+			let [wx,wy] = alongX ? [way,0] : [0,way], [ax,ay] = alongX ? [0,1] : [1,0];	// the way in; across it
+			at.sort( (p,q) => alongX ? p.y - q.y : p.x - q.x );
+			let f = at[0].feet, across = alongX ? 'Y' : 'X', blocks = [];
+			for( let q of at ) {
+				if( q.feet != f ) throw new Error( 'Carving.hangGate: '+hall.id+'\'s floor isn\'t level across where it leaves the entry' );
+				g.set( q.x, q.y, f, Mat['PORTCULLIS_TEETH_'+across] ); g.set( q.x, q.y, f+1, Mat['PORTCULLIS_'+across] );
+				for( let z=f+2 ; z<q.top ; ++z ) g.set( q.x, q.y, z, Mat.ARCH );
+				blocks.push( [ q.x, q.y, f ], [ q.x, q.y, f+1 ] );
+			}
+			let front = [ at[0].x - wx, at[0].y - wy, f ], stand = (p) => isOpen( g.get( ...p ) ) && isOpen( g.get( p[0], p[1], f+1 ) );
+			let keeper = [ front[0] - ax, front[1] - ay, f ];
+			if( !stand( keeper ) ) keeper = [ at[at.length-1].x - wx + ax, at[at.length-1].y - wy + ay, f ];
+			if( !stand( keeper ) ) throw new Error( 'Carving.hangGate: no place for its keeper to stand beside the gate, on the entry\'s side of '+hall.id );
+			this.gate = { blocks: blocks, cols: at.map( q => [ q.x, q.y ] ), feet: f, front: front, keeper: keeper, across: across, hall: hall.id };
 		}
 		// The oil (Ken, 6 Dec 2026): "sewer, pit and chasm get just a few Pitch vents. Halls get a rare
 		// Pitch or Naphtha instrusion, sometimes lit, but also sometimes not."

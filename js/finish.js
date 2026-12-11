@@ -30,6 +30,9 @@ Module.add('finish',function() {
 	// Left out where no room or hall gives the kit its sites (Sites; design.md, Kits, K4).
 	let sited = (what) => (comp) => comp.connectors.some( x => x.sites ) || comp.spaces.some( s => s.sites && s.envelope == 'carved' ) ? null : 'no room or hall gives sites: '+what;
 	let role = (r,what) => (comp) => comp.role(r).length ? null : 'no space is the '+r+': '+what;
+	// Left out where the area's plan (StoryPlans, js/story.js) asks for none of a feature (K5). Its field is
+	// genuinely optional: most plans ask for no feature, and say nothing of it.
+	let planned = (field,what) => (comp) => comp.literal() ? 'the area\'s volume is literal: no '+what : comp.carving.story.plan[field] ? null : 'its plan asks for no '+what+' (StoryPlans\' '+field+')';
 	// Left out where the area's volume is literal (Volume.literal: a Test Box's blocks are exactly as said).
 	let literal = (what) => (comp) => comp.literal() ? 'the area\'s volume is literal: '+what : null;
 
@@ -219,6 +222,22 @@ Module.add('finish',function() {
 		{ name: 'niches', kit: true, skip: sited( 'the niches are the rooms\' and halls\' (fillNiches)' ), run: (c) => c.fillNiches() },
 		{ name: 'locks', kit: true, skip: (comp) => comp.connectors.some( x => x.kind == 'hall' ) ? null : 'no hall to lock (lockDoors: the story\'s locks are on halls\' doorways)', run: (c) => c.lockDoors() },
 		{ name: 'cuts', skip: literal( 'no cut crosses it' ), run: cuts },
+		// The features any area's data switches on (design.md, Kits, K5): after the cuts, so none is cut
+		// open, and before the organizer's own dress, so none lands on a prop or a lantern. A volume's flood
+		// (Volume.flood), a lift (its connector), sealed chambers and a gate (its plan's chambers and gate).
+		{ name: 'flood', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing floods' : comp.volumes.some( v => v.flood ) ? null : 'no volume floods (Volume.flood)',
+			run: (c,comp) => { c.floods = comp.volumes.filter( v => v.flood ).map( v => c.flood( v, c.kit.halls ) ); } },
+		{ name: 'lift', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: no lift is cut' : comp.connectors.some( x => x.kind == 'lift' ) ? null : 'no lift (a connector of kind lift)', run: (c,comp) => {
+			let lifts = comp.connectors.filter( x => x.kind == 'lift' );
+			if( lifts.length > 1 ) throw new Error( 'Finish: '+lifts.length+' lifts ('+lifts.map( x => x.id ).join(', ')+'); the game runs one an area (js/play.js, liftFrame)' );
+			if( !lifts[0].site ) throw new Error( 'Finish: the lift '+lifts[0].id+' has no site (Carving.cutLift)' );
+			c.cutLift( lifts[0].site, c.floods );
+		} },
+		{ name: 'chambers', skip: planned( 'chambers', 'sealed chambers' ), run: (c) => c.sealChambers( c.story.plan.chambers, c.kit.halls, c.story.rng( 'chambers' ) ) },
+		{ name: 'gate', skip: planned( 'gate', 'a gate' ), run: (c) => c.hangGate( c.kit ) },
+		// The organizer's own dress (a mine's rock, timber, lanterns, props and dwellers: js/organizeMine.js),
+		// once the features are in; an organizer that dresses its spaces as it builds them has none.
+		{ name: 'dress', skip: (comp) => typeof comp.organizer.dress == 'function' ? null : 'its organizer dresses its spaces as it builds them', run: (c,comp) => comp.organizer.dress( c, comp ) },
 		// A wall light left with no wall: a cut, or a piece laid over another's wall (a dungeon's, uncut: sewer
 		// 2's font), or a font set out in the open (a Massive's landing). By the area's volume (wallLights):
 		// dropped, or hung in mid air as a lantern (Ken, 6 Dec 2026: "just put them in mid air").
@@ -269,6 +288,8 @@ Module.add('finish',function() {
 		run(comp,options) {
 			for( let k in options ) if( !Options.includes(k) ) throw new Error( 'Finish: option '+k+' is not one of '+Options.join(', ') );
 			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
+			// What the feature steps make (K5): none, where they don't run (the game reads them all).
+			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null } );
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
 				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the

@@ -27,16 +27,19 @@ Module.add('organizeMine',function() {
 	// falls a block at a time, at most a block in three (slope). Branches leave the tunnels short and
 	// straight, ending at an ore face, a cache, or a storage compartment behind a door. Level 0 has the
 	// adit too, where one arrives from town, joined to its landing by a main way; a working mine's has
-	// its gate, a portcullis, and its foreman beside it (gate).
+	// its gate, a portcullis, and its foreman beside it.
 	//
-	// The blocks (carve): all rock, every block of it, since a pickaxe digs into it (the mines' digging,
-	// to come); the grid's own shell bedrock. Each block's rock is its band's, each level's band its own
+	// The blocks (carve): all rock, every block of it, since a pickaxe digs into it (carving.digs); the
+	// grid's own shell bedrock. The features are the Finish's, from its records and its plan (design.md,
+	// Kits, K5): a flooded level's water and air pockets (each level a volume, its flood), the lift's
+	// shaft (a lift connector), the sealed chambers and the gate (its plan's chambers and gate). Then the
+	// Finish's dress step calls its dress: each block's rock is its band's, each level's band its own
 	// (MineLooks, rockAt), crossed by a gold mine's veins of quartz and gold (veins) and seams of other
 	// ore; floors, steps and timber the level's. Timber sets along people's tunnels; lanterns as the
-	// mine's state and the level's lighting say.
+	// mine's state and the level's lighting say; props and dwellers.
 	//
-	// What it records: the rock (its volume); each room a carved space; each tunnel a connector, and
-	// each winze a ladder; the way to town a teleporter from the adit.
+	// What it records: the rock and each level in it (volumes); each room a carved space; each tunnel a
+	// connector, each winze a ladder, the lift a lift; the way to town a teleporter from the adit.
 
 	let { Mat, MatName, bk, ck, isOpen } = CarveParts;
 
@@ -94,16 +97,14 @@ Module.add('organizeMine',function() {
 	// How deep a flooded level's water stands, by weight: over its floor a block (knee: its low places
 	// deeper), two (chest: a drift full, a main way's top row air), or its every tunnel full (whole: air
 	// only in a taller room's top and the pockets). Wherever the water is over one's head, a pocket of
-	// air in the ceiling within PocketReach blocks of swimming (pockets: Ken, "with air pockets in rooms
-	// or on the ceiling").
+	// air in the ceiling (Ken, "with air pockets in rooms or on the ceiling"). Each flooded level is a
+	// volume that floods, which the Finish fills (js/carve.js, Carving.flood: FloodTops; design.md, Kits, K5).
 	let FloodDepths = { knee: 30, chest: 30, whole: 40 };
-	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
 	// Sealed chambers behind thin rock (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one
-	// can accidentally bust into"): how many of each a level, their size, and the rock between them and the
-	// way (a block: a pickaxe's few strikes). Breaking into water does nothing yet (Ken: "we will make full
-	// water flowing later"). A gas chamber is air full of marsh gas, a seep in its floor keeping it full
-	// (js/gas.js, pockets): broken into, it spills out at the hole, and a flame there sets it off.
-	let Chambers = { kinds: { water: [0,2], gas: [0,1] }, size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1 };
+	// can accidentally bust into"): its plan's chambers, which the Finish digs (js/carve.js, Carving.sealChambers;
+	// design.md, Kits, K5): how many of each for every 4 tunnels (about a level's), their size, and the rock
+	// between them and the way (a block: a pickaxe's few strikes).
+	let Chambers = { kinds: { water: [0,2], gas: [0,1] }, size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1, halls: 4 };
 	// Each level's look (Ken: "each floor's rooms should look quite different"): its floor, its steps
 	// (a block with stairs: js/dataBlocks.js, Stairs), its timber, how many lanterns it hangs (% of the
 	// places one could), and a word on it. Drawn without repeats, one a level, the rock band its own too.
@@ -227,8 +228,9 @@ Module.add('organizeMine',function() {
 			this.dig = Diggers[this.S.diggers];
 			if( !this.dig ) throw new Error( 'MineOrganizer: MineStates.'+this.state+' is dug by '+this.S.diggers+', not one of the Diggers' );
 			if( !Dwellers[this.S.dwellers] ) throw new Error( 'MineOrganizer: MineStates.'+this.state+' is dwelt in by '+this.S.dwellers+', not one of the Dwellers' );
-			// Optional: the spec's plan (?traps= and the tools change it) keeps its own traps; else the state's.
-			this.storyPlan = spec.storyPlan || Object.assign( {}, plan, { traps: this.S.traps } );
+			// Optional: the spec's plan (?traps= and the tools change it) keeps its own traps and features; else the
+			// state's traps and gate, and every mine's sealed chambers (the Finish's: design.md, Kits, K5).
+			this.storyPlan = spec.storyPlan || Object.assign( {}, plan, { traps: this.S.traps, chambers: Chambers, gate: this.S.gate } );
 		}
 		rng(...parts) {
 			let g = new Random.PseudoGenerator();
@@ -247,7 +249,6 @@ Module.add('organizeMine',function() {
 			if( !this.laid ) throw new Error( 'Mine seed '+this.seed+' ('+this.purpose+', '+this.state+'): no layout fits in '+Attempts+' tries; the last: '+this.misses.slice(-3).join('; ') );
 			this.beats();
 			this.carve();
-			this.dress();
 			this.ready();
 			this.ms = Date.now() - t0;
 			comp.carving = this.carving;
@@ -680,19 +681,6 @@ Module.add('organizeMine',function() {
 					this.pillars += 1;
 				}
 			}
-			// The lift's shaft (layLevel): open from a block under the bottom landing's floor (its deck's rest) to
-			// the top landing's ceiling, each landing's floor open over it; its pit's floor and its roof.
-			{
-				let sh = this.shaft, bottom = levels[levels.length-1].base - 1, top = levels[0].base + levels[0].rooms.find( o => o.kind == 'landing' ).h;
-				for( let u=sh.x ; u<sh.x+sh.size ; ++u ) for( let v=sh.y ; v<sh.y+sh.size ; ++v ) {
-					for( let z=bottom ; z<top ; ++z ) { let j = g.index(u,v,z); mat[j] = Mat.OPEN; g.floor[j] = bottom; g.cut[j] = top; }
-					mat[ g.index( u, v, bottom-1 ) ] = Mat.FLOOR;
-					mat[ g.index( u, v, top ) ] = Mat.CEILING;
-				}
-				// Its call buttons (Ken, 11 Dec 2026: "a button adjacent to the left that calls the lift to you"):
-				// on each landing's south wall just east of the shaft, chest high.
-				for( let lv of levels ) mat[ g.index( sh.x + sh.size, sh.y + sh.size, lv.base + 1 ) ] = Mat.LIFT_CALL;
-			}
 			// The winzes: down from each landing's alcove to the next landing's floor, a ladder on the far wall.
 			for( let lv of levels ) {
 				if( !lv.winze ) continue;
@@ -700,123 +688,12 @@ Module.add('organizeMine',function() {
 				for( let z=below.base ; z<lv.base ; ++z ) { let j = g.index(x,y,z); mat[j] = Mat.OPEN; g.floor[j] = below.base; }
 				for( let z=below.base ; z<lv.base ; ++z ) mat[ g.index(x,y,z) ] = Mat['LADDER_'+side];	// its wall is x-: the alcove's far side; its top a block under the landing's feet, so one steps off over it (Carving.stepsFrom)
 			}
-			this.flood();
-			this.floodShaft();
-			this.sealedChambers();
-			this.lookRock();
-			this.timber();
-			this.lights();
-			this.doors();
-			this.gate();
 		}
 
-		// A flooded level's water (lay: lv.flood, FloodDepths): every open block of its columns up to its
-		// water's top; then pockets of air dug up into the ceiling wherever the water is over one's head
-		// farther than PocketReach from air, the farthest first, till none is.
-		flood() {
-			let g = this.carving.grid, mat = g.mat, { W, D } = this;
-			this.pockets = 0;
-			for( let lv of this.levels ) {
-				if( !lv.flood ) continue;
-				let tops = [];
-				for( let i=0 ; i<W*D ; ++i ) if( lv.feet[i] != NoFeet && lv.owner[i] < 0 ) tops.push( lv.top[i] );
-				let wt = lv.flood == 'knee' ? lv.base : lv.flood == 'chest' ? lv.base+1 : Math.max( ...tops ) - 1;
-				lv.waterTop = wt;
-				for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-					let i = x*D+y, f = lv.feet[i];
-					if( f == NoFeet ) continue;
-					for( let z=f ; z<=wt && z<lv.top[i] ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN ) mat[j] = Mat.WATER; }
-				}
-				for( let t=0 ; ; ++t ) {
-					if( t > 2000 ) throw new Error( 'MineOrganizer: level '+lv.n+' still has water too far from air after 2000 pockets' );
-					let far = this.farthestUnder( lv );
-					if( !far ) break;
-					// The pocket: the ceiling of its column and those round it (a room's, 3 by 3) raised to a block
-					// over the water, its top air.
-					let raised = 0;
-					for( let x=far[0]-1 ; x<=far[0]+1 ; ++x ) for( let y=far[1]-1 ; y<=far[1]+1 ; ++y ) {
-						let i = x*D+y;
-						if( x < 0 || y < 0 || x >= W || y >= D || lv.feet[i] == NoFeet || lv.top[i] > wt+1 ) continue;
-						for( let z=lv.top[i] ; z<=wt+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= wt ? Mat.WATER : Mat.OPEN; g.floor[j] = lv.feet[i]; g.cut[j] = lv.ceilHigh + 2; }
-						mat[ g.index( x, y, wt+2 ) ] = Mat.CEILING;
-						lv.top[i] = wt+2;
-						raised += 1;
-					}
-					if( !raised ) throw new Error( 'MineOrganizer: level '+lv.n+': water at ('+far+') too far from air, and no ceiling there to raise' );
-					lv.ceilHigh = Math.max( lv.ceilHigh, wt+2 );
-					this.pockets += 1;
-				}
-			}
-		}
-		// The lift's shaft through flooded levels (flood): water up to the highest flooded level's top, as its
-		// landing's (the flooded levels are the lowest, one on another: lay).
-		floodShaft() {
-			let wet = this.levels.filter( lv => lv.flood );
-			if( !wet.length ) return;
-			let g = this.carving.grid, wt = wet[0].waterTop, bottom = this.levels[this.levels.length-1].base - 1;
-			for( let [u,v] of this.shaftCols() ) for( let z=bottom ; z<=wt ; ++z ) g.mat[ g.index(u,v,z) ] = Mat.WATER;
-			this.shaftWet = wt;
-		}
-		// The column of level lv whose water is farthest from air, if farther than PocketReach (flood):
-		// a breadth-first walk through the water from the air over it.
-		farthestUnder(lv) {
-			let g = this.carving.grid, mat = g.mat, { W, D } = this;
-			let z0 = lv.floorLow, z1 = lv.waterTop, H = z1 - z0 + 1;
-			let dist = new Int16Array( W*D*H ).fill( -1 ), q = [];
-			let at = (x,y,z) => ( x*D + y )*H + ( z - z0 );
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) for( let z=z0 ; z<=z1 ; ++z ) {
-				if( mat[ g.index(x,y,z) ] != Mat.WATER ) continue;
-				if( [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1] ].some( ([dx,dy,dz]) => { let m = g.get( x+dx, y+dy, z+dz ); return isOpen(m) && m != Mat.WATER; } ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
-			}
-			let far = null, most = PocketReach;
-			for( let k=0 ; k<q.length ; k += 3 ) {
-				let x = q[k], y = q[k+1], z = q[k+2], d = dist[ at(x,y,z) ];
-				if( d > most ) { most = d; far = [x,y]; }
-				for( let [dx,dy,dz] of [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1] ] ) {
-					let u = x+dx, v = y+dy, w = z+dz;
-					if( u < 0 || v < 0 || u >= W || v >= D || w < z0 || w > z1 || dist[ at(u,v,w) ] >= 0 || mat[ g.index(u,v,w) ] != Mat.WATER ) continue;
-					dist[ at(u,v,w) ] = d+1;
-					q.push( u, v, w );
-				}
-			}
-			return far;
-		}
 		shaftCols() {
 			let sh = this.shaft, out = [];
 			for( let u=sh.x ; u<sh.x+sh.size ; ++u ) for( let v=sh.y ; v<sh.y+sh.size ; ++v ) out.push( [ u, v ] );
 			return out;
-		}
-		// Sealed chambers of water and of gas behind a block of rock from a tunnel (Chambers): each a box off a
-		// tunnel's side, with rock all round it (none of it open, nor the grid's edge, nor another chamber).
-		sealedChambers() {
-			let g = this.carving.grid, mat = g.mat, r = this.rng( 'chambers' ), C = Chambers;
-			this.chambers = [];
-			for( let lv of this.levels ) for( let kind in C.kinds ) {
-				let want = roll( r, C.kinds[kind] );
-				for( let n=0, t=0 ; n<want && t<60 && lv.tunnels.length ; ++t ) {
-					let tun = lv.tunnels[ r.intRange( 0, lv.tunnels.length ) ];
-					let k = r.intRange( 1, tun.path.length-1 ), [x,y,d] = tun.path[k], f = tun.feet[k];
-					// Off its right (side 1: the tunnel's w blocks run that way from its path: carveTunnel) or its left.
-					let side = r.chance100(50) ? 1 : 3, [sx,sy] = Dirs[(d+side)%4], [ax,ay] = Dirs[d];
-					let w = roll( r, C.size.w ), dd = roll( r, C.size.d ), h = roll( r, C.size.h );
-					let out = ( side == 1 ? tun.size.w : 1 ) + C.rock;	// the chamber's near face: past the tunnel's side and the rock
-					let cells = [];
-					for( let a=-(w>>1) ; a<w-(w>>1) ; ++a ) for( let b=0 ; b<dd ; ++b ) cells.push( [ x + sx*(out+b) + ax*a, y + sy*(out+b) + ay*a ] );
-					// Rock all round it, a block thick (that's the rock between it and the tunnel too), inside the plan.
-					let ok = cells.every( ([u,v]) => {
-						for( let du=-1 ; du<=1 ; ++du ) for( let dv=-1 ; dv<=1 ; ++dv ) for( let z=f-1 ; z<=f+h ; ++z ) {
-							let U = u+du, V = v+dv;
-							if( U < 1 || V < 1 || U >= this.W-1 || V >= this.D-1 || mat[ g.index(U,V,z) ] != Mat.WALL ) return false;
-						}
-						return true;
-					} );
-					if( !ok ) continue;
-					for( let [u,v] of cells ) for( let z=f ; z<f+h ; ++z ) { let j = g.index(u,v,z); mat[j] = kind == 'water' ? Mat.WATER : Mat.OPEN; g.floor[j] = f; g.cut[j] = lv.ceilHigh + 1; }
-					if( kind == 'gas' ) for( let [u,v] of cells ) { mat[ g.index( u, v, f-1 ) ] = Mat.FLOOR; mat[ g.index( u, v, f+h ) ] = Mat.CEILING; }
-					this.chambers.push( { kind: kind, level: lv.n, at: [ x + sx*out, y + sy*out, f ], size: [ w, dd, h ], cells: cells, feet: f, top: f+h-1 } );
-					n += 1;
-				}
-			}
 		}
 		// Each block's rock by its height: each level's band its own rock, from midway to the level above
 		// to midway to the one below, a band of another a block or two thick now and then in it.
@@ -966,37 +843,36 @@ Module.add('organizeMine',function() {
 				for( let z=f+2 ; z<f+b.h ; ++z ) g.set( x, y, z, Mat.WALL );
 			}
 		}
-		// A working mine's gate (Ken, 10 Dec 2026: "the civilized mine has a gated (probably portcullis)
-		// entrance with a foreman standing beside it. chat with the foreman before entering"): a portcullis
-		// across the adit's tunnel where it leaves the adit, two high under a timber beam, held shut till
-		// one talks with the foreman (js/play.js, minesGate).
-		gate() {
-			this.gateAt = null;
-			if( !this.S.gate ) return;
-			let g = this.carving.grid, t = this.tunnels.find( t => t.from == this.adit );
-			let [x,y,d] = t.path[0], [rx,ry] = Dirs[(d+1)%4], f = t.feet[0], w = t.size.w;
-			let across = rx ? 'X' : 'Y';	// its bars run across the tunnel: along x where the way through is along y
-			let blocks = [];
-			for( let s=0 ; s<w ; ++s ) {
-				let u = x + rx*s, v = y + ry*s;
-				g.set( u, v, f, Mat['PORTCULLIS_TEETH_'+across] ); g.set( u, v, f+1, Mat['PORTCULLIS_'+across] );
-				for( let z=f+2 ; z<f+t.size.h ; ++z ) g.set( u, v, z, Mat.ARCH );
-				blocks.push( [ u, v, f ], [ u, v, f+1 ] );
-			}
-			let lv = this.levels[0];
-			for( let z of [ f+2 ] ) for( let s=0 ; s<w ; ++s ) g.look[ g.index( x+rx*s, y+ry*s, z ) ] = this.lookOf( lv, this.rockAt[ z - g.z0 ].rock, rx ? 'beam x' : 'beam y' );
-			// The foreman stands in the adit beside it: the adit's block before the gate, a step to its side.
-			let [bx,by] = Dirs[(d+2)%4];
-			this.gateAt = { blocks: blocks, front: [ x+bx, y+by, f ], foreman: [ x+bx - rx, y+by - ry, f ], across: across };
-			if( !isOpen( g.get( ...this.gateAt.foreman ) ) ) this.gateAt.foreman = [ x+bx + rx*w, y+by + ry*w, f ];
-		}
-
 		// ---------- who is there, and what lies about ----------
+
+		// Its dress, the Finish's dress step (js/finish.js), once the features are in (the floods, the lift,
+		// the chambers, the gate: design.md, Kits, K5): its rock's looks, its timber, its lanterns, its
+		// compartments' lintels, the gate's beam, its props and dwellers, and then each room's columns.
+		dress(c) {
+			if( c !== this.carving ) throw new Error( 'MineOrganizer.dress: dressing a carving not its own' );
+			for( let lv of this.levels ) {
+				let f = c.floods.find( x => x.id == 'level '+lv.n );
+				if( !lv.flood != !f ) throw new Error( 'MineOrganizer.dress: level '+lv.n+' was to flood '+lv.flood+', but the Finish flooded '+( f ? 'it' : 'nothing there' ) );
+				lv.waterTop = f ? f.top : null;	// null: dry
+			}
+			this.pockets = c.floods.reduce( (a,f) => a + f.pockets, 0 );
+			this.lookRock();
+			this.timber();
+			this.lights();
+			this.doors();
+			// The gate's beam (Carving.hangGate): timber over its bars.
+			if( c.gate ) {
+				let g = c.grid, z = c.gate.feet + 2, rock = this.rockAt[ z - g.z0 ].rock, along = c.gate.across == 'X' ? 'beam x' : 'beam y';
+				for( let [x,y] of c.gate.cols ) g.look[ g.index( x, y, z ) ] = this.lookOf( this.levels[0], rock, along );
+			}
+			this.people();
+			this.columns();
+		}
 
 		// Each room's props by its purpose (Purposes dress: props by weight, walls the % of its wall's blocks
 		// with one), kept off its mouths and the winze; its monsters by the dwellers (none in a landing or
 		// the adit); a working mine's foreman at the gate; a treasure's chest.
-		dress() {
+		people() {
 			let g = this.carving.grid, r = this.rng( 'dress' ), dw = Dwellers[this.S.dwellers];
 			this.monsterCount = 0;
 			for( let o of this.spaces ) {
@@ -1029,9 +905,10 @@ Module.add('organizeMine',function() {
 				}
 				this.monsterCount += o.dress.monsters.length;
 			}
-			// The foreman, beside the gate (Ken: "a foreman standing beside it").
-			if( this.gateAt ) {
-				let [x,y] = this.gateAt.foreman, a = this.adit;
+			// The foreman, beside the gate (Ken: "a foreman standing beside it"): its keeper's place (Carving.hangGate).
+			let gate = this.carving.gate;
+			if( gate ) {
+				let [x,y] = gate.keeper, a = this.adit;
 				a.dress.monsters.push( { bx: x-a.x, by: y-a.y, kind: 'man', mine: 'foreman', peaceful: true } );
 				this.monsterCount += 1;
 			}
@@ -1043,8 +920,9 @@ Module.add('organizeMine',function() {
 			return out;
 		}
 
-		// The carving's fields, as the Massive's ready sets them, for the Finish and the game.
-		ready() {
+		// Each room's floor columns one may stand on, its middle, and its record for the game (layout.rooms),
+		// once it is dressed (dress: a prop takes a column).
+		columns() {
 			let c = this.carving, g = c.grid;
 			c.columns = {};
 			for( let o of this.spaces ) {
@@ -1059,18 +937,16 @@ Module.add('organizeMine',function() {
 				o.standAt = [ best[1].x, best[1].y, o.feet ];
 				c.layout.rooms[o.id] = { id: o.id, beat: o.beat, z0: o.feet, dress: o.dress, standAt: o.standAt, level: o.level, kind: o.kind };
 			}
+		}
+		// The carving's fields, as the Massive's ready sets them, for the Finish and the game.
+		ready() {
+			let c = this.carving, g = c.grid;
 			Object.assign( c, {
 				// No doorway's lips are framed in a mine (frames: the blu's hallDoorways), and no light was cut away yet.
 				frames: new Uint8Array( g.mat.length ), lightsCutAway: 0,
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				trapSites: [],
 				mine: this,
-				// Its sealed gas chambers (sealedChambers), for the gas (js/gas.js, pockets): each its columns, grid x,y and
-				// feet and top z (inclusive), and its seep, in its floor's middle.
-				// Its lift (js/play.js, liftFrame): the shaft's columns (grid x,y), and each level's stop, the
-				// grid z its deck's top comes to there (the landing's floor); it starts at level 0's.
-				lift: { cols: this.shaftCols(), stops: this.levels.map( lv => lv.base ), speed: LiftSpeed },
-				gasPockets: this.chambers.filter( k => k.kind == 'gas' ).map( (k,n) => ({ id: 'gas chamber '+n, cols: k.cells.map( ([u,v]) => [ u, v, k.feet, k.top ] ), seep: [ k.cells[ k.cells.length >> 1 ][0], k.cells[ k.cells.length >> 1 ][1], k.feet ] }) ),
 				digs: true,	// its rock dug out whole (js/play.js, dig; js/dataBlocks.js, DigKinds): a mine's, not other areas'
 			} );
 			c.standIn = (room) => room.standAt;
@@ -1169,8 +1045,15 @@ Module.add('organizeMine',function() {
 			let { W, D } = this, g = this.carving.grid;
 			comp.volume( { id: 'rock', kind: 'rock', box: [ 0, 0, g.z0, W, D, g.z0+g.sz ], parent: null, literal: false, wallLights: 'drop',
 				cuts: { chasm: null, river: null, why: 'a mine\'s rock is dug through by its own tunnels (js/organizeMine.js)' } } );
+			// Each level, a volume in the rock; a flooded one's water (lay: lv.flood), which the Finish fills
+			// from its landing's floor (js/carve.js, Carving.flood; design.md, Kits, K5).
+			for( let lv of this.levels ) {
+				let v = { id: 'level '+lv.n, kind: 'level', box: [ 0, 0, lv.floorLow, W, D, lv.ceilHigh+1 ], parent: 'rock', literal: false, wallLights: 'drop', cuts: { chasm: null, river: null, why: 'in the mine\'s rock' } };
+				if( lv.flood ) v.flood = { base: lv.base, depth: lv.flood };	// optional: a dry level has none
+				comp.volume( v );
+			}
 			for( let o of this.spaces ) {
-				comp.space( { builders: 'human', dwellers: 'human', id: o.id, volume: 'rock', envelope: 'carved', deploys: 'rock', purpose: o.purpose,
+				comp.space( { builders: 'human', dwellers: 'human', id: o.id, volume: 'level '+o.level, envelope: 'carved', deploys: 'rock', purpose: o.purpose,
 					role: o.kind == 'adit' ? 'entry' : o.kind == 'landing' ? 'landing' : o.beat.role,
 					box: [ o.x, o.y, o.feet, o.x+o.w, o.y+o.d, o.feet+o.h ], piece: null, source: o, sites: this.sitesOf( o ) } );
 			}
@@ -1182,6 +1065,16 @@ Module.add('organizeMine',function() {
 				let [x,y] = b.cells[b.cells.length-1];
 				comp.connector( { id: 'doorway '+b.id+' '+b.compartment.id, kind: 'doorway', joins: [ b.id, b.compartment.id ], envelope: null, lock: null, piece: null, source: b,
 					site: { of: { hall: b.id, room: b.compartment.id, cols: [ [ x, y ] ], blocks: [], into: Dirs[b.way], feet: b.feet, rough: false, main: false }, natural: false, door: CompartmentDoor, mainPath: false, worked: false } } );
+			}
+			// The lift (Ken, 10 Dec 2026: "a lift that brings us down a one by one or two by two shaft"), which the
+			// Finish cuts (js/carve.js, Carving.cutLift): its shaft off each landing's south wall at its east end
+			// (layLevel), a stop at each landing's floor; its call buttons on each landing just east of the shaft,
+			// chest high; its roof the top landing's ceiling.
+			{
+				let sh = this.shaft, top = this.levels[0].base + this.levels[0].rooms.find( o => o.kind == 'landing' ).h;
+				let stops = this.levels.map( lv => ({ feet: lv.base, call: [ sh.x + sh.size, sh.y + sh.size, lv.base + 1 ] }) );
+				let ends = [ this.levels[0], this.levels[this.levels.length-1] ].map( lv => lv.rooms.find( o => o.kind == 'landing' ).id );
+				comp.connector( { id: 'the lift', kind: 'lift', joins: ends, envelope: 'carved', lock: null, piece: null, source: sh, site: { cols: this.shaftCols(), stops: stops, top: top, speed: LiftSpeed } } );
 			}
 			for( let lv of this.levels ) if( lv.winze ) comp.connector( { id: 'winze '+lv.n, kind: 'ladder', joins: [ 'L'+lv.n, 'L'+(lv.n+1) ], envelope: 'carved', lock: null, piece: null, source: lv.winze } );
 		}
@@ -1197,7 +1090,7 @@ Module.add('organizeMine',function() {
 				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+( lv.flood ? ', flooded '+lv.flood+' deep (to '+lv.waterTop+')' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
 					lv.tunnels.length+' tunnels ('+lv.tunnels.filter( t => t.main ).length+' main), '+lv.branches.length+' branches of '+lv.branchesWanted+' wanted ('+Object.keys(ends).map( k => ends[k]+' '+k ).join(', ')+')'+( comps ? ', '+comps+' compartments' : '' ) );
 			}
-			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+( this.carving.hung ? this.carving.hung.plain + this.carving.hung.portcullis : 0 )+' doors, '+this.monsterCount+' monsters, '+this.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.gateAt ? ', the gate and its foreman' : '' )+
+			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+( this.carving.hung ? this.carving.hung.plain + this.carving.hung.portcullis : 0 )+' doors, '+this.monsterCount+' monsters, '+this.carving.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.carving.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.carving.gate ? ', the gate and its foreman' : '' )+
 				( this.unplaced.length ? '; the story\'s '+this.unplaced.join(', ')+' had no room left' : '' ) );
 			let c = this.carving;
 			if( c.checked ) out.push( '  walk check: passed: '+c.checked.reached+' places walked to, '+c.checked.waypoints+' waypoints' );

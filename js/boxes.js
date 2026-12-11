@@ -3677,7 +3677,7 @@ Module.add('boxes',function() {
 		monsters: [],
 		steps: [
 			{ run: 0.5 },
-			{ do: 'window.Gw = play.carving.worldPos( play.carving.mine.gateAt.blocks[1] ), window.F = monsters.list.find( m => m.mine == "foreman" )' },
+			{ do: 'window.Gw = play.carving.worldPos( play.carving.gate.blocks[1] ), window.F = monsters.list.find( m => m.mine == "foreman" )' },
 			{ expect: 'play.carving.mine.state == "working" && F && play.world.getBlock( ...Gw ).portcullis && !play.world.getBlock( ...Gw ).swung', say: 'a working mine: its foreman, and its gate shut' },
 			{ expect: 'play.mineGateHeld( { x: Gw[0], y: Gw[1], z: Gw[2] } )', say: 'the gate held before talking' },
 			{ do: 'play.mineTalk( { m: F, t: 1 } )' },
@@ -3697,7 +3697,7 @@ Module.add('boxes',function() {
 		steps: [
 			{ run: 5 },
 			{ expect: '( w => w.length > 3 && w.every( m => /^(man|dwarf)$/.test( m.kind ) && m.hostile ) )( monsters.list.filter( m => m.mine == "wildcatters" ) )', say: 'its wildcatters men and dwarves, hostile' },
-			{ expect: '!play.carving.mine.gateAt', say: 'no gate' },
+			{ expect: '!play.carving.gate', say: 'no gate' },
 		],
 	};
 	// A flooded level (Ken, 10 Dec 2026: "the lower levels of a mine often flood, and sometimes an entire level
@@ -3808,7 +3808,7 @@ Module.add('boxes',function() {
 		monsters: [],
 		steps: [
 			{ run: 5 },
-			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.mine.gateAt && monsters.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
+			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.gate && monsters.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
 		],
 	};
 

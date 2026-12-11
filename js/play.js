@@ -4098,11 +4098,11 @@ Module.add('play',function() {
 		// unseen while it rises (PORTCULLIS_MOVING), and it is drawn apart, rising PortcullisLift
 		// (Renderer's drawShapes); up, the doorway is open (frame: up). One moving, rising or
 		// dropping, is left to finish: nothing happens now (one with hands tries again as it comes).
-		// A working mine's gate (js/organizeMine.js, gate; Ken, 10 Dec 2026: "chat with the foreman before
+		// A working mine's gate (js/carve.js, hangGate; Ken, 10 Dec 2026: "chat with the foreman before
 		// entering"): held shut till one has talked with the foreman, who raises it (mineTalk). True if it
 		// held, said so. Any other portcullis, or none in a mine, false.
 		mineGateHeld(hit) {
-			let c = this.carving, at = c && c.mine ? c.mine.gateAt : null;
+			let c = this.carving, at = c ? c.gate : null;	// the Finish's gate (js/carve.js, hangGate), or null: none
 			if( !at || this.mineGateTalked === c ) return false;
 			let theGate = at.blocks.some( b => { let [x,y,z] = c.worldPos( b ); return x == hit.x && y == hit.y && z == hit.z; } );
 			if( !theGate ) return false;
@@ -4117,8 +4117,8 @@ Module.add('play',function() {
 			let m = who.m, T = MineParts.MineTalk, D = MineParts.Dwellers, c = this.carving;
 			if( who.t > TalkReach ) return false;
 			if( m.mine == 'foreman' ) {
-				let at = c.mine.gateAt;
-				if( !at ) throw new Error( 'Play.mineTalk: a foreman in a mine with no gate (js/organizeMine.js, gate)' );
+				let at = c.gate;
+				if( !at ) throw new Error( 'Play.mineTalk: a foreman in a mine with no gate (js/carve.js, hangGate)' );
 				let raise = () => {
 					this.mineGateTalked = c;
 					let [x,y,z] = c.worldPos( at.blocks[0] );
