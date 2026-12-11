@@ -6,7 +6,7 @@
 // map.html draws them from above; index.html is the game.
 //
 //   node tools/layout.js [seed ...] [--plan crypt]   each seed's story, layout and rooms (default: 1 2 3);
-//                                                    plans: crypt, sewer, cistern, cave, mines (StoryPlans, js/story.js)
+//                                                    plans: crypt, sewer, cistern, cave, deephall (StoryPlans, js/story.js)
 //   node tools/layout.js [seed ...] --rooms           and each room drawn in text, in its own frame:
 //                                                    # wall, . floor, : raised, / stair, + path,
 //                                                    O column, D dais, = balcony above, I pilaster, d door,
@@ -332,10 +332,10 @@ for (const [name, breakIt] of Object.entries(interiorBreaks)) tryBreak(name, dun
 for (const [name, breakIt] of Object.entries(dressingBreaks)) tryBreak(name, dungeon(seedFor(name)), breakIt, (i) => i.dressed.check());
 // The chasm and pit breaks take the first seed that has one (a change to any layer moves
 // them); the rest break seed 7. None in 50 seeds is itself a failure.
-// A hall pit takes a mines seed: the blu's crypt halls are too short for one (none in 50 seeds).
+// A hall pit takes a Deep Halls seed: the blu's crypt halls are too short for one (none in 50 seeds).
 const firstWith = (what, has, meta, theme = planName) => { for (let s = 1; s <= 50; s++) { const c = carve(s, theme === planName ? storyPlan : vox.StoryPlans[theme], vox.LayoutPlans[theme], meta); if (has(c)) return c; } throw new Error(`no ${theme} seed in 1..50 has ${what} to break`); };
 const withChasm = () => firstWith('a chasm', (c) => c.chasms.length > 0, { chasm: true, river: false });
-const withPit = () => firstWith('a hall pit', (c) => Object.values(c.hallPieces).some((h) => h.bays.some((b) => b.form.pit)), neither, 'mines');
+const withPit = () => firstWith('a hall pit', (c) => Object.values(c.hallPieces).some((h) => h.bays.some((b) => b.form.pit)), neither, 'deephall');
 for (const [name, breakIt] of Object.entries(blockBreaks)) tryBreak(name, /chasm/.test(name) ? withChasm() : /pit/.test(name) ? withPit() : carve(7, storyPlan, layoutPlan, neither), breakIt, (c) => c.check());
 if (failed || caught !== breaks) process.exit(1);
 }

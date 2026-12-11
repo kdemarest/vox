@@ -963,7 +963,7 @@ Module.add('boxes',function() {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
 			monsters: [],
 			steps: [
-				{ expect: 'areas.current.spec.kind == "town" && areas.list.length == 1 && play.carving.town.gates.map( g => g.plan ).join() == "crypt,sewer,cistern,cave,mines"', say: 'in the town, alone: no dungeon made yet; its five gates, one of each theme' },
+				{ expect: 'areas.current.spec.kind == "town" && areas.list.length == 1 && play.carving.town.gates.map( g => g.plan ).join() == "crypt,sewer,cistern,cave,mines,deephall"', say: 'in the town, alone: no dungeon made yet; its six gates, one of each theme' },
 				{ expect: 'play.carving.town.gates.every( g => play.world.getBlock( ...play.carving.worldPos( g.at ) ) === BlockType.TELEPORTER_BLUE )', say: 'each gate a blue teleporter' },
 				{ expect: '( l => l.length >= 4 && l.length == play.carving.town.lanterns.length && l.every( t => t.lit && play.world.getBlock( ...t.glowAt ) === BlockType.LANTERN_GLOW ) )( play.things.filter( t => t.name == "lantern" ) )', say: 'lanterns lying lit by the doorways, each shining (Ken, 9 Dec 2026: "a bunch of lanterns just sitting around")' },
 				{ do: '( g => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; } )( play.carving.town.gates[0] )' },
@@ -3665,6 +3665,47 @@ Module.add('boxes',function() {
 			{ expect: 'blockAt( 3, 6, 0 ) == "BARREL_OPEN" && play.emptied[ Object.keys( play.emptied )[0] ]', say: 'the barrel opened: a food, and it stands, its lid askew' },
 			{ expect: 'new Set( play.things.filter( t => t.name == "rock" ).map( t => t.id ) ).size == 6', say: 'six rocks, six ids' },
 			{ shot: 'things' },
+		],
+	};
+	// A working mine's gate and talk (js/organizeMine.js; Ken, 10 Dec 2026: "the civilized mine has a gated
+	// (probably portcullis) entrance with a foreman standing beside it. chat with the foreman before
+	// entering, but nobody attacks you. give miners interesting barks"): the gate held shut till one talks
+	// with the foreman (Play.mineGateHeld), then raised by his choice (Play.mineTalk); near a miner, a bark.
+	// Then the other states, their dwellers made and running.
+	TestBoxes['mine-gate'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
+		monsters: [],
+		steps: [
+			{ run: 0.5 },
+			{ do: 'window.Gw = play.carving.worldPos( play.carving.mine.gateAt.blocks[1] ), window.F = monsters.list.find( m => m.mine == "foreman" )' },
+			{ expect: 'play.carving.mine.state == "working" && F && play.world.getBlock( ...Gw ).portcullis && !play.world.getBlock( ...Gw ).swung', say: 'a working mine: its foreman, and its gate shut' },
+			{ expect: 'play.mineGateHeld( { x: Gw[0], y: Gw[1], z: Gw[2] } )', say: 'the gate held before talking' },
+			{ do: 'play.mineTalk( { m: F, t: 1 } )' },
+			{ expect: 'play.quests.line.startsWith( "The foreman" ) && play.quests.choices.length == 2', say: 'the foreman talks, two choices' },
+			{ do: '( f => ( play.quests.shut(), f() ) )( play.quests.choices[0][1] )' },
+			{ run: 3 },
+			{ expect: '!play.world.getBlock( ...Gw ).portcullis || play.world.getBlock( ...Gw ).swung', say: 'raised: the foreman\'s choice' },
+			{ do: '( m => { P.pos.x = m.pos.x+1; P.pos.y = m.pos.y; P.pos.z = m.pos.z; } )( monsters.list.find( m => m.mine == "miners" ) )' },
+			{ run: 1 },
+			{ expect: 'monsters.list.some( m => m.mine == "miners" && m.barked !== undefined )', say: 'a miner near barks' },
+		],
+	};
+	// Its wildcatters men and dwarves, hostile by being wildcatters (Ken, 11 Dec 2026).
+	TestBoxes['mine-unsanctioned'] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: 'unsanctioned' },
+		monsters: [],
+		steps: [
+			{ run: 5 },
+			{ expect: '( w => w.length > 3 && w.every( m => /^(man|dwarf)$/.test( m.kind ) && m.hostile ) )( monsters.list.filter( m => m.mine == "wildcatters" ) )', say: 'its wildcatters men and dwarves, hostile' },
+			{ expect: '!play.carving.mine.gateAt', say: 'no gate' },
+		],
+	};
+	for( let state of [ 'kobold', 'abandoned', 'ancient' ] ) TestBoxes['mine-'+state] = {
+		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: state },
+		monsters: [],
+		steps: [
+			{ run: 5 },
+			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.mine.gateAt && monsters.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
 		],
 	};
 

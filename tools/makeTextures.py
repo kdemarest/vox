@@ -434,6 +434,52 @@ def make():
     T['spear_wall'] = a
     r = rng('iron');             T['iron_ore'] = ore(r, (216, 175, 147))
     r = rng('gold');             T['gold_ore'] = ore(r, (250, 210, 50))
+    # The mines' rock (Ken, 9 Dec 2026: "a mine would dig through all kinds of rock"; js/organizeMine.js):
+    # each level's own band, so a level is told by its walls.
+    r = rng('slate')                                        # dark, thin-bedded, splitting in layers
+    a = speckle(r, (78, 84, 96), 6, dark=0.1, dark_by=0.75)
+    for y in range(0, N, 4 * S // 2):
+        a[y, :, :3] *= 0.72
+        a[y, :, H] -= 0.1
+    T['slate'] = rough(a, r, 0.8)
+    r = rng('sandstone')                                    # warm, soft, in bands
+    a = speckle(r, (196, 160, 112), 9, dark=0.06, dark_by=0.85)
+    a[..., :3] += (smooth_noise(r, 8)[..., None] * 10)
+    for y in range(0, N, 5 * S):
+        a[y:y + S, :, :3] *= 0.88
+    T['sandstone'] = rough(a, r, 0.6)
+    r = rng('quartz')                                       # a gold vein's milky quartz
+    T['quartz'] = bevel(cells(r, (226, 222, 214), (186, 182, 176), n=6, roughness=0.5), 1.15, 0.85)
+    r = rng('coal');             T['coal_ore'] = ore(r, (28, 26, 26))
+    r = rng('copper');           T['copper_ore'] = ore(r, (70, 160, 120))
+    # Salt (Ken, 10 Dec 2026): rock salt in a salt mine's walls, by its colour, and a rarer fine salt
+    # pure enough to be salt as it comes out.
+    # rock salt: crystalline, not cobbled: pale beds with darker partings between, and square glints
+    # where a crystal's face catches the light (salt breaks in cubes)
+    for name, base in [('rock_salt', (222, 218, 208)), ('rock_salt_pink', (230, 186, 176)), ('rock_salt_grey', (176, 176, 172))]:
+        r = rng(name)
+        a = speckle(r, base, 5)
+        a[..., :3] += (smooth_noise(r, 10)[..., None] * 12)
+        y = 0
+        while y < N:                                        # beds a few pixels thick, a thin darker parting under each
+            y += int(r.integers(3 * S, 6 * S))
+            if y < N:
+                a[y, :, :3] *= 0.8
+                a[y, :, H] -= 0.08
+        for _ in range(9):                                  # cube faces, lit on their upper left
+            cy, cx = r.integers(0, N - 3 * S, 2)
+            w = int(r.integers(S, 3 * S))
+            a[cy:cy + w, cx:cx + w, :3] = np.minimum(a[cy:cy + w, cx:cx + w, :3] * 1.12, 255)
+            a[cy, cx:cx + w, :3] = np.minimum(a[cy, cx:cx + w, :3] * 1.2, 255)
+            a[cy:cy + w, cx, :3] = np.minimum(a[cy:cy + w, cx, :3] * 1.2, 255)
+            a[cy:cy + w, cx:cx + w, H] += 0.1
+        T[name] = rough(a, r, 0.3)
+    r = rng('fine_salt')
+    a = speckle(r, (240, 240, 244), 6)
+    m = r.random((N, N)) < 0.06
+    a[m, :3] = 255
+    a[m, H] += 0.15
+    T['fine_salt'] = bevel(a, 1.2, 0.8)
     r = rng('diamond');          T['diamond_block'] = bevel(speckle(r, (95, 220, 215), 10), 1.3, 0.6)
 
     # oak log: bark side, rings on top

@@ -376,7 +376,9 @@ Module.add('carve',function() {
 		// piece of wood, a tree trunk, roundish, filling 70% of its block"), and so is the lintel over
 		// them, the trunk lying across (Ken, m7: "yes timber lintel"): place 'lintel x' over a
 		// doorway whose row runs along x, 'lintel y' along y, so it lies along the row.
-		mines: {
+		// Since 10 Dec 2026 the Deep Halls (Ken: the dwarven-built mine "doesnt much resemble a mine";
+		// the mines are js/organizeMine.js's).
+		deephall: {
 			classical: false,
 			doorMix: { plain: 85, portcullis: 15 },	// plank doors under the timber lintels, now and then a gate
 			things: { FONT_SMALL: 'OIL_LANTERN_WALL', FONT_LARGE: 'OIL_LANTERN_WALL', RUNNER: 'PLANK' },	// lanterns on brackets
@@ -395,6 +397,20 @@ Module.add('carve',function() {
 				// Ore in the rock: iron and gold are stone with flecks (tools/makeTextures.py, ore).
 				{ purpose: 'ore face', part: ['WALL','CEILING'], block: { STONE: 70, IRON: 20, GOLD: 10 } },
 				{ purpose: 'deep working', part: ['WALL','CEILING'], block: { STONE: 80, IRON: 12, GOLD: 8 } },
+			],
+		},
+		// The mines (js/organizeMine.js; Ken, 9–10 Dec 2026): only the base the mine's own looks are laid
+		// over. Each level's rock, floor, steps and timber are the mine's (MineLooks), each block's rock
+		// its band, vein or seam.
+		mines: {
+			classical: false,
+			doorMix: { plain: 100 },	// a storage compartment's door, the mines' only doors
+			things: { FONT_SMALL: 'OIL_LANTERN_WALL', FONT_LARGE: 'OIL_LANTERN_WALL', RUNNER: 'PLANK' },
+			blocks: [
+				{ block: 'ROUGH_STONE' },
+				{ part: 'FLOOR', block: 'GRAVEL' },
+				{ part: ['STEP','BALCONY','DAIS'], block: 'COBBLESTONE' },
+				{ part: ['COLUMN','CAPITAL','ARCH'], block: 'MINE_TIMBER' },
 			],
 		},
 	};
@@ -456,7 +472,7 @@ Module.add('carve',function() {
 	let PoolFluids = {
 		cave:		{ WATER: 45, NAPHTHA: 20, PITCH: 20, NAPHTHA_BURNING: 10, PITCH_BURNING: 5 },
 		sewer:		{ WATER: 80, PITCH: 12, NAPHTHA: 5, PITCH_BURNING: 3 },
-		mines:		{ WATER: 70, NAPHTHA: 15, PITCH: 10, NAPHTHA_BURNING: 5 },
+		deephall:	{ WATER: 70, NAPHTHA: 15, PITCH: 10, NAPHTHA_BURNING: 5 },
 		crypt:		{ WATER: 90, PITCH: 10 },
 		cistern:	{ WATER: 100 },
 	};
@@ -495,7 +511,7 @@ Module.add('carve',function() {
 	let HiveIn = { grotto: { wall: 1, hang: 1 }, 'mushroom garden': { wall: 1, hang: 2, hidden: 1 } }, HiveShare = 25, HiddenShare = 30, ManyHives = 2, OneHidden = 30, HiveApart = 6, HiveLow = 3, HangMost = 3, WallLeast = 3, WallMost = 10;
 	let HungIn = {
 		crypt: [ 'shrine' ],
-		mines: [ 'gallery', 'ore face', 'winch room', 'deep working', 'tool store', 'miners\' bunks' ],
+		deephall: [ 'gallery', 'ore face', 'winch room', 'deep working', 'tool store', 'miners\' bunks' ],
 		sewer: [ 'smugglers\' den', 'storeroom', 'sluice' ],
 		cistern: 'worked',
 	};

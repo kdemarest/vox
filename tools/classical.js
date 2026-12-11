@@ -20,7 +20,7 @@ const voxload = require('./voxload.js');
 const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'compose.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
-let plans = ['crypt', 'cistern', 'sewer', 'cave', 'mines'], seeds = 12, from = 1, where = null, plain = false;
+let plans = ['crypt', 'cistern', 'sewer', 'cave', 'deephall'], seeds = 12, from = 1, where = null, plain = false;
 for (let i = 0; i < args.length; i++) {
 	if (args[i] === '--plan') { const p = args[++i]; plans = p === 'all' ? plans : [p]; }
 	else if (args[i] === '--seeds') seeds = parseInt(args[++i], 10);

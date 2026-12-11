@@ -34,7 +34,7 @@ Module.add('overview',function() {
 		{ label: 'test box: the classical pieces in a row: two orders of column, the caryatid, pilaster, half column, stele, herm, the three niches, two cornices, architrave, base course, vases, balustrade, crepidoma, a pediment over a doorway between aedicula strips, keystone, corbel, coffers', query: 'box=classical' },
 		// The town's pieces (js/dataPieces.js; Ken, 5 Dec 2026: "town objects, any that seem easy").
 		{ label: 'test box: the town\'s pieces: anvil, workbench, writing desk, jeweler\'s bench, bow rack, sickbed, easel, training dummy, brewing vat, well, statue, altar, fountain; the forge, bloomery and glass furnace; the spinning wheel, the peddler\'s wagon, the stage', query: 'box=town-pieces' },
-		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; five blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s north, the cave\'s west, the mines\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil and a forge), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
+		{ label: 'Town with teleporters: the home town (crypt 1), where a new game starts; six blue teleporters in stone frames round the main plaza P0, the crypt\'s and the sewer\'s on its south edge, the cistern\'s and the cave\'s north, the mines\' west, the Deep Halls\' east; near one, a notice says where it leads; step in, and you are in its dungeon, made then, the same one each time; the barracks b0 just west of the plaza, a smithy s0 (an anvil and a forge), a park K0 with a fountain', query: 'frame=town&seed=1&plan=crypt' },
 		// The oil (js/oilLights.js, Carving.layOil; Ken, 6 Dec 2026: "torches are old news ... for light it is
 		// the oil that is found everywhere"): its lights, its pools, and where the carving lays them.
 		{ label: 'test box: the light\'s falloff: white lights of range 3, 7 and 15 in an unlit hall, as the curve has them, then at the lights\' gain at its most, then with the unlit black (Settings: Lights\' gain, Unlit)', query: 'box=light-falloff' },
@@ -49,7 +49,10 @@ Module.add('overview',function() {
 		{ label: 'seeps: cave 1, burning pitch in H3\'s floor (85,51,11); naphtha in H4\'s (47,48,11); a green vent over the water (154,54,12)', query: 'plan=cave&seed=1&chasm=0&river=0' },
 		{ label: 'the pit\'s shaft: crypt pit 3, a blue jet low in the shaft (60,83,15), pitch vents up it (60,82,29 and 47,64,38)', query: 'frame=pit&seed=3&plan=crypt' },
 		// Mines' timbers, round since 6 Dec 2026 (js/dataBlocks.js, MineTrunkSection; Ken: "the plus shape just isnt working").
-		{ label: 'mines: round timbers: 1, H0 a drift from R0 down a stair to R1, with six timber sets, beam and wall posts; its door to H0 with see-through timbers either side (49,24,21 and 51,24,21)', query: 'plan=mines&seed=1&chasm=0&river=0' },
+		{ label: 'Mines (js/organizeMine.js): 5, a working salt mine of three levels: the foreman beside the portcullis in the adit; talk to him and he raises it; landings with ladders down, pillared chambers, miners who bark', query: 'plan=mines&seed=5&state=working' },
+		{ label: 'Mines: 3, an abandoned gold mine, its rooms on quartz veins with gold in them; vermin', query: 'plan=mines&seed=3&state=abandoned&purpose=gold' },
+		{ label: 'Mines: 7, kobolds\' (tunnels three high) and 7 ancient (bored smooth, lined in polished stone)', query: 'plan=mines&seed=7&state=kobold' },
+		{ label: 'Deep Halls (the old mines): round timbers: 1, H0 a drift from R0 down a stair to R1, with six timber sets, beam and wall posts; its door to H0 with see-through timbers either side (49,24,21 and 51,24,21)', query: 'plan=deephall&seed=1&chasm=0&river=0' },
 	];
 
 	// The dropdown of Looks, made afresh each time the menu's first page shows; the dungeon this

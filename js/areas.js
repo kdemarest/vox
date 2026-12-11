@@ -105,8 +105,19 @@ Module.add('areas',function() {
 		static carve(spec,world) {
 			let carving;
 			if( spec.kind == 'town' ) carving = Compose.area( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, { lookAnyway: true } ).carving;
-			else if( !StoryPlans[spec.plan] || !LayoutPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans, LayoutPlans)' );
-			else carving = Compose.area( { organizer: 'blu', areaKind: spec.plan, seed: spec.seed }, { lookAnyway: true } ).carving;	// composed (js/compose.js)
+			else if( !StoryPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans)' );
+			else {
+				// Composed (js/compose.js) by its plan's organizer: the blu's rooms and halls, or a mine dug
+				// (js/organizeMine.js) in the state a town's gate leads to (gateState: a working one, for now).
+				let plan = StoryPlans[spec.plan], o = { organizer: plan.organizer, areaKind: spec.plan, seed: spec.seed };
+				if( plan.organizer == 'mine' ) {
+					if( !plan.gateState ) throw new Error( 'Areas: StoryPlans.'+spec.plan+' is a mine with no gateState, the state a gate leads to (js/story.js)' );
+					o.state = spec.state || plan.gateState;	// spec.state: optional, a Test Box's or the address's ask for another
+					if( spec.purpose ) o.purpose = spec.purpose;	// optional: else the seed's
+				}
+				else if( !LayoutPlans[spec.plan] ) throw new Error( 'Areas: '+spec.plan+' is laid out by the blu but has no LayoutPlans entry (js/bluLayout.js)' );
+				carving = Compose.area( o, { lookAnyway: true } ).carving;
+			}
 			if( carving.problems ) window.voxShowError( carving.problems );
 			console.log( 'area: '+spec.kind+' '+spec.plan+', seed '+spec.seed+' (this one alone: ?'+queryOf(spec)+')' );
 			carving.toWorld( world, false );
@@ -192,7 +203,9 @@ Module.add('areas',function() {
 			let [fx,fy,fz] = town.carving.worldPos( gate.front );
 			play.townSpot = { town: town.spec, gate: gate.plan, at: [ fx+0.5, fy+0.5, fz ], yaw: Math.atan2( gate.face[0], gate.face[1] ) };
 			this.enter( this.find( spec ) || this.make( spec ) );
-			play.notice( 'Through the blue teleporter: the '+gate.plan );
+			let called = StoryPlans[gate.plan] && StoryPlans[gate.plan].called;
+			if( !called ) throw new Error( 'Areas.throughGate: StoryPlans.'+gate.plan+' says no called, what its gate\'s notice names it (js/story.js)' );
+			play.notice( 'Through the blue teleporter: '+called );
 		}
 		// Back to the town spot one left from by a gate (Play.townSpot). One who came to this dungeon
 		// some other way (the dropdown) has none: then HomeTown, at its arrival.

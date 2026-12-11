@@ -60,6 +60,7 @@ Module.add('play',function() {
 	// Layout's does.
 
 	let GoldDepth = 3;			// blocks deeper for each dungeon level a chest's gold counts (levelOf)
+	let BarkLook = 0.5;			// game s between looks for a mine's dweller near enough to bark (mineFrame)
 	let TalkReach = 4;			// m from the eye to a townsperson, to talk to them (js/quests.js)
 	let Reach = 2.5;			// m from the eye to what's tapped, to take it (Layout's TAKE_REACH)
 	let ThrowReach = 10;		// m a throw carries, at most (Ken)
@@ -2764,6 +2765,7 @@ Module.add('play',function() {
 			// A townsperson (js/monsters.js, townsfolk), nearer than all else: talked to within TalkReach
 			// (js/quests.js), else a leap toward them. With ?monsters=0 there are none.
 			let who = this.monsters ? this.monsters.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
+			if( who && who.m.mine && this.mineTalk( who ) ) return;
 			if( who && who.m.person ) {
 				if( who.t <= TalkReach ) this.quests.talk( who.m );
 				else this.leapToward( d );
@@ -3822,6 +3824,7 @@ Module.add('play',function() {
 					this.notice( who ? 'The portcullis won\'t drop: '+( who == 'you' ? 'you\'re' : who+' is' )+' under it' : 'The portcullis drops' );
 					return;
 				}
+				if( this.mineGateHeld( hit ) ) return;
 				this.lift( hit.x, hit.y, hit.z );
 				this.notice( 'The portcullis rises' );
 				return;
@@ -4034,6 +4037,68 @@ Module.add('play',function() {
 		// unseen while it rises (PORTCULLIS_MOVING), and it is drawn apart, rising PortcullisLift
 		// (Renderer's drawShapes); up, the doorway is open (frame: up). One moving, rising or
 		// dropping, is left to finish: nothing happens now (one with hands tries again as it comes).
+		// A working mine's gate (js/organizeMine.js, gate; Ken, 10 Dec 2026: "chat with the foreman before
+		// entering"): held shut till one has talked with the foreman, who raises it (mineTalk). True if it
+		// held, said so. Any other portcullis, or none in a mine, false.
+		mineGateHeld(hit) {
+			let c = this.carving, at = c && c.mine ? c.mine.gateAt : null;
+			if( !at || this.mineGateTalked === c ) return false;
+			let theGate = at.blocks.some( b => { let [x,y,z] = c.worldPos( b ); return x == hit.x && y == hit.y && z == hit.z; } );
+			if( !theGate ) return false;
+			let T = MineParts.MineTalk;
+			this.notice( T.who.foreman+': "'+T.foreman.held+'"' );
+			return true;
+		}
+		// Tapped, a mine's dweller (js/organizeMine.js, MineTalk): the foreman, within TalkReach, talks of
+		// the gate, and raises it if one says so; a peaceful dweller not angered answers with a bark. True
+		// if it took the tap; a hostile one, or one too far, false (the tap goes on as for any monster).
+		mineTalk(who) {
+			let m = who.m, T = MineParts.MineTalk, D = MineParts.Dwellers, c = this.carving;
+			if( who.t > TalkReach ) return false;
+			if( m.mine == 'foreman' ) {
+				let at = c.mine.gateAt;
+				if( !at ) throw new Error( 'Play.mineTalk: a foreman in a mine with no gate (js/organizeMine.js, gate)' );
+				let raise = () => {
+					this.mineGateTalked = c;
+					let [x,y,z] = c.worldPos( at.blocks[0] );
+					if( this.world.getBlock(x,y,z).portcullis && !this.world.getBlock(x,y,z).swung && !this.world.getBlock(x,y,z).moving ) { this.lift( x, y, z ); this.notice( 'The portcullis rises' ); }
+				};
+				if( this.mineGateTalked === c ) this.quests.say( T.who.foreman+': "'+T.foreman.again+'"', [ [ 'OK', null ] ] );
+				else this.quests.say( T.who.foreman+': "'+T.foreman.greet+'"', [ [ T.foreman.open, raise ], [ T.foreman.wait, null ] ] );
+				return true;
+			}
+			if( !D[m.mine] ) throw new Error( 'Play.mineTalk: a mine\'s dweller is '+m.mine+', not one of Dwellers (js/organizeMine.js)' );
+			if( !D[m.mine].peaceful || m.angry ) return false;
+			this.bark( m );
+			return true;
+		}
+		// A mine's dwellers' barks (js/organizeMine.js, MineTalk; Ken, 10 Dec 2026: "give miners interesting
+		// barks"): one near enough says a line now and then, by game time, each no oftener than BarkAgain,
+		// any two BarkApart apart. Looked at every BarkLook s, not every frame.
+		mineFrame(now) {
+			let c = this.carving;
+			if( !c || !c.mine || !this.monsters ) return;
+			if( this.barkLooked !== undefined && now - this.barkLooked < BarkLook ) return;
+			this.barkLooked = now;
+			let P = MineParts, b = this.body.pos;
+			if( this.barkLast !== undefined && now - this.barkLast < P.BarkApart ) return;
+			for( let m of this.monsters.list ) {
+				if( !m.mine || !P.MineTalk.barks[m.mine] || m.dead ) continue;	// a foreman, vermin and guardians don't bark
+				if( m.barked !== undefined && now - m.barked < P.BarkAgain ) continue;
+				if( Math.hypot( m.pos.x - b.x, m.pos.y - b.y, m.pos.z - b.z ) > P.BarkReach ) continue;
+				this.bark( m );
+				return;
+			}
+		}
+		bark(m) {
+			let P = MineParts, T = P.MineTalk, lines = T.barks[m.mine];
+			if( !lines ) throw new Error( 'Play.bark: no barks for a mine\'s '+m.mine+' (js/organizeMine.js, MineTalk.barks)' );
+			let all = lines.any.concat( lines[ this.carving.mine.purpose ] || [] );	// a purpose's own lines are optional: the wildcatters' and kobolds' have none
+			let line = all[ Math.floor( Random.Play.randomFloat * all.length ) ];
+			let now = gameTime();
+			m.barked = this.barkLast = now;
+			this.notice( T.who[m.mine]+': "'+line+'"' );
+		}
 		lift(x,y,z) {
 			let w = this.world, cells = [], todo = [ [x,y,z] ], seen = {};
 			let b0 = w.getBlock(x,y,z);
@@ -4862,6 +4927,7 @@ Module.add('play',function() {
 			if( b.leap && b.leap.awry && !b.leap.told ) { b.leap.told = true; this.notice( 'Your leap goes awry' ); }
 			// Saved now and then too, so a closed tab loses little hunger.
 			if( !this.nextSave || now > this.nextSave ) { this.nextSave = now + 10; if( dt > 0 ) this.save(); }
+			this.mineFrame( now );	// a mine's dwellers' barks (js/organizeMine.js, MineTalk)
 			this.quests.frame();	// the quest's things laid in a dungeon newly played, and the compass (js/quests.js)
 			// The things to draw: each spinning, bobbing, lit by the light where it is (the flood's and the
 			// lantern's: World.levelAtIndex), and by a town's

@@ -333,8 +333,10 @@ Module.add('monsters',function() {
 	if( !RungIn.some( r => r ) ) throw new Error( 'Monsters: no LADDER_* or VINE_* in the carving\'s materials (js/carve.js, Mat): climbers have nothing to climb' );
 	let ClimbLook = 0.6;	// radians a climber looks up or down on a ladder, past the body's climbLook (js/body.js), so forward climbs that way
 	let keepOf = (sn) => sn.keep === undefined ? KeepUsual : sn.keep;
-	// Hostile now: by nature (none yet), angered (bones disturbed), or panicked (a rat).
-	let hostileNow = (m) => !!( sensesOf( m.kind ).hostile || m.angry || m.panic );
+	// Hostile now: by nature (its kind), by what it does (m.hostile: a mine's wildcatters, men and dwarves
+	// who are hostile as wildcatters, not as men: js/organizeMine.js, Dwellers), angered (bones
+	// disturbed), or panicked (a rat).
+	let hostileNow = (m) => !!( sensesOf( m.kind ).hostile || m.hostile || m.angry || m.panic );
 	// The colour it's drawn in now (MonsterDraw), its bits too (struck, die: one sees red fly off a red one):
 	// hostile, red; warned, yellow (Ken, 1 Dec 2026); else its kind's.
 	let HostileColor = [ 0.85, 0.12, 0.08 ], WarnedColor = [ 0.95, 0.8, 0.15 ];
@@ -1171,7 +1173,9 @@ Module.add('monsters',function() {
 					if( !col ) throw new Error( 'Monsters: '+id+'\'s '+d.kind+' at local ('+d.bx+','+d.by+') has no block column' );
 					let route = sensesOf( d.kind ).patrols ? this.patrolNear( [ col.x, col.y, col.feet ] ) : null;
 					if( sensesOf( d.kind ).patrols && !route ) continue;	// nothing to guard: none there (Ken, 1 Dec 2026: "don't spawn if there is nothing to guard")
-					this.add( d.kind, [ col.x, col.y, col.feet ], route ? 'patrol' : /guard|barrack/.test(purpose) ? 'guard' : 'wander', route );
+					let m = this.add( d.kind, [ col.x, col.y, col.feet ], route ? 'patrol' : /guard|barrack/.test(purpose) || d.mine == 'foreman' ? 'guard' : 'wander', route );
+					if( d.mine ) m.mine = d.mine;	// a mine's (js/organizeMine.js, dress): who it is there, for its words (js/play.js, mineTalk, mineFrame)
+					if( d.hostile ) m.hostile = true;	// hostile by what it is there, whatever its kind (hostileNow): a mine's wildcatters
 				}
 			}
 			if( carving.town ) this.townsfolk( carving );

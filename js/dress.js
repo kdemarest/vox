@@ -104,8 +104,9 @@ Module.add('dress',function() {
 		},
 		// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
 		// worked."): a timber set every second unit of every hall's straight runs (arches with sets),
-		// shafts under bridges (pits), ore, carts' loads in crates and barrels, winches.
-		mines: {
+		// shafts under bridges (pits), ore, carts' loads in crates and barrels, winches. The Deep Halls
+		// since 10 Dec 2026 (the old mines: js/story.js, StoryPlans.deephall).
+		deephall: {
 			niches:		{ hall: 0 },
 			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
 			broken:		40,

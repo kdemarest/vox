@@ -34,7 +34,7 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "purposes", "room", "planner", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "areas", "compose", "finish", "organizers", "massive", "cavern", "organizeTown", "organizeMassive", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "purposes", "room", "planner", "roomDistricts", "dress", "carve", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "areas", "compose", "finish", "organizers", "massive", "cavern", "organizeTown", "organizeMassive", "organizeMine", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const forcePage = args.includes("--page");

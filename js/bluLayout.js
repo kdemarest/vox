@@ -25,7 +25,7 @@ Module.add('bluLayout',function() {
 	// that name too). Till u2 (3 Dec 2026) they were the old grid layout's (js/layout.js), with its
 	// halls' flood controls.
 	let LayoutPlans = {};
-	for( let name of [ 'crypt', 'sewer', 'cistern', 'cave', 'mines' ] ) LayoutPlans[name] = { name: name, rooms: name };
+	for( let name of [ 'crypt', 'sewer', 'cistern', 'cave', 'deephall' ] ) LayoutPlans[name] = { name: name, rooms: name };
 	// Placement and halls are in blocks (u3, Ken, 3 Dec 2026: "do it"; Blocks.md, H2, 5 Dec 2026): a
 	// room's frame may stand at any block, and a hall is a line of blocks from one doorway to the other,
 	// any length, turning at any block (js/hall.js builds it).
@@ -79,7 +79,7 @@ Module.add('bluLayout',function() {
 		sewer:		{ halls: 'long',  districts: 0.5, wide: 0 },
 		cistern:	{ halls: 'short', districts: 0.5, wide: 25 },
 		cave:		{ halls: 'mixed', districts: 0.5, wide: 0 },
-		mines:		{ halls: 'long',  districts: 0.5, wide: 10 },
+		deephall:	{ halls: 'long',  districts: 0.5, wide: 10 },
 	};
 	for( let name in BluThemes ) {
 		let t = BluThemes[name];

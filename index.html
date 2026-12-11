@@ -76,6 +76,7 @@
 <script src="js/cavern.js" charset="utf-8"></script>
 <script src="js/organizeTown.js" charset="utf-8"></script>
 <script src="js/organizeMassive.js" charset="utf-8"></script>
+<script src="js/organizeMine.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/floorPaint.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
@@ -254,7 +255,7 @@ RoomBrush
 		// (layout.organizer, js/carve.js). ?plan= the theme, a crypt if left out.
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
-		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
+		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'a pit\'s plan must be one the blu lays out (LayoutPlans: '+Object.keys(LayoutPlans).join(', ')+'), not "'+planName+'"' );
 		let comp = Compose.area( { organizer: 'pit', areaKind: planName, seed: pseudoRandomSeed }, { lookAnyway: true } );
 		let { story, pit, interiors: rooms } = comp.organizer;
 		carving = comp.carving;
@@ -299,7 +300,9 @@ RoomBrush
 			let names = Object.keys(StoryPlans);
 			planName = seedParam === null ? names[ Random.True.intRange(0,names.length) ] : 'crypt';
 		}
-		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
+		if( !StoryPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
+		let organizer = StoryPlans[planName].organizer;	// the blu's rooms and halls, or the mines' digging (js/organizeMine.js)
+		if( organizer == 'blu' && !LayoutPlans[planName] ) throw new Error( 'plan '+planName+' is laid out by the blu but has no LayoutPlans entry (js/bluLayout.js)' );
 		console.log( 'dungeon: '+planName+', seed '+pseudoRandomSeed+' (this one again: ?seed='+pseudoRandomSeed+'&plan='+planName+')' );
 		// ?dilapidated=1: the dungeon fallen into ruin (StoryPlans, js/story.js).
 		let ruined = params.get('dilapidated') == '1';
@@ -315,12 +318,22 @@ RoomBrush
 		if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu. Take ?layout= out of the address.' );
 		// Optional choices, said only when asked for (the Finish refuses an option it doesn't know).
 		let finishing = Object.assign( { lookAnyway: true }, chasm !== undefined ? { chasm: chasm } : {}, meta('river') !== undefined ? { river: meta('river') } : {} );
-		let comp = Compose.area( { organizer: 'blu', areaKind: planName, seed: pseudoRandomSeed, storyPlan: storyPlan }, finishing );
-		let { story, layout, interiors: rooms } = comp.organizer;
+		// A mine's ?purpose=gold|salt and ?state=working|unsanctioned|kobold|abandoned|ancient (js/organizeMine.js,
+		// MineKinds, MineStates): optional, else the seed draws them.
+		let composeSpec = { organizer: organizer, areaKind: planName, seed: pseudoRandomSeed, storyPlan: storyPlan };
+		for( let k of [ 'purpose', 'state' ] ) if( params.get(k) !== null ) {
+			if( organizer != 'mine' ) throw new Error( '?'+k+'= is a mine\'s (js/organizeMine.js); '+planName+' isn\'t a mine' );
+			composeSpec[k] = params.get(k);
+		}
+		let comp = Compose.area( composeSpec, finishing );
 		carving = comp.carving;
 		window.comp = comp;
 		if( carving.problems ) window.voxShowError( carving.problems+'\n(?at=problem in the address starts there)' );	// played anyway, to look at it
-		console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text() );
+		if( organizer == 'blu' ) {
+			let { story, layout, interiors: rooms } = comp.organizer;
+			console.log( story.text()+'\n'+layout.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text() );
+		}
+		else console.log( comp.organizer.text()+'\n'+comp.text() );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		// ?at=x,y,z starts there instead (Ken, 1 Dec 2026: "a url can put me at a position, so i
@@ -354,6 +367,7 @@ RoomBrush
 			rgRoof: new Roller.Range(1,2,'intBell',0,5),
 			rgWidth: new Roller.Range(2,2,'intBell',1,2),
 			lightSpacing: 12,
+		for( let k of [ 'purpose', 'state' ] ) if( composeSpec[k] ) areaSpec[k] = composeSpec[k];	// a mine's, asked for: kept, so it's made again as it was (js/areas.js)
 		}
 		// The Wright builds in a vast, sparse map (an empty cell costs nothing), so the path never meets
 		// an edge; the world is then made just big enough to hold what it built. A 192^3 world, as

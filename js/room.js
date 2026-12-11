@@ -201,8 +201,8 @@ Module.add('room',function() {
 		// worked."): square-cut chambers of rough rock under flat roofs, shored with timber: posts
 		// against the walls (pilasters, drawn as timber: js/carve.js, CarvePalettes.mines) in most
 		// rooms, timber pillars (columns) in the big ones. Lanterns, a little brighter than a cave.
-		mines: {
-			name: 'mines',
+		deephall: {	// the Deep Halls since 10 Dec 2026 (the old mines: js/story.js, StoryPlans.deephall)
+			name: 'deephall',
 			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [6,6], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: [] },

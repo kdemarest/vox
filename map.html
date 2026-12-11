@@ -90,10 +90,12 @@ The old grid layout (&layout=old) was deleted on 3 Dec 2026 (u2).
 Module.entryPoint( () => {
 	let params = new URLSearchParams(location.search);
 	let plan = params.get('plan');
-	if( plan === null ) plan = params.get('seed') === null ? Object.keys(StoryPlans)[ Math.floor( Math.random()*Object.keys(StoryPlans).length ) ] : 'crypt';
-	if( !StoryPlans[plan] || !LayoutPlans[plan] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+plan+'"' );
+	// The blu's plans only (LayoutPlans): this map draws its rooms and halls; a mine (js/organizeMine.js) has neither.
+	let plans = Object.keys(StoryPlans).filter( k => LayoutPlans[k] );
+	if( plan === null ) plan = params.get('seed') === null ? plans[ Math.floor( Math.random()*plans.length ) ] : 'crypt';
+	if( !plans.includes(plan) ) throw new Error( 'plan must be one of '+plans.join(', ')+', not "'+plan+'"' );
 	let planBox = document.getElementById('plan');
-	for( let name in StoryPlans ) planBox.add( new Option( name, name ) );
+	for( let name of plans ) planBox.add( new Option( name, name ) );
 	planBox.value = plan;
 	let seedBox = document.getElementById('seed');
 	let canvas = document.getElementById('map');

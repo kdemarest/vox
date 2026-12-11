@@ -1113,6 +1113,46 @@ BlockData.GOLD = {
 	textureStem: ['block/gold_ore.png'],
 };
 
+// The mines' rock (js/organizeMine.js; Ken, 9 Dec 2026: "a mine would dig through all kinds of rock"):
+// each level's band, a gold vein's quartz, and seams of ore (tools/makeTextures.py draws them).
+BlockData.SLATE = {
+	textureStem: ['block/slate.png'],
+};
+
+BlockData.SANDSTONE = {
+	textureStem: ['block/sandstone.png'],
+};
+
+BlockData.QUARTZ = {
+	textureStem: ['block/quartz.png'],
+};
+
+BlockData.COAL = {
+	textureStem: ['block/coal_ore.png'],
+};
+
+BlockData.COPPER = {
+	textureStem: ['block/copper_ore.png'],
+};
+
+// Salt (Ken, 10 Dec 2026): a salt mine's rock salt, by its colour, heavy and worth little until a town's
+// refiner refines it; and fine salt, rarer, pure enough to be salt as it comes out of the wall.
+BlockData.ROCK_SALT = {
+	textureStem: ['block/rock_salt.png'],
+};
+
+BlockData.ROCK_SALT_PINK = {
+	textureStem: ['block/rock_salt_pink.png'],
+};
+
+BlockData.ROCK_SALT_GREY = {
+	textureStem: ['block/rock_salt_grey.png'],
+};
+
+BlockData.FINE_SALT = {
+	textureStem: ['block/fine_salt.png'],
+};
+
 BlockData.DIAMOND = {
 	textureStem: ['block/diamond_block.png'],
 };
@@ -1483,7 +1523,7 @@ for( let key in Breakables ) {
 // wood, not a fluid, nothing one opens, searches or carries, no light, and not dirt (a pickaxe digs
 // dirt away: js/play.js, Uses). NotRock: whole solid blocks that aren't a wall's stone: a trap's
 // parts (a tap on them is the trap's), furniture, bone, sand, the ores and the old test blocks.
-let NotRock = new Set( [ 'PLATE', 'NOZZLE', 'SPEAR_BUTTON', 'SPEAR_WALL', 'ALTAR', 'RUNNER', 'SKULL_WALL', 'BONE_WALL', 'SKULL_BAND', 'SAND', 'IRON', 'GOLD', 'DIAMOND', 'SPONGE', 'TNT' ] );
+let NotRock = new Set( [ 'PLATE', 'NOZZLE', 'SPEAR_BUTTON', 'SPEAR_WALL', 'ALTAR', 'RUNNER', 'SKULL_WALL', 'BONE_WALL', 'SKULL_BAND', 'SAND', 'IRON', 'GOLD', 'DIAMOND', 'SPONGE', 'TNT', 'COAL', 'COPPER', 'QUARTZ', 'ROCK_SALT', 'ROCK_SALT_PINK', 'ROCK_SALT_GREY', 'FINE_SALT' ] );
 for( let key of NotRock ) if( !BlockData[key] ) throw new Error( 'NotRock (js/dataBlocks.js) names '+key+', which is no block' );
 // Bricks give none (Ken, 7 Dec 2026, d2: "not from brick, but climbable stone yes as well as other
 // stone blocks"): laid courses, not living rock. AlsoRock: stone the rule above would pass over (the

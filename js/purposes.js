@@ -301,6 +301,12 @@ Module.add('purposes',function() {
 			room: {},
 			dress: { props: { ORE: 2, BONEPILE: 1, CRATE: 1 }, walls: 50 },
 		},
+		// ---- The mines' own (js/organizeMine.js; Ken, 9–10 Dec 2026): dug, not laid out, so no room plan ----
+		landing:			{ envelopes: [ 'carved' ], dress: { props: { CRATE: 2, BARREL: 1, WHEEL: 1 }, walls: 30 }, what: 'a level\'s shaft station, where its ladder and lift arrive; never a monster in it' },
+		crossing:			{ envelopes: [ 'carved' ], dress: { props: { CRATE: 1, SACK: 1, ORE: 1 }, walls: 15 }, what: 'a small room where a mine\'s tunnels meet' },
+		compartment:		{ envelopes: [ 'carved' ], dress: { props: { CRATE: 3, BARREL: 2, SACK: 2, RACK: 1 }, walls: 90 }, what: 'a storage compartment off a tunnel, behind a door (the mines\' only doors)' },
+		'salt chamber':		{ envelopes: [ 'carved' ], dress: { props: { SACK: 2, CRATE: 1, BARREL: 1 }, walls: 10 }, what: 'a salt mine\'s big chamber, cut room and pillar' },
+		vault:				{ envelopes: [ 'carved' ], dress: { props: { URN: 2, CRATE: 1 }, walls: 40 }, what: 'an ancient mine\'s sealed store' },
 		// ---- A town's districts and buildings (js/town.js, Kinds; its venues, below, purposeOf) ----
 		plaza:		{ envelopes: [ 'open' ], what: 'a paved square; the main one the town\'s hub' },
 		market:		{ envelopes: [ 'open' ], what: 'stalls packed on sand (its volume, the stalls its spaces)' },

@@ -119,7 +119,7 @@ Module.add('town',function() {
 	let SunModelSmall = 'little sun', SunModelTown = 'town sun';
 	// The gates round the main plaza (gatesPlace): a blue teleporter to a dungeon of each theme, in a
 	// standing frame of GateFrame.
-	let GateThemes = [ 'crypt', 'sewer', 'cistern', 'cave', 'mines' ];
+	let GateThemes = [ 'crypt', 'sewer', 'cistern', 'cave', 'mines', 'deephall' ];
 	let GateFrame = 'STONE_BRICKS';
 	let StallAisle = 2, StallRowAisle = 3, StallMargin = 2;	// blocks between stalls in a row, between rows, round them
 
@@ -928,7 +928,8 @@ Module.add('town',function() {
 		// round the main plaza, each on its edge row facing its middle: two posts and a lintel of
 		// GateFrame, three high, round a doorway a block wide and two high filled with the blue
 		// teleporter (js/dataBlocks.js, TELEPORTER_BLUE). Two on the south edge, at a third and two
-		// thirds along, one in the middle of each other edge; the plaza is at least 12 across, so they
+		// thirds along, two on the north the same (since 10 Dec 2026: six, with the Deep Halls), one in the
+		// middle of each other edge; the plaza is at least 12 across, so they
 		// keep clear of its corners' lamps. Stepping in loads the gate's dungeon (js/areas.js).
 		// this.gates: { plan, at: the teleporter's foot block, front: the column one stands in
 		// before it, face: the step from it out to its front }, in the plan's blocks (feet z 0).
@@ -938,7 +939,8 @@ Module.add('town',function() {
 			let slots = [
 				[ p.x + Math.round( p.w/3 ), p.y, 0, 1 ],
 				[ p.x + Math.round( 2*p.w/3 ), p.y, 0, 1 ],
-				[ mid( p.x, p.w ), p.y+p.h-1, 0, -1 ],
+				[ p.x + Math.round( p.w/3 ), p.y+p.h-1, 0, -1 ],
+				[ p.x + Math.round( 2*p.w/3 ), p.y+p.h-1, 0, -1 ],
 				[ p.x, mid( p.y, p.h ), 1, 0 ],
 				[ p.x+p.w-1, mid( p.y, p.h ), -1, 0 ],
 			];

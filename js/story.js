@@ -49,6 +49,8 @@ Module.add('story',function() {
 	let StoryPlans = {
 		crypt: {
 			name:			'crypt',
+			called:			'the crypt',	// what a gate's notice calls it (js/areas.js, throughGate); each plan says its own
+			organizer:		'blu',		// what lays it out (js/compose.js, Organizers): the blu's rooms and halls; the mines are dug (js/organizeMine.js)
 			pacing:			'EMEH',		// the rooms after the entry, by difficulty (archy.md, Pacing); the last is the climax
 			keyLocks:		1,			// each puts a lock on the main path and its key at the end of a spur before it
 			treasureSpurs:	0,			// spurs that end in treasure, beyond those holding keys
@@ -90,6 +92,7 @@ Module.add('story',function() {
 	// but for what they say.
 	StoryPlans.sewer = Object.assign( {}, StoryPlans.crypt, {
 		name:			'sewer',
+		called:			'the sewer',
 		pacing:			'EMMEH',
 		descend:		50,
 		climb:			50,
@@ -112,6 +115,7 @@ Module.add('story',function() {
 	} );
 	StoryPlans.cistern = Object.assign( {}, StoryPlans.crypt, {
 		name:			'cistern',
+		called:			'the cistern',
 		pacing:			'EMRMH',
 		descend:		60,
 		climb:			60,
@@ -133,6 +137,7 @@ Module.add('story',function() {
 	} );
 	StoryPlans.cave = Object.assign( {}, StoryPlans.crypt, {
 		name:			'cave',
+		called:			'the cave',
 		pacing:			'EMEMH',
 		descend:		75,
 		climb:			65,
@@ -154,8 +159,12 @@ Module.add('story',function() {
 	} );
 	// Mines (Ken, 2 Dec 2026: "make Mines (a new theme) have timber regularly. mines count as
 	// worked."): galleries cut by people, going deep, shored up with timber.
-	StoryPlans.mines = Object.assign( {}, StoryPlans.crypt, {
-		name:			'mines',
+	// Since 10 Dec 2026 the Deep Halls (Ken: "I like the dwarven built mine as a kind of dungeon, but it
+	// doesnt much resemble a mine"; then "preserve the current mines as something else"): the mines
+	// are dug by js/organizeMine.js (StoryPlans.mines, below).
+	StoryPlans.deephall = Object.assign( {}, StoryPlans.crypt, {
+		name:			'deephall',
+		called:			'the Deep Halls',
 		builders:		'dwarven',	// cut true in stone; kobolds and goblins dig in it now
 		pacing:			'EMEMH',
 		descend:		80,
@@ -174,6 +183,32 @@ Module.add('story',function() {
 			climax:		{ 'deep working': 1 },
 			key:		{ 'tool store': 1, 'miners\' bunks': 1 },
 			treasure:	{ 'ore face': 1 },
+		},
+	} );
+	// The mines (Ken, 9–10 Dec 2026: "a mine would dig through all kinds of rock ... narrower one by or two
+	// by corridors"; "redo mines as a series of fairly small rooms, which will basically be the intersections
+	// or storage rooms in the mine, and then always with plenty of short branches"): dug by js/organizeMine.js,
+	// not laid out by the blu. Its story gives the rooms their roles and purposes and the entry its id; it
+	// has no locks, since a pickaxe goes round any lock in a mine. gateState: the state a town's mine gate
+	// leads to (Ken, 10 Dec 2026, d2: "yes for now": a town's own mine is a working one).
+	StoryPlans.mines = Object.assign( {}, StoryPlans.crypt, {
+		name:			'mines',
+		called:			'the mines',
+		organizer:		'mine',
+		gateState:		'working',
+		pacing:			'EMEMH',
+		keyLocks:		0,
+		treasureSpurs:	2,
+		locks:			[],
+		purposes: {
+			entry:		{ adit: 1 },
+			E:			{ gallery: 2, 'tool store': 1, 'ore face': 2 },
+			M:			{ gallery: 1, 'ore face': 2, 'winch room': 1, 'miners\' bunks': 1 },
+			R:			{ 'ore face': 1, 'tool store': 1 },
+			H:			{ 'winch room': 1, 'deep working': 1 },
+			climax:		{ 'deep working': 1 },
+			key:		{ 'tool store': 1 },
+			treasure:	{ 'tool store': 1, 'ore face': 1 },
 		},
 	} );
 	// The way home's room is a foyer in every theme (Ken, 3 Dec 2026, l3: "nope it is a foyer."): a
