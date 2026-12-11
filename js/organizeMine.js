@@ -147,6 +147,9 @@ Module.add('organizeMine',function() {
 	// size by weight, off each landing's south wall at its east end, from the bottom landing's floor (a block
 	// under it, where its deck rests) to the top landing's ceiling; how fast its deck goes, blocks a second.
 	let LiftSizes = { 1: 40, 2: 60 };
+	let LanternStrength = 2;	// a mine's lantern: the kit's dim light, a small font on a wall (js/carve.js, LightMat)
+	// A compartment's door (Ken, 10 Dec 2026: "doors rare (storage compartments only)"): always, plain (js/carve.js, hangDoors).
+	let CompartmentDoor = { frequency: 1, mix: { plain: 100 } };
 	let LiftSpeed = 2;
 	let BranchLength = [2,8];
 	let Gap = 3;			// blocks of rock at least between two rooms, and between a room and a tunnel it doesn't join
@@ -910,12 +913,12 @@ Module.add('organizeMine',function() {
 		// (one arrives in light); along the tunnels every LanternEvery, in the rooms a few, as the state's
 		// lit and the level's look say; an abandoned level's hardly any.
 		lights() {
-			let g = this.carving.grid, r = this.rng( 'lights' ), D = this.D;
+			let c = this.carving, g = c.grid, r = this.rng( 'lights' ), D = this.D;
 			this.lanterns = 0;
+			c.lights = [ 0, 0, 0, 0, 0 ]; c.lightsOut = 0; c.unlit = [];	// the kit's light counts (Carving.light)
+			// On a wall, over open floor, as the kit lights a room (Carving.light: LanternStrength).
 			let hang = (x,y,f) => {
-				let z = f+1;
-				if( g.get(x,y,z) != Mat.OPEN || g.get(x,y,z-1) != Mat.OPEN || !this.carving.wallSide(x,y,z) ) return false;
-				g.set( x, y, z, Mat.FONT_SMALL );
+				if( g.get(x,y,f) != Mat.OPEN || !c.wallSide(x,y,f+1) || !c.light( g, x, y, f, LanternStrength ) ) return false;
 				this.lanterns += 1;
 				return true;
 			};
@@ -946,15 +949,13 @@ Module.add('organizeMine',function() {
 			return o.kind == 'landing' && [ lv.winze, lv.winzeUp ].some( w => w && Math.abs( x - w[0] ) + Math.abs( y - w[1] ) <= 1 );
 		}
 		// A compartment's plain door, in its branch's last block (the mines' only doors), its lintel rock.
+		// Each compartment's doorway, the branch's last block: two high, walled over (its door the Finish's: record, CompartmentDoor).
 		doors() {
 			let g = this.carving.grid;
-			this.doorsHung = 0;
 			for( let lv of this.levels ) for( let b of lv.branches ) {
 				if( !b.compartment ) continue;
 				let [x,y] = b.cells[b.cells.length-1], f = b.feet;
-				g.set( x, y, f, Mat.PLAIN_DOOR_LATCH ); g.set( x, y, f+1, Mat.PLAIN_DOOR );
 				for( let z=f+2 ; z<f+b.h ; ++z ) g.set( x, y, z, Mat.WALL );
-				this.doorsHung += 1;
 			}
 		}
 		// A working mine's gate (Ken, 10 Dec 2026: "the civilized mine has a gated (probably portcullis)
@@ -1054,7 +1055,7 @@ Module.add('organizeMine',function() {
 				// No doorway's lips are framed in a mine (frames: the blu's hallDoorways), and no light was cut away yet.
 				frames: new Uint8Array( g.mat.length ), lightsCutAway: 0,
 				niches: [], fleshIn: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
-				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
+				trapSites: [],
 				mine: this,
 				// Its sealed gas chambers (sealedChambers), for the gas (js/gas.js, pockets): each its columns, grid x,y and
 				// feet and top z (inclusive), and its seep, in its floor's middle.
@@ -1116,6 +1117,14 @@ Module.add('organizeMine',function() {
 					box: [ o.x, o.y, o.feet, o.x+o.w, o.y+o.d, o.feet+o.h ], piece: null, source: o, sites: this.sitesOf( o ) } );
 			}
 			for( let t of this.tunnels ) comp.connector( { id: t.id, kind: 'tunnel', joins: [ t.from.id, t.to.id ], envelope: 'carved', lock: null, piece: null, source: t } );
+			// The branches to compartments, and their doorways, where the Finish hangs each its door (design.md, Kits, K3).
+			for( let lv of this.levels ) for( let b of lv.branches ) {
+				if( !b.compartment ) continue;
+				comp.connector( { id: b.id, kind: 'passage', joins: [ b.tunnel.id, b.compartment.id ], envelope: 'carved', lock: null, piece: null, source: b } );
+				let [x,y] = b.cells[b.cells.length-1];
+				comp.connector( { id: 'doorway '+b.id+' '+b.compartment.id, kind: 'doorway', joins: [ b.id, b.compartment.id ], envelope: null, lock: null, piece: null, source: b,
+					site: { of: { hall: b.id, room: b.compartment.id, cols: [ [ x, y ] ], blocks: [], into: Dirs[b.way], feet: b.feet, rough: false }, natural: false, door: CompartmentDoor } } );
+			}
 			for( let lv of this.levels ) if( lv.winze ) comp.connector( { id: 'winze '+lv.n, kind: 'ladder', joins: [ 'L'+lv.n, 'L'+(lv.n+1) ], envelope: 'carved', lock: null, piece: null, source: lv.winze } );
 		}
 
@@ -1130,7 +1139,7 @@ Module.add('organizeMine',function() {
 				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+( lv.flood ? ', flooded '+lv.flood+' deep (to '+lv.waterTop+')' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
 					lv.tunnels.length+' tunnels ('+lv.tunnels.filter( t => t.main ).length+' main), '+lv.branches.length+' branches of '+lv.branchesWanted+' wanted ('+Object.keys(ends).map( k => ends[k]+' '+k ).join(', ')+')'+( comps ? ', '+comps+' compartments' : '' ) );
 			}
-			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+this.doorsHung+' doors, '+this.monsterCount+' monsters, '+this.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.gateAt ? ', the gate and its foreman' : '' )+
+			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+( this.carving.hung ? this.carving.hung.plain + this.carving.hung.portcullis : 0 )+' doors, '+this.monsterCount+' monsters, '+this.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.gateAt ? ', the gate and its foreman' : '' )+
 				( this.unplaced.length ? '; the story\'s '+this.unplaced.join(', ')+' had no room left' : '' ) );
 			let c = this.carving;
 			if( c.checked ) out.push( '  walk check: passed: '+c.checked.reached+' places walked to, '+c.checked.waypoints+' waypoints' );
@@ -1162,13 +1171,13 @@ Module.add('organizeMine',function() {
 	// wait on the area kit reading the composition's records (K2–K4), when the mine's own copies go.
 	MineOrganizer.prototype.skips = {
 		locks:			'a pickaxe goes round any lock in a mine, so its story has none',
+		doors:			'only when it has no compartment: its compartments\' doorways are its only ones (CompartmentDoor)',
 		'way home':		'one walks back out of a mine through its adit; its story has no home',
 		niches:			'not yet (K4): the mine\'s rooms offer the kit no sites',
 		oil:			'not yet (K4): the mine\'s rooms offer the kit no sites',
 		decor:			'not yet (K4): the mine\'s rooms offer the kit no sites',
 		traps:			'not yet (K4): the mine\'s rooms offer the kit no sites',
 		classical:		'not yet (K4); and a mine is rough-hewn, so likely never',
-		doors:			'not yet (K3): the mine hangs its own (doors), its doorways not yet connectors',
 	};
 	Organizers.mine = MineOrganizer;
 

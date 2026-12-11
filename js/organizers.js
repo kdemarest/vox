@@ -83,7 +83,14 @@ Module.add('organizers',function() {
 				if( !c.hallPieces[id] ) throw new Error( this.constructor.name+': hall '+id+' was not built as a piece (Carving.buildHallPiece)' );
 				comp.connector( { id: id, kind: 'hall', joins: [ hall.via ? hall.via.hall : hall.from, hall.to ], envelope: 'carved', lock: lock ? lock.id : null, piece: c.hallPieces[id], source: hall } );
 			}
-			for( let d of c.doorways ) comp.connector( { id: 'doorway '+d.hall+' '+d.room, kind: 'doorway', joins: [ d.hall, d.room ], envelope: null, lock: null, piece: null, source: d } );
+			for( let d of c.doorways ) {
+				let room = layout.rooms[d.room];
+				if( !room ) throw new Error( this.constructor.name+': the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t' );
+				let natural = room.plan.program.natural;
+				if( typeof natural != 'boolean' ) throw new Error( this.constructor.name+': room '+d.room+'\'s program has no natural (js/room.js)' );
+				// Its door's site (design.md, Kits, K3): the theme's frequency and mix.
+				comp.connector( { id: 'doorway '+d.hall+' '+d.room, kind: 'doorway', joins: [ d.hall, d.room ], envelope: null, lock: null, piece: null, source: d, site: { of: d, natural: natural, door: null } } );
+			}
 		}
 	}
 

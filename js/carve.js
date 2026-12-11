@@ -1709,20 +1709,22 @@ Module.add('carve',function() {
 		// beast (js/monsters.js, Senses: hands) may start behind a shut door.
 		// this.hung: { plain, portcullis, doorways: worked doorways, skipped: { why: count },
 		// at: [[x,y,feet,kind]] }.
-		hangDoors() {
-			let g = this.grid, layout = this.layout, P = this.palette;
-			let frequency = P.doorFrequency === undefined ? DoorFrequency : P.doorFrequency;	// optional: Ken's default
-			let mix = P.doorMix;
+		// doorways: the doorway connectors' sites (js/compose.js; design.md, Kits, K3), in their order, each
+		// { of: { hall, room, cols (its row's block columns, three or one), blocks (its lips and lintel, or none),
+		// into, feet, rough }, natural: whether the room is natural (a rough opening, no door), door: null (the
+		// theme's frequency and mix) or { frequency, mix } its own (a mine's compartment: always a plain door) }.
+		hangDoors(doorways) {
+			let g = this.grid, P = this.palette;
+			let themeFrequency = P.doorFrequency === undefined ? DoorFrequency : P.doorFrequency;	// optional: Ken's default
 			let hung = this.hung = { plain: 0, portcullis: 0, doorways: 0, skipped: {}, at: [] };
 			let skip = (why) => { hung.skipped[why] = ( hung.skipped[why] || 0 ) + 1; };
 			// Every worked doorway rolls, in order, whether or not it takes a door, so one doorway's
 			// change doesn't move the rest.
 			let roll = this.story.rng( 'doors' ), jams = this.story.rng( 'jams' );	// jams: its own, so the doors' rolls stay as they were
-			for( let d of this.doorways ) {
-				let room = layout.rooms[d.room];
-				if( !room ) throw new Error( 'Carving: the doorway from '+d.hall+' names room '+d.room+', which the layout hasn\'t (hangDoors)' );
-				let natural = room.plan.program.natural;
-				if( typeof natural != 'boolean' ) throw new Error( 'Carving: room '+d.room+'\'s program has no natural (js/room.js)' );
+			for( let site of doorways ) {
+				let d = site.of, natural = site.natural;
+				if( typeof natural != 'boolean' ) throw new Error( 'Carving: the doorway from '+d.hall+' into '+d.room+' says nothing of whether its room is natural (its site\'s natural)' );
+				let frequency = site.door ? site.door.frequency : themeFrequency, mix = site.door ? site.door.mix : P.doorMix;
 				if( natural ) { skip( 'a rough opening into a natural room' ); continue; }
 				if( typeof d.rough != 'boolean' ) throw new Error( 'Carving: the doorway from '+d.hall+' into '+d.room+' has no rough (hallDoorways)' );
 				if( d.rough ) { skip( 'a cave hall\'s rough hole into a worked room' ); continue; }	// h6: the hall wins
@@ -1730,8 +1732,12 @@ Module.add('carve',function() {
 				let hangs = roll.floatRange( 0, 1 ) < frequency, kindRoll = roll.floatRange( 0, 100 );
 				if( d.blocks.some( ([x,y,z]) => !this.frames[ g.index(x,y,z) ] ) ) { skip( 'the chasm took its doorway' ); continue; }
 				let [sx,sy] = d.into, rx = Math.abs(sy), ry = Math.abs(sx);	// into the room; along the doorway's row
-				let [L,M,R] = d.cols;
-				if( L[0]+rx != M[0] || L[1]+ry != M[1] || M[0]+rx != R[0] || M[1]+ry != R[1] ) { skip( 'the chasm parted its doorway' ); continue; }
+				let M = d.cols[ d.cols.length >> 1 ];
+				if( d.cols.length == 3 ) {
+					let [L,,R] = d.cols;
+					if( L[0]+rx != M[0] || L[1]+ry != M[1] || M[0]+rx != R[0] || M[1]+ry != R[1] ) { skip( 'the chasm parted its doorway' ); continue; }
+				}
+				else if( d.cols.length != 1 ) throw new Error( 'Carving: the doorway from '+d.hall+' into '+d.room+' is '+d.cols.length+' columns wide, not 3 or 1 (hangDoors)' );
 				let [x,y] = M, z = d.feet, lo = g.get(x,y,z), hi = g.get(x,y,z+1);
 				if( lo == Mat.DOOR || lo == Mat.KEYHOLE ) { skip( 'locked' ); continue; }
 				if( FluidOf[lo] || lo == Mat.SHEET ) { skip( 'water in it' ); continue; }

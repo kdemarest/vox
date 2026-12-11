@@ -132,6 +132,12 @@ Module.add('finish',function() {
 		return gone.length;
 	};
 
+	// The doorways a door may hang in (design.md, Kits, K3): into a carved space, each with its site (Carving.hangDoors).
+	let doorways = (comp) => comp.connectors.filter( x => {
+		if( x.kind != 'doorway' || !x.joins.some( j => comp.byId[j] && comp.byId[j].envelope == 'carved' ) ) return false;
+		if( !x.site ) throw new Error( 'Finish: the doorway '+x.id+' into a carved space has no site for its door (Carving.hangDoors; design.md, Kits, K3)' );
+		return true;
+	} );
 	// The steps, in order (each says why it comes where it does). kit: a step every organizer's area should
 	// have, which one skips only saying why (its skips; design.md, Kits, k2).
 	let FinishSteps = [
@@ -161,8 +167,8 @@ Module.add('finish',function() {
 		} },
 		// By envelope: a door hangs in a doorway into a carved space (hangDoors: a worked room's, by the
 		// theme's doorFrequency); a built space's stays open, 3 wide and 3 high, for monsters up to 2.8 tall (js/town.js).
-		{ name: 'doors', kit: true, skip: (comp) => comp.connectors.some( x => x.kind == 'doorway' && x.joins.some( j => comp.byId[j] && comp.byId[j].envelope == 'carved' && comp.byId[j].piece ) ) ? null
-			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c) => c.hangDoors() },
+		{ name: 'doors', kit: true, skip: (comp) => doorways( comp ).length ? null
+			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c,comp) => c.hangDoors( doorways( comp ).map( x => x.site ) ) },
 		{ name: 'decor', kit: true, skip: pieces( 'the decor stands by the pieces\' doorways and walls (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
 		{ name: 'half steps', skip: literal( 'its steps are as said' ), run: (c) => c.halfSteps() },
 		{ name: 'spawn', kit: true, skip: (comp) => {
