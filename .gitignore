@@ -106,3 +106,4 @@ dist
 .DS_store
 media/block
 __pycache__/
+tools/.sameBlocks.json

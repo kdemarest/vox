@@ -471,6 +471,19 @@ Module.add('organizeTown',function() {
 		}
 	}
 
+	// The Finish's kit steps a town skips, and why (design.md, Kits, k2).
+	TownOrganizer.prototype.skips = {
+		locks:			'a town has no story, so no locks',
+		'way home':		'a town is home: its gates lead out',
+		'way to town':	'it is the town',
+		spawn:			'one arrives at its gate or its plaza (the organizer\'s arrival)',
+		doors:			'its buildings\' doorways stay open, 3 wide and 3 high, for monsters up to 2.8 tall',
+		niches:			'no burial niches in a town',
+		traps:			'no traps in a town',
+		oil:			'not yet (K4): its spaces offer the kit no sites; it hangs its own lamps (lights)',
+		decor:			'not yet (K4): its spaces offer the kit no sites',
+		classical:		'not yet (K4): its spaces offer the kit no sites',
+	};
 	Organizers.town = TownOrganizer;
 
 	return {

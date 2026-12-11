@@ -77,6 +77,11 @@ Module.add('townVenues',function() {
 			jobs: { jeweler: { mustPickFirst: true }, lapidary: {} } } ),
 		glassBlower: Building( { aspect: 'gear', chance: 1, workforceMax: 8, w: 8, h: 8, floor: 'STONE', wall: 'BRICK', roof: 'GRIMY_BRICKS', letter: 'v', near: 'industrial', standIns: [ 'glass furnace' ], name: 'glassworks',
 			jobs: { glassBlower: {} } } ),
+		// vox's own, not community's (Ken, 10 Dec 2026: rock salt "is heavy and worth little until refined
+		// ... towns need a refiner"): the saltworks, every town's, where rock salt from the mines is
+		// boiled down to salt at its salt pan (js/dataPieces.js, saltPan; js/play.js, refine).
+		saltworks:   Building( { aspect: 'gear', always: true, w: 8, h: 8, floor: 'STONE', wall: 'BRICK', roof: 'GRIMY_BRICKS', letter: 'z', near: 'industrial', standIns: [ 'salt pan' ],
+			jobs: { saltBoiler: { onePerVenue: true, mustPickFirst: true }, saltHand: {} } } ),
 		mine:        { aspect: 'gear', chance: 1, workforceMax: 40, form: 'gate', gate: 'mines', jobs: { mineForeman: { mustPickFirst: true, onePerVenue: true }, miner: { useIfSingular: true } } },
 		smithy:      Building( { aspect: 'gear', chance: 1, workforceMax: 6, w: 8, h: 8, floor: 'GRIMY_BRICKS', wall: 'STONE_BRICKS', roof: 'GRIMY_BRICKS', letter: 's', near: 'industrial', standIns: [ 'forge', 'anvil' ],
 			jobs: { blacksmith: { mustPickFirst: true }, smithApprentice: {} } } ),

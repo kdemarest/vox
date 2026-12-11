@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Whether the areas compose to the same blocks as before (design.md, Kits: the area kit for every
+// organizer, K2–K5): each move of a Finish step to the composition's records must leave the dungeons
+// that already had it block for block the same. Hashes each area's blocks (its grid's materials and
+// looks, and the carving's spawn) for seeds 1..N of each plan and organizer.
+//   node tools/sameBlocks.js --save [N]    hash them and keep the hashes (tools/.sameBlocks.json, untracked)
+//   node tools/sameBlocks.js [N]           hash them again and name every area that changed
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+process.chdir(__dirname);
+const voxload = require('./voxload.js');
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'compose.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'organizeMassive.js', 'organizeMine.js']);
+const args = process.argv.slice(2), save = args.includes('--save');
+for (const a of args) if (a != '--save' && !/^\d+$/.test(a)) throw new Error(`sameBlocks.js: unknown argument ${a}`);
+const N = +(args.find(a => /^\d+$/.test(a)) || 5);
+const file = path.join(__dirname, '.sameBlocks.json');
+const areas = [];
+for (const plan of ['crypt', 'sewer', 'cistern', 'cave', 'deephall']) areas.push({ organizer: 'blu', areaKind: plan });
+areas.push({ organizer: 'pit', areaKind: 'crypt' }, { organizer: 'town', areaKind: 'crypt' }, { organizer: 'massive', areaKind: 'crypt' }, { organizer: 'mine', areaKind: 'mines' });
+const hashes = {};
+for (const a of areas) for (let seed = 1; seed <= N; ++seed) {
+	const key = `${a.organizer} ${a.areaKind} ${seed}`;
+	let c;
+	try { c = vox.Compose.area(Object.assign({ seed }, a), { lookAnyway: true }).carving; }
+	catch (e) { hashes[key] = 'threw: ' + e.message.slice(0, 120); continue; }
+	const h = crypto.createHash('sha1');
+	h.update(Buffer.from(c.grid.mat.buffer));
+	if (c.grid.look) h.update(Buffer.from(c.grid.look.buffer));
+	h.update(JSON.stringify(c.spawn || null));
+	hashes[key] = h.digest('hex');
+}
+if (save) { fs.writeFileSync(file, JSON.stringify(hashes, null, 1)); console.log(`sameBlocks: kept ${Object.keys(hashes).length} areas' hashes in ${file}`); process.exit(0); }
+if (!fs.existsSync(file)) throw new Error(`sameBlocks.js: no ${file}: run it with --save first, before the change`);
+const was = JSON.parse(fs.readFileSync(file, 'utf8'));
+const changed = Object.keys(hashes).filter(k => was[k] !== undefined && was[k] !== hashes[k]);
+const missing = Object.keys(hashes).filter(k => was[k] === undefined);
+for (const k of changed) console.log(`changed: ${k}${hashes[k].startsWith('threw') ? ' (' + hashes[k] + ')' : ''}`);
+if (missing.length) console.log(`not kept before: ${missing.join(', ')}`);
+console.log(`sameBlocks: ${Object.keys(hashes).length - changed.length - missing.length} of ${Object.keys(hashes).length} areas the same`);
+process.exit(changed.length ? 1 : 0);

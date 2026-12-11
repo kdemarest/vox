@@ -248,6 +248,7 @@ Module.add('town',function() {
 		// - the barracks, by the main plaza's gates (they open on the dungeons), two of the watch
 		//   (community: a tenth of the people in security), with its training grounds beside it;
 		// - a well (community's water: a cavern has no river or lake), and a park with a fountain;
+		// - the saltworks (vox's own: js/townVenues.js), a salt boiler at its salt pan;
 		// - the 3 visiting traders are community's caravans, of goods or of food (stalls' venue).
 		// Then the adults left work where community's shares send them (AspectShare: food, gear,
 		// building, entertainment, wisdom, health), each aspect's venue picked as community picks it
@@ -275,6 +276,7 @@ Module.add('town',function() {
 			let barracks = place( V.barracks );
 			place( V[ V.barracks.also ] );
 			place( V.well );
+			let saltworks = place( V.saltworks );
 			this.park = this.districtAdd( 'park', TownPark.w, TownPark.h );
 			this.traders = this.market.stalls.filter( s => s.trader ).map( s => { s.venue = r.chance100(50) ? V.caravan : V.foodCaravan; return s; } );
 			// The households.
@@ -310,6 +312,7 @@ Module.add('town',function() {
 			};
 			hire( barracks, 2 );
 			hire( tavern, 1 );
+			hire( saltworks, 1 );
 			// The rest, by community's shares: each aspect's whole share of what's left, the rest by
 			// chance in proportion to what's over.
 			let n = adults.length, total = 0, quota = {}, over = {};

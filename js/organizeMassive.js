@@ -364,6 +364,20 @@ Module.add('organizeMassive',function() {
 		}
 	}
 
+	// The Finish's kit steps the Massive skips, and why (design.md, Kits, k2): it has its own spawn and
+	// way to town (massive.js, the entry piece's marks) and none of the rest yet.
+	MassiveOrganizer.prototype.skips = {
+		locks:			'not yet: its story has no locks on its connectors',
+		'way home':		'not yet (K2): its entry\'s teleporter to town is the way out',
+		'way to town':	'not yet (K2): its entry piece cuts its own (massive.js, entryPiece)',
+		spawn:			'not yet (K2): its entry piece marks its own',
+		doors:			'not yet (K3): its districts are open, its doorways not connectors',
+		niches:			'not yet (K4): its pieces offer the kit no sites',
+		oil:			'not yet (K4): its pieces offer the kit no sites',
+		decor:			'not yet (K4): its pieces offer the kit no sites',
+		traps:			'not yet (K4): its pieces offer the kit no sites',
+		classical:		'not yet (K4): its pieces offer the kit no sites',
+	};
 	Organizers.massive = MassiveOrganizer;
 
 	return {

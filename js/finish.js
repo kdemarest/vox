@@ -132,14 +132,15 @@ Module.add('finish',function() {
 		return gone.length;
 	};
 
-	// The steps, in order (each says why it comes where it does).
+	// The steps, in order (each says why it comes where it does). kit: a step every organizer's area should
+	// have, which one skips only saying why (its skips; design.md, Kits, k2).
 	let FinishSteps = [
 		{ name: 'seal', skip: literal( 'nothing is sealed but as it was laid' ), run: (c,comp) => { c.seal(); if( comp.pieces().length ) c.sealed += c.roomsSealed; } },	// the pieces sealed some themselves (Carving.buildRoom)
 		// Rock no open block touches, emptied (as the layers' grid holds only sealed rock): a cavern's masses
 		// are built solid (the Massive's hub, its raised districts, the wall's fill), and it is never seen.
 		{ name: 'hollow', skip: (comp) => areaVolume( comp ).kind == 'cavern' ? null : 'the area\'s volume is no cavern: only a cavern\'s masses are built solid', run: (c) => { c.hollowed = hollow( c.grid ); } },
-		{ name: 'niches', skip: pieces( 'the niches are the pieces\' (fillNiches)' ), run: (c) => c.fillNiches() },
-		{ name: 'locks', skip: (comp) => comp.connectors.some( x => x.kind == 'hall' ) ? null : 'no hall to lock (lockDoors: the story\'s locks are on halls\' doorways)', run: (c) => c.lockDoors() },
+		{ name: 'niches', kit: true, skip: pieces( 'the niches are the pieces\' (fillNiches)' ), run: (c) => c.fillNiches() },
+		{ name: 'locks', kit: true, skip: (comp) => comp.connectors.some( x => x.kind == 'hall' ) ? null : 'no hall to lock (lockDoors: the story\'s locks are on halls\' doorways)', run: (c) => c.lockDoors() },
 		{ name: 'cuts', skip: literal( 'no cut crosses it' ), run: cuts },
 		// A wall light left with no wall: a cut, or a piece laid over another's wall (a dungeon's, uncut: sewer
 		// 2's font), or a font set out in the open (a Massive's landing). By the area's volume (wallLights):
@@ -151,8 +152,8 @@ Module.add('finish',function() {
 			for( let i=0 ; i<g.mat.length ; ++i ) if( g.mat[i] == Mat.FONT_LARGE && !c.wallSide( ...g.coords(i) ) ) { g.mat[i] = Mat.LANTERN_HUNG; ++c.lanternsHung; }
 			return null;
 		} },
-		{ name: 'oil', skip: pieces( 'the oil keeps to the pieces\' walls and floors (layOil)' ), run: (c) => { c.oil = c.layOil(); } },
-		{ name: 'way home', skip: role( 'home', 'the way home\'s teleporter is in its wall (homeDoor)' ), run: (c,comp) => {
+		{ name: 'oil', kit: true, skip: pieces( 'the oil keeps to the pieces\' walls and floors (layOil)' ), run: (c) => { c.oil = c.layOil(); } },
+		{ name: 'way home', kit: true, skip: role( 'home', 'the way home\'s teleporter is in its wall (homeDoor)' ), run: (c,comp) => {
 			c.homeDoor();
 			let entry = comp.role('entry');
 			if( entry.length != 1 ) throw new Error( 'Finish: the way home leads to the entry, but '+entry.length+' spaces are the entry' );
@@ -160,22 +161,22 @@ Module.add('finish',function() {
 		} },
 		// By envelope: a door hangs in a doorway into a carved space (hangDoors: a worked room's, by the
 		// theme's doorFrequency); a built space's stays open, 3 wide and 3 high, for monsters up to 2.8 tall (js/town.js).
-		{ name: 'doors', skip: (comp) => comp.connectors.some( x => x.kind == 'doorway' && x.joins.some( j => comp.byId[j] && comp.byId[j].envelope == 'carved' && comp.byId[j].piece ) ) ? null
+		{ name: 'doors', kit: true, skip: (comp) => comp.connectors.some( x => x.kind == 'doorway' && x.joins.some( j => comp.byId[j] && comp.byId[j].envelope == 'carved' && comp.byId[j].piece ) ) ? null
 			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c) => c.hangDoors() },
-		{ name: 'decor', skip: pieces( 'the decor stands by the pieces\' doorways and walls (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
+		{ name: 'decor', kit: true, skip: pieces( 'the decor stands by the pieces\' doorways and walls (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
 		{ name: 'half steps', skip: literal( 'its steps are as said' ), run: (c) => c.halfSteps() },
-		{ name: 'spawn', skip: (comp) => {
+		{ name: 'spawn', kit: true, skip: (comp) => {
 			if( comp.role('entry').length ) return null;
 			if( !comp.carving.spawn ) throw new Error( 'Finish: no space is the entry, to spawn in, and the organizer '+comp.spec.organizer+' set no spawn of its own' );
 			return 'no space is the entry: the organizer set the spawn';
 		}, run: (c) => c.findSpawn() },
-		{ name: 'way to town', skip: role( 'entry', 'the way to town is in the entry\'s wall (cutTownDoor)' ), run: (c,comp) => {
+		{ name: 'way to town', kit: true, skip: role( 'entry', 'the way to town is in the entry\'s wall (cutTownDoor)' ), run: (c,comp) => {
 			c.cutTownDoor();
 			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
 		} },
 		{ name: 'walk', skip: null, run: walk },
-		{ name: 'traps', skip: pieces( 'the traps\' rules place them by the pieces\' doorways, floors and walls (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
-		{ name: 'classical', skip: pieces( 'the classical dress is the pieces\' (Decor.dress)' ), run: classical },
+		{ name: 'traps', kit: true, skip: pieces( 'the traps\' rules place them by the pieces\' doorways, floors and walls (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
+		{ name: 'classical', kit: true, skip: pieces( 'the classical dress is the pieces\' (Decor.dress)' ), run: classical },
 		{ name: 'wall lights', skip: literal( 'its lights are as said' ), run: (c) => c.checkWallLights() },	// every light on a wall has its wall
 	];
 
@@ -185,6 +186,14 @@ Module.add('finish',function() {
 			for( let k in options ) if( !Options.includes(k) ) throw new Error( 'Finish: option '+k+' is not one of '+Options.join(', ') );
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
+				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the
+				// organizer says why that's right for it (its skips), or it's a loud error, so a new organizer
+				// can't quietly go without one. A literal volume (a Test Box's) changes no blocks: none apply.
+				if( why && step.kit && !comp.literal() ) {
+					let o = comp.organizer, said = o.skips && o.skips[step.name];
+					if( !said ) throw new Error( 'Finish: organizer '+comp.spec.organizer+' ('+o.constructor.name+') skips the step '+step.name+' ('+why+') without saying why that\'s right for it: list it in its skips, with the reason, or make it what the step needs (design.md, Kits, k2)' );
+					why += '; the organizer: '+said;
+				}
 				if( !why ) why = step.run( comp.carving, comp, options );
 				if( why ) comp.skipped.push( { step: step.name, why: why } );
 				else comp.ran.push( step.name );

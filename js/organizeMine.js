@@ -1154,6 +1154,20 @@ Module.add('organizeMine',function() {
 		}
 	}
 
+	// The Finish's kit steps a mine skips, and why (design.md, Kits, k2). Most aren't right for it: they
+	// wait on the area kit reading the composition's records (K2–K4), when the mine's own copies go.
+	MineOrganizer.prototype.skips = {
+		locks:			'a pickaxe goes round any lock in a mine, so its story has none',
+		'way home':		'one walks back out of a mine through its adit; its story has no home',
+		niches:			'not yet (K4): the mine\'s rooms offer the kit no sites',
+		oil:			'not yet (K4): the mine\'s rooms offer the kit no sites',
+		decor:			'not yet (K4): the mine\'s rooms offer the kit no sites',
+		traps:			'not yet (K4): the mine\'s rooms offer the kit no sites',
+		classical:		'not yet (K4); and a mine is rough-hewn, so likely never',
+		doors:			'not yet (K3): the mine hangs its own (doors), its doorways not yet connectors',
+		spawn:			'not yet (K2): the mine sets its own (ready), on its landing',
+		'way to town':	'not yet (K2): the mine cuts its own (townDoorCut), in its adit',
+	};
 	Organizers.mine = MineOrganizer;
 
 	return {

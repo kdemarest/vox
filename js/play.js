@@ -60,6 +60,12 @@ Module.add('play',function() {
 	// Layout's does.
 
 	let GoldDepth = 3;			// blocks deeper for each dungeon level a chest's gold counts (levelOf)
+	// What's refined where (a block's refines; js/dataPieces.js): from what carried, into each of to, what
+	// the notice says it was, and what it says when one carries none. The saltworks' salt pan (Ken, 10 Dec 2026:
+	// rock salt "is heavy and worth little until refined"): a rock salt boils down to 4 salt.
+	let Refines = {
+		salt: { from: 'rock salt', to: 'salt', each: 4, done: 'boiled down', none: 'The salt pan boils rock salt down to salt: bring rock salt from a salt mine' },
+	};
 	let LiftSnap = 0.06;		// blocks a body's feet may be off a lift's deck and still ride it (liftFrame)
 	let LiftPad = 0.08;			// blocks round a lift panel's button a tap still meets it (liftTap): generous to a finger
 	let BarkLook = 0.5;			// game s between looks for a mine's dweller near enough to bark (mineFrame)
@@ -2843,6 +2849,11 @@ Module.add('play',function() {
 				else this.leapToward( d );
 				return;
 			}
+			if( hit && hit.block.refines ) {	// a refiner's work place (js/dataPieces.js, refines): the saltworks' salt pan
+				if( hit.t <= Reach ) this.refine( hit );
+				else this.leapToward( d );
+				return;
+			}
 			if( hit && hit.block.combs != null ) {	// a wild hive's block (js/oilLights.js): a comb's wax and honey
 				if( hit.t <= Reach ) this.takeComb( hit );
 				else this.leapToward( d );
@@ -3100,6 +3111,25 @@ Module.add('play',function() {
 			if( this.fits( honey ) ) { this.pickUp( honey, from, () => this.notice( '+1 wax, +1 honey, from the comb; '+left ) ); return; }
 			this.putDown( honey, this.fall( from ) );
 			this.notice( '+1 wax, from the comb; no room for the honey, left on the floor; '+left );
+		}
+		// What one carries refined where it's worked (Refines; a block's refines): all of it at once, each
+		// into each of what it makes, piled up to its pile's limit; what has no room left on the floor before it.
+		refine(hit) {
+			let R = Refines[ hit.block.refines ];
+			if( !R ) throw new Error( 'Play.refine: '+hit.block.id+' refines '+hit.block.refines+', not one of Refines (js/play.js)' );
+			let n = this.carriedCount( R.from );
+			if( !n ) { this.notice( R.none ); return; }
+			this.spendCarried( R.from, n );
+			this.showPack();
+			let made = n*R.each, from = [ hit.x+0.5, hit.y+0.5, hit.z+0.8 ], left = 0;
+			for( let k=made ; k>0 ; ) {
+				let t = this.thing( R.to, Math.min( k, pileMax( R.to ) ) );
+				k -= t.count;
+				if( this.fits( t ) >= t.count ) this.pickUp( t, from );
+				else { this.putDown( t, this.fall( from ) ); left += t.count; }
+			}
+			this.notice( n+' '+R.from+' '+R.done+': +'+made+' '+R.to+( left ? ', '+left+' left on the floor: no room' : '' ) );
+			this.save();
 		}
 		// A skeleton laid back down (js/monsters.js, lay): a bone pile at world block at, sure to
 		// hold gold (Ken, 1 Dec 2026: "such bone piles always have gold").

@@ -1929,11 +1929,11 @@ Module.add('boxes',function() {
 			monsters: [],
 			steps: [
 				{ do: 'window.sightsList = Sights.of( play.carving, play ), window.sightsMiss = sightsList.map( s => ( Sights.go( play, s ) ? Sights.seen( play, s ) : "nowhere to stand" ) && s.what+": "+( Sights.seen( play, s ) || "nowhere to stand" ) ).filter( w => w ), sightsMiss.length && play.notice( sightsMiss.join( "; " ) )' },
-				{ expect: 'sightsList.length >= 10 && [ "gates", "market", "inn", "park", "smithy" ].every( w => sightsList.some( s => s.what.includes( w ) ) )', say: 'the town\'s sights: its gates, market, inn, park, smithy and more' },
+				{ expect: 'sightsList.length >= 10 && [ "gates", "market", "inn", "park", "saltworks" ].every( w => sightsList.some( s => s.what.includes( w ) ) )', say: 'the town\'s sights: its gates, market, inn, park, saltworks and more' },
 				{ expect: 'sightsMiss.length == 0', say: 'each one seen well from where one lands (a notice names any not)' },
-				{ do: 'Sights.go( play, sightsList.find( s => s.what.includes( "smithy" ) ) ), window.sightsAt = [ P.pos.x, P.pos.y, P.pos.z ]' },
+				{ do: 'Sights.go( play, sightsList.find( s => s.what.includes( "saltworks" ) ) ), window.sightsAt = [ P.pos.x, P.pos.y, P.pos.z ]' },
 				{ run: 1 },
-				{ expect: 'P.onGround && Math.hypot( P.pos.x - sightsAt[0], P.pos.y - sightsAt[1], P.pos.z - sightsAt[2] ) < 0.05', say: 'at the smithy, standing still on the ground a second on' },
+				{ expect: 'P.onGround && Math.hypot( P.pos.x - sightsAt[0], P.pos.y - sightsAt[1], P.pos.z - sightsAt[2] ) < 0.05', say: 'at the saltworks, standing still on the ground a second on' },
 				{ do: '( g => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.pitch = 0; P.forward = 1; } )( play.carving.town.gates[0] )' },
 				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
 				{ do: 'P.forward = 0' },
@@ -3751,6 +3751,25 @@ Module.add('boxes',function() {
 			{ expect: 'play.world.getBlock( R.x, R.y, R.z ) === BlockType.AIR', say: 'dug through in its strikes' },
 			{ run: 2 },
 			{ expect: 'V.openings && V.openings.length > 0 && ( G.volumes.some( v => v !== V && v.amount > 0 ) || G.blasts.length > 0 || V.amount == 0 )', say: 'its gas spills out at the hole (or goes up)' },
+		],
+	};
+	// The saltworks (Ken, 10 Dec 2026: rock salt "is heavy and worth little until refined ... towns need a
+	// refiner"; js/townVenues.js, saltworks; js/dataPieces.js, saltPan; js/play.js, refine): every town has
+	// one, a salt pan in it. Tapped carrying none, it says what it's for; carrying 2 rock salt, they're boiled
+	// down to 8 salt.
+	TestBoxes['town-saltworks'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1 },
+		monsters: [],
+		steps: [
+			{ run: 0.3 },
+			{ do: 'window.S = play.carving.town.pieces.find( s => s.what == "salt pan" ), window.at = S && play.carving.worldPos( S.cells[0] ), window.pan = at && { x: at[0], y: at[1], z: at[2], block: play.world.getBlock( ...at ) }, play.fly = (sprite,from,to,k,done) => done()' },
+			{ expect: 'play.carving.town.venues.some( v => v.type.id == "saltworks" && v.workers.length ) && pan && pan.block.refines == "salt"', say: 'a saltworks, staffed, its salt pan there' },
+			{ do: '( window.salt0 = play.carriedCount( "salt" ), play.refine( pan ) )' },
+			{ expect: 'play.carriedCount( "salt" ) == salt0', say: 'tapped carrying no rock salt, nothing' },
+			{ do: '( play.pickUp( play.thing( "rock salt", 1 ), [ at[0], at[1], at[2]+1 ] ), play.pickUp( play.thing( "rock salt", 1 ), [ at[0], at[1], at[2]+1 ] ) )' },
+			{ expect: 'play.carriedCount( "rock salt" ) == 2', say: 'carrying 2 rock salt' },
+			{ do: 'play.refine( pan )' },
+			{ expect: 'play.carriedCount( "rock salt" ) == 0 && play.carriedCount( "salt" ) == salt0 + 8', say: 'boiled down to 8 salt' },
 		],
 	};
 	// The lift (Ken, 10 Dec 2026: "such elevators are notorious for making everything jitter ... make sure that

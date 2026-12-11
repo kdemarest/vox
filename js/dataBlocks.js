@@ -93,7 +93,8 @@ let BlockDataDefaults = {
 	relightsTo: null,		// out, the block a tap lights it to
 	lampName: null,			// what a tap on it calls it ('candles')
 	outOf: null,			// a lamp put out, made from the lit one: its key (js/oilLights.js, Lamps; js/dataPieces.js, buildPiece)
-	liftCall: false,		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
+	liftCall: false,
+	refines: null,			// a key of Refines (js/play.js): a tap on it, carrying what that takes, refines it here (the saltworks' salt pan)		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
 	tapBox: null,			// [z0,z1,x0,x1,y0,y1] in blocks: where a tap meets it, one walks through it (js/play.js, castRay)
 	flameAt: null,			// [x,y,z] in its cell, 0..1: the middle of its open fire, which oil thrown on it bursts from (a
 							// gout: js/fire.js) and which lights an oiled monster touching it (js/monsters.js, oiled); from

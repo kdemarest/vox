@@ -46,6 +46,7 @@ Module.add('pieces',function() {
 	let Gem = T('diamond_block'), Ink = T('obsidian'), Roof = T('jungle_planks'), Runner = T('runner');
 	let Stave = T('barrel_side'), StaveTop = T('barrel_top');
 	let Wool = T('wool'), Curtain = T('curtain'), Canvas = T('canvas'), Crate = T('crate');
+	let Salt = T('fine_salt');
 	let Painting = T('painting'), Embers = T('embers'), Clay = T('clay'), Brick = T('bricks'), Sooty = T('grimy_bricks');
 
 	// A part, in 16ths of the piece's frame: z0..z1 up, x0..x1 across, y0..y1 deep, its material
@@ -366,6 +367,21 @@ Module.add('pieces',function() {
 				{ at: [0,0,2], parts: [ b( 0, 16, 4, 12, 8, 16, Sooty ) ] },				// the chimney
 			],
 		},
+		// A salt pan (the saltworks: js/townVenues.js): a brick hearth, its firebox glowing at the front, an
+		// iron pan on it, broad and shallow, crusted white with salt boiled out of the brine. A tap on it
+		// with rock salt carried boils it down (refines: js/play.js, Refines and refine).
+		saltPan: {
+			what: [ 'salt pan' ],
+			cells: [
+				{ at: [0,0,0], light: [ 12, 6, 3 ], glowMask: true, flameAt: [ 8, 2, 3 ], refines: 'salt', parts: [
+					b( 0, 7, 0.5, 15.5, 1, 15.5, Brick ),
+					b( 1.5, 5, 5, 11, 0.6, 1.1, Embers ),									// the firebox's mouth
+					b( 7, 8, 0, 16, 0.5, 16, Iron ),										// the pan's floor
+					b( 8, 9.5, 0, 16, 0.5, 1.5, Iron ), b( 8, 9.5, 0, 16, 15, 16, Iron ),	// its rim
+					b( 8, 9.5, 0, 1, 1.5, 15, Iron ), b( 8, 9.5, 15, 16, 1.5, 15, Iron ),
+					b( 8, 8.8, 1, 15, 1.5, 15, Salt ) ] },									// the salt crust
+			],
+		},
 		// A bloomery: a squat clay shaft two high, narrowing as it rises, its tapping arch glowing at the
 		// foot of its front and its mouth glowing on top.
 		bloomeryFurnace: {
@@ -567,7 +583,8 @@ Module.add('pieces',function() {
 				}
 				if( cell.combs !== undefined ) def.combs = cell.combs;	// a hive's full combs, each tapped for wax and honey (js/play.js, takeComb)
 				if( cell.outOf ) def.outOf = cell.outOf;	// a lamp put out: the lamp's key, so two lamps alike put out stay two blocks (js/oilLights.js, Lamps)
-				if( cell.climbable ) def.climbable = true;	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
+				if( cell.climbable ) def.climbable = true;
+				if( cell.refines ) def.refines = cell.refines;	// a tap on it with what it takes refines that (js/play.js, Refines)	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
 				let shape = JSON.stringify( def );
 				let name = PieceBlockByShape.get( shape );
 				if( !name ) {
