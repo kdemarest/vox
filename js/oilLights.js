@@ -219,6 +219,12 @@ Module.add('oilLights',function() {
 	// A small cluster on a floor (where a candle would stand, in a cave), one walks through as one did a candle.
 	let glowshroom = { symmetric: true, cells: [ { at: [0,0,0], passable: true, glowMask: true, light: [ 4, 8, 11 ], parts: [].concat(
 		mushroom( 7, 8, 6, 2, 4 ), mushroom( 11, 6, 4, 2, 2.5 ), mushroom( 10, 11, 4, 2, 2 ) ) } ] };
+	// An air vent (Ken, 12 Dec 2026: "air vent is good"): a block of the floor under water, cracked across its top,
+	// bubbling air; one in the water right over it breathes (givesAir: js/play.js, frame; js/carve.js, BreathOf),
+	// where no pocket of air can be had (js/carve.js, floodTo). A faint glow, to find it in dark water.
+	let airVent = { symmetric: true, cells: [ { at: [0,0,0], givesAir: true, light: [ 2, 6, 9 ], parts: [
+		b( 0, 15.6, 0, 16, 0, 16, CaveRock ),
+		b( 15.6, 16, 3, 8, 6.5, 8, Crack ), b( 15.6, 16, 7, 10, 7.5, 9, Crack ), b( 15.6, 16, 9.5, 13, 8.5, 10, Crack ), b( 15.6, 16, 7.5, 9, 9, 13, Crack ), b( 15.6, 16, 6, 7.5, 3, 7, Crack ) ] } ] };
 	// A big cluster (a prop, against a wall or standing): one tall, two smaller.
 	let glowCluster = { symmetric: true, cells: [ { at: [0,0,0], glowMask: true, light: [ 3, 7, 10 ], parts: [].concat(
 		mushroom( 7, 8, 12, 4, 8 ), mushroom( 12, 12, 6, 2, 4 ), mushroom( 4, 12, 4, 2, 2.5 ), mushroom( 12, 4, 6, 2, 5 ) ) } ] };
@@ -301,7 +307,7 @@ Module.add('oilLights',function() {
 		ventBlueUp: vent( 'blue', Up45 ), ventBlueOut: vent( 'blue', Out ), ventGreenUp: vent( 'green', Up45 ), ventDry: ventDry, ventPitch: ventPitch, ventPitchDry: ventPitchDry,
 		floorVentAmber: floorVent( 'amber' ), floorVentBlue: floorVent( 'blue' ), floorVentGreen: floorVent( 'green' ), floorVentDry: floorVentDry,
 		gasSeep: gasSeep, glowStick: glowStick, glowStickHung: glowStickHung, glowStickWall: glowStickWall,
-		glowshroom: glowshroom, glowCluster: glowCluster,
+		glowshroom: glowshroom, glowCluster: glowCluster, airVent: airVent,
 		...HivePieces,
 	};
 	// The lamps (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's a candle or something

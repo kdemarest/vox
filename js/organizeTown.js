@@ -483,6 +483,7 @@ Module.add('organizeTown',function() {
 		oil:			'not yet (K4): its spaces offer the kit no sites; it hangs its own lamps (lights)',
 		decor:			'not yet (K4): its spaces offer the kit no sites',
 		classical:		'not yet (K4): its spaces offer the kit no sites',
+		spaces:			'not yet (K6): its open ground is lanes and districts the town lays itself; it offers no slots',
 	};
 	Organizers.town = TownOrganizer;
 

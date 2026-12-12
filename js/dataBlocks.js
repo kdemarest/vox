@@ -55,6 +55,7 @@ let BlockDataDefaults = {
 	bees: null,				// bees flying round it (js/bees.js): a hive's, { n, at, reach } (js/oilLights.js)
 	combs: null,			// a wild hive's full combs, each a tap's wax and honey (js/play.js, takeComb)
 	honey: null,			// a kept hive's honey: { seconds: of play to make one, most: it holds } (js/play.js, takeHoney)
+	givesAir: false,		// an air vent (js/oilLights.js, airVent): one in the water touching it, over it or beside it, breathes, its bubbles rising (js/play.js, frame, ventsFrame; the walk check: js/carve.js, BreathOf)
 	hasTranslucentTextures: false,	// determines which list you go into for drawing.
 	climbable: false,		// a wall one can climb (js/body.js, Body.updateClimb)
 	climbIn: null,			// a ladder or vine, passable: the compass step into the wall it's on, {x,y}; one in it climbs that wall (js/body.js, onWall)

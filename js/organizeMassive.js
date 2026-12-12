@@ -334,6 +334,18 @@ Module.add('organizeMassive',function() {
 			this.marks = marks;
 		}
 
+		// The open ground it offers spaces of a kind (js/spaceKinds.js; K6): the hub's, at its feet, but the
+		// stairs' steps and the columns beside them (hubKept). What stands on it, and how high it's open, the
+		// grid says.
+		spaceSlots() {
+			let { W, D } = this, kept = new Set( this.hubKept() ), columns = [];
+			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
+				let i = x*D+y;
+				if( !this.rock[i] && this.src[i] == 0 && !kept.has(i) ) columns.push( [x,y] );
+			}
+			return [ { id: 'the hub', space: 'hub', feet: this.districts.main.feet, columns: columns } ];
+		}
+
 		record(comp) {
 			let { W, D, F, Top } = this, d = this.districts;
 			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',

@@ -6,7 +6,7 @@
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'compose.js', 'finish.js', 'organizers.js', 'massive.js', 'cavern.js', 'organizeMassive.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'massive.js', 'cavern.js', 'organizeMassive.js']);
 
 const args = process.argv.slice(2);
 const showPlan = args.includes('--plan');

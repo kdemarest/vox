@@ -959,6 +959,32 @@ Module.add('boxes',function() {
 		// room has such a teleporter set into its wall, returning player to that spot in town"): walking
 		// into it (Play.toTown) puts one back before the crypt gate, facing out; through it again, the same
 		// crypt as it was left; and its purple way home (homeDoor) still goes to the crypt's spawn.
+		// A space of a kind (K6; js/spaceKinds.js, SpaceKinds.maze; Ken, 11 Dec 2026: "a maze one block thick,
+		// inside a Massive, raised six blocks above any floor ... the walk check proving it reachable and
+		// solvable"; a floor only, no walls): the Massive crypt 2 with a maze asked for over its hub. Its walk check passed (its way in
+		// and its heart reached from the spawn); it stands six over the hub's floor on its pillars; and the
+		// body takes hold of its ladder by a tap (the game's way, Settings climbStart), climbs it from the
+		// hub, and steps off onto its way in.
+		'maze': {
+			area: { kind: 'massive', plan: 'crypt', seed: 2, space: 'maze' },
+			monsters: [],
+			steps: [
+				{ expect: 'play.carving.problems === null && play.carving.spaces.length == 1 && play.carving.spaces[0].kind == "maze" && play.carving.waypoints.some( w => w.what == "the maze\'s heart" )', say: 'the maze built over the hub, and the walk check passed: its way in and its heart walked to from the spawn' },
+				{ expect: '( s => s.box[2] - s.ladder.foot[2] + 1 == 6 )( play.carving.spaces[0] )', say: 'its floor\'s feet six blocks over the hub\'s' },
+				{ do: '( (c,l) => { let [x,y,z] = c.worldPos( l.foot ), [tx,ty] = c.worldPos( l.top ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( tx-x, ty-y ); P.pitch = 0.3; } )( play.carving, play.carving.spaces[0].ladder )' },
+				{ run: 0.2 },
+				{ do: 'P.climbByTap = true, P.climbByPush = true, play.debugName = () => {}, play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ Math.sin(P.yaw)*Math.cos(P.pitch), Math.cos(P.yaw)*Math.cos(P.pitch), Math.sin(P.pitch) ] ], play.tap( 0, 0 )' },
+				{ expect: '!!P.climb', say: 'at the ladder\'s foot on the hub, facing it, a tap takes hold' },
+				{ do: 'P.forward = 1' },
+				{ until: '( (c,l) => { let [x,y,z] = c.worldPos( l.top ); return Math.floor( P.pos.x ) == x && Math.floor( P.pos.y ) == y && Math.abs( P.pos.z - z ) < 0.1; } )( play.carving, play.carving.spaces[0].ladder )', max: 10 },
+				{ do: 'P.forward = 0' },
+				{ run: 0.5 },
+				{ expect: '( (c,l) => { let [x,y,z] = c.worldPos( l.top ); return Math.abs( P.pos.z - z ) < 0.1; } )( play.carving, play.carving.spaces[0].ladder )', say: 'up its ladder from the hub, and stepped off onto its way in, standing there' },
+				{ do: '( (c,l) => { let [fx,fy] = c.worldPos( l.foot ), [x,y,z] = c.worldPos( l.top ), dx = x-fx, dy = y-fy; P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( dx, dy ); P.pitch = -0.5; } )( play.carving, play.carving.spaces[0].ladder )' },
+				{ run: 0.3 },
+				{ shot: 'maze' },
+			],
+		},
 		'town-gate': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
 			monsters: [],
@@ -2640,6 +2666,57 @@ Module.add('boxes',function() {
 		],
 	};
 
+	// Breath under water (Ken, 12 Dec 2026, d1: "it's the same check ... an adaptive walker through water";
+	// "let drowning be -1 HP per two seconds"; "air vent is good"): the walk check (js/carve.js, Carving.reach,
+	// Breath) swims a tunnel ten blocks under a ceiling on a breath, not one of twenty (a breath swims 19.5,
+	// the walk check spends 18 of it), but one of twenty with an air vent half way (js/oilLights.js, airVent);
+	// swims to the end of a dead end eight in and back out (16), not one ten in (20). Then one out of breath
+	// in the long tunnel (crawling, as the body fits itself to a block of room: js/body.js, fitAt) loses a
+	// point of hp two seconds after, another two later; out of the water, none, one's breath coming back;
+	// over the vent, breathing, its bubbles rising. The box: a wall across it, its right part parted in
+	// three, each reached only by its tunnel under the wall; the dead ends on the left.
+	TestBoxes['breath'] = {
+		size: [30,14,3],
+		player: { at: [2,5], face: [6,5], food: 0 },
+		terrain: [
+			{ from: [13,0,0], to: [15,13,2], mat: 'WALL' }, { from: [16,4,0], to: [29,4,2], mat: 'WALL' }, { from: [16,9,0], to: [29,9,2], mat: 'WALL' },
+			{ from: [8,2,-1], to: [19,2,-1], mat: 'WATER' }, { from: [9,2,0], to: [18,2,0], mat: 'WALL' },		// ten under: to the right's first part
+			{ from: [3,6,-1], to: [24,6,-1], mat: 'WATER' }, { from: [4,6,0], to: [23,6,0], mat: 'WALL' },		// twenty under: to its second
+			{ from: [3,12,-1], to: [24,12,-1], mat: 'WATER' }, { from: [4,12,0], to: [23,12,0], mat: 'WALL' },	// twenty under, a vent half way: to its third
+			{ from: [14,12,-2], mat: 'AIR_VENT' },
+			{ from: [2,10,-1], to: [10,10,-1], mat: 'WATER' }, { from: [3,10,0], to: [10,10,0], mat: 'WALL' },	// a dead end eight in
+			{ from: [1,0,-1], to: [11,0,-1], mat: 'WATER' }, { from: [2,0,0], to: [11,0,0], mat: 'WALL' },		// a dead end ten in
+		],
+		monsters: [],
+		steps: [
+			{ do: 'window.cell = (x,y,z) => play.carving.grid.index( ...play.carving.boxCell( [ x, y, z ], "cell" ) ), window.walked = play.carving.reach( play.carving.spawn ).seen, window.put = (x,y,z) => { let [wx,wy,wz] = play.carving.worldPos( play.carving.boxCell( [ x, y, z ], "put" ) ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); P.setFit( P.fitAt( P.pos.x, P.pos.y, P.pos.z ) ); }' },
+			{ expect: 'walked[ cell( 20, 1, 0 ) ] == 1 && walked[ cell( 20, 7, 0 ) ] == 0', say: 'the walk check swims ten blocks under the wall on a breath, not twenty' },
+			{ expect: 'walked[ cell( 20, 11, 0 ) ] == 1 && play.carving.airVents.length == 1', say: 'but twenty with an air vent half way, breathing there' },
+			{ expect: 'walked[ cell( 10, 10, -1 ) ] == 1 && walked[ cell( 11, 0, -1 ) ] == 0', say: 'to the end of a dead end eight in, with breath to swim out; not ten in' },
+			{ do: 'keep.hp = play.hp, put( 14, 6, -1 ), play.air = 0.5' }, { run: 1 },
+			{ expect: 'play.air == 0 && play.hp == keep.hp', say: 'out of breath in the long tunnel: no harm yet' },
+			{ run: 1.6 },
+			{ expect: 'play.hp == keep.hp - 1 && /drowning/.test( play.noticeEl.textContent )', say: 'two seconds out of breath: a point of hp, drowning' },
+			{ run: 2 },
+			{ expect: 'play.hp == keep.hp - 2', say: 'two seconds more: another' },
+			{ do: 'put( 5, 5, 0 )' }, { run: 2.5 },
+			{ expect: 'play.hp == keep.hp - 2 && play.air > 0', say: 'out of the water: no more harm, one\'s breath coming back' },
+			{ do: 'put( 14, 12, -1 ), play.air = 0.5, keep.t = gameTime()' }, { run: 1 },
+			{ expect: 'play.air > 0.5 && play.hp == keep.hp - 2', say: 'under the wall, over the air vent: breathing, one\'s breath coming back' },
+			{ expect: 'play.combat.bits.some( q => q.top !== undefined && q.born >= keep.t )', say: 'its bubbles rising' },
+		],
+	};
+
+	// An air vent as it shows (shot), in Ocular: in the floor of a pool three deep, cracked and glowing faintly,
+	// its bubbles rising.
+	TestBoxes['air-vent-look'] = {
+		size: [8,8,3], light: 10,
+		player: { at: [3,6], face: [3,3], food: 0, pitch: -65 },
+		terrain: [ { from: [1,1,-3], to: [5,5,-1], mat: 'WATER' }, { from: [3,3,-4], mat: 'AIR_VENT' } ],
+		monsters: [],
+		steps: [ { run: 1.2 }, { shot: 'vent' } ],
+	};
+
 	// The look of it (shots), in Ocular: a cultist blinded, its eyes X's, its hand over them; a kobold rolling;
 	// a rat under the water, a bubble rising.
 	TestBoxes['fire-water-look'] = {
@@ -2870,15 +2947,15 @@ Module.add('boxes',function() {
 
 	// A gas zone in a chasm (Ken, 9 Dec 2026: "we put one such zone in every canyon just so I can see it ... it touches the
 	// canyon bottom, and we can see the volume from above"): a dungeon with a chasm, its zone's box full, resting on the
-	// chasm's floor, no open flame in it; seen from above.
+	// chasm's floor, no open flame in it; seen from above, as high over it as there's room (no test that there's
+	// room to stand out of the gas: Ken, 12 Dec 2026, "I just needed to see the phenomenon of a gas zone").
 	TestBoxes['gas-zone'] = {
 		area: { kind: 'dungeon', plan: 'sewer', seed: 4 }, monsters: [], lantern: true,
 		steps: [
 			{ expect: 'play.carving.rift', say: 'the dungeon has a chasm' },
 			{ expect: '( z => z && z.amount == z.cap && z.steady )( play.gas.now().volumes.find( v => v.kind == "box" && v.steady ) )', say: 'its zone: a box, full, kept full by its seep' },
 			{ expect: '( (g,w) => g.volumes.filter( v => v.steady ).every( v => { for( let i of v.cells ) { let b = BlockList[ w.cells[i] ]; if( b.flameAt || b.fire ) return false; } return true; } ) )( play.gas.now(), play.world )', say: 'no open flame in any zone (its lights made glow sticks, its vents put out)' },
-			{ do: 'window.zone = play.gas.now().volumes.filter( v => v.steady ).pop(), window.over = (up,dx,dy,pitch) => { let w = play.world, cx = ( zone.x0 + zone.x1 + 1 )/2, cy = ( zone.y0 + zone.y1 + 1 )/2, x = Math.floor( cx + dx ), y = Math.floor( cy + dy ), z = zone.z1 + 1; while( z < zone.z1 + up && w.getBlock( x, y, z+1 ).passable && w.getBlock( x, y, z+2 ).passable ) ++z; P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.yaw = dx || dy ? Math.atan2( -dx, -dy ) : 0; P.pitch = pitch*Math.PI/180; return [ z - zone.z1, play.gas.haze( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) ]; }, keep.o = over( 6, 0, 0, -80 )' },
-			{ expect: 'keep.o[0] > 2 && keep.o[1] == 0', say: 'a place over it, out of the gas, to look down from' },
+			{ do: 'window.zone = play.gas.now().volumes.filter( v => v.steady ).pop(), window.over = (up,dx,dy,pitch) => { let w = play.world, cx = ( zone.x0 + zone.x1 + 1 )/2, cy = ( zone.y0 + zone.y1 + 1 )/2, x = Math.floor( cx + dx ), y = Math.floor( cy + dy ), z = zone.z1 + 1; while( z < zone.z1 + up && w.getBlock( x, y, z+1 ).passable && w.getBlock( x, y, z+2 ).passable ) ++z; P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.yaw = dx || dy ? Math.atan2( -dx, -dy ) : 0; P.pitch = pitch*Math.PI/180; return [ z - zone.z1, play.gas.haze( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) ]; }' },
 			{ run: 0.05 }, { do: 'over( 6, 0, 0, -80 )' }, { run: 0.05 }, { shot: 'above' },
 			{ do: 'play.carving.rift.alongX ? over( 4, -12, 0, -20 ) : over( 4, 0, -12, -20 )' }, { run: 0.05 }, { shot: 'along' },
 			{ do: '( ([i,q]) => { let [x,y,z] = play.gas.coords( play.world, i ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.pitch = -15*Math.PI/180; } )( [ ...play.gas.now().leaks ].find( ([i,q]) => q.vol !== zone ) )' }, { run: 0.3 },

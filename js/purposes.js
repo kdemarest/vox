@@ -324,6 +324,7 @@ Module.add('purposes',function() {
 		'puzzle district':	{ envelopes: [ 'open' ], what: 'a raised district of broken columns, some laddered' },
 		'rising platforms':	{ envelopes: [ 'open' ], what: 'the strip: platforms each a block higher' },
 		shore:				{ envelopes: [ 'open' ], what: 'the sunken water and its shore' },
+		maze:				{ envelopes: [ 'open' ], what: 'a maze in the air, its heart to find (js/spaceKinds.js, SpaceKinds.maze)' },
 		'entry tunnel':		{ envelopes: [ 'carved' ], what: 'the Massive\'s way in, the way to town in its wall' },
 		'side room':		{ envelopes: [ 'carved' ], what: 'a room off the entry\'s descent' },
 		// ---- A Test Box's (js/box.js) ----

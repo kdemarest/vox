@@ -585,6 +585,7 @@ Module.add('pieces',function() {
 				if( cell.honey ) def.honey = cell.honey;	// a kept hive's honey, made as one plays and tapped out (js/play.js, takeHoney)
 				if( cell.outOf ) def.outOf = cell.outOf;	// a lamp put out: the lamp's key, so two lamps alike put out stay two blocks (js/oilLights.js, Lamps)
 				if( cell.climbable ) def.climbable = true;
+				if( cell.givesAir ) def.givesAir = true;	// an air vent: one in the water over it breathes (js/oilLights.js, airVent)
 				if( cell.refines ) def.refines = cell.refines;	// a tap on it with what it takes refines that (js/play.js, Refines)	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
 				let shape = JSON.stringify( def );
 				let name = PieceBlockByShape.get( shape );

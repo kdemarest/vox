@@ -70,7 +70,9 @@
 <script src="js/townVenues.js" charset="utf-8"></script>
 <script src="js/town.js" charset="utf-8"></script>
 <script src="js/pit.js" charset="utf-8"></script>
+<script src="js/community.js" charset="utf-8"></script>
 <script src="js/compose.js" charset="utf-8"></script>
+<script src="js/spaceKinds.js" charset="utf-8"></script>
 <script src="js/finish.js" charset="utf-8"></script>
 <script src="js/organizers.js" charset="utf-8"></script>
 <script src="js/cavern.js" charset="utf-8"></script>
@@ -287,7 +289,8 @@ RoomBrush
 		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js) or town (js/town.js), not "'+params.get('frame')+'"' );
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		// Composed (js/compose.js): the Massive's cluster (js/organizeMassive.js) in the cavern volume, then the Finish.
-		let comp = Compose.area( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed }, { lookAnyway: true } );
+		// ?space=maze: a space of that kind built in it, whatever its chance rolls (js/spaceKinds.js).
+		let comp = Compose.area( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed }, Object.assign( { lookAnyway: true }, params.get('space') !== null ? { space: params.get('space') } : {} ) );
 		window.comp = comp;
 		let blu = comp.organizer;
 		carving = blu.carving;

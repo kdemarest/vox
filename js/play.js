@@ -1406,6 +1406,13 @@ Module.add('play',function() {
 	let BoneGold = 50;	// % of bone piles with the level's gold in them (Ken, 1 Dec 2026: "searching a bone pile yields level gold half the time")
 	let AirFor = 15;	// s one holds one's breath under water, as Minecraft (Ken: "about Minecraft's")
 	let AirBack = 4;	// s from none to full again, out of the water
+	// With no breath left under water, one drowns: DrownHarm hp each DrownEvery s, the first DrownEvery after
+	// the last breath runs out (Ken, 12 Dec 2026: "let drowning be -1 HP per two seconds"). A monster's
+	// own: js/monsters.js, DrownEvery.
+	let DrownEvery = 2, DrownHarm = 1;
+	// An air vent's bubbles (js/oilLights.js, airVent; Ken, 12 Dec 2026: "air vent is good"), so one sees where to
+	// breathe: one from each within VentNear blocks, every VentEvery s.
+	let VentEvery = 0.4, VentNear = 24;
 	// A portcullis (js/dataBlocks.js, PORTCULLIS_*; Play.lift): how far it lifts, so its points hang
 	// under the lintel, 3/16, a tap's to drop it; the s it takes to rise, and to drop all the way.
 	let PortcullisLift = 2 - 3/16, PortcullisRise = 0.8, PortcullisDrop = 0.35;
@@ -1503,6 +1510,11 @@ Module.add('play',function() {
 			this.quests = new Quests( this );	// the fetch quest (js/quests.js), kept in the save
 			this.load();
 			this.air = AirFor;		// s of breath left
+			this.drownAt = 0;		// game time one next loses hp drowning (frame), while one has no breath left
+			// The walk check counts breath under water by these (js/carve.js, Breath): a stale copy would pass
+			// swims one drowns in.
+			let breath = CarveParts.Breath;
+			if( breath.seconds != AirFor || breath.swim != Physics.swim || breath.currentStep != Physics.currentStep ) throw new Error( 'Play: js/carve.js\'s Breath ('+JSON.stringify( breath )+') isn\'t AirFor ('+AirFor+') and js/body.js\'s Physics swim ('+Physics.swim+') and currentStep ('+Physics.currentStep+'): make it theirs' );
 			this.useMode = false;
 			this.handWasFull = false;	// something was held at the last showHand (the bare hand's Use mode outlives an empty hand only if tapped on empty)
 			this.wetUntil = 0;		// game time (js/time.js) one is wet till (wetLeft)
@@ -1579,6 +1591,8 @@ Module.add('play',function() {
 			this.paint = this.pens.of( 'bone meal' );	// bone meal's dust
 			this.saltPaint = this.pens.of( 'salt' );	// salt's, which bars slugs and oozes (js/monsters.js, salty)
 			this.gateTold = null;	// the town gate whose notice shows now (frame)
+			if( !Array.isArray( carving.airVents ) ) throw new Error( 'Play.areaNew: the carving has no airVents (js/carve.js, toWorld makes them)' );
+			this.ventNext = 0;		// game time the air vents next bubble (ventsFrame)
 			this.hookRender();
 		}
 		// Play's own draw hooks, which every area uses (each draws this area's: drawList, portcullises,
@@ -3429,6 +3443,29 @@ Module.add('play',function() {
 			this.ignited( t );
 			this.notice( 'You catch fire! Water puts it out' );
 		}
+		// Whether one at world point p touches an air vent: the block under one's feet, or one beside one's
+		// feet's block (js/dataBlocks.js, givesAir).
+		touchesVent(p) {
+			let w = this.world, x = Math.floor( p.x ), y = Math.floor( p.y ), z = Math.floor( p.z );
+			if( w.getBlock( x, y, z-1 ).givesAir ) return true;
+			for( let [dx,dy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) if( w.getBlock( x+dx, y+dy, z ).givesAir ) return true;
+			return false;
+		}
+		// The air vents near bubbling (VentEvery, VentNear): a bubble rising from each, out of the water over
+		// it or beside it, to the water's top.
+		ventsFrame(t) {
+			if( t < this.ventNext ) return;
+			this.ventNext = t + VentEvery;
+			let p = this.body.pos, w = this.world;
+			for( let [x,y,z] of this.carving.airVents ) {
+				if( Math.abs( x+0.5-p.x ) > VentNear || Math.abs( y+0.5-p.y ) > VentNear || Math.abs( z-p.z ) > VentNear ) continue;
+				let from = [ [0,0,1], [1,0,0], [-1,0,0], [0,1,0], [0,-1,0] ].find( ([dx,dy,dz]) => w.getBlock( x+dx, y+dy, z+dz ).isFluid );
+				if( !from ) continue;	// no water by it now
+				let [ux,uy,uz] = [ x+from[0], y+from[1], z+from[2] ], top = uz;
+				while( top < uz+64 && w.getBlock( ux, uy, top ).isFluid ) top += 1;
+				this.combatNow().bubbles( [ ux+0.5 - from[0]*0.4, uy+0.5 - from[1]*0.4, uz + ( from[2] ? 0.05 : 0.5 ) ], 1, top );
+			}
+		}
 		// Burning from t its whole time: a hurt each its every, the last at its end.
 		ignited(t) {
 			let c = Conditions.burning;
@@ -5037,6 +5074,7 @@ Module.add('play',function() {
 				if( Math.floor( this.body.lastDrop + 0.05 ) >= FallDown ) this.forceCrawl( 'You fall hard, and lie sprawled' );
 			}
 			this.hiddenFrame();
+			this.ventsFrame( now );
 			this.skinFrame( now, dt );
 			this.hpFrame( now );
 			if( this.body.downed && !this.body.crawl ) this.body.downed = false;	// forced down (forceCrawl), and up again
@@ -5104,8 +5142,17 @@ Module.add('play',function() {
 				if( tr && tr.perk ) perks[tr.perk] = tr.value === undefined ? true : tr.value;
 			}
 			let airFor = AirFor * perks.breathTimes;
-			let under = this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z + b.getEyeHeight()) ).isFluid;
+			// Under, the eye in the water, but not touching an air vent, over it or beside one (js/dataBlocks.js,
+			// givesAir; as the walk check: js/carve.js, breathes): one breathes there.
+			let vent = this.touchesVent( b.pos );
+			let under = !vent && this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z + b.getEyeHeight()) ).isFluid;
 			this.air = under ? Math.max( 0, this.air - dt ) : Math.min( airFor, this.air + dt*airFor/AirBack );
+			if( !under || this.air > 0 ) this.drownAt = now + DrownEvery;
+			else if( now >= this.drownAt ) {
+				this.drownAt = now + DrownEvery;
+				this.notice( 'You are drowning: swim up for air' );
+				this.hurt( DrownHarm );
+			}
 			b.perks = perks;
 			this.render.darkSight = perks.darkSight;	// a golden owl: the dark round one seen (js/render.js)
 			b.swept = this.air <= 0;	// no headway upstream then (js/body.js; Ken: "when it runs out one is swept downstream")

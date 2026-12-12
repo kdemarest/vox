@@ -42,23 +42,31 @@ Module.add('areas',function() {
 	let lastUid = 0;
 	let PreviousEvery = 1;	// the area left last steps every this many frames (stepPrevious)
 
+	// What an area is: a town, a dungeon, or the Massive (no gate leads there yet: a Test Box goes, and
+	// ?frame=massive plays one; spec.space, optional, a space kind built in it, js/spaceKinds.js).
+	let AreaKinds = [ 'town', 'dungeon', 'massive' ];
+	// spec.story, optional: the area's story from community's quest card (js/community.js; Community.specOf
+	// makes a whole spec from a card's away place); it goes to the composition, which says what of it vox
+	// doesn't read yet.
 	let checkSpec = (s) => {
-		if( !s || ( s.kind != 'town' && s.kind != 'dungeon' ) || typeof s.plan != 'string' || !Number.isInteger( s.seed ) ) throw new Error( 'Areas: an area is { kind: town or dungeon, plan, seed }, not '+JSON.stringify(s) );
+		if( !s || !AreaKinds.includes( s.kind ) || typeof s.plan != 'string' || !Number.isInteger( s.seed ) ) throw new Error( 'Areas: an area is { kind: '+AreaKinds.join(' or ')+', plan, seed }, not '+JSON.stringify(s) );
 		if( !CarvePalettes[s.plan] ) throw new Error( 'Areas: no theme '+s.plan+' (CarvePalettes, js/carve.js)' );
+		if( s.story !== undefined ) Community.check( s.story, 'Areas' );
 		return s;
 	};
-	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed;
+	let storyId = (s) => s.story ? s.story.area : null;
+	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && storyId(a) == storyId(b);
 	// The seed of a town's gate's dungeon: fixed by the town's seed and the gate's theme.
 	let gateSeed = (townSeed,plan) => mixSeed( townSeed, 'gate', plan ) % DungeonSeeds;
 	// The page's address for an area, as index.html builds it.
-	let queryOf = (s) => s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : 'seed='+s.seed+'&plan='+s.plan;
+	let queryOf = (s) => s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.space ? '&space='+s.space : '' ) : 'seed='+s.seed+'&plan='+s.plan;
 
 	class Area {
 		// spec null: a page's own carving that is no town or dungeon (a Test Box, the Massive).
 		constructor(spec,world,carving) {
 			this.uid = ++lastUid;
 			this.spec = spec;
-			this.name = spec ? spec.kind+' '+spec.plan+' '+spec.seed : 'the page\'s own';
+			this.name = !spec ? 'the page\'s own' : spec.story ? spec.story.name || spec.story.area : spec.kind+' '+spec.plan+' '+spec.seed;	// community's story names it (js/community.js, Reads)
 			Object.assign( this, { world: world, carving: carving, monsters: null, traps: null, sun: null, extras: {}, state: null, hooks: null } );
 			carving.areaUid = this.uid;
 		}
@@ -103,21 +111,25 @@ Module.add('areas',function() {
 		// ?seed=N&plan=P (a dungeon, laid out by the blu, js/bluLayout.js, with the chasm or the river
 		// its seed rolls). A broken one is said (voxShowError) and played anyway, as the page does.
 		static carve(spec,world) {
-			let carving;
-			if( spec.kind == 'town' ) carving = Compose.area( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, { lookAnyway: true } ).carving;
+			let carving, story = spec.story ? { story: spec.story } : {};
+			let comp = null;
+			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, story ), { lookAnyway: true } );
+			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed }, story ), Object.assign( { lookAnyway: true }, spec.space ? { space: spec.space } : {} ) );	// space: optional, one asked for
 			else if( !StoryPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans)' );
 			else {
 				// Composed (js/compose.js) by its plan's organizer: the blu's rooms and halls, or a mine dug
 				// (js/organizeMine.js) in the state a town's gate leads to (gateState: a working one, for now).
-				let plan = StoryPlans[spec.plan], o = { organizer: plan.organizer, areaKind: spec.plan, seed: spec.seed };
+				let plan = StoryPlans[spec.plan], o = Object.assign( { organizer: plan.organizer, areaKind: spec.plan, seed: spec.seed }, story );
 				if( plan.organizer == 'mine' ) {
 					if( !plan.gateState ) throw new Error( 'Areas: StoryPlans.'+spec.plan+' is a mine with no gateState, the state a gate leads to (js/story.js)' );
 					o.state = spec.state || plan.gateState;	// spec.state: optional, a Test Box's or the address's ask for another
 					if( spec.purpose ) o.purpose = spec.purpose;	// optional: else the seed's
 				}
 				else if( !LayoutPlans[spec.plan] ) throw new Error( 'Areas: '+spec.plan+' is laid out by the blu but has no LayoutPlans entry (js/bluLayout.js)' );
-				carving = Compose.area( o, { lookAnyway: true } ).carving;
+				comp = Compose.area( o, { lookAnyway: true } );
 			}
+			carving = comp.carving;
+			if( comp.storyUnread.length ) console.log( 'area '+spec.plan+' '+spec.seed+', community\'s '+spec.story.area+': '+comp.storyUnread.join('; ') );
 			if( carving.problems ) window.voxShowError( carving.problems );
 			console.log( 'area: '+spec.kind+' '+spec.plan+', seed '+spec.seed+' (this one alone: ?'+queryOf(spec)+')' );
 			carving.toWorld( world, false );

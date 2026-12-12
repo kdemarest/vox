@@ -145,10 +145,13 @@ Module.add('compose',function() {
 		// spec: { organizer: a name in Organizers, areaKind (crypt, sewer...; the box's: its own), seed,
 		// and the organizer's own: storyPlan (blu, pit: a StoryPlans entry changed, as ?dilapidated=1 and
 		// ?traps= and the tools' configurations change it; StoryPlans[areaKind] if left out), box (box: its
-		// TestBox spec) }.
+		// TestBox spec); story, optional: the area's story from community's card (js/community.js) }.
 		constructor(spec) {
 			if( !spec || !Organizers[spec.organizer] ) throw new Error( 'Composition: organizer '+( spec && spec.organizer )+' is not one of '+Object.keys(Organizers).join(', ')+' (Organizers, js/organizers.js)' );
 			this.spec = spec;
+			// What of community's story vox doesn't read yet (Community.unread), kept and printed (text). The
+			// story is genuinely optional: no card has sent the player to most areas.
+			this.storyUnread = spec.story === undefined ? [] : Community.unread( Community.check( spec.story, 'Composition ('+spec.organizer+')' ) );
 			this.volumes = [];
 			this.spaces = [];
 			this.connectors = [];
@@ -220,7 +223,8 @@ Module.add('compose',function() {
 				'  spaces: '+this.spaces.length+' ('+count( this.spaces, s => s.envelope )+')\n'+
 				'  connectors: '+( this.connectors.length ? count( this.connectors, c => c.kind ) : 'none' )+'\n'+
 				'  cuts: '+( this.cuts.length ? this.cuts.map( c => c.kind+' ('+c.way+')' ).join(', ') : 'none' )+'\n'+
-				'  finish: '+this.ran.join(', ')+( this.skipped.length ? '; left out: '+this.skipped.map( s => s.step+' ('+s.why+')' ).join('; ') : '' );
+				'  finish: '+this.ran.join(', ')+( this.skipped.length ? '; left out: '+this.skipped.map( s => s.step+' ('+s.why+')' ).join('; ') : '' )+
+				( this.spec.story ? '\n  story: community\'s '+this.spec.story.area+( this.storyUnread.length ? '; '+this.storyUnread.join('; ') : ', all read' ) : '' );
 		}
 	}
 

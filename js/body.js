@@ -929,7 +929,8 @@ Module.add('body',function(){
 	}
 
 	return {
-		Body: Body
+		Body: Body,
+		Physics: Physics,	// the walk check's breath under water is checked against its swim (js/play.js, Play; js/carve.js, Breath)
 	}
 
 });

@@ -31,7 +31,7 @@ Module.add('river',function() {
 	//
 	//   new River( carving ).cut()	after the chasm (Rift), before the spawn and the walk check
 
-	let { Mat, MatName, OilMats, OilFluidMats, isOpen, bk, ck, Compass } = CarveParts;
+	let { Mat, MatName, OilMats, OilFluidMats, isOpen, bk, ck, Compass, Breath } = CarveParts;
 	let { atan2, cos, sin, floor, max, min, round, abs, sign, PI } = Math;	// here, not looked up as globals per block (slow in Node's vm)
 
 	let Turn = [ 60, 90 ];			// degrees its way runs off the chasm's (Ken, 1 Dec 2026: "60 to 90 degrees offset")
@@ -61,7 +61,13 @@ Module.add('river',function() {
 	let RoomWidth = { 1: 30, 2: 30, 3: 40 }, RoomDepth = { 1: 30, 2: 40, 3: 30 };
 	let HallWidth = { 1: 45, 2: 40, 3: 15 }, HallDepth = { 1: 50, 2: 50 };	// 3 wide floods the hall
 	let Airs = { none: 20, pockets: 30, high: 25, shores: 25 };
-	let PocketEvery = [ 10, 18 ];	// steps of tunnel between air pockets
+	// Steps of tunnel between air pockets, by its air: now one drowns (js/play.js, DrownEvery), never
+	// farther apart than a flood's pockets may be, what Breath.flood of a breath swims in still water
+	// (js/carve.js; Ken, 12 Dec 2026: "15 blocks is your air pocket distance"). A river of no air has one
+	// only where a breath would run out; a river of pockets, one every so often within that.
+	let PocketMost = floor( Breath.seconds*Breath.flood*Breath.swim );
+	let PocketEvery = { none: [ PocketMost, PocketMost ], pockets: [ 10, PocketMost ] };
+	let NoneAir = 2;				// blocks high a river of no air's pockets are
 	let Springs = { wall: 35, ceiling: 20, floor: 20, shaft: 25 };
 	let ShaftFall = [ 4, 10 ];		// blocks its spring's shaft falls
 	let EndOut = 8;					// blocks beyond the layout's outermost units its end lies: room for RV (3 units across) past them
@@ -95,6 +101,7 @@ Module.add('river',function() {
 	for( let m of OilFluidMats ) KindOf[ Mat[m] ] = Wet;	// the oils (js/oilLights.js, OilKinds): laid after the river, never met, but named
 	KindOf[ Mat.CALCITE ] = Rock;
 	KindOf[ Mat.SLAB ] = Rock;	// a slab (r14), as the step it halves
+	KindOf[ Mat.AIR_VENT ] = Rock;	// an air vent, a floor's block (js/carve.js, floodTo): laid after the river, never met, but named
 	KindOf[ Mat.SHEET ] = Air;
 	KindOf[ Mat.TELEPORT ] = Air;
 	KindOf[ Mat.TELEPORT_TOWN ] = Air;	// the entry's way to town (js/carve.js, cutTownDoor), cut after the river: never met, but named
@@ -152,7 +159,7 @@ Module.add('river',function() {
 			this.survey();
 			this.form = this.rand.intRange( 0, 100 ) < Rimstone ? 'rimstone' : 'stream';
 			this.kindOfAir = this.form == 'rimstone' ? ( this.rand.intRange( 0, 2 ) ? 'shores' : 'high' ) : this.pick( Airs );
-			this.airH = this.kindOfAir == 'none' ? 0 : this.form == 'rimstone' ? this.rand.intRange( Headroom[0], Headroom[1]+1 ) : this.rand.intRange( 2, 4 );
+			this.airH = this.kindOfAir == 'none' ? NoneAir : this.form == 'rimstone' ? this.rand.intRange( Headroom[0], Headroom[1]+1 ) : this.rand.intRange( 2, 4 );
 			this.rockW = this.pick( RockWidth ); this.rockD = this.pick( RockDepth );
 			// Never from the entry (the origin, where one spawns): its wall holds the way to town (Carving.cutTownDoor),
 			// and springing there, its river crossed the whole of a small entry from wall to wall (sewer 17's
@@ -907,16 +914,18 @@ Module.add('river',function() {
 			g.look[i] = 0;	// the theme's own blocks, as a hall's (Carving.looks[0])
 			g.flow[i] = air ? 0 : flow;
 		}
-		// Air over its water in rock, as this river has it: none; a pocket every so far; all along;
+		// Air over its water in rock, as this river has it: a pocket only where a breath runs out (none);
+		// a pocket every so far; all along;
 		// all along with a shore beside, a block of rock to stand on at the water. Only in rock no
 		// one used, so it never opens into anything.
 		air(cols,s,inRock) {
 			if( !inRock || !this.airH ) return;
 			let g = this.g, h = this.airH;
-			if( this.kindOfAir == 'pockets' ) {
-				if( !this.nextPocket ) this.nextPocket = this.step + this.rand.intRange( PocketEvery[0], PocketEvery[1]+1 );
+			let every = PocketEvery[ this.kindOfAir ];
+			if( every ) {
+				if( !this.nextPocket ) this.nextPocket = this.step + this.rand.intRange( every[0], every[1]+1 );
 				if( this.step < this.nextPocket ) return;
-				this.nextPocket = this.step + this.rand.intRange( PocketEvery[0], PocketEvery[1]+1 );
+				this.nextPocket = this.step + this.rand.intRange( every[0], every[1]+1 );
 				this.stats.pockets += 1;
 			}
 			// Up from its surface to its headroom (or the ceiling coming down past a dam: ceilingFrom,

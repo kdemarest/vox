@@ -74,6 +74,9 @@ Module.add('carve',function() {
 	// js/dataBlocks.js, Slabs). To everything but the walk check (rests, standable, stepsFrom: they
 	// count half blocks, HalfOf) it is solid, a whole block, which errs safe.
 	Mat.SLAB = Object.keys(Mat).length;
+	// and an air vent (js/oilLights.js, airVent; Ken, 12 Dec 2026): a block of floor under water, bubbling
+	// air, so one in the water over it breathes (BreathOf), where a flood can dig no pocket (floodTo)
+	Mat.AIR_VENT = Object.keys(Mat).length;
 	// and a portcullis, the plain door's variant that lifts (Ken, 3 Dec 2026: "add a portcullis
 	// variant"; js/dataBlocks.js, PORTCULLIS_*), two high: its upper block, and its lower, bearing the
 	// points, for each way its bars run (_X along x, the way through along y), each its block's own
@@ -159,6 +162,10 @@ Module.add('carve',function() {
 	// that doesn't count halves takes it for a whole block.
 	let HalfOf = new Uint8Array( MatName.length );
 	HalfOf[ Mat.SLAB ] = 1;
+	// What one in the water touching it, over it or beside it, breathes from (Carving.breathes): an air vent
+	// (js/dataBlocks.js, givesAir, the game's own; js/oilLights.js, airVent).
+	let BreathOf = new Uint8Array( MatName.length );
+	BreathOf[ Mat.AIR_VENT ] = 1;
 	// Props against a wall that give way to the way home's doorway (homeDoor), standing before it:
 	// dressing, never a Notable, a light, a column or the structure.
 	let HomeClears = new Uint8Array( MatName.length );
@@ -210,6 +217,7 @@ Module.add('carve',function() {
 		PLAIN_DOOR:	'PLAIN_DOOR',
 		PLAIN_DOOR_LATCH:	'PLAIN_DOOR_LATCH',
 		CALCITE:	'CALCITE',
+		AIR_VENT:	'AIR_VENT',		// js/oilLights.js, airVent
 		SHEET:		'WATER_SHEET',
 		TELEPORT:	'TELEPORTER',
 		TELEPORT_TOWN:	'TELEPORTER_BLUE',
@@ -450,15 +458,54 @@ Module.add('carve',function() {
 		if( Mat[name] === undefined ) throw new Error( 'carve.js, StairRockOf: no Mat.'+name );
 		StairRockOf[ Mat[name] ] = 1;
 	}
-	// Under water with no air over it (the walk check's swim): how far from air, in blocks, one swims
-	// against a current of each strength 0..7 (js/river.js, flowAlong) and still gets there and back,
-	// or through, on one breath: half of what a breath (js/play.js, AirFor 15 s) swims against it
-	// (js/body.js, Physics: swim 1.3 less the current, currentStep 0.15 a strength), less a margin of
-	// 2 blocks. Out of breath one makes no headway against a current (js/body.js, swept), and nothing
-	// else stops one, so with it, across it, or in still water there's no limit. The golden dolphin's
-	// longer breath isn't counted: the check mustn't need a treasure.
-	let BreathAgainst = new Uint8Array(8);
-	for( let s=1 ; s<8 ; ++s ) BreathAgainst[s] = Math.max( 0, Math.floor( ( 15*(1.3 - s*0.15) - 2 ) / 2 ) );
+	// Breath under water, for the one water check (Ken, 12 Dec 2026, d1: "it's the same check, and if it's
+	// moving water or still water, it's still water ... you can have moving and still water right next to
+	// each other, so we need some sort of adaptive walker through water"): the walk check's and a flood's
+	// pockets' alike (Carving.swimTime, buildNeed; reach, farthestUnder). The s a breath lasts (js/play.js, AirFor), one's
+	// swim and a current's push a strength, in blocks a second (js/body.js, Physics: swim, currentStep),
+	// checked equal to theirs when play starts (Play); and the share of a breath each may spend between
+	// breaths: the walk check a breath less a little (Ken: "if a breath swims 19 blocks ... the test should
+	// figure out whether one can reach 18 blocks"), a flood's pockets more (Ken: "15 blocks is your air
+	// pocket distance"). A swim from air on through to air spends it once; into a dead end, there and back
+	// (Ken: "only dead ends ... need to check the swimming half way turn around").
+	let Breath = { seconds: 15, swim: 1.3, currentStep: 0.15, walk: 0.92, flood: 0.77 };
+	let FlowCos = new Float64Array(16), FlowSin = new Float64Array(16);	// a current's way, in 16ths of a turn (js/river.js, flowOf)
+	for( let k=0 ; k<16 ; ++k ) { FlowCos[k] = Math.cos( k*Math.PI/8 ); FlowSin[k] = Math.sin( k*Math.PI/8 ); }
+	let Six = [ [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1] ];	// the steps one swims
+	// A heap of grid indices by a key, least first, for the breath's Dijkstra (Carving.buildNeed):
+	// typed arrays grown as needed and kept, so nothing is made per place.
+	class BreathHeap {
+		constructor() { this.idx = new Int32Array(1024); this.key = new Float64Array(1024); this.size = 0; }
+		clear() { this.size = 0; }
+		topKey() { return this.key[0]; }
+		push(i,k) {
+			if( this.size == this.idx.length ) {
+				let idx = new Int32Array( this.size*2 ), key = new Float64Array( this.size*2 );
+				idx.set( this.idx ); key.set( this.key ); this.idx = idx; this.key = key;
+			}
+			let at = this.size++, idx = this.idx, key = this.key;
+			while( at > 0 ) {
+				let up = (at-1) >> 1;
+				if( key[up] <= k ) break;
+				idx[at] = idx[up]; key[at] = key[up]; at = up;
+			}
+			idx[at] = i; key[at] = k;
+		}
+		pop() {
+			let idx = this.idx, key = this.key, top = idx[0], n = --this.size;
+			if( n == 0 ) return top;
+			let i = idx[n], k = key[n], at = 0;
+			for( ;; ) {
+				let c = 2*at+1;
+				if( c >= n ) break;
+				if( c+1 < n && key[c+1] < key[c] ) c += 1;
+				if( key[c] >= k ) break;
+				idx[at] = idx[c]; key[at] = key[c]; at = c;
+			}
+			idx[at] = i; key[at] = k;
+			return top;
+		}
+	}
 	// A local offset turned r quarter turns clockwise, as the layout turns rooms (room.rot, js/bluLayout.js, asLayout).
 	let turn = (x,y,r) => r==0 ? [x,y] : r==1 ? [y,-x] : r==2 ? [-x,-y] : [-y,x];
 	let ck = (x,y) => x+','+y;
@@ -537,7 +584,6 @@ Module.add('carve',function() {
 	// null: its halls' highest top less one (Ken, 10 Dec 2026: "the lower levels of a mine often flood, and
 	// sometimes an entire level or two could be flooded, with air pockets in rooms or on the ceiling").
 	let FloodTops = { knee: 0, chest: 1, whole: null };
-	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
 	let FloodLower = 4;		// blocks lower at most a flood's water stands, where at its top some would be too far from air (Carving.flood)
 	let ChamberWalk = 4;	// blocks walked at most from a column of a hall's run to its wall, where a sealed chamber is dug behind (sealChambers)
 	let hash100 = (x,y,z) => {
@@ -1927,10 +1973,11 @@ Module.add('carve',function() {
 					let c = columns[ck(l.bx,l.by)];
 					if( !c ) throw new Error( 'Carving '+id+': the '+l.name+'\'s plinth at local ('+l.bx+','+l.by+') has no block column' );
 					// The plinth where it stands now: on the floor at the column's feet, or sunk to a river's bed
-					// under them (js/river.js, commit: a Notable sinks); keys floated over a sunk plinth (Ken,
-					// 7 Dec 2026: "a number of keys have been missing").
+					// under them, down through its water however deep (js/river.js, commit: a Notable sinks; a
+					// rimstone pool's 6 down in crypt 28, Ken, 12 Dec 2026: "p3 easy fix"); keys floated over a
+					// sunk plinth (Ken, 7 Dec 2026: "a number of keys have been missing").
 					let pz = c.feet;
-					while( pz > c.feet-4 && g.get( c.x, c.y, pz ) != Mat.PLINTH ) --pz;
+					while( g.get( c.x, c.y, pz ) != Mat.PLINTH && g.has( c.x, c.y, pz-1 ) && ( pz == c.feet || FluidOf[ g.get( c.x, c.y, pz ) ] || g.get( c.x, c.y, pz ) == Mat.OPEN ) ) --pz;
 					if( g.get( c.x, c.y, pz ) != Mat.PLINTH ) throw new Error( 'Carving '+id+': the '+l.name+'\'s plinth isn\'t at its column ('+bk(c.x,c.y,c.feet)+') nor sunk under it, but '+MatName[ g.get( c.x, c.y, c.feet ) ] );
 					let [x,y,z] = this.worldPos( [ c.x, c.y, pz ] );
 					out.push( { name: 'key', at: [ x+0.5, y+0.5, z+12/16 ] } );	// the plinth is 12/16 high (js/dataBlocks.js, PLINTH)
@@ -2137,12 +2184,10 @@ Module.add('carve',function() {
 		// swim up them); swims any way, its current only adding to one's own (Ken, 1 Dec 2026: "up
 		// river swimming is perhaps 66% of regular swim speed"); and climbs out onto a place to stand
 		// at one's level or a block up. Room for one's body, a block, all the way: it crawls through
-		// water a block high as through a dry tunnel (rests). There, with no air over it, one swims on
-		// one's breath, and against the current only as far from air as one breath takes one and back
-		// (breathless).
+		// water a block high as through a dry tunnel (rests). One's breath is the walk's to count
+		// (reach: need, swimTime), not a step's.
 		swim(x,y,z,out) {
 			let g = this.grid;
-			if( !this.airDepth ) throw new Error( 'Carving.swim: no airDepth; Carving.reach builds it before walking' );
 			let flow = g.flow[ g.index(x,y,z) ], falling = flow & 128;
 			if( !this.solid(x,y,z-1) ) out.push( x, y, z-1 );
 			if( !falling && !this.solid(x,y,z+1) ) out.push( x, y, z+1 );
@@ -2151,10 +2196,7 @@ Module.add('carve',function() {
 				if( this.rests(nx,ny,z+1) && !this.solid(x,y,z+1) ) { out.push( nx, ny, z+1 ); continue; }
 				if( this.half(nx,ny,z) && this.rests(nx,ny,z) ) { out.push( nx, ny, z ); continue; }	// a slab at one's level: up onto it, half a block (a flooded stair)
 				if( this.solid(nx,ny,z) ) continue;
-				if( FluidOf[ g.get(nx,ny,z) ] ) {
-					if( !this.breathless( nx, ny, z, flow, c ) ) out.push( nx, ny, z );
-					continue;
-				}
+				if( FluidOf[ g.get(nx,ny,z) ] ) { out.push( nx, ny, z ); continue; }
 				// Out of the water into air: one stands there, or drops.
 				for( let nz=z ; nz>=g.z0 ; --nz ) {
 					if( this.solid(nx,ny,nz) ) break;
@@ -2162,47 +2204,68 @@ Module.add('carve',function() {
 				}
 			}
 		}
-		// Whether a step c, swum in water flowing flow, into water at x,y,z with no air over it is
-		// beyond one's breath: against the current, farther from air (airDepth) than one breath swims
-		// there and back against it (BreathAgainst). With it, across it, in still water or a fall, never.
-		breathless(x,y,z,flow,c) {
-			let d = this.airDepth[ this.grid.index(x,y,z) ];
-			if( !d || !flow || ( flow & 128 ) ) return false;
-			let way = ( flow & 15 ) * Math.PI / 8;
-			if( c.x*Math.cos(way) + c.y*Math.sin(way) > -1e-6 ) return false;
-			return d > BreathAgainst[ ( flow >> 4 ) & 7 ];
+		// ---- breath under water: the one water check (Breath; Ken, 12 Dec 2026, d1) ----
+		// Whether one at grid index i, open, breathes: out of the water, in it with air straight over it
+		// (one's head out), or touching an air vent, over it or beside it (BreathOf). Under a ceiling, or
+		// under more water, one doesn't.
+		breathes(i) {
+			let g = this.grid, mat = g.mat, sz = g.sz, z = i % sz, syz = g.sy*sz;
+			if( !FluidOf[ mat[i] ] ) return true;
+			if( z > 0 && BreathOf[ mat[i-1] ] ) return true;
+			let y = Math.floor( i/sz ) % g.sy, x = Math.floor( i/syz );
+			if( ( x > 0 && BreathOf[ mat[i-syz] ] ) || ( x+1 < g.sx && BreathOf[ mat[i+syz] ] ) || ( y > 0 && BreathOf[ mat[i-sz] ] ) || ( y+1 < g.sy && BreathOf[ mat[i+sz] ] ) ) return true;
+			if( z == this.grid.sz-1 ) return false;	// the grid's top: void over it
+			let up = mat[i+1];
+			return !FluidOf[up] && !SolidOf[up];
 		}
-		// How far, in blocks swum, each place of water with no air over it (solid right above it) is
-		// from air or from water with air over it, for breathless: 1..254 (255 where no air is reached
-		// at all), 0 elsewhere. A breadth-first search through such water, along and down, once each
-		// reach (the grid may change between them): one array, no arrays per place.
-		buildAirDepth() {
-			let g = this.grid, n = g.mat.length, sz = g.sz, syz = g.sy*g.sz;
-			let depth = this.airDepth && this.airDepth.length == n ? this.airDepth.fill(0) : ( this.airDepth = new Uint8Array(n) );
-			let count = 0;
-			for( let i=0 ; i<n ; ++i ) {
-				if( !FluidOf[ g.mat[i] ] ) continue;
-				if( i % sz == sz-1 || SolidOf[ g.mat[i+1] ] ) { depth[i] = 255; count += 1; }
-			}
-			if( !count ) return;
-			let queue = new Int32Array(count), head = 0, tail = 0;
-			// The places beside it, along and down (up is solid), each -1 where off the grid.
-			let near = (i,k) => {
-				let z = i % sz, y = Math.floor( i/sz ) % g.sy, x = Math.floor( i/syz );
-				return k == 0 ? ( x+1 < g.sx ? i+syz : -1 ) : k == 1 ? ( x > 0 ? i-syz : -1 ) : k == 2 ? ( y+1 < g.sy ? i+sz : -1 ) : k == 3 ? ( y > 0 ? i-sz : -1 ) : ( z > 0 ? i-1 : -1 );
-			};
-			for( let i=0 ; i<n ; ++i ) {
-				if( depth[i] != 255 ) continue;
-				for( let k=0 ; k<5 ; ++k ) {
-					let j = near(i,k);
-					if( j >= 0 && !SolidOf[ g.mat[j] ] && depth[j] == 0 ) { depth[i] = 1; queue[tail++] = i; break; }	// open, and not such water
+		// The s one takes to swim a step (dx,dy,dz: one of the six) from the water at grid index i: one's swim
+		// with its current (BlockGrid.flow, js/river.js: its way in 16ths of a turn, its strength, or falling)
+		// added along the step (js/body.js: "additive"); Infinity where it can't be swum: up a fall, or
+		// against a current as strong as one's swim.
+		swimTime(i,dx,dy,dz) {
+			let flow = this.grid.flow[i];
+			if( dz ) return dz > 0 && ( flow & 128 ) ? Infinity : 1/Breath.swim;
+			if( !flow || ( flow & 128 ) ) return 1/Breath.swim;
+			let v = Breath.swim + ( dx*FlowCos[ flow & 15 ] + dy*FlowSin[ flow & 15 ] ) * ( ( flow >> 4 ) & 7 ) * Breath.currentStep;
+			return v > 0.05 ? 1/v : Infinity;
+		}
+		// this.need: by grid index, the fewest s of breath one needs from there to air, swimming with and
+		// against the currents (swimTime) through water one doesn't breathe in (breathes): Infinity where no
+		// air is reached, 0 everywhere else. A Dijkstra out from the air, once each reach and each pocket
+		// (the grid changes between them), on arrays kept: none made per place.
+		buildNeed() {
+			let g = this.grid, mat = g.mat, n = mat.length, sz = g.sz, syz = g.sy*g.sz;
+			let need = this.need && this.need.length == n ? this.need.fill(0) : ( this.need = new Float32Array(n) );
+			let heap = this.heap || ( this.heap = new BreathHeap() );
+			heap.clear();
+			let wet = this.wetList || ( this.wetList = [] );
+			wet.length = 0;
+			for( let i=0 ; i<n ; ++i ) if( FluidOf[ mat[i] ] && !this.breathes(i) ) { need[i] = Infinity; wet.push(i); }
+			let open = (j) => !SolidOf[ mat[j] ];
+			// From each place of such water, a step to air: its need is that step.
+			for( let i of wet ) {
+				let z = i % sz, y = Math.floor( i/sz ) % g.sy, x = Math.floor( i/syz ), best = Infinity;
+				for( let k=0 ; k<6 ; ++k ) {
+					let dx = Six[k][0], dy = Six[k][1], dz = Six[k][2];
+					if( x+dx < 0 || x+dx >= g.sx || y+dy < 0 || y+dy >= g.sy || z+dz < 0 || z+dz >= sz ) continue;
+					let j = i + dx*syz + dy*sz + dz;
+					if( !open(j) || need[j] > 0 ) continue;	// rock, or water one doesn't breathe in
+					best = Math.min( best, this.swimTime( i, dx, dy, dz ) );
 				}
+				if( best < Infinity ) { need[i] = best; heap.push( i, need[i] ); }	// its key as stored (a float32), so the pop below finds it current
 			}
-			while( head < tail ) {
-				let i = queue[head++];
-				for( let k=0 ; k<5 ; ++k ) {
-					let j = near(i,k);
-					if( j >= 0 && depth[j] == 255 ) { depth[j] = Math.min( 254, depth[i]+1 ); queue[tail++] = j; }
+			// Then back from each, through such water: one there swims a step to it first.
+			while( heap.size ) {
+				let d = heap.topKey(), i = heap.pop();
+				if( d > need[i] ) continue;	// a later, shorter way already found
+				let z = i % sz, y = Math.floor( i/sz ) % g.sy, x = Math.floor( i/syz );
+				for( let k=0 ; k<6 ; ++k ) {
+					let dx = Six[k][0], dy = Six[k][1], dz = Six[k][2];
+					if( x+dx < 0 || x+dx >= g.sx || y+dy < 0 || y+dy >= g.sy || z+dz < 0 || z+dz >= sz ) continue;
+					let j = i + dx*syz + dy*sz + dz;
+					if( !( need[j] > d ) ) continue;	// not such water, or already as near
+					let t = d + this.swimTime( j, -dx, -dy, -dz );
+					if( t < need[j] ) { need[j] = t; heap.push( j, need[j] ); }
 				}
 			}
 		}
@@ -2253,9 +2316,11 @@ Module.add('carve',function() {
 					for( let e of Compass ) if( this.climbable(nx+e.x,ny+e.y,z) ) { out.push( nx, ny, z ); break; }
 				}
 			}
+			// A drop ends in water at its top, where one falls in (as out of the water, swim), and swims on
+			// from there with a breath: never on the bottom under it, a breath's swim down unspent (reach).
 			if( !this.rests(x,y,z) ) {
 				for( let nz=z-1 ; nz>=bottom ; --nz ) {
-					if( this.rests(x,y,nz) ) { out.push( x, y, nz ); break; }	// a slab's place first: it is solid too
+					if( this.rests(x,y,nz) || FluidOf[ g.get(x,y,nz) ] ) { out.push( x, y, nz ); break; }	// a slab's place first: it is solid too
 					if( this.solid(x,y,nz) ) break;
 				}
 				return;
@@ -2276,12 +2341,14 @@ Module.add('carve',function() {
 					out.push( nx, ny, T >> 1 );
 					continue;
 				}
+				if( FluidOf[ g.get( nx, ny, H >> 1 ) ] ) { out.push( nx, ny, H >> 1 ); continue; }	// into water at one's level
 				for( let h=H-1 ; h>=2*bottom ; --h ) {
 					if( this.solidHalf(nx,ny,h) ) { out.push( nx, ny, (h+1) >> 1 ); break; }
+					if( !( h & 1 ) && FluidOf[ g.get( nx, ny, h >> 1 ) ] ) { out.push( nx, ny, h >> 1 ); break; }	// into water, at its top (above)
 				}
 			}
 			// A leap (js/play.js, LeapReach 4): over a gap of one to three blocks of air, to a place to
-			// stand level or a block down, with headroom all the way (the arc rises 1.28): from a place
+			// stand level or a block down (not in water: one swims there, its breath counted, reach), with headroom all the way (the arc rises 1.28): from a place
 			// one stands, not one crawls (standable). Whole blocks only: from no slab, onto none (r14).
 			if( !this.solid(x,y,z+1) && !this.solid(x,y,z+2) && !this.half(x,y,z) ) {
 				for( let c of Compass ) {
@@ -2289,8 +2356,8 @@ Module.add('carve',function() {
 						let gx = x+k*c.x, gy = y+k*c.y;
 						if( this.solid(gx,gy,z) || this.solid(gx,gy,z+1) || this.solid(gx,gy,z+2) || this.standable(gx,gy,z) ) break;
 						let lx = gx+c.x, ly = gy+c.y;
-						if( this.standable(lx,ly,z) && !this.half(lx,ly,z) && !this.solid(lx,ly,z+2) ) { out.push( lx, ly, z ); break; }
-						if( this.standable(lx,ly,z-1) && !this.half(lx,ly,z-1) && !this.solid(lx,ly,z+1) ) { out.push( lx, ly, z-1 ); break; }
+						if( this.standable(lx,ly,z) && !this.half(lx,ly,z) && !this.solid(lx,ly,z+2) && !FluidOf[ g.get(lx,ly,z) ] ) { out.push( lx, ly, z ); break; }
+						if( this.standable(lx,ly,z-1) && !this.half(lx,ly,z-1) && !this.solid(lx,ly,z+1) && !FluidOf[ g.get(lx,ly,z-1) ] ) { out.push( lx, ly, z-1 ); break; }
 					}
 				}
 			}
@@ -2298,22 +2365,47 @@ Module.add('carve',function() {
 		// Where walking reaches from a place: seen (1 by grid index where reached), list (their
 		// indices, in the order reached), and edges (each step taken from a place reached, as from
 		// and to indices in pairs, for reachBack). Steps out of the grid (only through a leak, which
-		// check reports) are counted in outside, not taken.
+		// check reports) are counted in outside, not taken. Under water it counts one's breath as it
+		// goes (Breath; Ken, 12 Dec 2026, d1: "an adaptive walker through water"), still and running
+		// water alike: by each place of water one doesn't breathe in (breathes), the most breath one has
+		// left on getting there (left), from a breath of Breath.walk of one at the last air; a step into
+		// such water only while what's left is what one needs back to air from there (need) or more, so
+		// a dead end's far end is reached only with breath to swim out again. A better breath to a
+		// place walks on from it again.
 		reach(from) {
-			let g = this.grid;
-			this.buildAirDepth();
-			let seen = new Uint8Array( g.mat.length ), list = [], edges = [], outside = 0;
+			let g = this.grid, size = g.mat.length;
+			this.buildNeed();
+			let need = this.need, budget = Breath.seconds*Breath.walk;
+			let left = this.left && this.left.length == size ? this.left.fill(0) : ( this.left = new Float32Array(size) );
+			let seen = new Uint8Array(size), list = [], edges = [], outside = 0;
 			let s = g.index( from[0], from[1], from[2] );
 			seen[s] = 1;
 			list.push(s);
 			let queue = [ from[0], from[1], from[2] ];	// x, y, z in threes
 			while( queue.length ) {
 				let cz = queue.pop(), cy = queue.pop(), cx = queue.pop(), ci = g.index( cx, cy, cz );
+				let breath = need[ci] > 0 ? left[ci] : budget;
 				let n = this.steps( cx, cy, cz ), out = this.out;
 				for( let k=0 ; k<3*n ; k+=3 ) {
 					let nx = out[k], ny = out[k+1], nz = out[k+2];
 					if( !g.has( nx, ny, nz ) ) { outside += 1; continue; }
 					let ni = g.index( nx, ny, nz );
+					if( need[ni] > 0 ) {
+						// Into water one doesn't breathe in: a step a block, or up a block and along one (onto a step
+						// under the water), swum by its current (swimTime), or out of the air at one's swim. Nothing
+						// else gets there: one falls into water at its top, where one breathes (stepsFrom).
+						let dx = nx-cx, dy = ny-cy, dz = nz-cz, along = Math.abs(dx) + Math.abs(dy);
+						if( along > 1 || Math.abs(dz) > 1 || along + Math.abs(dz) == 0 ) throw new Error( 'Carving.reach: a step from ('+bk(cx,cy,cz)+') lands in water under ('+bk(nx,ny,nz)+'), farther than a block along and one up or down: its breath can\'t be counted (steps)' );
+						let swum = !FluidOf[ g.mat[ci] ] ? ( along + Math.abs(dz) )/Breath.swim : ( dz ? this.swimTime( ci, 0, 0, dz ) : 0 ) + ( along ? this.swimTime( ci, dx, dy, 0 ) : 0 );
+						let arrive = breath - swum;
+						if( arrive < need[ni] ) continue;	// beyond one's breath: from there, one wouldn't get back to air
+						edges.push( ci, ni );
+						if( seen[ni] && arrive <= left[ni] + 1e-4 ) continue;
+						left[ni] = arrive;
+						if( !seen[ni] ) { seen[ni] = 1; list.push(ni); }
+						queue.push( nx, ny, nz );
+						continue;
+					}
 					edges.push( ci, ni );
 					if( seen[ni] ) continue;
 					seen[ni] = 1;
@@ -2593,14 +2685,18 @@ Module.add('carve',function() {
 
 		// A volume flooded (Volume.flood: { base, depth }; the Finish's flood step): every open block of its
 		// box from its floor to the water's top (FloodTops: knee at its base, chest a block over, whole its
-		// halls' highest top less one), one level for all of it, as water stands; then a pocket of air dug up
-		// into the ceiling wherever water under a ceiling is farther than PocketReach from air, the farthest
-		// first, till none is. Water open to the air straight over it is never far (one swims up: a chasm's,
-		// a pool's). A pocket rises only through rock, never in a doorway (keep: its columns, and the frames).
-		// Where water would stay too far from air, no pocket to be had, it stands a block lower (FloodLower).
+		// halls' highest top less one), one level for all of it, as water stands; then wherever water needs
+		// more than half a pocket's breath to reach air (farthestUnder: the walk check's own measure, need,
+		// with less of a breath), the farthest first, till none does: a pocket of air dug up into the ceiling,
+		// or where none can rise (open water, however deep: a tall room's, a shaft's; rock not to be dug), an
+		// air vent in the floor under it, or in a wall beside it (Ken, 12 Dec 2026: "air vent is good";
+		// AIR_VENT, BreathOf). A pocket rises only through rock, never in a doorway (keep: its columns, and the
+		// frames); a vent is only rock made a vent, never in a doorway's column. The water there before it counts too where it put it out
+		// of reach (a river's groove in a room, under its water). Where water would stay too far from air,
+		// neither to be had, it stands a block lower (FloodLower).
 		// A river's tunnel through the rock (spared: its opened blocks, x, y, z in threes) keeps its own water and
 		// air (js/river.js: its air over the water as it has it, its breath checked by the walk), unfilled.
-		// halls: the kit's (Sites). { id, depth, top, box, pockets, lowered, why }
+		// halls: the kit's (Sites). { id, depth, top, box, pockets, vents, lowered, why }
 		flood(vol,halls,keep,spared) {
 			let f = vol.flood, g = this.grid, mat = g.mat;
 			if( !f || !Number.isInteger( f.base ) || !( f.depth in FloodTops ) ) throw new Error( 'Carving.flood: volume '+vol.id+'\'s flood is '+JSON.stringify(f)+', not { base: a whole z, depth: '+Object.keys(FloodTops).join(' or ')+' } (design.md, Kits, K5)' );
@@ -2619,17 +2715,19 @@ Module.add('carve',function() {
 			// Where water would be too far from air with no pocket to be had, it stands a block lower and tries
 			// again, FloodLower times at most (kept: lowered, and why), the grid as it was each time.
 			let was = { mat: mat.slice(), floor: g.floor.slice(), cut: g.cut.slice() }, why = [];
+			this.buildNeed();
+			let before = this.need.slice();	// how far from air the water there already was (farthestUnder)
 			for( let lower=0 ; lower<=FloodLower ; ++lower ) {
 				if( lower ) { mat.set( was.mat ); g.floor.set( was.floor ); g.cut.set( was.cut ); }
-				let out = this.floodTo( vol, top-lower, keep, spared );
+				let out = this.floodTo( vol, top-lower, keep, spared, before );
 				if( !out.far ) return Object.assign( out, { id: vol.id, depth: f.depth, box: vol.box, lowered: lower, why: why } );
-				why.push( 'at '+( top-lower )+', the water at ('+out.far+') was farther than '+PocketReach+' from air with no ceiling near it to raise' );
+				why.push( 'at '+( top-lower )+', the water at ('+out.far+') needed more than half of '+Breath.flood+' of a breath (Breath.flood) to reach air, with no ceiling near it to raise nor rock under it for a vent' );
 			}
 			throw new Error( 'Carving.flood: volume '+vol.id+' can\'t flood: '+why.join('; ') );
 		}
-		// The water of flood (its volume vol) standing at top, its pockets: { top, pockets }, or { far }: where
-		// water is still too far from air, no pocket to be had.
-		floodTo(vol,top,keep,spared) {
+		// The water of flood (its volume vol) standing at top, its pockets and vents: { top, pockets, vents }, or
+		// { far }: where water is still too far from air, neither to be had. before: need, before it (flood).
+		floodTo(vol,top,keep,spared,before) {
 			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = vol.box, inBox = (x,y) => x >= x0 && x < x1 && y >= y0 && y < y1;
 			let spare = new Uint8Array( mat.length );
 			for( let k=0 ; k<spared.length ; k += 3 ) spare[ g.index( spared[k], spared[k+1], spared[k+2] ) ] = 1;
@@ -2638,10 +2736,10 @@ Module.add('carve',function() {
 			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN && !spare[j] ) { mat[j] = Mat.WATER; made[j] = 1; } }
 			let kept = new Set( keep.map( ([x,y]) => x+','+y ) );
 			let rock = (m) => m == Mat.WALL || m == Mat.FLOOR || m == Mat.CEILING || m == Mat.VOID;
-			let pockets = 0, skipped = new Set();
+			let pockets = 0, vents = [], skipped = new Set();
 			for( let t=0 ; ; ++t ) {
 				if( t > 2000 ) throw new Error( 'Carving.floodTo: volume '+vol.id+' still has water too far from air after 2000 pockets' );
-				let far = this.farthestUnder( vol.box, top, skipped, made );
+				let far = this.farthestUnder( vol.box, top, skipped, made, before );
 				if( !far ) break;
 				// The pocket: the ceiling of its column and those round it (3 by 3) raised to a block over the
 				// water, its top air, where only rock is in the way; any void beside it made rock.
@@ -2664,41 +2762,46 @@ Module.add('carve',function() {
 					for( let z=roof ; z<=top+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= top ? Mat.WATER : Mat.OPEN; made[j] = 1; g.floor[j] = foot; g.cut[j] = cut; raised.push( [x,y,z] ); }
 					mat[ g.index( x, y, top+2 ) ] = Mat.CEILING;
 				}
-				if( !raised.length ) { skipped.add( far[0]+','+far[1] ); continue; }	// none could rise here: said below, if it stays far
+				if( !raised.length ) {
+					// No pocket: an air vent in the floor under it, down through the water to the rock under that;
+					// or, that had already (deep open water: a shaft's), in the rock of a wall beside it.
+					let [x,y] = far, z = far[2];
+					while( z > z0 && FluidOf[ mat[ g.index( x, y, z-1 ) ] ] ) --z;
+					let ventable = (u,v,w) => { let j = g.index(u,v,w); return !kept.has( u+','+v ) && rock( mat[j] ) && !( this.frames && this.frames[j] ); };
+					let at = ventable( x, y, z-1 ) ? [ x, y, z-1 ] : null;
+					for( let c of Compass ) if( !at && inBox( x+c.x, y+c.y ) && ventable( x+c.x, y+c.y, far[2] ) ) at = [ x+c.x, y+c.y, far[2] ];
+					if( at ) { mat[ g.index( ...at ) ] = Mat.AIR_VENT; vents.push( at ); continue; }
+					skipped.add( x+','+y );	// neither here: said below, if it stays far
+					continue;
+				}
 				for( let [x,y,z] of raised ) for( let c of Compass ) if( g.get( x+c.x, y+c.y, z ) == Mat.VOID ) g.set( x+c.x, y+c.y, z, Mat.WALL );
 				pockets += 1;
 			}
 			// Water still too far from air where no pocket could rise.
-			let still = this.farthestUnder( vol.box, top, new Set(), made );
-			return still ? { far: still } : { top: top, pockets: pockets };
+			let still = this.farthestUnder( vol.box, top, new Set(), made, before );
+			return still ? { far: still } : { top: top, pockets: pockets, vents: vents };
 		}
-		// The column of box's whose water is farthest from air, if farther than PocketReach, of the water made
-		// (made, by grid index), and not one of skip ("x,y") (flood): a breadth-first walk through the water up
-		// to top, from the water open to the air straight over it (one swims up) and the water beside air.
-		farthestUnder(box,top,skip,made) {
-			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = box, D = y1 - y0, H = top - z0 + 1;
-			let dist = new Int16Array( (x1-x0)*D*H ).fill( -1 ), q = [];
-			let at = (x,y,z) => ( (x-x0)*D + (y-y0) )*H + ( z - z0 );
-			let air = (m) => isOpen(m) && m != Mat.WATER;
+		// The place of box's water, of the water made (made, by grid index) and the water there before that
+		// was near enough air then (before: need then) but may not be now, up to top and not in a column of
+		// skip ("x,y"), that needs the most breath to reach air from (need), if more than half a pocket's
+		// breath (Breath.flood of one): [x,y,z], or null. The one water check's measure, as the walk's
+		// (flood). Half, so no swim from air to air is more than a pocket's breath (each place of it is
+		// within half of one or the other: Ken, 12 Dec 2026, "15 blocks is your air pocket distance"), and
+		// into a dead end and out again none either ("the half way turn around"). In water open to the air
+		// straight over it (a tall room's, a shaft's), only its bottom counts, where one stands and what
+		// lies there lies: the water between, however deep, one only swims down through.
+		farthestUnder(box,top,skip,made,before) {
+			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = box;
+			this.buildNeed();
+			let need = this.need, half = Breath.seconds*Breath.flood/2, far = null, most = half;
 			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) {
-				// down the column from its top: water with air straight over it, or beside air
-				let open = false;
+				if( skip.has( x+','+y ) ) continue;
+				let open = false;	// down the column: water with nothing but water between it and air over it
 				for( let z=top+1 ; z>=z0 ; --z ) {
-					let m = mat[ g.index(x,y,z) ];
-					if( z > top ) { open = air(m); continue; }
-					if( m != Mat.WATER ) { open = false; continue; }
-					if( open || [ [1,0],[-1,0],[0,1],[0,-1] ].some( ([dx,dy]) => air( g.get( x+dx, y+dy, z ) ) ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
-				}
-			}
-			let far = null, most = PocketReach;
-			for( let k=0 ; k<q.length ; k += 3 ) {
-				let x = q[k], y = q[k+1], z = q[k+2], d = dist[ at(x,y,z) ];
-				if( d > most && made[ g.index(x,y,z) ] && !skip.has( x+','+y ) ) { most = d; far = [x,y]; }
-				for( let [dx,dy,dz] of [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1] ] ) {
-					let u = x+dx, v = y+dy, w = z+dz;
-					if( u < x0 || v < y0 || u >= x1 || v >= y1 || w < z0 || w > top || dist[ at(u,v,w) ] >= 0 || mat[ g.index(u,v,w) ] != Mat.WATER ) continue;
-					dist[ at(u,v,w) ] = d+1;
-					q.push( u, v, w );
+					let i = g.index(x,y,z), m = mat[i];
+					if( !FluidOf[m] ) { open = !SolidOf[m]; continue; }
+					if( z > top || ( open && !SolidOf[ mat[i-1] ] ) ) continue;
+					if( need[i] > most && ( made[i] || before[i] <= half ) ) { most = need[i]; far = [x,y,z]; }
 				}
 			}
 			return far;
@@ -3161,6 +3264,7 @@ Module.add('carve',function() {
 			world.init( g.sx, g.sy, g.sz );
 			world.origin = { x: g.x0, y: g.y0, z: g.z0 };	// the grid's corner, at world 0,0,0
 			world.bulkChangeBegin();
+			let vents = this.airVents = [];	// the air vents, world blocks, for the game's bubbles (js/play.js, ventsFrame)
 			g.forEach( (x,y,z,m,i) => {
 				if( m == Mat.VOID && rock && !(gone && gone[i]) ) {
 					if( x == g.x0 || y == g.y0 || z == g.z0 || x == sx1 || y == sy1 || z == sz1 ) { world.setBlock( x-g.x0, y-g.y0, z-g.z0, BlockType.BEDROCK ); return; }
@@ -3195,6 +3299,7 @@ Module.add('carve',function() {
 					if( !block.slab ) throw new Error( 'CarvePalettes: '+block.id+' is a step\'s block but has no slab; only plain whole blocks do (js/dataBlocks.js, Slabs)' );
 					block = block.slab;
 				}
+				if( block.givesAir ) vents.push( [ x-g.x0, y-g.y0, z-g.z0 ] );
 				world.setBlock( x-g.x0, y-g.y0, z-g.z0, block );
 			} );
 			world.bulkChangeEnd();
@@ -3212,7 +3317,7 @@ Module.add('carve',function() {
 	return {
 		Mat: Mat,
 		// What the chasm's cut shares (js/rift.js).
-		CarveParts: { Mat: Mat, MatName: MatName, OilMats: OilMats, OilFluidMats: OilFluidMats, FluidOf: FluidOf, WallLightOf: WallLightOf, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece, RoomPiece: RoomPiece, CutChance: { chasm: ChasmChance, river: RiverChance } },
+		CarveParts: { Mat: Mat, MatName: MatName, OilMats: OilMats, OilFluidMats: OilFluidMats, FluidOf: FluidOf, WallLightOf: WallLightOf, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece, RoomPiece: RoomPiece, CutChance: { chasm: ChasmChance, river: RiverChance }, Breath: Breath },
 		CarvePalettes: CarvePalettes,
 		Palettes: Palettes,
 		BlockGrid: BlockGrid,
