@@ -327,6 +327,10 @@ Module.add('purposes',function() {
 		maze:				{ envelopes: [ 'open' ], what: 'a maze in the air, its heart to find (js/spaceKinds.js, SpaceKinds.maze)' },
 		'entry tunnel':		{ envelopes: [ 'carved' ], what: 'the Massive\'s way in, the way to town in its wall' },
 		'side room':		{ envelopes: [ 'carved' ], what: 'a room off the entry\'s descent' },
+		// ---- A region's (js/organizeRegion.js), and a town's mouth back to its region ----
+		'valley floor':		{ envelopes: [ 'open' ], what: 'a region\'s open ground, a bank of its river' },
+		river:				{ envelopes: [ 'open' ], what: 'a region\'s river, its channel brimming to its banks' },
+		'gate mouth':		{ envelopes: [ 'carved' ], what: 'a mouth cut into a cavern\'s wall, a gate to another area at its back (js/gates.js)' },
 		// ---- A Test Box's (js/box.js) ----
 		test:		{ envelopes: [ 'carved' ], what: 'a Test Box\'s inside, as its spec lays it' },
 		'test room':	{ envelopes: [ 'open' ], what: 'a room a Test Box\'s spec names' },

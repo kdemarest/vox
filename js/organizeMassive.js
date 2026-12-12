@@ -26,13 +26,88 @@ Module.add('organizeMassive',function() {
 	let overlaps = (a,b,m) => a.x < b.x+b.w+m && b.x < a.x+a.w+m && a.y < b.y+b.h+m && b.y < a.y+a.h+m;
 	let Out = [ [0,-1], [1,0], [0,1], [-1,0] ];
 	let Attempts = 40;	// layouts tried, each with new sizes, before the seed is called broken
-	// Each district's purpose (js/purposes.js), by its name in Massive.districts.
-	let MassivePurposes = { main: 'hub', puzzle: 'puzzle district', ossuary: 'ossuary', strip: 'rising platforms', water: 'shore' };
+	let Count = 3;		// spaces round the hub (Ken, 12 Dec 2026: "any combination of three, non-identical")
 
+	// The spaces a Massive may have round its hub, one row each (Ken, 12 Dec 2026: "let's make a massive take any
+	// combination of three, non-identical room/district spaces around its hub"): every Massive draws Count
+	// different ones (or takes those asked for, spec.districts), and every combination builds. Every behaviour is
+	// the row's; no code asks a district's name.
+	//   purpose     its Purposes entry (js/purposes.js)
+	//   envelope    open or built
+	//   place       'beside': its front along a side of the hub, joined across the edge they share by a stair or
+	//               level ground (planStairs); 'along': the rising platforms, a strip by a side, its low end at
+	//               the hub, its own steps up
+	//   size        { w, d }: [least, most] of its footprint, local x and y ('beside', not a space)
+	//   rise        [least, most] blocks its floor stands over the hub's ('beside', not sunk nor a space)
+	//   sunk        its floor is the shell's floor, 1 to 4 under the hub: the wrap widens nothing of it, and floor
+	//               joined to it is walked (pocketsPiece)
+	//   stairWidth  its stair's width (planStairs), or null: none (a space's ground is level with the hub)
+	//   walled      walls round it but at its gate: the wrap gives it nothing beyond them
+	//   trapped     a stair into it has a trapped step (stairsPiece)
+	//   alone       touches no mass but the hub (a space: under it is open ground, and no stair may rise there)
+	//   keep(t,x,y) its columns kept clear of stairs, in its own frame (x 0..w-1, y 0..d-1, y 0 its front, at the hub)
+	//   space       the SpaceKinds row it is (js/spaceKinds.js): sized and built by that row, standing in the air
+	//               over ground at the hub's feet (a row's front, y 0, before it, its ladder's), held up and
+	//               reached as the row says; its rise, its over
+	//   piece       the method that builds it, given its district
+	let MassiveDistricts = {
+		// A broad area up a flight of stairs, a vault with its door locked, the key on a plinth.
+		puzzle:		{ purpose: 'puzzle district', envelope: 'open', place: 'beside', size: { w: [12,15], d: [10,13] }, rise: [1,4], stairWidth: 5, piece: 'puzzlePiece' },
+		// Walled in bone (it rises 2 or more: its walls need a stair to pass them, and a rise of 1 is a step with none).
+		ossuary:	{ purpose: 'ossuary', envelope: 'built', place: 'beside', size: { w: [10,13], d: [10,12] }, rise: [2,4], stairWidth: 3, walled: true, trapped: true,
+			keep: (t,x,y) => x == 0 || y == 0 || x == t.w-1 || y == t.d-1, piece: 'ossuaryPiece' },
+		// Half shore, half pool, down at the shell's floor; its pool and the monument on its shore kept clear (waterPiece).
+		water:		{ purpose: 'shore', envelope: 'open', place: 'beside', size: { w: [14,19], d: [11,14] }, sunk: true, stairWidth: 3,
+			keep: (t,x,y) => { let shore = t.d - (t.d >> 1), m = shore >> 1; return y >= shore-1 || ( y >= m-2 && Math.abs( x - (t.w >> 1) ) <= 3 ); }, piece: 'waterPiece' },
+		strip:		{ purpose: 'rising platforms', envelope: 'open', place: 'along', stairWidth: null, piece: 'stripPiece' },
+		// A maze one block thick in the air (K6, js/spaceKinds.js), up a ladder from its ground.
+		maze:		{ purpose: 'maze', envelope: 'open', place: 'beside', space: 'maze', stairWidth: null, alone: true,
+			keep: (t,x,y) => y > 0 || Math.abs( x - t.entry[0] ) <= 1, piece: 'spacePiece' },
+	};
 	class MassiveOrganizer extends Massive {
 		constructor(spec) {
 			for( let f of [ 'seed', 'areaKind' ] ) if( spec[f] === undefined ) throw new Error( 'MassiveOrganizer: the spec has no '+f+' (Compose.area)' );
 			super( spec.seed, spec.areaKind );
+			// spec.districts, optional: the Count spaces asked for (a tool's, a Test Box's, ?districts=), else drawn.
+			this.asked = spec.districts === undefined ? null : spec.districts;
+			if( this.asked !== null && !( Array.isArray( this.asked ) && this.asked.length == Count && new Set( this.asked ).size == Count && this.asked.every( n => MassiveDistricts[n] ) ) )
+				throw new Error( 'MassiveOrganizer: districts '+JSON.stringify( this.asked )+', not '+Count+' different ones of '+Object.keys( MassiveDistricts ).join(', ')+' (MassiveDistricts)' );
+		}
+
+		// The spaces round the hub (Massive.lay): Count different rows of MassiveDistricts, drawn by the seed or as
+		// asked, each sized now (a space built now, in its own frame, by its SpaceKinds row). r: the layout's
+		// stream; k: the try.
+		layDistricts(r,k) {
+			let { H, F } = this, d = this.districts, names = this.asked;
+			if( !names ) {
+				let pool = Object.keys( MassiveDistricts );
+				for( let i=pool.length-1 ; i>0 ; --i ) { let j = r.intRange( 0, i+1 ); [ pool[i], pool[j] ] = [ pool[j], pool[i] ]; }
+				names = pool.slice( 0, Count );
+			}
+			let roll = (range) => r.intRange( range[0], range[1]+1 );
+			for( let name of names ) {
+				let row = MassiveDistricts[name], t = d[name] = { name: name, row: row, stairWidth: row.stairWidth };
+				if( row.place == 'along' ) {
+					let n = r.intRange( 2, Math.min( 4, Math.floor( d.main.w/6 ) ) + 1 );
+					Object.assign( t, { platforms: n, w: 6*n, d: 3, feet: H + n } );
+				}
+				else if( row.space ) {
+					let sk = SpaceKinds[ row.space ], sr = this.rng( 'space', name, k );
+					let pickOf = (a) => { let out = []; for( let v=sk.size[a][0] ; v<=sk.size[a][1] ; ++v ) if( !sk.odd || a == 'h' || v & 1 ) out.push(v); return out[ sr.intRange( 0, out.length ) ]; };
+					let w = pickOf('w'), dd = pickOf('d'), h = pickOf('h'), over = sr.intRange( sk.over[0], sk.over[1]+1 );
+					let ctx = new SpaceParts.SpaceCtx( row.space, w, dd, h, sr );
+					sk.build( ctx );
+					if( !ctx.entrance || ctx.entrance[1] != 0 ) throw new Error( 'MassiveOrganizer: the '+row.space+'\'s way in is '+JSON.stringify( ctx.entrance )+', not on its front edge (local y 0), where a Massive\'s ladder meets it' );
+					// Its district: the space's footprint and a row before it, its ladder's, the ground at the hub's feet.
+					Object.assign( t, { w: w, d: dd+1, feet: H, over: over, ctx: ctx, holds: Spaces.holds( ctx, w, dd ), entry: [ ctx.entrance[0], 0 ] } );
+					t.top = H + over;	// its floor's feet: the ceiling clears it (ceiling)
+				}
+				else {
+					Object.assign( t, { w: roll( row.size.w ), d: roll( row.size.d ) } );
+					t.feet = row.sunk ? F : H + roll( row.rise );
+				}
+				if( t.top === undefined ) t.top = t.feet;
+			}
 		}
 
 		organize(comp) {
@@ -123,25 +198,25 @@ Module.add('organizeMassive',function() {
 		// pass through them, and a rise of 1 is a step with none).
 		clusterDistricts(sides,pick) {
 			let d = this.districts, hub = d.main;
-			for( let name of [ 'puzzle', 'ossuary', 'water' ] ) {
-				let t = d[name];
-				if( !t ) continue;
-				if( name == 'ossuary' && t.rise < 2 ) { t.rise = 2; t.feet = hub.feet + 2; }
-				let water = name == 'water', sw = t.stairWidth, cands = [];
+			for( let name of Object.keys(d).filter( k => d[k].row && d[k].row.place == 'beside' ) ) {
+				let t = d[name], raised = t.feet > hub.feet, sw = t.stairWidth || 1, cands = [];
 				for( let s of sides ) {
 					let [cw,cd] = s.turns & 1 ? [t.d,t.w] : [t.w,t.d];
 					let along = s.ny ? cw : cd, depth = s.ny ? cd : cw;
 					for( let j=sw+2-along ; j<=s.len-sw-2 ; ++j ) {
 						let child = this.beside( hub.rect, s.nx, s.ny, j, along, depth ), a0 = Math.max( 0, j ), a1 = Math.min( s.len, j+along );
-						child.raised = !water;
-						if( !water ) Object.assign( child, { district: name, lo: t.feet, hi: t.feet } );
+						child.raised = raised;
+						if( raised ) Object.assign( child, { district: name, lo: t.feet, hi: t.feet } );
+						// Alone: no mass but the hub within a block of it.
+						if( this.rects.some( o => o !== hub.rect && ( t.row.alone || o.alone ) && overlaps( child, o, 1 ) ) ) continue;
 						cands.push( { rects: [ child ], child: child, side: s, aprons: [ this.inside( hub.rect, s.nx, s.ny, a0, a1-a0, 3 ) ] } );
 					}
 				}
 				let c = pick( cands, 'the '+name );
 				Object.assign( t, { rect: c.child, turns: c.side.turns, out: [ c.side.nx, c.side.ny ] } );
-				this.put( name, c.child, !water );
-				c.child.walled = !!t.walled;
+				this.put( name, c.child, raised );
+				c.child.walled = !!t.row.walled;
+				c.child.alone = !!t.row.alone;
 			}
 		}
 		// Massive.raisedOk, by the open ground's canyon in place of Gap.
@@ -164,7 +239,7 @@ Module.add('organizeMassive',function() {
 		// way found: the layout is tried anew.
 		planStairs() {
 			let { W, D, H } = this, n = W*D, d = this.districts;
-			let names = [ 'main', 'puzzle', 'ossuary', 'water' ].filter( k => d[k] );
+			let names = [ 'main' ].concat( Object.keys(d).filter( k => d[k].row && d[k].row.place == 'beside' ) );
 			let planner = this.planner = new SpacePlanner( { kinds: { perpendicular: 1 }, extraPct: 0, stepsOn: 'lower', who: 'MassiveOrganizer seed '+this.seed,
 				width: (a,b) => Math.min( ...[ a, b ].map( k => d[ names[k] ].stairWidth || Infinity ) ) } );
 			let own = new Int16Array( n ).fill( -1 ), top = new Int8Array( n ), used = new Uint8Array( n );
@@ -178,12 +253,12 @@ Module.add('organizeMassive',function() {
 				own[j] = k; top[j] = d[ names[k] ].feet - H;
 				blocks[k].push( [x,y] );
 			}
-			let keep = (R,f) => { for( let x=R.x ; x<R.x+R.w ; ++x ) for( let y=R.y ; y<R.y+R.h ; ++y ) if( f(x,y) ) used[y*W+x] = 3; };
-			if( d.ossuary ) { let R = d.ossuary.rect; keep( R, (x,y) => x == R.x || y == R.y || x == R.x+R.w-1 || y == R.y+R.h-1 ); }
-			if( d.water ) {	// the pool and the bowls' row before it, and the monument on the shore (waterPiece), in the water's own frame
-				let t = d.water, shore = t.d - (t.d >> 1), m = shore >> 1, c = t.w >> 1;
-				let q = new Piece( 'the water, to find its frame', t.w, t.d, 1, Worked ).place( t.rect.x, t.rect.y, 0, t.turns );
-				keep( t.rect, (x,y) => { let [lx,ly] = q.local( x, y, 0 ); return ly >= shore-1 || ( ly >= m-2 && Math.abs( lx-c ) <= 3 ); } );
+			// Each district's columns its row keeps clear (MassiveDistricts, keep), read in its own frame.
+			for( let k of names.slice(1) ) {
+				let t = d[k], R = t.rect;
+				if( !t.row.keep ) continue;
+				let q = new Piece( 'the '+k+', to find its frame', t.w, t.d, 1, Worked ).place( R.x, R.y, 0, t.turns );
+				for( let x=R.x ; x<R.x+R.w ; ++x ) for( let y=R.y ; y<R.y+R.h ; ++y ) { let [lx,ly] = q.local( x, y, 0 ); if( t.row.keep( t, lx, ly ) ) used[y*W+x] = 3; }
 			}
 			Object.assign( planner, { w: W, d: D, ox: 0, oy: 0, own: own, top: top, used: used, rand: this.rng( 'stairs' ), stairs: [], joins: [], rims: [],
 				districts: names.map( (k,i) => ({ id: i, name: k, blocks: blocks[i], height: d[k].feet - H, edge: d[k].feet - H, rimmed: false, pit: 0 }) ) } );
@@ -207,7 +282,7 @@ Module.add('organizeMassive',function() {
 			let p = new Piece( 'the stairs', W, D, H + most - base + 2, Worked ).place( 0, 0, base, 0 );
 			for( let s of this.planner.stairs ) {
 				for( let [x,y,t] of s.blocks ) { p.tower( x, y, H+t-base ); p.set( x, y, H+t-base-1, Mat.STEP ); }
-				if( !s.between.some( k => names[k] == 'ossuary' ) ) continue;
+				if( !s.between.some( k => k > 0 && this.districts[ names[k] ].row.trapped ) ) continue;
 				let low = Math.min( ...s.blocks.map( b => b[2] ) ), second = s.blocks.filter( b => b[2] == low+1 );
 				let row = second.length ? second : s.blocks.filter( b => b[2] == low );
 				row.sort( (a,b) => a[0]-b[0] || a[1]-b[1] );
@@ -224,10 +299,7 @@ Module.add('organizeMassive',function() {
 			let add = (p,mass) => { this.pieces.push( p ); if( mass ) this.byMass[mass] = p; return p; };
 			add( this.massivePiece() );
 			add( this.mainPiece(), 'main' );
-			if( d.strip ) add( this.stripPiece(), 'strip' );
-			if( d.puzzle ) add( this.puzzlePiece(), 'puzzle' );
-			if( d.ossuary ) add( this.ossuaryPiece(), 'ossuary' );
-			add( this.waterPiece(), 'water' );
+			for( let name in d ) if( name != 'main' ) add( this[ d[name].row.piece ]( d[name] ), name );
 			add( this.stairsPiece(), 'stairs' );
 			add( this.rampPiece(), 'ramp' );
 			add( this.entryPiece() );
@@ -241,8 +313,8 @@ Module.add('organizeMassive',function() {
 		}
 		// The ossuary (Massive.ossuaryPiece): bone walls round it but its gate, where a stair meets its
 		// wall (each block of the wall a stair's step stands before).
-		ossuaryPiece() {
-			let t = this.districts.ossuary, r = this.rng( 'ossuary' ), feet = t.feet - (this.F-1), w = t.w, d = t.d;
+		ossuaryPiece(t) {
+			let r = this.rng( 'ossuary' ), feet = t.feet - (this.F-1), w = t.w, d = t.d;
 			let p = new Piece( 'the ossuary', w, d, feet+4, Worked );
 			p.place( t.rect.x, t.rect.y, this.F-1, t.turns );
 			for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) p.tower( x, y, feet );
@@ -278,11 +350,39 @@ Module.add('organizeMassive',function() {
 			return p;
 		}
 
+		// A space of a kind beside the hub (MassiveDistricts, space; js/spaceKinds.js), in its district's frame
+		// (x 0..w-1, y 0..d-1, y 0 the row before the space, at the hub): the ground at the hub's feet under it all,
+		// the space over it as its row built it (its floor's feet over the ground's), its pillars (Spaces.holds) from
+		// the ground up to its floor, and its ladder up the pillar under its way in, from the ground to its floor,
+		// stepped off onto the way in. What it made is kept (t.built) for the carving's spaces (ready).
+		spacePiece(t) {
+			let { F, H } = this, base = F-1, ground = H - base, floor = ground + t.over - 1, ctx = t.ctx, name = t.row.space;
+			let p = new Piece( 'the '+name, t.w, t.d, floor + ctx.h + 1, Worked ).place( t.rect.x, t.rect.y, base, t.turns );
+			for( let x=0 ; x<t.w ; ++x ) for( let y=0 ; y<t.d ; ++y ) p.tower( x, y, ground );
+			for( let [lx,ly] of t.holds.pillars ) for( let z=ground ; z<floor ; ++z ) p.set( lx, ly+1, z, Mat.WALL );
+			for( let lx=0 ; lx<ctx.w ; ++lx ) for( let ly=0 ; ly<ctx.d ; ++ly ) for( let lz=0 ; lz<ctx.h ; ++lz ) {
+				let m = ctx.piece.get( lx, ly, lz );
+				if( m != Mat.VOID ) p.set( lx, ly+1, floor+lz, m );
+			}
+			let [ex,ey] = ctx.entrance, [lx,ly] = t.holds.ladder;
+			if( ey != 0 || lx != ex || ly != -1 ) throw new Error( 'MassiveOrganizer: the '+name+'\'s ladder is at '+JSON.stringify( t.holds.ladder )+', not before its way in '+JSON.stringify( ctx.entrance )+' (Spaces.holds)' );
+			let [ax,ay] = p.world( ex, 1, 0 ), [bx,by] = p.world( ex, 0, 0 );
+			let side = { '-1,0': 'LEFT', '1,0': 'RIGHT', '0,-1': 'FRONT', '0,1': 'BACK' }[ (ax-bx)+','+(ay-by) ];
+			if( !side ) throw new Error( 'MassiveOrganizer: the '+name+'\'s ladder faces ('+(ax-bx)+','+(ay-by)+'), no side' );
+			for( let z=ground ; z<=floor ; ++z ) p.set( ex, 0, z, Mat['LADDER_'+side] );
+			p.mark( 'waypoint', 'the '+name+'\'s way in', ex, 1, floor+1 );
+			for( let wp of ctx.waypoints ) p.mark( 'waypoint', wp.what, wp.at[0], wp.at[1]+1, floor+wp.at[2] );
+			let [x0,y0,z0] = p.world( 0, 1, floor ), [x1,y1] = p.world( ctx.w-1, ctx.d, floor );
+			t.built = { kind: name, id: t.name, box: [ Math.min(x0,x1), Math.min(y0,y1), z0, Math.max(x0,x1)+1, Math.max(y0,y1)+1, z0+ctx.h ],
+				entrance: p.world( ex, 1, floor+1 ), ladder: { foot: p.world( ex, 0, ground ), top: p.world( ex, 1, floor+1 ) } };
+			return p;
+		}
+
 		// The dome (Massive.ceiling), by the Cavern: Headroom over the highest feet where it meets the
 		// wall, its crown a seeded rise above that, a third of the seeds low.
 		ceiling() {
 			let { E } = this, r = this.rng( 'ceiling' );
-			let feet = Math.max( E, ...Object.values( this.districts ).map( d => d.feet ) );
+			let feet = Math.max( E, ...Object.values( this.districts ).map( d => d.top ) );
 			let spring = feet + Headroom, low = r.chance100(35), rise = low ? r.intRange( 2, 6 ) : r.intRange( 8, 23 );
 			let ceil = this.cavern.dome( { vault: this.vault, spring: spring, rise: rise, amp: rise/4, noise: this.cavern.noise( r, 6 ),
 				tooSmall: new Error( 'Massive seed '+this.seed+': the hollow is never more than a block from its wall' ) } );
@@ -315,6 +415,7 @@ Module.add('organizeMassive',function() {
 				blueprint: this,
 			} );
 			c.waypoints.push( { at: spawn[0].at, what: 'the entry, home' } );
+			c.spaces = Object.values( this.districts ).filter( t => t.built ).map( t => t.built );	// the spaces of a kind it stands (spacePiece)
 			let keys = marks.filter( m => m.kind == 'key' ).map( m => { let [x,y,z] = c.worldPos( m.at ); return { name: 'key', at: [ x+0.5, y+0.5, z+12/16 ] }; } );
 			c.keyItems = () => keys;
 			let markers = marks.filter( m => m.kind == 'trap' || m.kind == 'loot' ).map( m => ({ kind: m.kind, text: m.what, at: [ m.at[0]+0.5, m.at[1]+0.5, m.at[2]+( m.kind == 'trap' ? 0.3 : 1.2 ) ], level: 0 }) );
@@ -334,18 +435,6 @@ Module.add('organizeMassive',function() {
 			this.marks = marks;
 		}
 
-		// The open ground it offers spaces of a kind (js/spaceKinds.js; K6): the hub's, at its feet, but the
-		// stairs' steps and the columns beside them (hubKept). What stands on it, and how high it's open, the
-		// grid says.
-		spaceSlots() {
-			let { W, D } = this, kept = new Set( this.hubKept() ), columns = [];
-			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
-				let i = x*D+y;
-				if( !this.rock[i] && this.src[i] == 0 && !kept.has(i) ) columns.push( [x,y] );
-			}
-			return [ { id: 'the hub', space: 'hub', feet: this.districts.main.feet, columns: columns } ];
-		}
-
 		record(comp) {
 			let { W, D, F, Top } = this, d = this.districts;
 			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
@@ -354,8 +443,7 @@ Module.add('organizeMassive',function() {
 			let id = (name) => name == 'main' ? 'hub' : name;
 			for( let name in d ) {
 				let t = d[name], R = t.rect;
-				if( !MassivePurposes[name] ) throw new Error( 'MassiveOrganizer: no purpose for the district '+name+' (MassivePurposes)' );
-				comp.space( { builders: 'human', dwellers: 'human', id: id(name), volume: 'cavern', envelope: t.walled ? 'built' : 'open', deploys: 'floor', purpose: MassivePurposes[name],
+				comp.space( { builders: 'human', dwellers: 'human', id: id(name), volume: 'cavern', envelope: t.row ? t.row.envelope : 'open', deploys: t.row && t.row.space ? 'air' : 'floor', purpose: t.row ? t.row.purpose : 'hub',
 					role: name == 'main' ? 'hub' : null, box: [ R.x, R.y, t.feet, R.x+R.w, R.y+R.h, Top ], piece: this.byMass[name], source: t } );
 			}
 			for( let [sid,name] of [ [ 'entry', 'the entry' ], [ 'side room', 'the side room' ] ] ) {
@@ -371,7 +459,11 @@ Module.add('organizeMassive',function() {
 				comp.connector( { id: a+' to '+b, kind: stair || j.how == 'step' ? 'stair' : 'passage', joins: [ a, b ], envelope: 'open', lock: null,
 					piece: stair ? this.byMass.stairs : null, source: stair ? this.planner.stairs[j.how] : j } );
 			}
-			if( d.strip ) comp.connector( { id: 'strip\'s steps', kind: 'stair', joins: [ 'hub', 'strip' ], envelope: 'open', lock: null, piece: null, source: d.strip } );
+			for( let name in d ) {
+				let t = d[name];
+				if( t.row && t.row.place == 'along' ) comp.connector( { id: name+'\'s steps', kind: 'stair', joins: [ 'hub', name ], envelope: 'open', lock: null, piece: null, source: t } );
+				if( t.built ) comp.connector( { id: name+'\'s ladder', kind: 'ladder', joins: [ 'hub', name ], envelope: null, lock: null, piece: this.byMass[name], source: t.built.ladder } );
+			}
 			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ 'entry', 'area:town' ], envelope: null, lock: null, piece: null, source: this.carving.townDoor } );
 		}
 	}
@@ -390,9 +482,25 @@ Module.add('organizeMassive',function() {
 		traps:			'not yet (K4): its pieces offer the kit no sites',
 		classical:		'not yet (K4): its pieces offer the kit no sites',
 	};
+	// Each row checked once, as loaded (after the class, whose methods its pieces name).
+	for( let name in MassiveDistricts ) {
+		let r = MassiveDistricts[name], why = (s) => new Error( 'MassiveDistricts.'+name+': '+s+' (js/organizeMassive.js)' );
+		Purposes.of( r.purpose );
+		if( !Purposes.of( r.purpose ).envelopes.includes( r.envelope ) ) throw why( 'its purpose '+r.purpose+' allows no envelope '+r.envelope );
+		if( r.place != 'beside' && r.place != 'along' ) throw why( 'place '+r.place+', not beside or along' );
+		if( typeof MassiveOrganizer.prototype[ r.piece ] != 'function' && typeof Massive.prototype[ r.piece ] != 'function' ) throw why( 'its piece '+r.piece+' is no method of the Massive' );
+		if( r.space ) {
+			let k = SpaceKinds[ r.space ];
+			if( !k ) throw why( 'space '+r.space+' is no SpaceKinds row (js/spaceKinds.js)' );
+			if( k.deploys != 'air' || k.holds != 'pillars' || k.connectors.length != 1 || k.connectors[0].kind != 'ladder' ) throw why( 'its space '+r.space+' isn\'t one in the air on pillars up a ladder, the only kind a Massive stands yet' );
+			if( !r.alone || r.place != 'beside' ) throw why( 'a space stands beside the hub, alone' );
+		}
+		else if( r.place == 'beside' && !( r.size && ( r.sunk || r.rise ) && r.stairWidth >= 1 ) ) throw why( 'beside the hub, it needs a size, a rise or sunk, and a stairWidth' );
+	}
 	Organizers.massive = MassiveOrganizer;
 
 	return {
 		MassiveOrganizer: MassiveOrganizer,
+		MassiveDistricts: MassiveDistricts,
 	};
 });

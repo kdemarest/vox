@@ -32,6 +32,9 @@ const shapeKeys = (name) => { const m = new RegExp(`Canon\\.${name} = \\{([\\s\\
 const theirs = {
 	kinds: core.dungeons.map(d => d.id).concat(/"region" for a hub/.test(read('canon.js')) ? ['region'] : []),
 	regionKinds: (() => { const m = /Canon\.regionKinds = \{([\s\S]*?)\n\};/.exec(read('canon.js')); if (!m) throw new Error('community.js: canon.js has no Canon.regionKinds = { ... }'); return [...m[1].matchAll(/^\t(\w+):/gm)].map(k => k[1]); })(),
+	letsOntoOf: (() => { const m = /Canon\.regionKinds = \{([\s\S]*?)\n\};/.exec(read('canon.js')); const out = {}; for (const l of m[1].matchAll(/^\t(\w+):.*?letsOnto: \[([^\]]*)\]/gm)) out[l[1]] = l[2].split(',').map(w => w.trim().replace(/'/g, '')); return out; })(),
+	// The world's places that are regions (canonWorld.js): { id, name, regionKind }.
+	regionPlaces: [...read('canonWorld.js').matchAll(/"id": "(\w+)",\s*"name": "([^"]*)"[^{}]*?"areaKind": "region",\s*"regionKind": "(\w+)"/g)].map(m => ({ id: m[1], name: m[2], areaKind: 'region', regionKind: m[3] })),
 	letsOnto: (() => { const m = /Canon\.regionKinds = \{([\s\S]*?)\n\};/.exec(read('canon.js')); return [...new Set([...m[1].matchAll(/letsOnto: \[([^\]]*)\]/g)].flatMap(l => l[1].split(',').map(w => w.trim().replace(/'/g, ''))))]; })(),
 	layers: layerDoc[1].split(/, /),
 	peoples: core.lineages.filter(l => l.kind === 'people').map(l => l.id),
@@ -42,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'organizeMine.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -65,9 +68,28 @@ for (const k of ['away', 'things', 'foes', 'areaStory', 'thingStory']) {
 }
 
 // The kinds of Area community's regions let onto, and which vox builds (informational: a word vox lacks is
-// an area it can't make yet, not drift).
-const builds = theirs.letsOnto.filter(w => C.kindOf(w)), lacks = theirs.letsOnto.filter(w => !C.kindOf(w));
+// an area it can't make yet, not drift). A town vox builds, but as no dungeon kind (js/town.js).
+const made = (w) => w == 'town' || C.kindOf(w), builds = theirs.letsOnto.filter(made), lacks = theirs.letsOnto.filter(w => !made(w));
 console.log(`regions let onto: vox builds ${builds.join(', ')}; not yet ${lacks.join(', ')}`);
+
+// Each kind of region vox builds: which of the kinds of Area community says it lets onto its gates lead to.
+for (const k of Object.keys(C.RegionKinds).filter(k => C.RegionKinds[k].built)) {
+	const lo = theirs.letsOntoOf[k];
+	if (!lo) { drift.push(`regionKinds: community's ${k} has no letsOnto`); continue; }
+	const gates = vox.RegionShapes[k].gates.letsOnto, leads = (w) => w == 'town' ? gates.includes('town') : !!(C.kindOf(w) && gates.includes(C.kindOf(w).areaKind));
+	console.log(`${k} (built): its gates lead to ${lo.filter(leads).join(', ')}; not yet ${lo.filter(w => !leads(w)).join(', ')}`);
+}
+// A world place that is a region of a kind vox builds, composed from it (Community.regionSpecOf).
+const place = theirs.regionPlaces.find(p => C.RegionKinds[p.regionKind] && C.RegionKinds[p.regionKind].built);
+if (!place) drift.push(`no world place in canonWorld.js is a region of a kind vox builds (${theirs.regionPlaces.map(p => p.id + ': ' + p.regionKind).join(', ') || 'none found: its shape changed?'})`);
+else {
+	const rs = C.regionSpecOf(place, { layer: null, people: null, things: [], foes: [] });
+	const rc = vox.Compose.area({ organizer: 'region', areaKind: rs.plan, regionKind: rs.regionKind, seed: rs.seed, story: rs.story }, { lookAnyway: true });
+	console.log(`
+the world place ${place.id} (${place.name}, a ${place.regionKind}) as vox's spec: ${rs.kind} ${rs.plan} seed ${rs.seed}
+  ${rc.organizer.text().split('\n').slice(-3).join('\n  ')}`);
+	if (rc.carving.problems) drift.push(`the region made from ${place.id} is broken: ${rc.carving.problems}`);
+}
 
 // One card's away place, a new area whose kind and name the town's story wrote, composed with its story.
 const away = { hint: 'its lair', area: 'area3a', kind: null, region: 'stairCamps', name: null };

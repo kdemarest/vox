@@ -961,25 +961,27 @@ Module.add('boxes',function() {
 		// crypt as it was left; and its purple way home (homeDoor) still goes to the crypt's spawn.
 		// A space of a kind (K6; js/spaceKinds.js, SpaceKinds.maze; Ken, 11 Dec 2026: "a maze one block thick,
 		// inside a Massive, raised six blocks above any floor ... the walk check proving it reachable and
-		// solvable"; a floor only, no walls): the Massive crypt 2 with a maze asked for over its hub. Its walk check passed (its way in
-		// and its heart reached from the spawn); it stands six over the hub's floor on its pillars; and the
-		// body takes hold of its ladder by a tap (the game's way, Settings climbStart), climbs it from the
-		// hub, and steps off onto its way in.
+		// solvable"; a floor only, no walls; 12 Dec 2026: "maybe we should just make the massive handle taking
+		// already sized spaces"): the Massive crypt 2 with the maze one of the three spaces round its hub
+		// (js/organizeMassive.js, MassiveDistricts), beside it. Its walk check passed (its way in and its heart
+		// reached from the spawn); it stands six over its ground, the hub's floor's height, on its pillars; and the
+		// body takes hold of its ladder by a tap (the game's way, Settings climbStart), climbs it from its ground,
+		// and steps off onto its way in.
 		'maze': {
-			area: { kind: 'massive', plan: 'crypt', seed: 2, space: 'maze' },
+			area: { kind: 'massive', plan: 'crypt', seed: 2, districts: [ 'maze', 'puzzle', 'water' ] },
 			monsters: [],
 			steps: [
-				{ expect: 'play.carving.problems === null && play.carving.spaces.length == 1 && play.carving.spaces[0].kind == "maze" && play.carving.waypoints.some( w => w.what == "the maze\'s heart" )', say: 'the maze built over the hub, and the walk check passed: its way in and its heart walked to from the spawn' },
-				{ expect: '( s => s.box[2] - s.ladder.foot[2] + 1 == 6 )( play.carving.spaces[0] )', say: 'its floor\'s feet six blocks over the hub\'s' },
+				{ expect: 'play.carving.problems === null && play.carving.spaces.length == 1 && play.carving.spaces[0].kind == "maze" && play.carving.waypoints.some( w => w.what == "the maze\'s heart" )', say: 'the maze built beside the hub, and the walk check passed: its way in and its heart walked to from the spawn' },
+				{ expect: '( s => s.box[2] - s.ladder.foot[2] + 1 == 6 )( play.carving.spaces[0] )', say: 'its floor\'s feet six blocks over its ground\'s, the hub\'s height' },
 				{ do: '( (c,l) => { let [x,y,z] = c.worldPos( l.foot ), [tx,ty] = c.worldPos( l.top ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( tx-x, ty-y ); P.pitch = 0.3; } )( play.carving, play.carving.spaces[0].ladder )' },
 				{ run: 0.2 },
 				{ do: 'P.climbByTap = true, P.climbByPush = true, play.debugName = () => {}, play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ Math.sin(P.yaw)*Math.cos(P.pitch), Math.cos(P.yaw)*Math.cos(P.pitch), Math.sin(P.pitch) ] ], play.tap( 0, 0 )' },
-				{ expect: '!!P.climb', say: 'at the ladder\'s foot on the hub, facing it, a tap takes hold' },
+				{ expect: '!!P.climb', say: 'at the ladder\'s foot, facing it, a tap takes hold' },
 				{ do: 'P.forward = 1' },
 				{ until: '( (c,l) => { let [x,y,z] = c.worldPos( l.top ); return Math.floor( P.pos.x ) == x && Math.floor( P.pos.y ) == y && Math.abs( P.pos.z - z ) < 0.1; } )( play.carving, play.carving.spaces[0].ladder )', max: 10 },
 				{ do: 'P.forward = 0' },
 				{ run: 0.5 },
-				{ expect: '( (c,l) => { let [x,y,z] = c.worldPos( l.top ); return Math.abs( P.pos.z - z ) < 0.1; } )( play.carving, play.carving.spaces[0].ladder )', say: 'up its ladder from the hub, and stepped off onto its way in, standing there' },
+				{ expect: '( (c,l) => { let [x,y,z] = c.worldPos( l.top ); return Math.abs( P.pos.z - z ) < 0.1; } )( play.carving, play.carving.spaces[0].ladder )', say: 'up its ladder from its ground, and stepped off onto its way in, standing there' },
 				{ do: '( (c,l) => { let [fx,fy] = c.worldPos( l.foot ), [x,y,z] = c.worldPos( l.top ), dx = x-fx, dy = y-fy; P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( dx, dy ); P.pitch = -0.5; } )( play.carving, play.carving.spaces[0].ladder )' },
 				{ run: 0.3 },
 				{ shot: 'maze' },
@@ -1016,6 +1018,41 @@ Module.add('boxes',function() {
 				{ until: '( s => Math.hypot( P.pos.x - s[0] - 0.5, P.pos.y - s[1] - 0.5 ) < 0.6 )( play.carving.worldPos( play.carving.spawn ) )', max: 5 },
 				{ do: 'P.forward = 0' },
 				{ expect: 'areas.current === areas.list[1] && play.world.getBlock( ...play.carving.worldPos( play.carving.home.at ) ) === BlockType.TELEPORTER', say: 'the crypt\'s purple way home, off its climax, still goes to its spawn, in the crypt' },
+			],
+		},
+		// The region (js/organizeRegion.js; design.md, The region): the subterranean valley, seed 1. One arrives
+		// before its gate to the town. Into its gate to the cave: the cave, made now, its seed fixed by the
+		// region's and the gate's; its way out leads back to the valley, before that gate. Into the gate to the
+		// town: a town that opens off the valley, with a gate back cut in its wall by its arrival; into that,
+		// back in the valley before the town's gate, facing out of it.
+		'region': {
+			area: { kind: 'region', plan: 'cave', regionKind: 'subterraneanValley', seed: 1 },
+			monsters: [],
+			steps: [
+				{ do: 'keep.walkIn = (g) => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; }, keep.t = play.carving.gates.find( g => g.to.kind == "town" ), keep.d = play.carving.gates.find( g => g.to.kind == "dungeon" && g.plan == "cave" )' },
+				{ expect: 'areas.current.spec.kind == "region" && play.carving.gates.length >= 5 && keep.t && keep.d && play.carving.gates.every( g => [ 0, 1 ].every( dz => play.world.getBlock( ...( ([x,y,z]) => [ x, y, z+dz ] )( play.carving.worldPos( g.at ) ) ) === BlockType.TELEPORTER_BLUE ) )', say: 'in the valley: five gates or more, each a blue teleporter two high, one to a town and one to a cave' },
+				{ expect: '( (s,w) => Math.hypot( P.pos.x - w[0] - 0.5, P.pos.y - w[1] - 0.5 ) < 0.6 && Math.hypot( s[0] - keep.t.front[0], s[1] - keep.t.front[1] ) <= 1.5 )( play.carving.spawn, play.carving.worldPos( play.carving.spawn ) )', say: 'arrived before the gate to the town' },
+				{ do: 'P.pitch = -0.2' },
+				{ run: 0.3 },
+				{ shot: 'valley' },
+				{ do: 'keep.walkIn( keep.d )' },
+				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'areas.current.spec.plan == "cave" && areas.current.spec.seed == gateSeed( 1, keep.d.id ) && play.townSpot.town.kind == "region" && play.townSpot.gate == keep.d.id', say: 'through the gate to the cave: a cave, made now, its seed fixed by the valley\'s and the gate\'s; the spot before the gate kept' },
+				{ do: '( (c,t) => { let f = t.facing, [x,y,z] = c.worldPos( [ t.at[0]+f.x, t.at[1]+f.y, t.at[2] ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -f.x, -f.y ); P.forward = 1; } )( play.carving, play.carving.townDoor )' },
+				{ until: 'areas.current.spec.kind == "region"', max: 5 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'areas.current === areas.list[0] && P.pos.x == play.townSpot.at[0] && P.pos.y == play.townSpot.at[1] && P.pos.z == play.townSpot.at[2]', say: 'the cave\'s way out: back in the valley, before the gate to the cave' },
+				{ do: 'keep.walkIn( keep.t )' },
+				{ until: 'areas.current.spec.kind == "town"', max: 5 },
+				{ do: 'P.forward = 0, keep.r = play.carving.gates.find( g => g.id == "region" )' },
+				{ expect: 'areas.current.spec.region.gate == keep.t.id && keep.r && keep.r.what == "the valley" && play.world.getBlock( ...play.carving.worldPos( keep.r.at ) ) === BlockType.TELEPORTER_BLUE', say: 'through the gate to the town: a town off the valley, with a blue teleporter back to it' },
+				{ expect: '( (s,w) => Math.hypot( P.pos.x - w[0] - 0.5, P.pos.y - w[1] - 0.5 ) < 0.6 && Math.hypot( s[0] - keep.r.front[0], s[1] - keep.r.front[1] ) <= 1.5 )( play.carving.spawn, play.carving.worldPos( play.carving.spawn ) )', say: 'arrived in the town before its gate back' },
+				{ run: 0.5 },
+				{ do: 'keep.walkIn( keep.r )' },
+				{ until: 'areas.current.spec.kind == "region"', max: 5 },
+				{ do: 'P.forward = 0' },
+				{ expect: '( (w) => areas.current === areas.list[0] && Math.abs( P.pos.x - w[0] - 0.5 ) < 0.01 && Math.abs( P.pos.y - w[1] - 0.5 ) < 0.01 && Math.abs( P.yaw - Math.atan2( keep.t.face[0], keep.t.face[1] ) ) < 0.01 )( play.carving.worldPos( keep.t.front ) )', say: 'into it: back in the valley, before the gate to the town, facing out of it' },
 			],
 		},
 		// The fetch quest (Ken, 9 Dec 2026; js/quests.js, Mechanics.md "The loop: the first quest"). In the

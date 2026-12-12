@@ -81,25 +81,13 @@ Module.add('massive',function() {
 			// between 1 and 4 blocks as well"). M: the entry ramp's landing, half way down.
 			let E = 0, H = E - r.intRange( 8, 15 ), F = H - r.intRange( 1, 5 ), half = Math.floor( (E-H)/2 ), M = E - half;
 			Object.assign( this, { E: E, H: H, F: F, M: M, rand: r } );
-			// Which districts: the hub and the water always, and at least two of the other three.
-			let want = { puzzle: r.chance100(80), ossuary: r.chance100(80), strip: r.chance100(70) };
-			for( let name of [ 'puzzle', 'ossuary', 'strip' ] ) if( Object.values(want).filter( v => v ).length < 2 ) want[name] = true;
 			let d = this.districts = {};
 			// The hub (Ken: "it might have content in it or it might just be a hub. but it should not be
 			// gigantic"; then, x20: "the hub needs to be bigger. potentially much bigger"): two in five much bigger.
 			let big = r.chance100(40);
-			d.main = { name: 'main', w: big ? r.intRange( 30, 42 ) : r.intRange( 20, 30 ), d: big ? r.intRange( 22, 31 ) : r.intRange( 15, 22 ), feet: H, big: big };
-			// Raised districts stand 1 to 4 above the hub (Ken, 2 Dec 2026: "the risen districts should
-			// rise 1 to 4 blocks. 5 and up just looks silly"); the strip a block a platform.
-			if( want.puzzle ) d.puzzle = { name: 'puzzle', w: r.intRange( 12, 16 ), d: r.intRange( 10, 14 ), rise: r.intRange( 1, 5 ), stairWidth: 5 };
-			// The ossuary is walled (its bone walls): nothing of it juts beyond them (wrap).
-			if( want.ossuary ) d.ossuary = { name: 'ossuary', w: r.intRange( 10, 14 ), d: r.intRange( 10, 13 ), rise: r.intRange( 1, 5 ), stairWidth: 3, walled: true };
-			for( let name of [ 'puzzle', 'ossuary' ] ) if( d[name] ) d[name].feet = H + d[name].rise;
-			if( want.strip ) {
-				let n = r.intRange( 2, Math.min( 4, Math.floor( d.main.w/6 ) ) + 1 );
-				d.strip = { name: 'strip', platforms: n, w: 6*n, d: 3, feet: H + n };
-			}
-			d.water = { name: 'water', w: r.intRange( 14, 20 ), d: r.intRange( 11, 15 ), feet: F, stairWidth: 3 };
+			d.main = { name: 'main', w: big ? r.intRange( 30, 42 ) : r.intRange( 20, 30 ), d: big ? r.intRange( 22, 31 ) : r.intRange( 15, 22 ), feet: H, top: H, big: big };
+			// The three spaces round the hub (the organizer's, js/organizeMassive.js: MassiveDistricts).
+			this.layDistricts( r, k );
 			// The entry's descent (Ken, 2 Dec 2026, x22: "any ramp is allowed to be set into the wall. but
 			// it can also randomly if it works out be set on the outside of the wall. we are looking for an
 			// interesting variety. and it doesn't have to be ramps. it could be stairs with landings
@@ -316,8 +304,8 @@ Module.add('massive',function() {
 			// platforms or the basin need to be touching the hub? ... only the access"). Along a side of the
 			// hub, its low end's three blocks at least on it (the rest may run on past the hub's corner), or
 			// end on, its low end on the hub's side and the rest running out from it.
-			if( d.strip ) {
-				let t = d.strip, cands = [];
+			for( let name of Object.keys(d).filter( k => d[k].row && d[k].row.place == 'along' ) ) {
+				let t = d[name], cands = [];
 				for( let s of sides ) {
 					for( let off=3-t.w ; off<=s.len-3 ; ++off ) {
 						let rect = this.beside( hub.rect, s.nx, s.ny, off, t.w, t.d );
@@ -330,10 +318,10 @@ Module.add('massive',function() {
 						cands.push( { rects: [rect], rect: rect, aprons: [ this.inside( hub.rect, s.nx, s.ny, off, t.d, 3 ) ], turns: s.nx > 0 ? 0 : s.ny > 0 ? 1 : s.nx < 0 ? 2 : 3 } );	// its local x out from the hub
 					}
 				}
-				let c = pick( cands, 'the strip' );
+				let c = pick( cands, 'the '+name );
 				Object.assign( t, { rect: c.rect, turns: c.turns, lowFirst: r.chance100(50) } );
-				this.put( 'strip', c.rect, true );
-				Object.assign( c.rect, { district: 'strip', lo: hub.feet+1, hi: t.feet } );
+				this.put( name, c.rect, true );
+				Object.assign( c.rect, { district: name, lo: hub.feet+1, hi: t.feet } );
 			}
 			this.clusterDistricts( sides, pick );
 		}
@@ -445,8 +433,8 @@ Module.add('massive',function() {
 
 		// The Puzzle District (Ken: "a broad area up a flight of stairs; the puzzle is simply to get a
 		// door open"): a vault at its back, its door locked; the key on a plinth across the floor.
-		puzzlePiece() {
-			let t = this.districts.puzzle, feet = t.feet - (this.F-1), w = t.w, d = t.d;
+		puzzlePiece(t) {
+			let feet = t.feet - (this.F-1), w = t.w, d = t.d;
 			let p = new Piece( 'the puzzle district', w, d, feet+6, Worked );
 			for( let x=0 ; x<w ; ++x ) for( let y=0 ; y<d ; ++y ) p.tower( x, y, feet );
 			let c = w >> 1, v = d-5;	// the vault: 5×5, its front wall at y v
@@ -471,8 +459,8 @@ Module.add('massive',function() {
 		// a block a platform, so its top stays 1 to 4 above the hub. Each step up from a platform has a slab
 		// before it on that platform's last block (Ken, 3 Dec 2026, r18: "use your judgement"), so it
 		// climbs half a block and half again; the first, from the hub's floor, has none.
-		stripPiece() {
-			let t = this.districts.strip, base = this.H - (this.F-1), L = t.w;
+		stripPiece(t) {
+			let base = this.H - (this.F-1), L = t.w;
 			let p = new Piece( 'the rising platforms', L, t.d, base + t.platforms + 3, Worked );
 			p.place( t.rect.x, t.rect.y, this.F-1, t.turns );
 			// Its low end is the one at the hub.
@@ -506,8 +494,8 @@ Module.add('massive',function() {
 		// shore. it has an interactable treasure granting monument"): the shore to the front, where
 		// its stair comes down, the pool behind; on the shore the monument: an obelisk on a dais, a
 		// chest at its foot.
-		waterPiece() {
-			let t = this.districts.water, w = t.w, d = t.d, pool = d >> 1, shore = d - pool;
+		waterPiece(t) {
+			let w = t.w, d = t.d, pool = d >> 1, shore = d - pool;
 			let p = new Piece( 'the water', w, d, 9, Rough );	// local z 0: two blocks under the floor
 			for( let x=2 ; x<w-2 ; ++x ) for( let y=shore ; y<d ; ++y ) { p.set( x, y, 1, Mat.WATER ); p.set( x, y, 2, Mat.WATER ); }
 			let c = w >> 1, m = shore >> 1;
@@ -612,8 +600,8 @@ Module.add('massive',function() {
 			for( let i=0 ; i<W*D ; ++i ) {
 				if( this.rock[i] || this.forced[i] == 1 ) continue;
 				let o = this.rects[ this.src[i] ];
-				if( o.name == 'main' || o.name == 'water' ) continue;
 				let d = this.districts[o.name], feet;
+				if( o.name == 'main' || ( d && d.rect === o && d.row.sunk ) ) continue;
 				if( d && d.rect === o ) feet = d.feet;
 				else {
 					let q = this.byMass[o.name], f = this.from[i];
@@ -669,8 +657,12 @@ Module.add('massive',function() {
 			let { W, D, F } = this, n = W*D;
 			let raised = new Int16Array( n );	// each plan block's feet, the floor's F
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) raised[x*D+y] = this.rock[x*D+y] ? -1 : this.feetAt(x,y);	// the outline's fill: -1, neither floor nor a mass
-			let water = this.districts.water.rect, seen = new Uint8Array( n ), queue = [];
-			for( let x=water.x ; x<water.x+water.w ; ++x ) for( let y=water.y ; y<water.y+water.h ; ++y ) { seen[x*D+y] = 1; queue.push( x*D+y ); }
+			let seen = new Uint8Array( n ), queue = [];
+			// Floor joined to a sunk district's (the water's shore, at the shell's floor) is walked; none, where none is sunk.
+			for( let t of Object.values( this.districts ).filter( t => t.row && t.row.sunk ) ) {
+				let R = t.rect;
+				for( let x=R.x ; x<R.x+R.w ; ++x ) for( let y=R.y ; y<R.y+R.h ; ++y ) { seen[x*D+y] = 1; queue.push( x*D+y ); }
+			}
 			let near = (i) => { let x = Math.floor(i/D), y = i % D, out = []; if( x > 0 ) out.push(i-D); if( x < W-1 ) out.push(i+D); if( y > 0 ) out.push(i-1); if( y < D-1 ) out.push(i+1); return out; };
 			while( queue.length ) { let i = queue.pop(); for( let j of near(i) ) if( !seen[j] && raised[j] == F ) { seen[j] = 1; queue.push(j); } }
 			let top = Math.max( ...raised ), p = new Piece( 'the pockets\' fill', W, D, top-F+2, Worked ).place( 0, 0, F-1, 0 );
@@ -722,7 +714,9 @@ Module.add('massive',function() {
 			let lines = [ 'Massive seed '+this.seed+' ('+this.plan+'): a plan of '+this.W+'×'+this.D+', the entry at '+this.E+', the hub at '+this.H+', the floor at '+this.F+'; laid out at try '+(this.misses.length+1)+( this.misses.length ? ' (missed: '+[ ...new Set( this.misses ) ].join('; ')+')' : '' ) ];
 			for( let name in d ) {
 				let t = d[name];
-				lines.push( '  '+( name == 'main' ? 'hub' : name )+': '+t.rect.w+'×'+t.rect.h+' at ('+t.rect.x+','+t.rect.y+'), feet '+t.feet+( t.rise ? ', up a stair of '+t.rise+' off the hub\'s '+side(t.out)+' side, '+t.stairWidth+' wide'+( name == 'ossuary' ? ', trapped' : '' ) : '' )+( name == 'water' ? ', down a stair of '+(this.H-t.feet)+' off the hub\'s '+side(t.out)+' side' : '' )+( t.columns !== undefined ? ', '+t.columns+' broken columns'+( t.ladders ? ', '+t.ladders+' with a ladder' : '' ) : '' )+( t.piles ? ', '+t.piles+' bone piles' : '' )+( t.platforms ? ', '+t.platforms+' platforms' : '' ) );
+				let row = t.row, how = !row ? '' : row.place == 'along' ? ', its low end at the hub' : row.sunk ? ', down a stair of '+(this.H-t.feet)+' off the hub\'s '+side(t.out)+' side'
+					: row.space ? ', its ground off the hub\'s '+side(t.out)+' side, the '+row.space+' '+t.over+' over it, up a ladder' : ', up a stair of '+(t.feet-this.H)+' off the hub\'s '+side(t.out)+' side, '+t.stairWidth+' wide'+( row.trapped ? ', trapped' : '' );
+				lines.push( '  '+( name == 'main' ? 'hub' : name )+': '+t.rect.w+'×'+t.rect.h+' at ('+t.rect.x+','+t.rect.y+'), feet '+t.feet+how+( t.columns !== undefined ? ', '+t.columns+' broken columns'+( t.ladders ? ', '+t.ladders+' with a ladder' : '' ) : '' )+( t.piles ? ', '+t.piles+' bone piles' : '' )+( t.platforms ? ', '+t.platforms+' platforms' : '' ) );
 			}
 			let t = this.ramp, what = t.stairs ? 'stairs with landings' : 'a ramp';
 			let path = t.path, st = path.steps, lane = (o,enc) => o < 0 ? 'over the hub\'s edge' : enc == 'in' ? ( o ? 'in the wall behind' : 'in the wall' ) : enc == 'out' ? 'outside the wall' : 'in and outside the wall by sides';
@@ -741,7 +735,7 @@ Module.add('massive',function() {
 		// The plan from above: each column's owner by a letter (+: a mass widened to the wall; ~: the pool).
 		floorPlan() {
 			let g = this.carving.grid;
-			let letter = { 'the hub': 'M', 'the puzzle district': 'P', 'the ossuary': 'O', 'the rising platforms': 'R', 'the water': 'W', 'the entry ramp': 'e', 'the water\'s stair': 'w', 'the entry': 'E', 'the side room': 'r', 'the pockets\' fill': '#', 'the puzzle\'s stair': 's', 'the ossuary\'s stair': 't', 'the stairs': 's', 'the wrap\'s fill': '+' };
+			let letter = { 'the hub': 'M', 'the puzzle district': 'P', 'the ossuary': 'O', 'the rising platforms': 'R', 'the water': 'W', 'the entry ramp': 'e', 'the water\'s stair': 'w', 'the entry': 'E', 'the side room': 'r', 'the pockets\' fill': '#', 'the puzzle\'s stair': 's', 'the ossuary\'s stair': 't', 'the stairs': 's', 'the wrap\'s fill': '+', 'the maze': 'Z' };
 			let rows = [];
 			for( let y=this.D+Band-1 ; y>=-Band ; --y ) {
 				let row = '';

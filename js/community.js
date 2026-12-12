@@ -35,15 +35,16 @@ Module.add('community',function() {
 		cave:		{ areaKind: 'cave', words: [] },
 		deepHalls:	{ areaKind: 'deephall', words: [ 'deep halls' ] },
 		mines:		{ areaKind: 'mines', words: [] },
-		region:		{ areaKind: null, words: [], notYet: 'vox builds no region yet (RegionKinds; Community asked for one, the subterranean valley first, 12 Dec 2026)' },
+		region:		{ areaKind: null, words: [], notYet: 'a region is made from its world place, which says its kind of region (Community.regionSpecOf; RegionKinds); an away place says none' },
 	};
 
 	// Community's kinds of region (canon.js, Canon.regionKinds; Ken, 12 Dec 2026: "a region IS a type of area (a
 	// navigable map of blocks). but any area can contain whatever content; it just happens to be a hub"; "an
 	// appropriate region lets onto matching areas"): a wide, open Area that other Areas open off. Each will be a
-	// row of vox's, built when its notYet goes. Community keeps which kinds of Area each lets onto (letsOnto).
+	// row of vox's RegionShapes (js/organizeRegion.js), built: true once it is; notYet says why one isn't. Community
+	// keeps which kinds of Area each lets onto (letsOnto); vox's row says which of them its gates lead to so far.
 	let RegionKinds = {
-		subterraneanValley:	{ built: false, notYet: 'asked for first (Community, 12 Dec 2026): open floor, walls rising to a roof out of a lamp\'s reach, water through it, entrances off it to the areas Community lists' },
+		subterraneanValley:	{ built: true },	// 12 Dec 2026, asked for first: RegionShapes.subterraneanValley
 		surfaceValley:		{ built: false, notYet: 'not asked for yet: a valley under the open, dark sky' },
 		frozenPlain:		{ built: false, notYet: 'not asked for yet: open ice or glass under the sky' },
 		shaft:				{ built: false, notYet: 'not asked for yet: a vast natural shaft between the layers, its ledges a hub' },
@@ -91,7 +92,8 @@ Module.add('community',function() {
 		if( r.style === null ? typeof r.notYet != 'string' : !Styles.table[r.style] ) throw new Error( 'Community.Peoples.'+k+': style '+r.style+' is no Styles.table entry, or null with no notYet (js/community.js)' );
 	}
 
-	for( let k in RegionKinds ) if( RegionKinds[k].built !== false || typeof RegionKinds[k].notYet != 'string' ) throw new Error( 'Community.RegionKinds.'+k+': none is built yet, so each is built: false with its notYet (js/community.js)' );
+	// Each built, or not with its notYet; a built one's row of RegionShapes is checked as that loads (js/organizeRegion.js).
+	for( let k in RegionKinds ) if( RegionKinds[k].built !== true && ( RegionKinds[k].built !== false || typeof RegionKinds[k].notYet != 'string' ) ) throw new Error( 'Community.RegionKinds.'+k+': built true, or false with its notYet (js/community.js)' );
 	// The row of Kinds community's kind k is, by its id or its words; null where vox has none.
 	let kindOf = (k) => Kinds[k] || Object.values( Kinds ).find( r => r.words.includes(k) ) || null;
 
@@ -131,6 +133,17 @@ Module.add('community',function() {
 		// (canonData.js, quests.stories[].areas[]: { area, name, kind, shows }), or null (a place of the world,
 		// or a card whose story isn't written); story: the rest (layer, people, things, foes). Loud where vox
 		// can't build it yet: a region, a kind in words vox has no row for, a new area with no kind written.
+		// A world place that is a region (community's canonWorld.js, places[]: { id, name, areaKind: 'region',
+		// regionKind }) as vox's area spec, its seed from its id, its rock the kind's own theme (RegionShapes);
+		// story: the rest, as specOf's. Loud for a kind of region vox doesn't build yet.
+		regionSpecOf(place,story) {
+			if( place.areaKind != 'region' ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.areaKind+', no region' );
+			let rk = RegionKinds[place.regionKind];
+			if( !rk ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a region of kind '+place.regionKind+', none of '+Object.keys( RegionKinds ).join(', ') );
+			if( !rk.built ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.regionKind+': '+rk.notYet );
+			let s = Community.check( Object.assign( { area: place.id, name: place.name || null, region: null, shows: null }, story ), 'Community.regionSpecOf '+place.id );
+			return { kind: 'region', plan: RegionShapes[place.regionKind].theme, regionKind: place.regionKind, seed: mixSeed( 'community', place.id ) % 100000, story: s };
+		},
 		specOf(away,written,story) {
 			if( written && written.area != away.area ) throw new Error( 'Community.specOf: the story written for '+written.area+' is given for '+away.area );
 			let kind = away.kind !== null ? away.kind : written ? written.kind : null;

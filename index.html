@@ -61,6 +61,7 @@
 <script src="js/roomDistricts.js" charset="utf-8"></script>
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
+<script src="js/gates.js" charset="utf-8"></script>
 <script src="js/decor.js" charset="utf-8"></script>
 <script src="js/rift.js" charset="utf-8"></script>
 <script src="js/river.js" charset="utf-8"></script>
@@ -79,6 +80,7 @@
 <script src="js/organizeTown.js" charset="utf-8"></script>
 <script src="js/organizeMassive.js" charset="utf-8"></script>
 <script src="js/organizeMine.js" charset="utf-8"></script>
+<script src="js/organizeRegion.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/floorPaint.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
@@ -259,6 +261,26 @@ RoomBrush
 		window.town = town;
 		areaSpec = { kind: 'town', plan: planName, seed: pseudoRandomSeed };
 	}
+	else if( new URLSearchParams(query).get('frame') == 'region' ) {
+		// ?frame=region: a region (js/organizeRegion.js; design.md, The region), ?regionKind= one of RegionShapes
+		// (the subterranean valley if left out), ?plan= its rock's theme (the kind's own if left out). Its gates
+		// lead to its town and dungeons, made as one goes through (js/areas.js).
+		let params = new URLSearchParams(query);
+		let regionKind = params.get('regionKind') === null ? 'subterraneanValley' : params.get('regionKind');
+		if( !RegionShapes[regionKind] ) throw new Error( '?regionKind='+regionKind+' is none of RegionShapes (js/organizeRegion.js): '+Object.keys( RegionShapes ).join(', ') );
+		let planName = params.get('plan') === null ? RegionShapes[regionKind].theme : params.get('plan');
+		let comp = Compose.area( { organizer: 'region', areaKind: planName, regionKind: regionKind, seed: pseudoRandomSeed }, { lookAnyway: true } );
+		window.comp = comp;
+		carving = comp.carving;
+		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
+		console.log( comp.organizer.text()+'\n'+comp.text()+'\n(this one again: ?frame=region&seed='+pseudoRandomSeed+'&plan='+planName+'&regionKind='+regionKind+')' );
+		carving.toWorld( world, false );
+		let at = carving.worldPos( carving.spawn );
+		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
+		areaSpec = { kind: 'region', plan: planName, regionKind: regionKind, seed: pseudoRandomSeed };
+	}
 	else if( new URLSearchParams(query).get('frame') == 'pit' ) {
 		// ?frame=pit: the pit, an Organizer (js/pit.js; design.md, The pit), a real dungeon (Ken, 3 Dec
 		// 2026, b32): the story's rooms laid level by level round a shaft straight down, the entry at
@@ -286,11 +308,11 @@ RoomBrush
 		// arranged round its Organizer (the pit has its own, above). ?plan= picks the theme's
 		// blocks (CarvePalettes, js/carve.js); a crypt if it's left out, as for a seed alone.
 		let params = new URLSearchParams(query);
-		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js) or town (js/town.js), not "'+params.get('frame')+'"' );
+		if( params.get('frame') != 'massive' ) throw new Error( 'frame must be massive (js/massive.js), pit (js/pit.js), town (js/town.js) or region (js/organizeRegion.js), not "'+params.get('frame')+'"' );
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		// Composed (js/compose.js): the Massive's cluster (js/organizeMassive.js) in the cavern volume, then the Finish.
-		// ?space=maze: a space of that kind built in it, whatever its chance rolls (js/spaceKinds.js).
-		let comp = Compose.area( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed }, Object.assign( { lookAnyway: true }, params.get('space') !== null ? { space: params.get('space') } : {} ) );
+		// ?districts=maze,water,strip: the three spaces round its hub (js/organizeMassive.js, MassiveDistricts), else drawn by the seed.
+		let comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed }, params.get('districts') !== null ? { districts: params.get('districts').split(',') } : {} ), { lookAnyway: true } );
 		window.comp = comp;
 		let blu = comp.organizer;
 		carving = blu.carving;

@@ -24,9 +24,8 @@ Module.add('finish',function() {
 	//   lookAnyway  a failed walk check doesn't throw but is kept in carving.problems (the game plays it, to look)
 	//   chasm, river  true or false: has one or not, whatever the seed rolls (?chasm=1, ?river=0)
 	//   classical   false: no classical dress (tools/classical.js compares)
-	//   space       a space kind (SpaceKinds, js/spaceKinds.js) built in the first slot it fits, whatever the chances roll (?space=maze)
 
-	let Options = [ 'lookAnyway', 'chasm', 'river', 'classical', 'space' ];
+	let Options = [ 'lookAnyway', 'chasm', 'river', 'classical' ];
 
 	// Left out where no room or hall gives the kit its sites (Sites; design.md, Kits, K4).
 	let sited = (what) => (comp) => comp.connectors.some( x => x.sites ) || comp.spaces.some( s => s.sites && s.envelope == 'carved' ) ? null : 'no room or hall gives sites: '+what;
@@ -226,10 +225,6 @@ Module.add('finish',function() {
 		// The features any area's data switches on (design.md, Kits, K5): after the cuts, so none is cut
 		// open, and before the organizer's own dress, so none lands on a prop or a lantern. A volume's flood
 		// (Volume.flood), a lift (its connector), sealed chambers and a gate (its plan's chambers and gate).
-		// Spaces of the kinds in SpaceKinds (js/spaceKinds.js; K6), in the slots the organizer offers (its
-		// spaceSlots(carving, comp)): after the cuts, so none is cut through, and before the features and the dress.
-		{ name: 'spaces', kit: true, skip: (comp) => comp.literal() ? 'the area\'s volume is literal: no space is added' : typeof comp.organizer.spaceSlots == 'function' ? null : 'its organizer offers no slots (K6)',
-			run: (c,comp,options) => { c.spaces = Spaces.fill( c, comp, comp.organizer.spaceSlots( c, comp ), options.space ); return c.spaces.length ? null : 'no kind fitted a slot or was rolled: '+c.spacesLeft.join('; '); } },
 		{ name: 'flood', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing floods' : comp.volumes.some( v => v.flood ) ? null : 'no volume floods (Volume.flood)',
 			run: (c,comp) => { let keep = c.kit.doorways.flatMap( d => d.cols ); c.floods = comp.volumes.filter( v => v.flood ).map( v => c.flood( v, c.kit.halls, keep, c.river && c.river.opened ? c.river.opened : [] ) ); } },	// no river, or none cut (river.none): nothing spared
 		{ name: 'lift', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: no lift is cut' : comp.connectors.some( x => x.kind == 'lift' ) ? null : 'no lift (a connector of kind lift)', run: (c,comp) => {
@@ -295,7 +290,7 @@ Module.add('finish',function() {
 			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
 			comp.carving.beyond = areaVolume( comp ).beyond;	// what the world holds where nothing was built (Carving.toWorld)
 			// What the feature steps make (K5): none, where they don't run (the game reads them all).
-			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null, spaces: [], spacesLeft: [] } );
+			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null } );
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
 				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the

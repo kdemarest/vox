@@ -292,7 +292,6 @@ Module.add('organizers',function() {
 
 	// The Finish's kit steps a dungeon skips, and why (design.md, Kits, k2).
 	DungeonOrganizer.prototype.skips = {
-		spaces:			'not yet (K6): its rooms are carved round what is in them; none offers open air over its floor as a slot',
 	};
 	Organizers.blu = BluOrganizer;
 	Organizers.pit = PitOrganizer;

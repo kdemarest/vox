@@ -118,9 +118,8 @@ Module.add('town',function() {
 	// town's (small: paths, not lanes) the little sun, 30%; every other's the town sun, 80%.
 	let SunModelSmall = 'little sun', SunModelTown = 'town sun';
 	// The gates round the main plaza (gatesPlace): a blue teleporter to a dungeon of each theme, in a
-	// standing frame of GateFrame.
+	// standing frame of the gates' stone (js/gates.js, Gates.Frame).
 	let GateThemes = [ 'crypt', 'sewer', 'cistern', 'cave', 'mines', 'deephall' ];
-	let GateFrame = 'STONE_BRICKS';
 	let StallAisle = 2, StallRowAisle = 3, StallMargin = 2;	// blocks between stalls in a row, between rows, round them
 
 	// A miss: this try's springs didn't settle; the next try rolls new ones. Anything else thrown is a bug.
@@ -715,7 +714,7 @@ Module.add('town',function() {
 				this.lookOf.plinth = c.looks.push( look( base.WALL ) ) - 1;
 				this.lookOf.stair = c.looks.push( Object.assign( look( tr.top ), { WALL: tr.stair, STEP: tr.top } ) ) - 1;
 			}
-			this.lookOf.gate = c.looks.push( Object.assign( look( Kinds.plaza.floor ), { WALL: GateFrame, TELEPORT: 'TELEPORTER_BLUE' } ) ) - 1;	// gatesPlace
+			this.lookOf.gate = c.looks.push( Object.assign( look( Kinds.plaza.floor ), { WALL: Gates.Frame, TELEPORT: 'TELEPORTER_BLUE' } ) ) - 1;	// gatesPlace
 			let g = c.grid = new BlockGrid( -Band, -Band, -2, W+2*Band, D+2*Band, this.Top+4 );
 			this.owner = new Int16Array( g.mat.length ).fill( -2 );	// by grid index: the district's index, -1 a lane, -2 none
 			let list = this.districts, m = this.market;
@@ -929,13 +928,13 @@ Module.add('town',function() {
 		// The gates (Ken, 3 Dec 2026: "start the player in town. from there blue (not purple)
 		// teleporters lead to dungeons, for now, one of each theme"): GateThemes.length standing frames
 		// round the main plaza, each on its edge row facing its middle: two posts and a lintel of
-		// GateFrame, three high, round a doorway a block wide and two high filled with the blue
+		// the gates' stone, three high, round a doorway a block wide and two high filled with the blue
 		// teleporter (js/dataBlocks.js, TELEPORTER_BLUE). Two on the south edge, at a third and two
 		// thirds along, two on the north the same (since 10 Dec 2026: six, with the Deep Halls), one in the
 		// middle of each other edge; the plaza is at least 12 across, so they
 		// keep clear of its corners' lamps. Stepping in loads the gate's dungeon (js/areas.js).
-		// this.gates: { plan, at: the teleporter's foot block, front: the column one stands in
-		// before it, face: the step from it out to its front }, in the plan's blocks (feet z 0).
+		// this.gates: gates (js/gates.js), each named by its theme (id, plan), to a dungeon of it, in the
+		// plan's blocks (feet z 0).
 		gatesPlace() {
 			let p = this.mainPlaza, g = this.carving.grid, D = this.D, hub = this.districts.indexOf( p );
 			let mid = (a,n) => a + Math.floor( n/2 );
@@ -957,16 +956,8 @@ Module.add('town',function() {
 				};
 				for( let z=0 ; z<3 ; ++z ) { set( x+ax, y+ay, z, Mat.WALL ); set( x-ax, y-ay, z, Mat.WALL ); }
 				set( x, y, 0, Mat.TELEPORT ); set( x, y, 1, Mat.TELEPORT ); set( x, y, 2, Mat.WALL );
-				return { plan: plan, at: [ x, y, 0 ], front: [ x+fx, y+fy, 0 ], face: [ fx, fy ] };
+				return { id: plan, plan: plan, what: 'the '+plan, to: { kind: 'dungeon', plan: plan }, at: [ x, y, 0 ], front: [ x+fx, y+fy, 0 ], face: [ fx, fy ] };
 			} );
-		}
-		// The gate whose teleporter holds world block x,y,z (its foot or the one over it), or null.
-		gateAt(x,y,z) {
-			for( let gate of this.gates ) {
-				let [gx,gy,gz] = this.carving.worldPos( gate.at );
-				if( x == gx && y == gy && ( z == gz || z == gz+1 ) ) return gate;
-			}
-			return null;
 		}
 
 		// The magic sun's place (SunShare; js/sun.js): this.sun, in the plan's blocks, { x, y } its

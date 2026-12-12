@@ -1123,7 +1123,6 @@ Module.add('organizeMine',function() {
 		locks:			'a pickaxe goes round any lock in a mine, so its story has none',
 		doors:			'only when it has no compartment: its compartments\' doorways are its only ones (CompartmentDoor)',
 		'way home':		'one walks back out of a mine through its adit; its story has no home',
-		spaces:			'not yet (K6): its levels offer no slots; a space of a kind needs open air over ground, and a mine\'s is tunnels',
 	};
 	Organizers.mine = MineOrganizer;
 

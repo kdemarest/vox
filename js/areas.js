@@ -5,7 +5,7 @@ Module.add('areas',function() {
 	// and "the dungeons do not exist. they are made when player goes thru their teleporter. each town
 	// and dungeon gets an area uid. monsters and the player know their area").
 	//
-	// An Area is a place one can be: a town or a dungeon, with its own uid (unique while the page
+	// An Area is a place one can be: a town, a dungeon or a region, with its own uid (unique while the page
 	// lives), its spec ({ kind: 'town' or 'dungeon', plan: the theme, seed }), its World and Carving,
 	// and what lives in it: its monsters, traps and magic sun, the page's own extras (flames, specks,
 	// the overview), and, while the player is elsewhere, Play's state of it (Play.areaLeave: things
@@ -42,31 +42,43 @@ Module.add('areas',function() {
 	let lastUid = 0;
 	let PreviousEvery = 1;	// the area left last steps every this many frames (stepPrevious)
 
-	// What an area is: a town, a dungeon, or the Massive (no gate leads there yet: a Test Box goes, and
-	// ?frame=massive plays one; spec.space, optional, a space kind built in it, js/spaceKinds.js).
-	let AreaKinds = [ 'town', 'dungeon', 'massive' ];
+	// What an area is: a town, a dungeon, the Massive (no gate leads there yet: a Test Box goes, and
+	// ?frame=massive plays one; spec.districts, optional, the three spaces round its hub, js/organizeMassive.js),
+	// or a region (js/organizeRegion.js; spec.regionKind, one of RegionShapes: its gates lead to towns and dungeons).
+	let AreaKinds = [ 'town', 'dungeon', 'massive', 'region' ];
 	// spec.story, optional: the area's story from community's quest card (js/community.js; Community.specOf
 	// makes a whole spec from a card's away place); it goes to the composition, which says what of it vox
-	// doesn't read yet.
+	// doesn't read yet. A town's spec.region, optional: the region it opens off, { spec, gate: the id of the
+	// region's gate to it }, made with a gate back to it (js/organizeTown.js, regionGate).
 	let checkSpec = (s) => {
 		if( !s || !AreaKinds.includes( s.kind ) || typeof s.plan != 'string' || !Number.isInteger( s.seed ) ) throw new Error( 'Areas: an area is { kind: '+AreaKinds.join(' or ')+', plan, seed }, not '+JSON.stringify(s) );
 		if( !CarvePalettes[s.plan] ) throw new Error( 'Areas: no theme '+s.plan+' (CarvePalettes, js/carve.js)' );
 		if( s.story !== undefined ) Community.check( s.story, 'Areas' );
+		if( ( s.kind == 'region' ) != ( s.regionKind !== undefined ) ) throw new Error( 'Areas: a region, and only a region, has a regionKind (RegionShapes, js/organizeRegion.js): '+JSON.stringify(s) );
+		if( s.kind == 'region' && !RegionShapes[s.regionKind] ) throw new Error( 'Areas: no region of kind '+s.regionKind+' (RegionShapes, js/organizeRegion.js: '+Object.keys( RegionShapes ).join(', ')+')' );
+		if( s.region !== undefined ) {
+			if( s.kind != 'town' || !s.region || typeof s.region.gate != 'string' ) throw new Error( 'Areas: only a town opens off a region, its region { spec, gate }: '+JSON.stringify(s) );
+			if( checkSpec( s.region.spec ).kind != 'region' ) throw new Error( 'Areas: a town opens off a region, not a '+s.region.spec.kind );
+		}
 		return s;
 	};
 	let storyId = (s) => s.story ? s.story.area : null;
-	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && storyId(a) == storyId(b);
-	// The seed of a town's gate's dungeon: fixed by the town's seed and the gate's theme.
-	let gateSeed = (townSeed,plan) => mixSeed( townSeed, 'gate', plan ) % DungeonSeeds;
-	// The page's address for an area, as index.html builds it.
-	let queryOf = (s) => s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.space ? '&space='+s.space : '' ) : 'seed='+s.seed+'&plan='+s.plan;
+	let regionOf = (s) => s.region ? JSON.stringify( [ s.region.spec.kind, s.region.spec.plan, s.region.spec.seed, s.region.spec.regionKind, storyId( s.region.spec ), s.region.gate ] ) : null;
+	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && storyId(a) == storyId(b) && a.regionKind == b.regionKind && regionOf(a) == regionOf(b);
+	// The seed of the area a gate leads to: fixed by the seed of the area it's in and the gate's id (a town's
+	// gates are named by their themes, js/town.js, gatesPlace).
+	let gateSeed = (fromSeed,id) => mixSeed( fromSeed, 'gate', id ) % DungeonSeeds;
+	// The page's address for an area, as index.html builds it (a town off a region, without its region: alone).
+	let queryOf = (s) => s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.districts ? '&districts='+s.districts.join(',') : '' )
+		: s.kind == 'region' ? 'frame=region&seed='+s.seed+'&plan='+s.plan+'&regionKind='+s.regionKind : 'seed='+s.seed+'&plan='+s.plan;
 
 	class Area {
 		// spec null: a page's own carving that is no town or dungeon (a Test Box, the Massive).
 		constructor(spec,world,carving) {
 			this.uid = ++lastUid;
 			this.spec = spec;
-			this.name = !spec ? 'the page\'s own' : spec.story ? spec.story.name || spec.story.area : spec.kind+' '+spec.plan+' '+spec.seed;	// community's story names it (js/community.js, Reads)
+			// Community's story names it (js/community.js, Reads), or a region's kind (RegionShapes: called).
+			this.name = !spec ? 'the page\'s own' : spec.story ? spec.story.name || spec.story.area : spec.kind == 'region' ? RegionShapes[spec.regionKind].called : spec.kind+' '+spec.plan+' '+spec.seed;
 			Object.assign( this, { world: world, carving: carving, monsters: null, traps: null, sun: null, extras: {}, state: null, hooks: null } );
 			carving.areaUid = this.uid;
 		}
@@ -113,8 +125,9 @@ Module.add('areas',function() {
 		static carve(spec,world) {
 			let carving, story = spec.story ? { story: spec.story } : {};
 			let comp = null;
-			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, story ), { lookAnyway: true } );
-			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed }, story ), Object.assign( { lookAnyway: true }, spec.space ? { space: spec.space } : {} ) );	// space: optional, one asked for
+			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed }, story, spec.region ? { region: spec.region } : {} ), { lookAnyway: true } );	// region: optional, the one it opens off
+			else if( spec.kind == 'region' ) comp = Compose.area( Object.assign( { organizer: 'region', areaKind: spec.plan, regionKind: spec.regionKind, seed: spec.seed }, story ), { lookAnyway: true } );
+			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed }, story, spec.districts ? { districts: spec.districts } : {} ), { lookAnyway: true } );	// districts: optional, those asked for
 			else if( !StoryPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans)' );
 			else {
 				// Composed (js/compose.js) by its plan's organizer: the blu's rooms and halls, or a mine dug
@@ -206,28 +219,37 @@ Module.add('areas',function() {
 				play.areaSwap( a.state );
 			}
 		}
-		// Through a town gate (js/town.js, gatesPlace; Play.frame): to its dungeon, made the first
-		// time; the spot before the gate kept, facing out of it, to come back to (toTown).
+		// Through a gate (js/gates.js: a town's, a region's; Play.frame): to the area it leads to, made the
+		// first time, its seed fixed by this area's and the gate's id (gateSeed). The spot before the gate kept,
+		// facing out of it, to come back to (toTown); one arrives before the gate it pairs with there (back),
+		// or at that area's spawn.
 		throughGate(gate) {
-			let town = this.current, play = this.game.play;
-			if( !town.spec || town.spec.kind != 'town' ) throw new Error( 'Areas.throughGate: the '+gate.plan+' gate, but '+town.name+' is no town' );
-			let spec = { kind: 'dungeon', plan: gate.plan, seed: gateSeed( town.spec.seed, gate.plan ) };
-			let [fx,fy,fz] = town.carving.worldPos( gate.front );
-			play.townSpot = { town: town.spec, gate: gate.plan, at: [ fx+0.5, fy+0.5, fz ], yaw: Math.atan2( gate.face[0], gate.face[1] ) };
-			this.enter( this.find( spec ) || this.make( spec ) );
-			let called = StoryPlans[gate.plan] && StoryPlans[gate.plan].called;
-			if( !called ) throw new Error( 'Areas.throughGate: StoryPlans.'+gate.plan+' says no called, what its gate\'s notice names it (js/story.js)' );
+			let from = this.current, play = this.game.play;
+			if( !from.spec || !from.carving.gates || !from.carving.gates.includes( gate ) ) throw new Error( 'Areas.throughGate: the gate to '+gate.what+' is none of '+from.name+'\'s gates (carving.gates)' );
+			let spec = gate.to.seed !== undefined ? gate.to : Object.assign( {}, gate.to, { seed: gateSeed( from.spec.seed, gate.id ) } );	// whole where it's fixed: a town's gate back to its region
+			let [fx,fy,fz] = from.carving.worldPos( gate.front );
+			play.townSpot = { town: from.spec, gate: gate.id, what: gate.what, at: [ fx+0.5, fy+0.5, fz ], yaw: Math.atan2( gate.face[0], gate.face[1] ) };
+			let a = this.find( spec ) || this.make( spec ), arrive = null;
+			if( gate.back !== undefined ) {
+				let pair = a.carving.gates && a.carving.gates.find( g => g.id == gate.back );
+				if( !pair ) throw new Error( 'Areas.throughGate: the gate to '+gate.what+' pairs with gate '+gate.back+', which '+a.name+' hasn\'t' );
+				let [px,py,pz] = a.carving.worldPos( pair.front );
+				arrive = { at: [ px+0.5, py+0.5, pz ], yaw: Math.atan2( pair.face[0], pair.face[1] ) };
+			}
+			this.enter( a, arrive );
+			let called = spec.kind == 'dungeon' ? StoryPlans[spec.plan] && StoryPlans[spec.plan].called : gate.what;
+			if( !called ) throw new Error( 'Areas.throughGate: StoryPlans.'+spec.plan+' says no called, what its gate\'s notice names it (js/story.js)' );
 			play.notice( 'Through the blue teleporter: '+called );
 		}
-		// Back to the town spot one left from by a gate (Play.townSpot). One who came to this dungeon
-		// some other way (the dropdown) has none: then HomeTown, at its arrival.
+		// Back to the spot one left from by a gate (Play.townSpot: a town's, or a region's). One who came to
+		// this dungeon some other way (the dropdown) has none: then HomeTown, at its arrival.
 		toTown() {
 			let spot = this.game.play.townSpot;
 			let spec = spot ? spot.town : HomeTown;
 			let a = this.find( spec ) || this.make( spec );
 			if( a === this.current ) throw new Error( 'Areas.toTown: already in '+a.name );
 			this.enter( a, spot ? { at: spot.at, yaw: spot.yaw } : null );
-			this.game.play.notice( spot ? 'Back in town, at the '+spot.gate+' gate' : 'In town' );
+			this.game.play.notice( !spot ? 'In town' : spec.kind == 'town' && !spec.region ? 'Back in town, at the '+spot.gate+' gate' : 'Back in '+a.name+', before the gate to '+spot.what );
 		}
 	}
 

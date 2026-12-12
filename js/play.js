@@ -5102,35 +5102,35 @@ Module.add('play',function() {
 				b.yaw = this.carving.spawnYaw;
 				this.notice( 'Back at the entry' );
 			}
-			// A town's gates (js/town.js, gatesPlace): near one, a notice says where it leads; into its
-			// blue teleporter, and one goes to its dungeon (js/areas.js, throughGate), made the first time.
-			let town = this.carving.town;
+			// An area's gates (js/gates.js: a town's, a region's): near one, a notice says where it leads; into
+			// its blue teleporter, and one goes there (js/areas.js, throughGate), made the first time.
+			let town = this.carving.town, gates = this.carving.gates || null;	// genuinely optional: only towns and regions have gates
 			// A dungeon's way to town (js/carve.js, cutTownDoor; Ken, 3 Dec 2026: "each dungeon's entry room
 			// has such a teleporter set into its wall, returning player to that spot in town"): into its
-			// blue teleporter, and one is back on the town spot (toTown; js/areas.js).
-			if( !town && ( feet === BlockType.TELEPORTER_BLUE || chest === BlockType.TELEPORTER_BLUE ) ) {
+			// blue teleporter, and one is back on the spot one came from by a gate (toTown; js/areas.js).
+			if( !gates && ( feet === BlockType.TELEPORTER_BLUE || chest === BlockType.TELEPORTER_BLUE ) ) {
 				this.toTown();
 				return;		// another area now: the next frame plays it
 			}
-			if( town ) {
+			if( gates ) {
 				if( feet === BlockType.TELEPORTER_BLUE || chest === BlockType.TELEPORTER_BLUE ) {
 					let z = Math.floor( b.pos.z ) + ( feet === BlockType.TELEPORTER_BLUE ? 0 : 1 );
-					let gate = town.gateAt( Math.floor(b.pos.x), Math.floor(b.pos.y), z );
-					if( !gate ) throw new Error( 'Play: a blue teleporter at ('+Math.floor(b.pos.x)+','+Math.floor(b.pos.y)+','+z+') is none of the town\'s gates (js/town.js, gatesPlace)' );
-					if( !this.areas ) throw new Error( 'Play: into the '+gate.plan+' gate, but there are no areas (js/areas.js) to go to it by' );
+					let gate = Gates.at( gates, this.carving, Math.floor(b.pos.x), Math.floor(b.pos.y), z );
+					if( !gate ) throw new Error( 'Play: a blue teleporter at ('+Math.floor(b.pos.x)+','+Math.floor(b.pos.y)+','+z+') is none of the area\'s gates (carving.gates; js/gates.js)' );
+					if( !this.areas ) throw new Error( 'Play: into the gate to '+gate.what+', but there are no areas (js/areas.js) to go to it by' );
 					this.areas.throughGate( gate );
 					return;		// another area now: the next frame plays it
 				}
 				let near = null;
-				for( let gate of town.gates ) {
+				for( let gate of gates ) {
 					let [fx,fy] = this.carving.worldPos( gate.front );
 					if( Math.hypot( b.pos.x - fx - 0.5, b.pos.y - fy - 0.5 ) <= GateNear ) near = gate;
 				}
-				// Else a building's doorway or a stand-in (js/town.js, signNear): what it is.
-				if( !near ) near = town.signNear( b.pos.x, b.pos.y );
+				// Else, in a town, a building's doorway or a stand-in (js/town.js, signNear): what it is.
+				if( !near && town ) near = town.signNear( b.pos.x, b.pos.y );
 				if( near !== this.gateTold ) {
 					this.gateTold = near;
-					if( near ) this.notice( near.plan ? 'A blue teleporter to the '+near.plan : near.text );
+					if( near ) this.notice( near.what ? 'A blue teleporter to '+near.what : near.text );
 				}
 			}
 			if( feet.isFluid ) this.wetUntil = now + WetFor;

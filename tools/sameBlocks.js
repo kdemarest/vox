@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'organizeMassive.js', 'organizeMine.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'organizeMassive.js', 'organizeMine.js', 'organizeRegion.js']);
 const args = process.argv.slice(2), save = args.includes('--save');
 for (const a of args) if (a != '--save' && !/^\d+$/.test(a)) throw new Error(`sameBlocks.js: unknown argument ${a}`);
 const N = +(args.find(a => /^\d+$/.test(a)) || 5);

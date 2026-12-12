@@ -19,7 +19,8 @@ Module.add('organizeTown',function() {
 	let { Mat, isOpen, bk } = CarveParts;
 
 	class TownOrganizer extends Town {
-		// spec: { areaKind (the theme's rock: crypt, sewer...), seed }.
+		// spec: { areaKind (the theme's rock: crypt, sewer...), seed, region (optional: the region it opens
+		// off, { spec, gate }, js/areas.js; regionGate) }.
 		constructor(spec) {
 			super( spec.seed, spec.areaKind );
 			this.spec = spec;
@@ -89,10 +90,44 @@ Module.add('organizeTown',function() {
 			this.terraceDecor();
 			this.lights();
 			this.gatesPlace();
+			this.regionGatePlace();
 			this.sunSite();
 			this.carve( options );
 			this.ms = Math.round( performance.now() - t0 );
 			return this;
+		}
+
+		// A town that opens off a region (spec.region) has a gate back to it, a mouth cut into its wall
+		// (js/gates.js, Gates.mouth) at the lane column against the rock nearest its arrival, paired with
+		// the region's gate to it (back); one arrives in front of it, facing the town (the arrival moves
+		// there). Most towns open off none: this.regionGate null, and nothing else changes.
+		regionGatePlace() {
+			this.regionGate = null;
+			let reg = this.spec.region;
+			if( reg === undefined ) return;	// genuinely optional: most towns open off no region
+			let { W, D } = this, g = this.carving.grid, [sx,sy] = this.spawnAt;
+			let rock = (u,v) => {
+				if( u >= 0 && v >= 0 && u < W && v < D && !this.rock[u*D+v] ) return false;
+				for( let z=-1 ; z<=3 ; ++z ) if( !g.has(u,v,z) || g.get(u,v,z) != Mat.VOID ) return false;
+				return true;
+			};
+			let best = null;
+			for( let x=Math.max( 0, sx-6 ) ; x<=Math.min( W-1, sx+6 ) ; ++x ) for( let y=Math.max( 0, sy-6 ) ; y<=Math.min( D-1, sy+6 ) ; ++y ) {
+				let i = x*D+y;
+				if( this.rock[i] || this.own[i] >= 0 || this.lift[i] || g.get(x,y,0) != Mat.OPEN ) continue;
+				for( let c of CarveParts.Compass ) {
+					if( !Gates.fits( x, y, c.x, c.y, rock ) ) continue;
+					let d = Math.hypot( x-sx, y-sy );
+					if( !best || d < best.d ) best = { x: x, y: y, c: c, d: d };
+				}
+			}
+			if( !best ) throw new Error( 'Town seed '+this.seed+': it opens off a region, but no lane column within 6 of its arrival ('+bk(sx,sy,0)+') has rock behind it for the gate back (Gates.fits)' );
+			let look = this.carving.looks.push( Gates.mouthLook( this.carving.resolve( { place: 'room', natural: true } ) ) ) - 1;
+			let at = Gates.mouth( g, best.x, best.y, 0, best.c.x, best.c.y, look );
+			let rk = RegionShapes[reg.spec.regionKind];
+			if( !rk ) throw new Error( 'Town seed '+this.seed+': its region is of kind '+reg.spec.regionKind+', none of RegionShapes (js/organizeRegion.js)' );
+			this.regionGate = Object.assign( { id: 'region', plan: reg.spec.plan, what: reg.spec.story && reg.spec.story.name ? reg.spec.story.name : rk.called, to: reg.spec, back: reg.gate }, at );
+			this.spawnAt = [ best.x, best.y ];
 		}
 
 		// ---------- the cavern (js/cavern.js) ----------
@@ -405,13 +440,14 @@ Module.add('organizeTown',function() {
 			this.standIns.forEach( (s,k) => { c.layout.rooms['stand-in '+k] = { beat: { role: 'stand-in', difficulty: 'for the '+s.what }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: s.at }; } );
 			this.pieces.forEach( (s,k) => { c.layout.rooms['piece '+k] = { beat: { role: 'piece', difficulty: 'the '+s.what }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: s.at }; } );
 			for( let gate of this.gates ) c.layout.rooms['gate '+gate.plan] = { beat: { role: 'gate', difficulty: 'blue teleporter to the '+gate.plan }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: gate.front };
+			let gates = this.regionGate ? this.gates.concat( [ this.regionGate ] ) : this.gates;	// the gates to its dungeons, and the one back to its region
 			let spawn = [ this.spawnAt[0], this.spawnAt[1], 0 ];
 			Object.assign( c, {
 				spawn: spawn, spawnYaw: this.spawnYaw,
-				waypoints: [ { at: spawn, what: 'the arrival' } ].concat( list.map( d => ({ at: d.standAt, what: d.id+'\'s middle ('+d.k.name+')' }) ), this.gates.map( gate => ({ at: gate.at, what: 'the '+gate.plan+' gate\'s blue teleporter' }) ) ),
+				waypoints: [ { at: spawn, what: 'the arrival' } ].concat( list.map( d => ({ at: d.standAt, what: d.id+'\'s middle ('+d.k.name+')' }) ), gates.map( gate => ({ at: gate.at, what: 'the gate to '+gate.what+'\'s blue teleporter' }) ) ),
 				niches: [], fleshIn: {}, columns: {}, chasms: [], doors: [], barred: [], pull: null, river: null, rift: null,
 				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],
-				town: this,
+				town: this, gates: gates,
 			} );
 			c.standIn = (room) => room.standAt;
 			c.keyItems = () => [];
@@ -468,6 +504,14 @@ Module.add('organizeTown',function() {
 				comp.connector( { id: 'doorway '+d.id, kind: 'doorway', joins: [ d.id, terraceOf[d.id] || laneOf[d.id] ], envelope: null, lock: null, piece: null, source: d.door } );
 			}
 			for( let gate of this.gates ) comp.connector( { id: 'gate '+gate.plan, kind: 'teleporter', joins: [ this.mainPlaza.id, 'area:dungeon '+gate.plan ], envelope: null, lock: null, piece: null, source: gate } );
+			// The gate back to its region, in a mouth of its own (regionGatePlace).
+			let rg = this.regionGate;
+			if( rg ) {
+				let [fx,fy] = rg.front, [ax,ay] = rg.at, px = Math.abs( rg.face[1] ), py = Math.abs( rg.face[0] );
+				comp.space( { builders: this.style, dwellers: this.style, id: 'region mouth', volume: 'cavern', envelope: 'carved', deploys: 'rock', purpose: 'gate mouth', role: null,
+					box: [ Math.min( fx-px, ax ), Math.min( fy-py, ay ), 0, Math.max( fx+px, ax )+1, Math.max( fy+py, ay )+1, 3 ], piece: null, source: rg } );
+				comp.connector( { id: 'gate region', kind: 'teleporter', joins: [ 'region mouth', 'area:region '+rg.to.regionKind ], envelope: null, lock: null, piece: null, source: rg } );
+			}
 		}
 	}
 
@@ -483,7 +527,6 @@ Module.add('organizeTown',function() {
 		oil:			'not yet (K4): its spaces offer the kit no sites; it hangs its own lamps (lights)',
 		decor:			'not yet (K4): its spaces offer the kit no sites',
 		classical:		'not yet (K4): its spaces offer the kit no sites',
-		spaces:			'not yet (K6): its open ground is lanes and districts the town lays itself; it offers no slots',
 	};
 	Organizers.town = TownOrganizer;
 
