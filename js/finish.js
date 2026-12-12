@@ -226,7 +226,7 @@ Module.add('finish',function() {
 		// open, and before the organizer's own dress, so none lands on a prop or a lantern. A volume's flood
 		// (Volume.flood), a lift (its connector), sealed chambers and a gate (its plan's chambers and gate).
 		{ name: 'flood', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing floods' : comp.volumes.some( v => v.flood ) ? null : 'no volume floods (Volume.flood)',
-			run: (c,comp) => { c.floods = comp.volumes.filter( v => v.flood ).map( v => c.flood( v, c.kit.halls ) ); } },
+			run: (c,comp) => { let keep = c.kit.doorways.flatMap( d => d.cols ); c.floods = comp.volumes.filter( v => v.flood ).map( v => c.flood( v, c.kit.halls, keep, c.river && c.river.opened ? c.river.opened : [] ) ); } },	// no river, or none cut (river.none): nothing spared
 		{ name: 'lift', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: no lift is cut' : comp.connectors.some( x => x.kind == 'lift' ) ? null : 'no lift (a connector of kind lift)', run: (c,comp) => {
 			let lifts = comp.connectors.filter( x => x.kind == 'lift' );
 			if( lifts.length > 1 ) throw new Error( 'Finish: '+lifts.length+' lifts ('+lifts.map( x => x.id ).join(', ')+'); the game runs one an area (js/play.js, liftFrame)' );

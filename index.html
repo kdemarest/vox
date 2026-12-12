@@ -318,6 +318,12 @@ RoomBrush
 		let ruined = params.get('dilapidated') == '1';
 		// ?traps=none|low|medium|high: the theme's level of traps, whatever its plan says (js/traps.js, Traps.chance).
 		let storyPlan = Object.assign( {}, StoryPlans[planName], ruined ? { dilapidated: true } : {}, params.get('traps') !== null ? { traps: params.get('traps') } : {} );
+		// ?flood=knee|chest|none: flooded that deep (half its rooms under the entry), or dry, whatever its plan rolls (js/organizers.js, flood).
+		let floodAsked = params.get('flood');
+		if( floodAsked !== null ) {
+			if( ![ 'knee', 'chest', 'none' ].includes( floodAsked ) ) throw new Error( '?flood='+floodAsked+': not knee, chest or none' );
+			storyPlan.flood = floodAsked == 'none' ? null : { chance: 100, under: 50, depths: { [floodAsked]: 1 } };
+		}
 		// ?chasm=1 or 0, ?river=1 or 0: has one or not, whatever the seed rolls (js/carve.js).
 		let meta = (name) => params.get(name) === null ? undefined : params.get(name) == '1';
 		// ?chasm=A or B: one, made by that method (js/carve.js, ChasmMethod).

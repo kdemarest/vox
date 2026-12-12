@@ -93,6 +93,10 @@ Module.add('story',function() {
 	StoryPlans.sewer = Object.assign( {}, StoryPlans.crypt, {
 		name:			'sewer',
 		called:			'the sewer',
+		// Flooded, by chance (Ken, 11 Dec 2026): its lower rooms and halls under water at one level, knee or
+		// chest deep, never up to the entry's floor; air dug up into the ceilings where water is far from it
+		// (js/organizers.js, flood; the Finish's flood step, js/carve.js, Carving.flood).
+		flood:			{ chance: 40, under: 40, depths: { knee: 2, chest: 1 } },
 		pacing:			'EMMEH',
 		descend:		50,
 		climb:			50,
@@ -116,6 +120,10 @@ Module.add('story',function() {
 	StoryPlans.cistern = Object.assign( {}, StoryPlans.crypt, {
 		name:			'cistern',
 		called:			'the cistern',
+		// Flooded, by chance (Ken, 11 Dec 2026): its lower rooms and halls under water at one level, knee or
+		// chest deep, never up to the entry's floor; air dug up into the ceilings where water is far from it
+		// (js/organizers.js, flood; the Finish's flood step, js/carve.js, Carving.flood).
+		flood:			{ chance: 70, under: 60, depths: { knee: 1, chest: 2 } },
 		pacing:			'EMRMH',
 		descend:		60,
 		climb:			60,
@@ -138,6 +146,10 @@ Module.add('story',function() {
 	StoryPlans.cave = Object.assign( {}, StoryPlans.crypt, {
 		name:			'cave',
 		called:			'the cave',
+		// Flooded, by chance (Ken, 11 Dec 2026): its lower rooms and halls under water at one level, knee or
+		// chest deep, never up to the entry's floor; air dug up into the ceilings where water is far from it
+		// (js/organizers.js, flood; the Finish's flood step, js/carve.js, Carving.flood).
+		flood:			{ chance: 25, under: 40, depths: { knee: 2, chest: 1 } },
 		// Sealed chambers behind a hall's wall, of water and of marsh gas, dug into by chance (Ken, 11 Dec
 		// 2026: every plain block digs; the Finish's chambers step, js/carve.js, sealChambers): for every 4 halls.
 		chambers:		{ kinds: { water: [0,1], gas: [0,1] }, size: { w: [3,5], d: [3,5], h: [2,3] }, rock: 1, halls: 4 },
@@ -168,6 +180,10 @@ Module.add('story',function() {
 	StoryPlans.deephall = Object.assign( {}, StoryPlans.crypt, {
 		name:			'deephall',
 		called:			'the Deep Halls',
+		// Flooded, by chance (Ken, 11 Dec 2026): its lower rooms and halls under water at one level, knee or
+		// chest deep, never up to the entry's floor; air dug up into the ceilings where water is far from it
+		// (js/organizers.js, flood; the Finish's flood step, js/carve.js, Carving.flood).
+		flood:			{ chance: 15, under: 30, depths: { knee: 1, chest: 1 } },
 		builders:		'dwarven',	// cut true in stone; kobolds and goblins dig in it now
 		pacing:			'EMEMH',
 		descend:		80,

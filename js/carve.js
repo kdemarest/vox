@@ -513,6 +513,9 @@ Module.add('carve',function() {
 	// happening, or you rolled a 2% chance of 'many hives'"). Any other cave has one: in a room where the
 	// glowing mushrooms grow if it can be, else another the seed picks; hidden in the rock one time in
 	// OneHidden of 100, else on a wall if one can be, else hung. (Beekeeping is the towns' kept hives.)
+	// The rooms, by role, where no hive takes a wall: their teleporters need a flat stretch of it, and a
+	// hive laid there first can take the last one (seen: a flooded cave's entry, its hives off the water).
+	let HiveWallsOff = { entry: 'the way to town (cutTownDoor)', home: 'the way home (homeDoor)' };
 	let HiveIn = { grotto: { wall: 1, hang: 1 }, 'mushroom garden': { wall: 1, hang: 2, hidden: 1 } }, HiveShare = 25, HiddenShare = 30, ManyHives = 2, OneHidden = 30, HiveApart = 6, HiveLow = 3, HangMost = 3, WallLeast = 3, WallMost = 10;
 	// Each theme's oil, by data (design.md, Kits, K4; Ken: every behaviour is data, never code keyed to a
 	// kind): overWater, the vents just over its water ({ pitch, green }: how many of each kind, OilVents or
@@ -535,6 +538,7 @@ Module.add('carve',function() {
 	// sometimes an entire level or two could be flooded, with air pockets in rooms or on the ceiling").
 	let FloodTops = { knee: 0, chest: 1, whole: null };
 	let PocketReach = 6;	// blocks swum under water at most to air: a breath (js/play.js, AirFor 15 s) swims about 19 there, so there and back with room
+	let FloodLower = 4;		// blocks lower at most a flood's water stands, where at its top some would be too far from air (Carving.flood)
 	let ChamberWalk = 4;	// blocks walked at most from a column of a hall's run to its wall, where a sealed chamber is dug behind (sealChambers)
 	let hash100 = (x,y,z) => {
 		let h = Math.imul( x, 73856093 ) ^ Math.imul( y, 19349663 ) ^ Math.imul( z, 83492791 );
@@ -2145,6 +2149,7 @@ Module.add('carve',function() {
 			for( let c of Compass ) {
 				let nx = x+c.x, ny = y+c.y;
 				if( this.rests(nx,ny,z+1) && !this.solid(x,y,z+1) ) { out.push( nx, ny, z+1 ); continue; }
+				if( this.half(nx,ny,z) && this.rests(nx,ny,z) ) { out.push( nx, ny, z ); continue; }	// a slab at one's level: up onto it, half a block (a flooded stair)
 				if( this.solid(nx,ny,z) ) continue;
 				if( FluidOf[ g.get(nx,ny,z) ] ) {
 					if( !this.breathless( nx, ny, z, flow, c ) ) out.push( nx, ny, z );
@@ -2588,10 +2593,15 @@ Module.add('carve',function() {
 
 		// A volume flooded (Volume.flood: { base, depth }; the Finish's flood step): every open block of its
 		// box from its floor to the water's top (FloodTops: knee at its base, chest a block over, whole its
-		// halls' highest top less one); then a pocket of air dug up into the ceiling wherever the water is
-		// farther than PocketReach from air, the farthest first, till none is. halls: the kit's (Sites).
-		// { id, depth, top, box, pockets }
-		flood(vol,halls) {
+		// halls' highest top less one), one level for all of it, as water stands; then a pocket of air dug up
+		// into the ceiling wherever water under a ceiling is farther than PocketReach from air, the farthest
+		// first, till none is. Water open to the air straight over it is never far (one swims up: a chasm's,
+		// a pool's). A pocket rises only through rock, never in a doorway (keep: its columns, and the frames).
+		// Where water would stay too far from air, no pocket to be had, it stands a block lower (FloodLower).
+		// A river's tunnel through the rock (spared: its opened blocks, x, y, z in threes) keeps its own water and
+		// air (js/river.js: its air over the water as it has it, its breath checked by the walk), unfilled.
+		// halls: the kit's (Sites). { id, depth, top, box, pockets, lowered, why }
+		flood(vol,halls,keep,spared) {
 			let f = vol.flood, g = this.grid, mat = g.mat;
 			if( !f || !Number.isInteger( f.base ) || !( f.depth in FloodTops ) ) throw new Error( 'Carving.flood: volume '+vol.id+'\'s flood is '+JSON.stringify(f)+', not { base: a whole z, depth: '+Object.keys(FloodTops).join(' or ')+' } (design.md, Kits, K5)' );
 			if( !vol.box ) throw new Error( 'Carving.flood: volume '+vol.id+' floods, but has no box to fill' );
@@ -2605,47 +2615,85 @@ Module.add('carve',function() {
 				top = Math.max( ...tops ) - 1;
 			}
 			else top += f.base;
-			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top && z<z1 ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN ) mat[j] = Mat.WATER; }
-			let pockets = 0;
+			if( !g.has( x0, y0, top+2 ) ) throw new Error( 'Carving.flood: volume '+vol.id+'\'s water would stand at '+top+', too near the grid\'s top for a pocket over it' );
+			// Where water would be too far from air with no pocket to be had, it stands a block lower and tries
+			// again, FloodLower times at most (kept: lowered, and why), the grid as it was each time.
+			let was = { mat: mat.slice(), floor: g.floor.slice(), cut: g.cut.slice() }, why = [];
+			for( let lower=0 ; lower<=FloodLower ; ++lower ) {
+				if( lower ) { mat.set( was.mat ); g.floor.set( was.floor ); g.cut.set( was.cut ); }
+				let out = this.floodTo( vol, top-lower, keep, spared );
+				if( !out.far ) return Object.assign( out, { id: vol.id, depth: f.depth, box: vol.box, lowered: lower, why: why } );
+				why.push( 'at '+( top-lower )+', the water at ('+out.far+') was farther than '+PocketReach+' from air with no ceiling near it to raise' );
+			}
+			throw new Error( 'Carving.flood: volume '+vol.id+' can\'t flood: '+why.join('; ') );
+		}
+		// The water of flood (its volume vol) standing at top, its pockets: { top, pockets }, or { far }: where
+		// water is still too far from air, no pocket to be had.
+		floodTo(vol,top,keep,spared) {
+			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = vol.box, inBox = (x,y) => x >= x0 && x < x1 && y >= y0 && y < y1;
+			let spare = new Uint8Array( mat.length );
+			for( let k=0 ; k<spared.length ; k += 3 ) spare[ g.index( spared[k], spared[k+1], spared[k+2] ) ] = 1;
+			// made: the water it let in (water there before, a pool, a sealed tank, is as it was: never far)
+			let made = new Uint8Array( mat.length );
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top ; ++z ) { let j = g.index(x,y,z); if( mat[j] == Mat.OPEN && !spare[j] ) { mat[j] = Mat.WATER; made[j] = 1; } }
+			let kept = new Set( keep.map( ([x,y]) => x+','+y ) );
+			let rock = (m) => m == Mat.WALL || m == Mat.FLOOR || m == Mat.CEILING || m == Mat.VOID;
+			let pockets = 0, skipped = new Set();
 			for( let t=0 ; ; ++t ) {
-				if( t > 2000 ) throw new Error( 'Carving.flood: volume '+vol.id+' still has water too far from air after 2000 pockets' );
-				let far = this.farthestUnder( vol.box, top );
+				if( t > 2000 ) throw new Error( 'Carving.floodTo: volume '+vol.id+' still has water too far from air after 2000 pockets' );
+				let far = this.farthestUnder( vol.box, top, skipped, made );
 				if( !far ) break;
 				// The pocket: the ceiling of its column and those round it (3 by 3) raised to a block over the
-				// water, its top air; any void beside it made rock.
+				// water, its top air, where only rock is in the way; any void beside it made rock.
 				let raised = [];
 				for( let x=far[0]-1 ; x<=far[0]+1 ; ++x ) for( let y=far[1]-1 ; y<=far[1]+1 ; ++y ) {
-					if( !inBox(x,y) ) continue;
+					if( !inBox(x,y) || kept.has( x+','+y ) ) continue;
 					let foot = null;
 					for( let z=z0 ; z<=top && foot === null ; ++z ) if( mat[ g.index(x,y,z) ] == Mat.WATER ) foot = z;
 					if( foot === null ) continue;
 					let roof = foot;
 					while( isOpen( mat[ g.index(x,y,roof) ] ) ) ++roof;
 					if( roof > top+1 ) continue;
+					// Up through rock to a block over the water, its ceiling put there; never through a doorway's
+					// frame, something built, or into the space over it (a hole in a floor one falls into and can't
+					// climb out of: there the water stands lower, flood).
+					let clear = true;
+					for( let z=roof ; z<=top+2 && clear ; ++z ) clear = rock( mat[ g.index(x,y,z) ] ) && !( this.frames && this.frames[ g.index(x,y,z) ] );
+					if( !clear ) continue;
 					let cut = Math.max( g.cut[ g.index(x,y,foot) ], top+2 );
-					for( let z=roof ; z<=top+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= top ? Mat.WATER : Mat.OPEN; g.floor[j] = foot; g.cut[j] = cut; raised.push( [x,y,z] ); }
+					for( let z=roof ; z<=top+1 ; ++z ) { let j = g.index(x,y,z); mat[j] = z <= top ? Mat.WATER : Mat.OPEN; made[j] = 1; g.floor[j] = foot; g.cut[j] = cut; raised.push( [x,y,z] ); }
 					mat[ g.index( x, y, top+2 ) ] = Mat.CEILING;
 				}
-				if( !raised.length ) throw new Error( 'Carving.flood: volume '+vol.id+': water at ('+far+') too far from air, and no ceiling there to raise' );
+				if( !raised.length ) { skipped.add( far[0]+','+far[1] ); continue; }	// none could rise here: said below, if it stays far
 				for( let [x,y,z] of raised ) for( let c of Compass ) if( g.get( x+c.x, y+c.y, z ) == Mat.VOID ) g.set( x+c.x, y+c.y, z, Mat.WALL );
 				pockets += 1;
 			}
-			return { id: vol.id, depth: f.depth, top: top, box: vol.box, pockets: pockets };
+			// Water still too far from air where no pocket could rise.
+			let still = this.farthestUnder( vol.box, top, new Set(), made );
+			return still ? { far: still } : { top: top, pockets: pockets };
 		}
-		// The column of box's whose water is farthest from air, if farther than PocketReach (flood): a
-		// breadth-first walk through the water, up to top, from the air over it.
-		farthestUnder(box,top) {
+		// The column of box's whose water is farthest from air, if farther than PocketReach, of the water made
+		// (made, by grid index), and not one of skip ("x,y") (flood): a breadth-first walk through the water up
+		// to top, from the water open to the air straight over it (one swims up) and the water beside air.
+		farthestUnder(box,top,skip,made) {
 			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = box, D = y1 - y0, H = top - z0 + 1;
 			let dist = new Int16Array( (x1-x0)*D*H ).fill( -1 ), q = [];
 			let at = (x,y,z) => ( (x-x0)*D + (y-y0) )*H + ( z - z0 );
-			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<=top ; ++z ) {
-				if( mat[ g.index(x,y,z) ] != Mat.WATER ) continue;
-				if( [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1] ].some( ([dx,dy,dz]) => { let m = g.get( x+dx, y+dy, z+dz ); return isOpen(m) && m != Mat.WATER; } ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
+			let air = (m) => isOpen(m) && m != Mat.WATER;
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) {
+				// down the column from its top: water with air straight over it, or beside air
+				let open = false;
+				for( let z=top+1 ; z>=z0 ; --z ) {
+					let m = mat[ g.index(x,y,z) ];
+					if( z > top ) { open = air(m); continue; }
+					if( m != Mat.WATER ) { open = false; continue; }
+					if( open || [ [1,0],[-1,0],[0,1],[0,-1] ].some( ([dx,dy]) => air( g.get( x+dx, y+dy, z ) ) ) ) { dist[ at(x,y,z) ] = 1; q.push( x, y, z ); }
+				}
 			}
 			let far = null, most = PocketReach;
 			for( let k=0 ; k<q.length ; k += 3 ) {
 				let x = q[k], y = q[k+1], z = q[k+2], d = dist[ at(x,y,z) ];
-				if( d > most ) { most = d; far = [x,y]; }
+				if( d > most && made[ g.index(x,y,z) ] && !skip.has( x+','+y ) ) { most = d; far = [x,y]; }
 				for( let [dx,dy,dz] of [ [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1] ] ) {
 					let u = x+dx, v = y+dy, w = z+dz;
 					if( u < x0 || v < y0 || u >= x1 || v >= y1 || w < z0 || w > top || dist[ at(u,v,w) ] >= 0 || mat[ g.index(u,v,w) ] != Mat.WATER ) continue;
@@ -2909,8 +2957,9 @@ Module.add('carve',function() {
 					for( let k=col.feet ; k<=z && clear ; ++k ) clear = g.get( col.x, col.y, k ) == Mat.OPEN && !this.frames[ g.index( col.x, col.y, k ) ];
 					if( !clear ) continue;
 					let high_ = z - col.feet + 1;
-					// On a wall: rock on one side the whole way up, the other three open where one walks.
-					if( high_ >= WallLeast && high_ <= WallMost ) for( let C of Compass ) {
+					// On a wall: rock on one side the whole way up, the other three open where one walks; never
+					// in a room whose wall a teleporter needs (HiveWallsOff).
+					if( high_ >= WallLeast && high_ <= WallMost && !( rooms[id].role in HiveWallsOff ) ) for( let C of Compass ) {
 						let rock = true;
 						for( let k=col.feet ; k<=z && rock ; ++k ) rock = SolidOf[ g.get( col.x+C.x, col.y+C.y, k ) ] && !this.frames[ g.index( col.x+C.x, col.y+C.y, k ) ];
 						if( !rock ) continue;

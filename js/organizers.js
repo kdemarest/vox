@@ -18,6 +18,10 @@ Module.add('organizers',function() {
 	let roleOf = (beat) => beat.role != 'spurEnd' ? beat.role
 		: beat.holds.includes('way home') ? 'home' : beat.holds.some( h => h.startsWith('key:') ) ? 'key' : 'treasure';
 
+	// How far over its base a flood's water stands, by its depth (Carving.flood's FloodTops; whole floods
+	// to its halls' tops, too high for a dungeon to come into dry).
+	let FloodDepths = { knee: 0, chest: 1 };
+
 	class DungeonOrganizer {
 		// spec: { areaKind, seed, storyPlan (optional: a StoryPlans entry changed, as ?dilapidated=1,
 		// ?traps= and the tools' configurations change it; StoryPlans[areaKind] if left out) }.
@@ -69,7 +73,7 @@ Module.add('organizers',function() {
 				// Its balconies and loggias (js/room.js, placeStubs: its columns' stub, form 'ledge'; carveLedge):
 				// a balcony's front its edge, a loggia's the columns over a drop.
 				ledges: () => {
-					let { Mat, Compass, ck } = CarveParts, g = c.grid, cols = c.columns[id], ledges = new Map(), out = [];
+					let { Compass, ck, isOpen } = CarveParts, g = c.grid, cols = c.columns[id], ledges = new Map(), out = [];
 					if( !cols ) throw new Error( this.constructor.name+': room '+id+' has no block columns (carveRoom)' );
 					for( let col of Object.values( cols ) ) if( col.stub && col.stub.form == 'ledge' ) {
 						if( !ledges.has( col.stub ) ) ledges.set( col.stub, [] );
@@ -82,7 +86,7 @@ Module.add('organizers',function() {
 							if( !q ) throw new Error( this.constructor.name+': '+id+'\'s balcony\'s edge at ('+ck(lbx,lby)+') has no block column' );
 							return [ q.x, q.y, bf ];
 						} );
-						else if( st.kind == 'loggia' ) front = on.filter( q => Compass.some( C => g.get( q.x+C.x, q.y+C.y, bf-1 ) == Mat.OPEN && g.get( q.x+C.x, q.y+C.y, bf-2 ) == Mat.OPEN ) ).map( q => [ q.x, q.y, bf ] );
+						else if( st.kind == 'loggia' ) front = on.filter( q => Compass.some( C => isOpen( g.get( q.x+C.x, q.y+C.y, bf-1 ) ) && isOpen( g.get( q.x+C.x, q.y+C.y, bf-2 ) ) ) ).map( q => [ q.x, q.y, bf ] );
 						else throw new Error( this.constructor.name+': '+id+' has a ledge of kind '+st.kind+', not a balcony or a loggia (js/room.js, placeStubs)' );
 						out.push( { kind: st.kind, front: front } );
 					}
@@ -181,12 +185,42 @@ Module.add('organizers',function() {
 		}
 		// The waypoints only the blu's rooms and halls have, after the spawn's (the Finish's spawn step: Carving.waypointsOf).
 		waypoints(c) { return c.bluWaypoints(); }
+		// Whether it floods (StoryPlans' flood, genuinely optional: most plans don't; design.md, Kits, K5):
+		// { chance: % of its dungeons, under: % of its rooms lower than the entry, lowest first, whose floors
+		// the water reaches, depths: { knee, chest } by weight }, rolled by the story's seed. Its water stands
+		// at one level over all of it, as water does: on the floor of the last room of under, and a block more,
+		// chest deep; never as high as the entry's floor (one comes in dry, and the way to town is there).
+		// null: dry, and why (no room low enough, or the roll).
+		flood() {
+			let F = this.storyPlan.flood;
+			if( !F ) return null;
+			for( let k of [ 'chance', 'under', 'depths' ] ) if( F[k] === undefined ) throw new Error( this.constructor.name+': StoryPlans.'+this.storyPlan.name+'.flood has no '+k+' (js/organizers.js, flood)' );
+			let r = this.story.rng( 'flood' );
+			if( r.intRange( 0, 100 ) >= F.chance ) return null;
+			let sum = 0, pick = null;
+			for( let k in F.depths ) sum += F.depths[k];
+			let roll = r.intRange( 0, sum );
+			for( let k in F.depths ) { if( pick === null && roll < F.depths[k] ) pick = k; roll -= F.depths[k]; }
+			let rise = FloodDepths[pick];
+			if( rise === undefined ) throw new Error( this.constructor.name+': StoryPlans.'+this.storyPlan.name+'.flood\'s depth '+pick+' is not one of '+Object.keys(FloodDepths).join(', ') );
+			let entry = this.layout.rooms[ this.story.main[0].id ].feet;
+			let feet = Object.values( this.layout.rooms ).map( room => room.feet ).filter( z => z + rise < entry ).sort( (a,b) => a-b );
+			if( !feet.length ) { this.dry = 'no room is low enough under the entry for '+pick+'-deep water'; return null; }
+			return { base: feet[ Math.max( 0, Math.ceil( feet.length * F.under / 100 ) - 1 ) ], depth: pick };
+		}
 		// The records: the rock round it all (its volume), each room a carved space in it, each hall a
 		// carved connector between two rooms (or off another hall's side), each doorway where a hall
 		// meets a room.
 		record(comp,c) {
 			let story = this.story, layout = this.layout;
-			comp.volume( { id: 'rock', kind: 'rock', box: null, parent: null, cuts: this.cuts(), literal: false, wallLights: 'drop', beyond: 'rock' } );
+			let rock = { id: 'rock', kind: 'rock', box: null, parent: null, cuts: this.cuts(), literal: false, wallLights: 'drop', beyond: 'rock' };
+			let flood = this.flood();
+			if( flood ) {	// flooded: its box the grid's, for the Finish to fill (Carving.flood)
+				let g = c.grid;
+				rock.box = [ g.x0, g.y0, g.z0, g.x0+g.sx, g.y0+g.sy, g.z0+g.sz ];
+				rock.flood = flood;
+			}
+			comp.volume( rock );
 			for( let id in layout.rooms ) {
 				let room = layout.rooms[id], rects = room.rects;
 				let beat = story.beats.find( b => b.id == id );
