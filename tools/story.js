@@ -9,7 +9,9 @@
 // Exits 1 if any story fails its check.
 
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js']);
+const vox = voxload(['utilities.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js']);
+// A story carries its area's tables (js/tables.js), which it doesn't read: these stand at play's level.
+const tablesOf = (seed) => vox.Tables.forArea({ organizer: 'story', areaKind: planName, seed, level: vox.Levels.play });
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -26,7 +28,7 @@ if (!plan) throw new Error(`story.js: no plan "${planName}" in StoryPlans (js/st
 
 if (!test) {
 	for (const seed of seeds.length ? seeds : [1, 2, 3]) {
-		console.log(new vox.Story(seed, plan).build().text());
+		console.log(new vox.Story(seed, plan, tablesOf(seed)).build().text());
 		console.log();
 	}
 	process.exit(0);
@@ -43,12 +45,12 @@ const shapes = [
 ];
 for (const shape of shapes) {
 	for (let seed = 1; seed <= 500; seed++) {
-		new vox.Story(seed, shape).build();
+		new vox.Story(seed, shape, tablesOf(seed)).build();
 		built++;
 	}
 }
 // Determinism: the same seed tells the same story.
-const a = new vox.Story(42, plan).build().text(), b = new vox.Story(42, plan).build().text();
+const a = new vox.Story(42, plan, tablesOf(42)).build().text(), b = new vox.Story(42, plan, tablesOf(42)).build().text();
 if (a !== b) throw new Error('seed 42 told two different stories');
 console.log(`${built} stories built and checked in ${Date.now() - t0} ms; the same seed tells the same story`);
 
@@ -69,7 +71,7 @@ const breaks = {
 };
 let caught = 0;
 for (const [name, breakIt] of Object.entries(breaks)) {
-	const story = new vox.Story(7, plan).build();
+	const story = new vox.Story(7, plan, tablesOf(7)).build();
 	breakIt(story);
 	try {
 		story.check();

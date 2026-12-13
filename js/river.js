@@ -106,11 +106,14 @@ Module.add('river',function() {
 	KindOf[ Mat.TELEPORT ] = Air;
 	KindOf[ Mat.TELEPORT_TOWN ] = Air;	// the entry's way to town (js/carve.js, cutTownDoor), cut after the river: never met, but named
 	KindOf[ Mat.LIFT_CALL ] = Air;	// a mine's lift's call button, in open air on its wall (js/organizeMine.js): never on a river's way
+	KindOf[ Mat.WINDOW ] = Rock;	// a building's window (js/standingRoom.js): part of its wall, never on a river's way
 	KindOf[ Mat.STAND_IN ] = Prop;	// a town's stand-in for an object not yet made (js/town.js): never in a dungeon, but named
 	for( let name of PieceBlockNames ) KindOf[ Mat[name] ] = Prop;	// a town's pieces (js/dataPieces.js), likewise
 	for( let m of [ 'OBELISK_BASE', 'OBELISK_MIDDLE', 'OBELISK_TOP' ] ) KindOf[ Mat[m] ] = Prop;	// decor (js/decor.js), placed after the river: never met, but named
 	MatName.forEach( (name,m) => { if( name.startsWith( 'MOULDING_' ) ) KindOf[m] = Air; } );	// the moulding (decor, after the river too): passable, as air
 	MatName.forEach( (name,m) => { if( name.startsWith( 'LADDER_' ) || name.startsWith( 'VINE_' ) ) KindOf[m] = Air; } );	// ladders and vines (the chasm's vines come after the river, js/rift.js, Pull.vines): passable, as air
+	for( let m of [ 'ICE_SLAB', 'ICE', 'FROZEN_PITCH', 'FROZEN_NAPHTHA' ] ) KindOf[ Mat[m] ] = Rock;	// frozen (js/frost.js), after the river: never met, but named
+	for( let m of [ 'FROZEN_DRIP', 'ICICLE_TOP', 'ICICLE_TIP' ] ) KindOf[ Mat[m] ] = Air;	// icicles, likewise: passable, as air
 	MatName.forEach( (name,m) => { if( !KindOf[m] ) throw new Error( 'River: no kind for the material '+name+' (js/river.js, KindOf)' ); } );
 	let Lights = [ Mat.CANDLE, Mat.FONT_SMALL, Mat.FONT_LARGE, Mat.FLOOR_VENT, Mat.BOWL, Mat.BOWL_FLAME, Mat.FONT_DRY, Mat.BOWL_DRY ].concat( OilMats.map( n => Mat[n] ) );
 

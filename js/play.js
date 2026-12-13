@@ -1752,8 +1752,8 @@ Module.add('play',function() {
 			if( s.clock !== undefined ) clock.fromSave( s.clock );	// the day goes on (js/clock.js); a game saved before the clock (3 Dec 2026) has none, and starts a new game's morning
 			// The area one was in (js/areas.js: { kind, plan, seed }), and the town spot to go back to;
 			// a game saved before areas (3 Dec 2026) has neither, and one who never went through a gate no spot.
-			this.savedArea = s.area || null;
-			this.townSpot = s.townSpot || null;
+			this.savedArea = leveledSpec( s.area ) || null;	// a game saved before levels (13 Dec 2026): at play's level
+			this.townSpot = s.townSpot ? Object.assign( {}, s.townSpot, { town: leveledSpec( s.townSpot.town ) } ) : null;
 			this.quests.fromSave( s.quest );	// undefined in a game saved before quests (9 Dec 2026)
 			// The suns moved (takeSun, hang): a game saved before suns could be taken (3 Dec 2026) moved none.
 			this.suns = s.suns || { taken: [], placed: [] };
@@ -1816,7 +1816,7 @@ Module.add('play',function() {
 		// page with no area asked for; null: none saved (a new game), or saved before areas.
 		static savedArea() {
 			let text = window.localStorage.getItem(SaveKey);	// storage refused: it throws, said by the page
-			return text === null ? null : JSON.parse(text).area || null;
+			return text === null ? null : leveledSpec( JSON.parse(text).area ) || null;	// a game saved before levels (13 Dec 2026): at play's level
 		}
 		save() {
 			if( this.carving.boxed ) return;	// a Test Box never overwrites the saved game (js/box.js)

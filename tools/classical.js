@@ -17,7 +17,7 @@
 //     dungeon rolls them as the game does.
 'use strict';
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 let plans = ['crypt', 'cistern', 'sewer', 'cave', 'deephall'], seeds = 12, from = 1, where = null, plain = false;
@@ -34,7 +34,7 @@ const { Mat, MatName } = vox.CarveParts;
 const build = (plan, seed, classical) => {
 	const sp = vox.StoryPlans[plan], lp = vox.LayoutPlans[plan];
 	if (!sp || !lp) throw new Error(`classical.js: plan ${plan} must be in StoryPlans and LayoutPlans`);
-	return vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, storyPlan: sp }, Object.assign({ classical: classical }, plain ? { chasm: false, river: false } : {})).carving;	// composed (js/compose.js)
+	return vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, level: vox.Levels.play, storyPlan: sp }, Object.assign({ classical: classical }, plain ? { chasm: false, river: false } : {})).carving;	// composed (js/compose.js)
 };
 // What the dress may set over: open air, the structure, and the decor it dresses.
 const over = new Set(['OPEN', 'WALL', 'CEILING', 'COLUMN', 'CAPITAL', 'ARCH'].map(n => Mat[n]));

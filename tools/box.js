@@ -34,7 +34,7 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "purposes", "room", "planner", "roomDistricts", "dress", "carve", "gates", "decor", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "areas", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "organizeMassive", "organizeMine", "organizeRegion", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "levels", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "decor", "frost", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "settle", "areas", "community", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const forcePage = args.includes("--page");
@@ -80,7 +80,7 @@ async function runNode(vox, spec) {
     const traps = new vox.Traps(world, player.body, monsters, play);
     // The game a step plays: its world, carving, monsters and traps kept current by the areas (js/areas.js), as index.html's.
     const game = { world, carving, player, play, monsters, traps, render, canvas: null, draw: null };
-    game.step = () => { vox.GameTime.tick(); game.play.frame(); player.body.update(); if (game.monsters) game.monsters.frame(); game.traps.frame(); game.areas.stepPrevious(); };	// index.html, stepGame
+    game.step = () => { vox.GameTime.tick(); game.play.frame(); player.body.update(); if (game.monsters) game.monsters.frame(); game.traps.frame(); game.areas.settleFrame(); game.areas.stepPrevious(); };	// index.html, stepGame
     // Nothing is drawn here, so the page's extras for a new area (flames, specks) and its showing of one are nothing.
     // A town's magic sun, as index.html makes it (a box in a town; js/sun.js, js/play.js sunsArrive).
     const sun = play.sunsArrive(spec.area || null);

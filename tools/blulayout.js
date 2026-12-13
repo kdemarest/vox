@@ -8,7 +8,9 @@
 //
 // Exits 1 if any layout broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
+const vox = voxload(['utilities.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
+// Each layout's story, with its area's tables (js/tables.js), at play's level.
+const storyOf = (seed, plan) => new vox.Story(seed, vox.StoryPlans[plan], vox.Tables.forArea({ organizer: 'blu', areaKind: plan, seed, level: vox.Levels.play })).build();
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -25,7 +27,7 @@ for (let i = 0; i < args.length; i++) {
 if (!test) {
 	let broke = 0;
 	for (const seed of seeds.length ? seeds : [1]) {
-		try { console.log(new vox.BluLayout(seed, planName).build().text()); }
+		try { console.log(new vox.BluLayout(seed, planName, { story: storyOf(seed, planName) }).build().text()); }
 		catch (e) { broke++; console.log(`seed ${seed} ${planName}: BROKE: ${e.message}`); }
 		console.log();
 	}
@@ -39,7 +41,7 @@ for (const plan of Object.keys(vox.BluThemes)) {
 	const t = totals[plan] = { built: 0, broke: 0, shifts: 0, deepest: 0, climbLonger: 0, pushed: 0, offSpine: 0, hallBlocks: 0, turns: 0, stairs: 0, lengths: [] };
 	for (let seed = 1; seed <= testN; seed++) {
 		try {
-			const bl = new vox.BluLayout(seed, plan).build();
+			const bl = new vox.BluLayout(seed, plan, { story: storyOf(seed, plan) }).build();
 			built++; t.built++;
 			const m = bl.measures;
 			t.shifts += m.shifts; t.deepest = Math.min(t.deepest, m.deepest); t.hallBlocks += m.hallBlocks; t.turns += m.turns; t.stairs += m.stairs;

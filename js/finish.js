@@ -260,6 +260,9 @@ Module.add('finish',function() {
 		{ name: 'doors', kit: true, skip: (comp) => doorways( comp ).length ? null
 			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c,comp) => c.hangDoors( doorways( comp ).map( x => x.site ) ) },
 		{ name: 'decor', kit: true, skip: sited( 'the decor stands by the rooms\' doorways, walls and pillars (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
+		// The cold's (js/frost.js), in any area below freezing: after the oil (its pitch sets) and the decor (its
+		// moulding runs where an icicle would hang), before the walk, which walks on the ice.
+		{ name: 'frost', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing freezes' : Frost.skip( comp.tables.conditions ), run: (c,comp) => { Frost.run( c, comp ); } },
 		{ name: 'half steps', skip: literal( 'its steps are as said' ), run: (c) => c.halfSteps() },
 		{ name: 'spawn', kit: true, skip: (comp) => {
 			if( comp.role('entry').length ) return null;
@@ -277,6 +280,26 @@ Module.add('finish',function() {
 			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
 		} },
 		{ name: 'walk', skip: null, run: walk },
+		// The walk again at each swing of Balgur's breath that freezes or thaws what the area's own warmth doesn't
+		// (js/frost.js, otherSwings; Ken, 13 Dec 2026, d1): play settles the ice to the hour (js/settle.js), so
+		// the area must walk frozen and thawed alike. Then back to its own warmth.
+		{ name: 'walk the day', skip: (comp) => {
+			let f = comp.carving.frost;
+			if( !f ) return 'nothing freezes in it';
+			if( comp.walk != 'check' ) return 'its walk isn\'t held to the check';
+			return Frost.otherSwings( f ).length ? null : 'its ice is the same at every hour';
+		}, run: (c,comp,options) => {
+			for( let swing of Frost.otherSwings( c.frost ) ) {
+				Frost.settleGrid( c, swing );
+				try { c.check( c.walkAll() ); }
+				catch( e ) {
+					let msg = 'Carving: at the breath\'s '+( swing > 0 ? '+' : '' )+swing+' °F (js/levels.js, Breath), its ice '+( swing > 0 ? 'thawed' : 'frozen' )+', the walk check fails: '+e.message;
+					if( !options.lookAnyway ) throw new Error( msg );
+					c.problems = ( c.problems ? c.problems+'\n' : '' )+msg;
+				}
+				finally { Frost.settleGrid( c, 0 ); }
+			}
+		} },
 		{ name: 'traps', kit: true, skip: sited( 'the traps\' rules place them by the halls\' and rooms\' sites (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
 		{ name: 'classical', kit: true, skip: sited( 'the classical dress keeps to the rooms\' and halls\' sites (Decor.dress)' ), run: classical },
 		{ name: 'wall lights', skip: literal( 'its lights are as said' ), run: (c) => c.checkWallLights() },	// every light on a wall has its wall
@@ -290,7 +313,7 @@ Module.add('finish',function() {
 			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
 			comp.carving.beyond = areaVolume( comp ).beyond;	// what the world holds where nothing was built (Carving.toWorld)
 			// What the feature steps make (K5): none, where they don't run (the game reads them all).
-			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null } );
+			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null, frost: null } );
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
 				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the

@@ -54,6 +54,7 @@ Module.add('quests',function() {
 			for( let f of questFields ) if( s[f] === undefined ) throw new Error( 'Quests: the saved game\'s quest lacks '+f+': '+JSON.stringify( s ) );
 			let q = {};
 			for( let f of questFields ) q[f] = s[f];
+			if( q.town ) q.town = leveledSpec( q.town );	// a quest saved before levels (13 Dec 2026): its town at play's level
 			this.quest = q;
 		}
 
@@ -114,10 +115,10 @@ Module.add('quests',function() {
 		townSpec() {
 			let a = this.play.areas, s = a && a.current.spec;
 			if( !s || s.kind != 'town' ) throw new Error( 'Quests: talking in no town area (play.areas.current.spec is '+JSON.stringify( s )+'); townsfolk stand only in towns' );
-			return { kind: s.kind, plan: s.plan, seed: s.seed };
+			return { kind: s.kind, plan: s.plan, seed: s.seed, level: s.level };
 		}
-		// The quest's dungeon: its town's gate's (js/areas.js, gateSeed).
-		dungeonSpec(q) { return { kind: 'dungeon', plan: q.gate, seed: gateSeed( q.town.seed, q.gate ) }; }
+		// The quest's dungeon: its town's gate's (js/areas.js, gateSeed), at its town's level.
+		dungeonSpec(q) { return { kind: 'dungeon', plan: q.gate, seed: gateSeed( q.town.seed, q.gate ), level: q.town.level }; }
 
 		// The panel: a line and its choices, [ label, what it does (or null: only shut) ].
 		say(line,choices) {

@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'organizeMassive.js', 'organizeMine.js', 'organizeRegion.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'standingRoom.js', 'organizeMassive.js', 'organizeMine.js', 'organizeRegion.js']);
 const args = process.argv.slice(2), save = args.includes('--save');
 for (const a of args) if (a != '--save' && !/^\d+$/.test(a)) throw new Error(`sameBlocks.js: unknown argument ${a}`);
 const N = +(args.find(a => /^\d+$/.test(a)) || 5);
@@ -20,10 +20,12 @@ const hashes = {};
 for (const a of areas) for (let seed = 1; seed <= N; ++seed) {
 	const key = `${a.organizer} ${a.areaKind} ${seed}`;
 	let c;
-	try { c = vox.Compose.area(Object.assign({ seed }, a), { lookAnyway: true }).carving; }
+	try { c = vox.Compose.area(Object.assign({ seed, level: vox.Levels.play }, a), { lookAnyway: true }).carving; }
 	catch (e) { hashes[key] = 'threw: ' + e.message.slice(0, 120); continue; }
 	const h = crypto.createHash('sha1');
-	h.update(Buffer.from(c.grid.mat.buffer));
+	// Each block's material by name, so materials added to the list (a new piece) don't move the hashes of areas that don't use them.
+	const names = vox.CarveParts.MatName, mat = c.grid.mat;
+	for (let i = 0; i < mat.length; i += 65536) h.update(Array.from(mat.subarray(i, i + 65536), m => names[m]).join(','));
 	if (c.grid.look) h.update(Buffer.from(c.grid.look.buffer));
 	h.update(JSON.stringify([c.spawn || null, c.spawnYaw === undefined ? null : c.spawnYaw, c.waypoints || null, c.townDoor || null, c.home || null]));	// genuinely optional: a town has no way home
 	// And what the kit steps placed that isn't in the blocks, or is but should be named (K4): the traps' sites, the oil's, the decor's and the dress's places.

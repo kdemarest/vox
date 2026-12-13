@@ -38,7 +38,10 @@ The old grid layout (&layout=old) was deleted on 3 Dec 2026 (u2).
 <script src="js/utilModule.js"></script>
 <script src="js/utilities.js"></script>
 <script src="js/story.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/updates.js"></script>
 <script src="js/purposes.js"></script>
+<script src="js/tables.js"></script>
 <script src="js/room.js"></script>
 <script src="js/planner.js"></script>
 <script src="js/roomDistricts.js"></script>
@@ -114,7 +117,7 @@ Module.entryPoint( () => {
 		errorBox.style.display = 'none';
 		let story, layout, rooms;
 		try {
-			story = new Story( seed, storyPlan ).build();
+			story = new Story( seed, storyPlan, Tables.forArea( { organizer: 'blu', areaKind: plan, seed: seed, level: Levels.play } ) ).build();	// a map at play's level (js/levels.js)
 			layout = layDungeon( story, plan );
 			rooms = new Interiors( layout ).build();
 			new Dressing( rooms ).build();

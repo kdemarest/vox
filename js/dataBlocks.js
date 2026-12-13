@@ -967,6 +967,50 @@ BlockData.PITCH = {
 };
 BlockData.PITCH_BURNING = Object.assign( {}, BlockData.PITCH, { hides: false, light: [ 8, 7, 5 ], flames: oilFlames( 'pale', 0.5 ) } );	// lit, it hides no one
 
+// What freezes in the cold (js/frost.js; Ken, 13 Dec 2026: "obviously [water] freezes over"; pitch sets solid
+// where water does, naphtha only on the mountain tops; guidance/Core Canon.md, "What freezes"). Ice: plain and
+// solid, so it has stairs and a slab like any plain block (Slabs): a pool's top freezes over as ICE_SLAB, half a
+// block, walked onto as onto a step. Frozen pitch: hard enough to walk on, brittle enough to dig out; frozen
+// naphtha, waxy. Very glossy, as the oils and water are.
+BlockData.ICE = {
+	gloss: 'strong',
+	textureStem: ['block/ice.png'],
+};
+BlockData.FROZEN_PITCH = {
+	gloss: 'strong',
+	textureStem: ['block/frozen_pitch.png'],
+};
+BlockData.FROZEN_NAPHTHA = {
+	gloss: 'subtle',
+	textureStem: ['block/frozen_naphtha.png'],
+};
+// Icicles, hung from the ceilings of a frozen area (js/frost.js; Ken, 13 Dec 2026: "on upper levels, giant icicles
+// and frozen drips are decor"): a frozen drip, a block's spike; a giant icicle two blocks long, its top thick where
+// it meets the rock, its tip on down. Each a stack of boxes narrowing down (a part's top tapers only upward). Hung
+// three blocks and more over the floor, and passable all the same: decor, never in anyone's way.
+let icicleParts = (rows) => rows.map( ([z0,z1,w]) => ( { indent: [ z0/16, z1/16, (8-w/2)/16, (8+w/2)/16, (8-w/2)/16, (8+w/2)/16 ] } ) );
+BlockData.FROZEN_DRIP = {
+	transparent: true,
+	passable: true,
+	gloss: 'strong',
+	parts: icicleParts( [ [ 12, 16, 5 ], [ 8, 12, 3.5 ], [ 4, 8, 2.5 ], [ 1, 4, 1.5 ] ] ),
+	textureStem: ['block/icicle.png'],
+};
+BlockData.ICICLE_TOP = {
+	transparent: true,
+	passable: true,
+	gloss: 'strong',
+	parts: icicleParts( [ [ 13, 16, 13 ], [ 9, 13, 11 ], [ 5, 9, 9.5 ], [ 0, 5, 8 ] ] ),
+	textureStem: ['block/icicle.png'],
+};
+BlockData.ICICLE_TIP = {
+	transparent: true,
+	passable: true,
+	gloss: 'strong',
+	parts: icicleParts( [ [ 12, 16, 6.5 ], [ 8, 12, 5 ], [ 4, 8, 3.5 ], [ 1, 4, 2 ] ] ),
+	textureStem: ['block/icicle.png'],
+};
+
 BlockData.LAVA = {
 	spawnable: false,
 	transparent: true,

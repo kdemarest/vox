@@ -1345,6 +1345,32 @@ def make():
     a = water('pitch', (13, 10, 8), 255)
     a[..., :3] += 10 * np.clip(smooth_noise(rng('pitch_swirl'), 4 * S), 0, 1)[..., None] * np.array((1.0, 0.7, 0.4))
     T['pitch'] = a
+    # what freezes in the cold (js/dataBlocks.js, ICE, FROZEN_PITCH, FROZEN_NAPHTHA, ICICLE; Ken, 13 Dec 2026:
+    # "obviously [water] freezes over", "on upper levels, giant icicles and frozen drips are decor"; pitch sets
+    # solid where water does, naphtha only on the mountain tops): ice pale blue-white, clouded, fine white
+    # cracks through it; pitch gone dull, crazed with pale cracks; naphtha set waxy, a cloudy amber-white;
+    # an icicle's ice clearer and bluer, streaked down its length.
+    def frozen(name, base, cloudy, crack):
+        r = rng(name)
+        a = speckle(r, base, 4)
+        cloud = smooth_noise(r, 4 * S)
+        a[..., :3] += (cloudy * cloud)[..., None]
+        a[..., H] = 0.62 + 0.06 * cloud
+        for _ in range(4):
+            y, x = r.integers(0, N, 2)
+            for _ in range(6 * S):
+                a[y % N, x % N, :3] = a[y % N, x % N, :3] * (1 - crack[1]) + np.array(crack[0]) * crack[1]
+                a[y % N, x % N, H] = 0.5
+                x += int(r.integers(-1, 2))
+                y += int(r.integers(0, 2))
+        return a
+    T['ice'] = frozen('ice', (168, 202, 226), 26, ((240, 250, 255), 0.7))
+    T['frozen_pitch'] = frozen('frozen_pitch', (22, 19, 17), 8, ((92, 86, 80), 0.6))
+    T['frozen_naphtha'] = frozen('frozen_naphtha', (214, 190, 140), 18, ((246, 236, 210), 0.6))
+    a = frozen('icicle', (150, 196, 230), 20, ((236, 248, 255), 0.5))
+    yy, xx = np.mgrid[0:N, 0:N]
+    a[..., :3] += (10 * np.sin(2 * np.pi * xx / (4 * S)))[..., None]   # streaks down it, as it grew
+    T['icicle'] = a
     # the thin sheet of water over a rimstone dam's top (js/river.js): pale, bright, mostly clear
     a = water('water_sheet', (150, 196, 206), 120)
     a[..., :3] += 30 * np.clip(smooth_noise(rng('water_sheet_glint'), 2 * S), 0, 1)[..., None]

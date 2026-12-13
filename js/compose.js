@@ -32,7 +32,7 @@ Module.add('compose',function() {
 	// Every area is composed here since the swap (M7, 9 Dec 2026): the old composition (Carving.build,
 	// Town.build, Massive.build) was deleted.
 
-	let Envelopes = [ 'carved', 'built', 'open' ];
+	let Envelopes = [ 'carved', 'built', 'open', 'fenced' ];	// fenced: a pen's (js/standingRoom.js, Envelopes)
 	// What each envelope asks of the ground round it, for the planners that lay spaces at heights
 	// (js/planner.js; Ken, 9 Dec 2026: "filling in gaps of raised areas might be a flag on envelopes?"):
 	//   canyon  open ground between two spaces raised above it, or between one and the rock, narrower
@@ -43,6 +43,7 @@ Module.add('compose',function() {
 		carved:	{ canyon: 0 },
 		built:	{ canyon: 0 },
 		open:	{ canyon: 6 },	// the Massive's Gap (js/massive.js), as it was
+		fenced:	{ canyon: 0 },
 	};
 	for( let e of Envelopes ) if( !EnvelopeRules[e] ) throw new Error( 'EnvelopeRules: no rules for the envelope '+e+' (js/compose.js)' );
 	let Deploys = [ 'rock', 'floor', 'wall', 'high', 'air' ];
@@ -145,10 +146,16 @@ Module.add('compose',function() {
 		// spec: { organizer: a name in Organizers, areaKind (crypt, sewer...; the box's: its own), seed,
 		// and the organizer's own: storyPlan (blu, pit: a StoryPlans entry changed, as ?dilapidated=1 and
 		// ?traps= and the tools' configurations change it; StoryPlans[areaKind] if left out), box (box: its
-		// TestBox spec); story, optional: the area's story from community's card (js/community.js) }.
+		// TestBox spec); story, optional: the area's story from community's card (js/community.js); level, the
+		// level it stands at (js/levels.js: 0 the mountain tops, play's 7), whose warmth its tables are updated by;
+		// updates, optional, its commission's (js/tables.js); source, optional, a commission's ask for a hot place
+		// or the moon's cold (Climate.ofArea) }.
 		constructor(spec) {
 			if( !spec || !Organizers[spec.organizer] ) throw new Error( 'Composition: organizer '+( spec && spec.organizer )+' is not one of '+Object.keys(Organizers).join(', ')+' (Organizers, js/organizers.js)' );
+			if( spec.level === undefined ) throw new Error( 'Composition: '+spec.organizer+' '+spec.areaKind+' '+spec.seed+' has no level (js/levels.js: 0 the mountain tops, '+Levels.play+' where play starts): every area stands at one' );
 			this.spec = spec;
+			// Its tables, updated by its conditions and its commission (js/tables.js): what all that builds it reads.
+			this.tables = Tables.forArea( spec );
 			// What of community's story vox doesn't read yet (Community.unread), kept and printed (text). The
 			// story is genuinely optional: no card has sent the player to most areas.
 			this.storyUnread = spec.story === undefined ? [] : Community.unread( Community.check( spec.story, 'Composition ('+spec.organizer+')' ) );
@@ -223,6 +230,7 @@ Module.add('compose',function() {
 				'  spaces: '+this.spaces.length+' ('+count( this.spaces, s => s.envelope )+')\n'+
 				'  connectors: '+( this.connectors.length ? count( this.connectors, c => c.kind ) : 'none' )+'\n'+
 				'  cuts: '+( this.cuts.length ? this.cuts.map( c => c.kind+' ('+c.way+')' ).join(', ') : 'none' )+'\n'+
+				'  tables: '+this.tables.text().split('\n').join('\n    ')+'\n'+
 				'  finish: '+this.ran.join(', ')+( this.skipped.length ? '; left out: '+this.skipped.map( s => s.step+' ('+s.why+')' ).join('; ') : '' )+
 				( this.spec.story ? '\n  story: community\'s '+this.spec.story.area+( this.storyUnread.length ? '; '+this.storyUnread.join('; ') : ', all read' ) : '' );
 		}

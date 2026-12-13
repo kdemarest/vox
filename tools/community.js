@@ -45,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -84,7 +84,7 @@ const place = theirs.regionPlaces.find(p => C.RegionKinds[p.regionKind] && C.Reg
 if (!place) drift.push(`no world place in canonWorld.js is a region of a kind vox builds (${theirs.regionPlaces.map(p => p.id + ': ' + p.regionKind).join(', ') || 'none found: its shape changed?'})`);
 else {
 	const rs = C.regionSpecOf(place, { layer: null, people: null, things: [], foes: [] });
-	const rc = vox.Compose.area({ organizer: 'region', areaKind: rs.plan, regionKind: rs.regionKind, seed: rs.seed, story: rs.story }, { lookAnyway: true });
+	const rc = vox.Compose.area({ organizer: 'region', areaKind: rs.plan, regionKind: rs.regionKind, seed: rs.seed, level: rs.level, story: rs.story }, { lookAnyway: true });
 	console.log(`
 the world place ${place.id} (${place.name}, a ${place.regionKind}) as vox's spec: ${rs.kind} ${rs.plan} seed ${rs.seed}
   ${rc.organizer.text().split('\n').slice(-3).join('\n  ')}`);
@@ -95,7 +95,7 @@ the world place ${place.id} (${place.name}, a ${place.regionKind}) as vox's spec
 const away = { hint: 'its lair', area: 'area3a', kind: null, region: 'stairCamps', name: null };
 const written = { area: 'area3a', name: 'the Drowned Chapel', kind: 'crypt', shows: 'A chapel half under black water, its bell rope cut.' };
 const spec = C.specOf(away, written, { layer: 'the inhabited deep', people: { builders: 'humans', dwellers: 'goblins' }, things: [{ is: 'the stolen thing', name: 'the chalice the priest wants back', with: null }], foes: [{ role: 'the defiler' }] });
-const comp = vox.Compose.area({ organizer: 'blu', areaKind: spec.plan, seed: spec.seed, story: spec.story }, { lookAnyway: true });
+const comp = vox.Compose.area({ organizer: 'blu', areaKind: spec.plan, seed: spec.seed, level: spec.level, story: spec.story }, { lookAnyway: true });
 console.log(`\na card's away place ${JSON.stringify(away)}\n  as vox's spec: ${spec.kind} ${spec.plan} seed ${spec.seed}\n  ${comp.text().split('\n').pop().trim()}`);
 for (const [bad, w, why] of [[{ ...away, kind: 'region' }, null, 'a region'], [away, null, 'a kind not yet written'], [away, { ...written, kind: 'slave pits' }, 'a kind in words vox has no row for']]) {
 	try { C.specOf(bad, w, { layer: null, people: null, things: [], foes: [] }); drift.push(`specOf took ${why} without a word`); }

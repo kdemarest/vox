@@ -66,7 +66,7 @@ Module.add('organizeRegion',function() {
 		rng(...parts) { let r = new Random.PseudoGenerator(); r.seed( mixSeed( this.seed, 'region', this.spec.regionKind, ...parts ) ); return r; }
 		// Its spec as Areas makes areas (js/areas.js): what its town's gate back names.
 		areaSpec() {
-			let s = { kind: 'region', plan: this.plan, regionKind: this.spec.regionKind, seed: this.seed };
+			let s = { kind: 'region', plan: this.plan, regionKind: this.spec.regionKind, seed: this.seed, level: this.spec.level };
 			if( this.spec.story !== undefined ) s.story = this.spec.story;	// genuinely optional: no card sent the player here
 			return s;
 		}

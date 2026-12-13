@@ -51,10 +51,14 @@ Module.add('community',function() {
 		deepWay:			{ built: false, notYet: 'not asked for yet: a tall Ilargian road with side ways off it' },
 	};
 
-	// Community's layers of place (canon.js, Canon.placeShape.layer; guidance/Core Canon.md, the layers).
-	// Read by nothing yet: depth will set its foes' strength (Core Canon: Balgur's minions grow stronger the
-	// deeper one goes) and its themes.
-	let Layers = [ 'the frozen surface', 'the inhabited deep', 'the wild and abandoned deep', 'the far deep' ];
+	// Community's layers of place (canon.js, Canon.placeShape.layer; guidance/Core Canon.md, the layers), each at
+	// the level vox stands an area of it (js/levels.js; vox's reading, 13 Dec 2026: the surface at ordinary
+	// altitude, the inhabited deep where play starts, the wild deep and the far deep further down). A card that
+	// says no layer is at play's level, where the towns are. Depth will set its foes' strength too (Core Canon:
+	// Balgur's minions grow stronger the deeper one goes).
+	let LayerLevels = { 'the frozen surface': 2, 'the inhabited deep': 7, 'the wild and abandoned deep': 9, 'the far deep': 12 };
+	let Layers = Object.keys( LayerLevels );
+	let levelOf = (story) => story.layer === null ? Levels.play : LayerLevels[story.layer];
 
 	// Community's peoples (canonCore.js, Canon.Core.lineages, kind 'people') as vox's Styles (js/purposes.js).
 	// A people with no style is built as no one yet; notYet says why.
@@ -142,7 +146,7 @@ Module.add('community',function() {
 			if( !rk ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a region of kind '+place.regionKind+', none of '+Object.keys( RegionKinds ).join(', ') );
 			if( !rk.built ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.regionKind+': '+rk.notYet );
 			let s = Community.check( Object.assign( { area: place.id, name: place.name || null, region: null, shows: null }, story ), 'Community.regionSpecOf '+place.id );
-			return { kind: 'region', plan: RegionShapes[place.regionKind].theme, regionKind: place.regionKind, seed: mixSeed( 'community', place.id ) % 100000, story: s };
+			return { kind: 'region', plan: RegionShapes[place.regionKind].theme, regionKind: place.regionKind, seed: mixSeed( 'community', place.id ) % 100000, level: levelOf( s ), story: s };
 		},
 		specOf(away,written,story) {
 			if( written && written.area != away.area ) throw new Error( 'Community.specOf: the story written for '+written.area+' is given for '+away.area );
@@ -152,7 +156,7 @@ Module.add('community',function() {
 			if( !k ) throw new Error( 'Community.specOf: '+away.area+' is a '+kind+', and vox builds none yet: its kinds are '+Object.keys( Kinds ).join(', ')+' (js/community.js, Kinds)' );
 			if( !k.areaKind ) throw new Error( 'Community.specOf: '+away.area+' is a '+kind+': '+k.notYet );
 			let s = Community.check( Object.assign( { area: away.area, name: away.name !== null ? away.name : written ? written.name : null, region: away.region, shows: written ? written.shows : null }, story ), 'Community.specOf '+away.area );
-			return { kind: 'dungeon', plan: k.areaKind, seed: mixSeed( 'community', away.area ) % 100000, story: s };
+			return { kind: 'dungeon', plan: k.areaKind, seed: mixSeed( 'community', away.area ) % 100000, level: levelOf( s ), story: s };
 		},
 	};
 

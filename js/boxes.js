@@ -987,6 +987,20 @@ Module.add('boxes',function() {
 				{ shot: 'maze' },
 			],
 		},
+		// Rooms standing open (js/standingRoom.js; Ken, 12 Dec 2026: a Massive takes "nearly any room without a sheath
+		// of wall"; furnishings left where a stone room has them, "just put the sconce there ... in midair"): the
+		// Massive crypt 3 with a shrine, a library and a reservoir round its hub, each on its mass, built by the room
+		// kit as a dungeon's are, its walls and ceiling off. Its walk check passed (each room walked to from the
+		// spawn); the shot from over the hub's side, the shrine before one.
+		'open-rooms': {
+			area: { kind: 'massive', plan: 'crypt', seed: 3, districts: [ 'room:shrine', 'room:library', 'room:reservoir' ] },
+			monsters: [],
+			steps: [
+				{ expect: 'play.carving.problems === null && [ "the shrine", "the library", "the reservoir" ].every( n => play.carving.waypoints.some( w => w.what == n ) )', say: 'the three rooms stood open round the hub, and the walk check passed: each walked to from the spawn' },
+				{ do: '( (c,t) => { let R = t.rect, [ox,oy] = t.out, cx = R.x + R.w/2, cy = R.y + R.h/2, back = ( ox ? R.w : R.h )/2 + 9, [x,y,z] = c.worldPos( [ Math.floor( cx - ox*back ), Math.floor( cy - oy*back ), t.feet + 5 ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( ox, oy ); P.pitch = -0.45; } )( play.carving, play.carving.blueprint.districts[ "room:shrine" ] )' },
+				{ shot: 'shrine' },
+			],
+		},
 		'town-gate': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
 			monsters: [],
@@ -3963,6 +3977,41 @@ Module.add('boxes',function() {
 		steps: [
 			{ run: 5 },
 			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.gate && monsters.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
+		],
+	};
+
+	// The cold (js/frost.js; Ken, 13 Dec 2026): a cave at level 4, -30 °F, its shallows frozen over, giant icicles
+	// and frozen drips hung from its rock. Shot standing on the ice by a giant icicle, the lantern lit.
+	TestBoxes['frost'] = {
+		area: { kind: 'dungeon', plan: 'cave', seed: 3, level: 4 }, monsters: [], lantern: true,
+		steps: [
+			{ do: 'window.frostView = () => { let c = play.carving, g = c.grid, M = CarveParts.Mat, best = null, ice = c.frost.cells.filter( k => play.world.getBlock( ...k.at ) === k.frozen ); g.forEach( (x,y,z,m) => { if( m != M.ICICLE_TOP ) return; let w = c.worldPos( [ x, y, z ] ); for( let k of ice ) { let d = Math.hypot( k.at[0]-w[0], k.at[1]-w[1] ); if( d > 3 && d < 8 && w[2] - k.at[2] < 7 && ( !best || d < best.d ) && seen( [ k.at[0]+0.5, k.at[1]+0.5, k.at[2]+2.1 ], [ w[0]+0.5, w[1]+0.5, w[2]-0.5 ] ) ) best = { d: d, ice: k.at, ic: w }; } } ); return best; }, window.seen = (a,b) => { let n = Math.ceil( Math.hypot( b[0]-a[0], b[1]-a[1], b[2]-a[2] )*4 ); for( let t=1 ; t<n ; ++t ) { let p = a.map( (v,j) => Math.floor( v + ( b[j]-v )*t/n ) ), bl = play.world.getBlock( ...p ); if( !bl.transparent && !bl.passable ) return false; } return true; }, window.frostAt = frostView()' },
+			{ expect: 'frostAt !== null', say: 'a giant icicle hangs in sight of the ice, within 8 blocks' },
+			{ do: '( P.pos = new Vector( frostAt.ice[0]+0.5, frostAt.ice[1]+0.5, frostAt.ice[2]+0.5 ), P.velocity = new Vector( 0, 0, 0 ), P.yaw = Math.atan2( frostAt.ic[0]-frostAt.ice[0], frostAt.ic[1]-frostAt.ice[1] ), P.pitch = Math.atan2( frostAt.ic[2] - frostAt.ice[2] - 2.1, frostAt.d ) )' },
+			{ run: 0.3 },
+			{ shot: 'frost' },
+			{ do: 'P.pitch = -35*Math.PI/180' }, { run: 0.05 },
+			{ expect: 'P.pos.z >= frostAt.ice[2] + 0.5 - 1e-6', say: 'one stands on the ice, not in the water under it' },
+			{ shot: 'ice' },
+		],
+	};
+	// The ice through a day (js/settle.js, Settlers.frost; Ken, 13 Dec 2026, d1, d2): a sewer at level 6, 30 °F, its
+	// shallows frozen at noon; the Squall's +10 °F at night (21:00) thaws them; the Zephyr's -10 °F at dawn (05:00)
+	// freezes them again. Settled as the clock crosses each wind's hour, not before.
+	TestBoxes['frost-day'] = {
+		area: { kind: 'dungeon', plan: 'sewer', seed: 1, level: 6 }, monsters: [], clock: { day: 1, hour: 12 },
+		steps: [
+			{ do: 'window.frozen = () => play.carving.frost.cells.filter( k => play.world.getBlock( ...k.at ) === k.frozen ).length, window.cells = play.carving.frost.cells.length' },
+			{ run: 0.2 },
+			{ expect: 'cells > 50 && frozen() == cells', say: 'noon, 30 °F: every shallow frozen over' },
+			{ do: 'clock.set( 1, 20.9 )' }, { run: 0.2 },
+			{ expect: 'frozen() == cells', say: 'just before nine at night, still frozen' },
+			{ do: 'clock.set( 1, 21.1 )' }, { run: 0.2 },
+			{ expect: 'frozen() == 0', say: 'the Squall, 40 °F: all thawed' },
+			{ do: 'clock.set( 2, 5.2 )' }, { run: 0.2 },
+			{ expect: 'frozen() == cells', say: 'the Zephyr at dawn, 20 °F: frozen again' },
+			{ do: 'clock.set( 2, 10 )' }, { run: 0.2 },
+			{ expect: 'frozen() == cells', say: 'the still day, 30 °F: still frozen' },
 		],
 	};
 

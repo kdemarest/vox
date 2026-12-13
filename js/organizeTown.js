@@ -11,7 +11,7 @@ Module.add('organizeTown',function() {
 	//
 	// The records: the cavern is the volume (no cut crosses it yet); each building a built space on its
 	// floor, each open district (a plaza, the market, gardens, a lot, a venue's open place) an open space;
-	// the market a volume too, its stalls built spaces in it (the stall packer: Town.marketPiece); each
+	// the market's stalls are its room's placed districts (js/roomDistricts.js), in its space; each
 	// spring a lane between its two districts; each building's doorway (and each pen's gate) onto its
 	// lane; each gate a teleporter to its dungeon.
 
@@ -45,6 +45,7 @@ Module.add('organizeTown',function() {
 		}
 		organize(comp) {
 			this.comp = comp;
+			this.tables = comp.tables;	// the area's (js/tables.js): its buildings' purposes, as updated
 			this.build( {} );	// the Finish decides lookAnyway, not the layout
 			let c = comp.carving = this.carving;
 			comp.walk = 'check';
@@ -65,6 +66,7 @@ Module.add('organizeTown',function() {
 				try {
 					this.districtsRoll();
 					this.venuesRoll();
+					this.roomsPlan();
 					this.spring();
 					this.wrap();
 					this.doorsPlan();
@@ -86,7 +88,7 @@ Module.add('organizeTown',function() {
 			this.paths();
 			this.reach2d();
 			this.makeGrid();
-			this.shells();
+			this.roomsLay();
 			this.terraceDecor();
 			this.lights();
 			this.gatesPlace();
@@ -160,9 +162,6 @@ Module.add('organizeTown',function() {
 				if( forced[i] ) throw new LayoutMiss( ( own[i] >= 0 ? list[ own[i] ].id : 'a lane at ('+Math.floor(i/D)+','+(i%D)+')' )+' is cut off from '+list[hub].id );
 			} );
 			this.vault = cavern.measure();	// each open column's blocks from the rock
-			// The stalls' blocks, in the plan: 1 + the stall's index, by column.
-			let m = this.market, stallAt = this.stallAt = new Int16Array( n );
-			m.stalls.forEach( (s,k) => { for( let x=s.x ; x<s.x+s.w ; ++x ) for( let y=s.y ; y<s.y+s.d ; ++y ) stallAt[ (m.x+x)*D + m.y+y ] = k+1; } );
 			if( rock !== this.cavern.rock ) throw new Error( 'TownOrganizer: the cavern\'s rock was replaced' );
 		}
 		// The wall pulled in to the districts on the town's edge (Cavern.hug), keeping HoldFront blocks of
@@ -175,7 +174,7 @@ Module.add('organizeTown',function() {
 			let holdAt = (x,y) => { if( x >= 0 && y >= 0 && x < W && y < D ) hold[x*D+y] = 1; };
 			for( let d of list ) if( d.door ) for( let [x,y] of d.door.front ) for( let k=0 ; k<HoldFront ; ++k ) holdAt( x + d.door.face[0]*k, y + d.door.face[1]*k );
 			for( let dx=-Gap ; dx<=Gap ; ++dx ) for( let dy=-Gap ; dy<=Gap ; ++dy ) holdAt( this.spawnAt[0]+dx, this.spawnAt[1]+dy );
-			let walkable = (i) => !rock[i] && !this.stallAt[i] && ( own[i] < 0 || list[ own[i] ].k.public );
+			let walkable = (i) => !rock[i] && ( own[i] < 0 || list[ own[i] ].k.public );
 			let hub = this.mainPlaza, seen = new Uint8Array( n ), queue = [];
 			let reachable = () => {
 				seen.fill( 0 ); queue.length = 0;
@@ -204,7 +203,7 @@ Module.add('organizeTown',function() {
 			// (a district reached only round it): a problem, held to as the walk check is.
 			this.backLanes = h.keptWhich.filter( ([k,fx,fy]) => side( k, fx, fy ).own == 'nearest' ).map( ([k,fx,fy]) => list[k].id+'\'s '+( fx > 0 ? 'east' : fx < 0 ? 'west' : fy > 0 ? 'north' : 'south' )+' side' );
 			if( !reachable() ) throw new Error( 'Town seed '+this.seed+': filling dead ends cut the lanes (hug)' );
-			for( let i=0 ; i<n ; ++i ) if( !rock[i] && !seen[i] && !( own[i] >= 0 && !list[ own[i] ].k.public ) && !this.stallAt[i] ) { rock[i] = 1; this.hugged += 1; }
+			for( let i=0 ; i<n ; ++i ) if( !rock[i] && !seen[i] && !( own[i] >= 0 && !list[ own[i] ].k.public ) ) { rock[i] = 1; this.hugged += 1; }
 			this.vaultWrap = this.vault;
 			this.vault = this.cavern.measure();
 		}
@@ -254,7 +253,7 @@ Module.add('organizeTown',function() {
 			};
 			// The lanes' columns a terrace may take: lane, not the market's stalls, not another's terrace.
 			let taken = new Int16Array( W*D ).fill( -1 );
-			let lane = (x,y) => !isRock(x,y) && own[x*D+y] < 0 && !this.stallAt[x*D+y] && taken[x*D+y] < 0;
+			let lane = (x,y) => !isRock(x,y) && own[x*D+y] < 0 && taken[x*D+y] < 0;
 			for( let d of list ) {
 				if( !d.intoWall || !d.k.holds ) continue;
 				let rise = draw();
@@ -301,7 +300,7 @@ Module.add('organizeTown',function() {
 				}
 			}
 			for( let i=0 ; i<W*D ; ++i ) if( !rock[i] ) this.ceil[i] = Math.max( this.ceil[i], Math.ceil( want[i] ) );
-			for( let d of list ) if( d.intoWall ) for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) this.ceil[x*D+y] = d.feet + d.k.shell.tall;
+			for( let d of list ) if( d.intoWall ) for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) this.ceil[x*D+y] = d.feet + d.built.inner;
 			this.Top = Math.max( ...this.ceil );
 		}
 		// Whether the lanes still join all they joined with terrace t (and those laid before it) taken out
@@ -311,7 +310,7 @@ Module.add('organizeTown',function() {
 			let { W, D } = this, n = W*D, list = this.districts, own = this.own, rock = this.rock;
 			let gone = new Set( t.cells );
 			for( let o of this.terraceList ) for( let i of o.cells ) gone.add( i );
-			let walkable = (i) => !rock[i] && !this.stallAt[i] && !gone.has(i) && ( own[i] < 0 || list[ own[i] ].k.public );
+			let walkable = (i) => !rock[i] && !gone.has(i) && ( own[i] < 0 || list[ own[i] ].k.public );
 			let hub = this.mainPlaza, seen = new Uint8Array( n ), queue = [ hub.x*D + hub.y ];
 			seen[ queue[0] ] = 1;
 			for( let k=0 ; k<queue.length ; ++k ) for( let j of Cavern.near4( queue[k], W, D ) ) if( walkable(j) && !seen[j] ) { seen[j] = 1; queue.push(j); }
@@ -348,7 +347,7 @@ Module.add('organizeTown',function() {
 			let terraceAt = new Map();
 			ts0.forEach( (t,k) => { for( let i of t.cells ) terraceAt.set( i, k+1 ); } );
 			for( let i=0 ; i<n ; ++i ) {
-				if( rock[i] || this.stallAt[i] ) continue;
+				if( rock[i] ) continue;
 				let j = pi(i), k = terraceAt.get(i);
 				if( k ) { p.own[j] = k; p.top[j] = p.districts[k].height; }
 				else if( own[i] < 0 ) { p.own[j] = 0; if( hold[i] ) p.used[j] = 3; }
@@ -405,11 +404,11 @@ Module.add('organizeTown',function() {
 			let c = this.carving, g = c.grid, list = this.districts, D = this.D;
 			for( let i=0 ; i<g.mat.length ; ++i ) if( isOpen( g.mat[i] ) ) { g.cut[i] = 4; g.floor[i] = 0; }	// the overview cuts all over head height
 			// Each district's middle, where one stands: a home's raised floor, a public district's
-			// ground; in the market, the aisle column nearest its middle.
+			// ground; the open column nearest its middle (in the market, an aisle's: a stall's top is no floor's).
 			for( let d of list ) {
 				let cx = d.x + (d.w-1)/2, cy = d.y + (d.h-1)/2, feet = d.feet, best = null, bestD = Infinity;
 				for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
-					if( this.stallAt[x*D+y] || g.get(x,y,feet) != Mat.OPEN ) continue;
+					if( g.get(x,y,feet) != Mat.OPEN ) continue;
 					let dd = Math.hypot( x-cx, y-cy );
 					if( dd < bestD ) { bestD = dd; best = [x,y,feet]; }
 				}
@@ -465,15 +464,9 @@ Module.add('organizeTown',function() {
 				cuts: { chasm: null, river: null, why: 'no cut is written for a town\'s cavern yet' } } );
 			let top = (d) => { let t = 1; for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) t = Math.max( t, ceil[x*D+y] ); return t; };
 			for( let d of list ) {
-				let built = !!d.k.shell;
-				comp.space( { builders: this.style, dwellers: this.style, id: d.id, volume: 'cavern', envelope: built ? 'built' : 'open', deploys: 'floor', purpose: d.kind, role: d.main ? 'hub' : null,
+				comp.space( { builders: this.style, dwellers: this.style, id: d.id, volume: 'cavern', envelope: d.envelope || 'open', deploys: 'floor', purpose: d.purpose || d.kind, role: d.main ? 'hub' : null,
 					box: [ d.x, d.y, d.feet, d.x+d.w, d.y+d.h, top(d) ], piece: null, source: d } );
 			}
-			// The market: a space on the cavern's floor, and the volume its stalls are packed in (Town.marketPiece).
-			let m = this.market;
-			comp.volume( { id: 'market '+m.id, kind: 'district', box: [ m.x, m.y, 0, m.x+m.w, m.y+m.h, top(m) ], parent: 'cavern', literal: false, wallLights: 'hang', cuts: { chasm: null, river: null, why: 'the cavern lets none cross' } } );
-			m.stalls.forEach( (s,k) => comp.space( { builders: this.style, dwellers: this.style, id: m.id+' stall '+k, volume: 'market '+m.id, envelope: 'built', deploys: 'floor', purpose: 'stall', role: null,
-				box: [ m.x+s.x, m.y+s.y, 0, m.x+s.x+s.w, m.y+s.y+s.d, 1 ], piece: null, source: s } ) );
 			// The springs: a lane between each district and what it's sprung to (the nearest of them).
 			let laneOf = {};
 			for( let l of this.links ) {

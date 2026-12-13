@@ -17,14 +17,15 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
 
 const args = process.argv.slice(2);
-let plan = 'crypt', brief = false;
+let plan = 'crypt', brief = false, level = null;
 const seeds = [];
 for (let i = 0; i < args.length; i++) {
 	if (args[i] === '--plan') plan = args[++i];
 	else if (args[i] === '--brief') brief = true;
+	else if (args[i] === '--level') level = parseInt(args[++i], 10);	// the level the town stands at (js/levels.js); play's if left out
 	else if (args[i].startsWith('--gen=')) throw new Error('town.js: --gen was retired with the old composition (M7, 9 Dec 2026): every town is composed (js/compose.js)');
 	else if (/^-?\d+$/.test(args[i])) seeds.push(parseInt(args[i], 10));
 	else throw new Error(`town.js: unknown argument "${args[i]}"`);
@@ -33,8 +34,8 @@ if (!seeds.length) seeds.push(1, 2, 3);
 
 // The key, the venues' letters from their kinds (js/townVenues.js).
 const venueKey = Object.keys(vox.TownKinds).filter(k => vox.TownKinds[k].venue || vox.TownKinds[k].place).map(k => `${vox.TownKinds[k].letter} ${vox.TownKinds[k].name}`).join(', ');
-const key = 'key: # cavern wall, . lanes and yards (a very small town\'s bare rock), = path, " its verge (grass), P plaza, M market (stalls 1: 1×2, 2: 2×3, 3: 3×5), G gardens, L empty lot, S shack 6×6, H house 12×12, X mansion 18×18 (the palace, an estate), I inn 14×14 (the tavern; the traders lodge there), ' + venueKey + ' (buildings lower case), + a doorway, % a stand-in, & a piece, * brazier, @ arrival, T a gate (a blue teleporter to a dungeon)';
-// Stage 2's checks (js/townVenues.js; js/town.js, venuesRoll, doorsPlan, shells): 20 residents, every
+const key = 'key: # cavern wall, . lanes and yards (a very small town\'s bare rock), = path, " its verge (grass), P plaza, M market (its stalls, placed districts: 1: 1×2, 2: 2×3, 3: 3×5), G gardens, L empty lot, S shack, H house, X mansion (the palace, an estate), I inn (the tavern; the traders lodge there), each its room\'s size, ' + venueKey + ' (buildings lower case), + a doorway, % a stand-in, & a piece, @ arrival, T a gate (a blue teleporter to a dungeon)';
+// Stage 2's checks (js/townVenues.js; js/town.js, venuesRoll, doorsPlan, roomsLay): 20 residents, every
 // adult at work, the venues every town has, each building's doorway open 3 wide and 3 high under a
 // lintel with headroom inside, each stand-in a STAND_IN block and each piece its blocks. problems: what's wrong.
 function venueCheck(town) {
@@ -61,7 +62,8 @@ function venueCheck(town) {
     for (const s of town.standIns) if (g.get(...s.at) !== M.STAND_IN) problems.push(`${s.id}'s stand-in for the ${s.what} isn't a STAND_IN block`);
     // Each piece (js/dataPieces.js) its blocks, each cell its own, turned the way it faces.
     for (const s of town.pieces) {
-        const piece = vox.TownPieces[s.piece];
+        const piece = vox.TownPieces[s.piece] || (s.piece === vox.KeptHive.key ? vox.KeptHive : null);	// the park's kept hives (js/oilLights.js)
+        if (!piece) { problems.push(`${s.id}'s ${s.what} is the piece ${s.piece}, neither a town piece nor the kept hive`); continue; }
         piece.cells.forEach((cell, k) => {
             const name = cell.blocks[piece.symmetric ? 'FRONT' : s.side];
             if (g.get(...s.cells[k]) !== M[name]) problems.push(`${s.id}'s ${s.what} at (${s.cells[k]}) isn't ${name}`);
@@ -96,7 +98,7 @@ function sunCheck(town) {
 let failed = 0;
 for (const seed of seeds) {
 	let town;
-	try { town = vox.Compose.area({ organizer: 'town', areaKind: plan, seed }, { lookAnyway: true }).organizer; }
+	try { town = vox.Compose.area({ organizer: 'town', areaKind: plan, seed, level: level === null ? vox.Levels.play : level }, { lookAnyway: true }).organizer; }
 	catch (e) { failed += 1; console.log(`town ${plan} ${seed}: BROKE: ${e.stack}`); continue; }
 	const c = town.carving;
 	const sun = town.sun ? sunCheck(town) : null;
@@ -108,7 +110,7 @@ for (const seed of seeds) {
 		const n = (k) => town.districts.filter(d => d.kind === k).length;
 		// The style (TownOrganizer.styleRoll): a dwarven town's buildings cut into the wall, its terraces' heights and stairs.
 		const styleBrief = town.style == 'human' ? 'human; ' : `${town.style}: ${town.districts.filter(d => d.intoWall).length} in the wall, terraces ${town.terraceList.filter(t => t.rise).map(t => t.rise).join(' ') || 'none'}, ${town.planner ? town.planner.stairs.length : 0} stairs; `;
-		console.log(`town ${plan} ${seed}: ${c.problems ? 'FAILED: ' + c.problems.split('\n').slice(1, 3).map(s => s.trim()).join('; ') : 'passed'} (${town.W}×${town.D}, ${n('plaza')} plaza, market ${town.market.w}×${town.market.h} with ${town.market.stalls.length} stalls, ${n('mansion')}X ${n('house')}H ${n('shack')}S for ${town.people} people, an inn for ${town.lodged} traders, ${n('gardens')} gardens, ${n('lot')} lots; ${town.districts.length} districts, ${town.small ? 'very small: paths' : 'lanes'}; ${venuesBrief}; ${sunBrief}; ${styleBrief}${town.attempt + 1} tries, ${town.ms} ms)`);
+		console.log(`town ${plan} ${seed}: ${c.problems ? 'FAILED: ' + c.problems.split('\n').slice(1, 3).map(s => s.trim()).join('; ') : 'passed'} (${town.W}×${town.D}, ${n('plaza')} plaza, market ${town.market.w}×${town.market.h} with ${town.market.room.places.length} stalls, ${n('mansion')}X ${n('house')}H ${n('shack')}S for ${town.people} people, an inn for ${town.lodged} traders, ${n('gardens')} gardens, ${n('lot')} lots; ${town.districts.length} districts, ${town.small ? 'very small: paths' : 'lanes'}; ${venuesBrief}; ${sunBrief}; ${styleBrief}${town.attempt + 1} tries, ${town.ms} ms)`);
 	}
 	else {
 		const lines = !sun ? [] : ['  the sun\'s light on the floor (js/sun.js): ' + sunTimes(town.sun.hours).map(([name, hours]) => `${name} ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.round(hours % 1 * 60)).padStart(2, '0')} height ${sun.at[name].height.toFixed(2)} (z ${sun.at[name].z.toFixed(1)}), ${sun.at[name].under.toFixed(2)} under it, ${sun.at[name].arrival.toFixed(2)} at the arrival`).join('; '), '  sun check: ' + (sun.problems.length ? 'FAILED: ' + sun.problems.join('; ') : 'passed')];

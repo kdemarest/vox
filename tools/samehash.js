@@ -40,13 +40,13 @@ const { hashCarving, diffHashes, dungeonConfigs } = require('./carvehash.js');
 // A worker builds and hashes the dungeons it is sent; the main thread deals them out and compares.
 const worker = () => {
 	const voxload = require('./voxload.js');
-	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js']);
+	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js']);
 	const configs = dungeonConfigs(vox);	// the test's, as tools/layout.js --test builds them (tools/carvehash.js)
 	if (workerData.list) { parentPort.postMessage(Object.keys(configs)); return; }
 	const run = (config, seed) => {
 		const [sp, lp] = configs[config];
 		try {
-			const c = vox.Compose.area({ organizer: 'blu', areaKind: vox.LayoutPlans[lp].name, seed, storyPlan: sp }, {}).carving;	// composed (js/compose.js)
+			const c = vox.Compose.area({ organizer: 'blu', areaKind: vox.LayoutPlans[lp].name, seed, level: vox.Levels.play, storyPlan: sp }, {}).carving;	// composed (js/compose.js)
 			const i = c.interiors;
 			const { parts, slices, x0 } = hashCarving(c);	// tools/carvehash.js
 			// What it covered: rooms by shape and recipe, features taken, districts, the chasm and the river.

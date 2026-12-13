@@ -10,7 +10,7 @@
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeRegion.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeRegion.js']);
 
 const args = process.argv.slice(2);
 for (const a of args) if (!/^\d+$/.test(a) && a != '--plan' && !a.startsWith('--kind=') && !a.startsWith('--theme=')) throw new Error(`region.js: unknown argument ${a}`);
@@ -49,7 +49,7 @@ const plan = (o) => {
 let failed = 0;
 for (const seed of seeds) {
 	let comp;
-	try { comp = vox.Compose.area({ organizer: 'region', areaKind: theme, regionKind: kind, seed }, { lookAnyway: true }); }
+	try { comp = vox.Compose.area({ organizer: 'region', areaKind: theme, regionKind: kind, seed, level: vox.Levels.play }, { lookAnyway: true }); }
 	catch (e) { failed += 1; console.log(`region ${kind} seed ${seed}: BROKE: ${e.stack}`); continue; }
 	console.log(comp.organizer.text());
 	console.log(comp.text());

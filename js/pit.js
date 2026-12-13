@@ -178,7 +178,7 @@ Module.add('pit',function() {
 		build() {
 			let t0 = Date.now(), story = this.story;
 			let doorsOf = (b) => story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
-			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.areaKind, this.seed, doorsOf(b), story.plan.builders ) );	// as its builders plan rooms (Styles, js/purposes.js)
+			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new BluRoomOffer( b, this.areaKind, this.seed, doorsOf(b), story ) );	// as its builders plan rooms (Styles, js/purposes.js)
 			this.byId = {};
 			for( let room of this.rooms ) this.byId[room.id] = room;
 			this.halls = story.beats.filter( b => b.kind == 'hall' ).map( beat => {

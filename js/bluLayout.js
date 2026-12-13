@@ -150,12 +150,14 @@ Module.add('bluLayout',function() {
 			let spots = this.spots.map( s => s.id+(s.height ? '+'+s.height : '')+'/'+'NESW'[s.dir]+(s.takes=='both'?'':' '+s.takes) ).join(' ');
 			return this.id.padEnd(3)+' '+this.shape.padEnd(4)+' '+String(this.bw+'×'+this.bd).padEnd(6)+' '+('high '+this.h).padEnd(9)+'lintel '+String(this.lintel).padEnd(3)+'spots '+spots;
 		}
-		// builders: the story's builders' style (StoryPlans builders; Styles, js/purposes.js): its rooms, stairs and terraces.
-		constructor(beat,areaKind,seed,doors,builders) {
+		// story: the area's (js/story.js): its builders' style (StoryPlans builders; Styles, js/purposes.js), its rooms,
+		// stairs and terraces; its tables (js/tables.js), its purposes' room plans.
+		constructor(beat,areaKind,seed,doors,story) {
+			let builders = story.plan.builders;
 			let lp = LayoutPlans[areaKind];
 			if( !lp ) throw new Error( 'RoomOffer: no LayoutPlans.'+areaKind+' (js/bluLayout.js) to name its rooms\' theme' );
 			if( !RoomThemes[lp.rooms] ) throw new Error( 'RoomOffer: LayoutPlans.'+areaKind+'.rooms is '+lp.rooms+', not in RoomThemes (js/room.js)' );
-			let theme = Styles.roomTheme( RoomThemes[lp.rooms], builders ), built = Styles.of( builders ).builders;
+			let theme = Styles.roomTheme( RoomThemes[lp.rooms], builders, story.tables ), built = Styles.of( builders ).builders;
 			let r = rngOf( seed, areaKind, 'bluPlan', beat.id );
 			let plan = this.plan = planRoom( beat, theme, r, doors );
 			this.id = beat.id;
@@ -179,6 +181,8 @@ Module.add('bluLayout',function() {
 			// (intrinsicDistrictChance, above), rolled on a generator of its own so no other draw moves.
 			// A room that doesn't is one flat district at 0, as a terrace room is.
 			this.area = this.outline.area;
+			// One with placed districts of its own (js/room.js, planRoom: its purpose's places) has no others.
+			if( plan.districts ) flat = false;
 			this.districtChance = flat ? Math.min( 1, BluThemes[areaKind].districts * ( built.terraces || 1 ) ) * intrinsicDistrictChance( this.area ) : 0;	// terraces: a style that says none keeps the theme's chance
 			this.districted = flat && rngOf( seed, areaKind, 'bluDistricted', beat.id ).floatRange( 0, 1 ) < this.districtChance;
 			// Features stand only on flat cells (Interiors.furnish), so the districts are drawn again, on
@@ -329,20 +333,22 @@ Module.add('bluLayout',function() {
 			this.theme = BluThemes[areaKind];
 			this.feedback = [];		// every answer and adjustment, in order (the contract, Feedback)
 			this.measures = {};
-			let o = options || {};	// genuinely optional: none means the theme's own story
+			let o = options || {};
 			for( let k in o ) if( k != 'story' ) throw new Error( 'BluLayout: unknown option '+k+' (story)' );
-			this.givenStory = o.story || null;
+			// Its story, built (js/story.js), with the area's tables (js/tables.js) its rooms are planned by.
+			if( !o.story || !o.story.tables ) throw new Error( 'BluLayout: no story given, with its area\'s tables (new Story( seed, plan, Tables.forArea( spec ) ).build())' );
+			this.givenStory = o.story;
 		}
 
 		build() {
 			let t0 = Date.now();
-			let story = this.story = this.givenStory || new Story( this.seed, StoryPlans[this.areaKind] ).build();
+			let story = this.story = this.givenStory;
 			// The doors a room grows to have room for: all of them (a spur's door out is desirable, though
 			// it may branch off a hall instead; Ken, 5 Dec 2026), but the entry's spurs' (they branch off its
 			// way on: restsOf), and the entry's blue teleporter to town as one more (js/carve.js, cutTownDoor).
 			let mainHall = (id) => story.beats.find( q => q.id == id ).role == 'main';
 			let doorsOf = (b) => b == story.entry ? story.doors.filter( d => d.a == b.id && mainHall( d.b ) ).length + 1 : story.doors.filter( d => d.a == b.id || d.b == b.id ).length;
-			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new RoomOffer( b, this.areaKind, this.seed, doorsOf(b), story.plan.builders ) );
+			this.rooms = story.beats.filter( b => b.kind == 'room' ).map( b => new RoomOffer( b, this.areaKind, this.seed, doorsOf(b), story ) );
 			this.byId = {};
 			for( let room of this.rooms ) this.byId[room.id] = room;
 			// Halls: each story hall between the rooms its doors join, its length drawn as its theme likes,
@@ -1099,7 +1105,8 @@ Module.add('bluLayout',function() {
 	//     column is its floor (design.md, Rooms in blocks);
 	//     doors, each { hall, dir: the world facing out, mx, my: the doorway's middle block (in the wall
 	//     row past the floor), bx, by: the same in the room's frame (js/room.js, planRoom), feet, height
-	//     over the room's floor, lx, ly: its local cell };
+	//     over the room's floor, lx, ly: its local cell, inward, out, main (addHall) }; hall, its hall's id, or an
+	//     opening's own (opening: true, addOpening: onto ground of its own, a room standing alone);
 	//   halls { id → { id, beat, from, to, line, ends, width, turns } }: line, its middle block by block
 	//     from the doorway in from's wall to the one in to's, each { x, y, feet, dir: the way the line
 	//     runs into it } (the carving puts js/hall.js's in its place, with each block's rise and turn:
@@ -1109,7 +1116,7 @@ Module.add('bluLayout',function() {
 	//     spaceAt), in place of the unit grid of owners there was before u3.
 	class BluDungeon {
 		constructor(story,lp,source) {
-			Object.assign( this, { blu: true, story: story, plan_: lp, theme: Styles.roomTheme( RoomThemes[lp.rooms], story.plan.builders ), hallsAlongRooms: false, rooms: {}, halls: {}, ends: {}, log: source.feedback ? source.feedback.slice() : [], backtracks: 0, ms: source.ms } );
+			Object.assign( this, { blu: true, story: story, plan_: lp, theme: Styles.roomTheme( RoomThemes[lp.rooms], story.plan.builders, story.tables ), hallsAlongRooms: false, rooms: {}, halls: {}, ends: {}, log: source.feedback ? source.feedback.slice() : [], backtracks: 0, ms: source.ms } );
 			this.source = source;		// the layout it came from, for its text
 			this.bluLayout = source;	// tools/layout.js reads each offer off it (its districts' chances)
 			this.offers = {};			// room id → its offer
@@ -1159,9 +1166,20 @@ Module.add('bluLayout',function() {
 				if( !lr ) throw new Error( 'BluDungeon: hall '+id+' meets room '+room.id+', not added (addRoom)' );
 				let feet = lr.feet + s.height;
 				if( p.feet != feet ) throw new Error( 'BluDungeon seed '+this.story.seed+': hall '+id+' meets '+room.id+' at '+p.feet+', not its spot '+s.id+'\'s '+feet );
-				lr.doors.push( { hall: id, dir: Dr.dir, mx: Dr.x, my: Dr.y, feet, height: s.height, lx: s.x, ly: s.y, bx: s.bx, by: s.by } );
+				// What the room kit reads of the door (Interiors, Carving), so it needs no hall to ask: inward, the way
+				// one comes in; out, the way on (the main way's, or the way home's); main, on the main way.
+				let out = room.id == a.id && !via && ( beat.role == 'main' || beat === this.story.home.hall );
+				lr.doors.push( { hall: id, dir: Dr.dir, mx: Dr.x, my: Dr.y, feet, height: s.height, lx: s.x, ly: s.y, bx: s.bx, by: s.by, inward: room.id == b.id, out: out, main: this.story.main.includes( beat ) } );
 			}
 			return this.halls[id];
+		}
+		// An opening in a room's edge onto ground of its own, no hall's (a room standing alone: js/standingRoom.js):
+		// id its name, bx,by the block past the floor in the room's frame, dir its facing out (Compass, as the room
+		// stands unturned). Neither the way in nor on, nor on a main way.
+		addOpening(lr,id,bx,by,dir) {
+			if( lr.turns ) throw new Error( 'BluDungeon: opening '+id+' in '+lr.id+', which is turned; only an unturned room has openings yet' );
+			let [x,y] = lr.blockAt( bx, by );
+			lr.doors.push( { hall: id, opening: true, dir: dir, mx: x, my: y, feet: lr.feet, height: 0, lx: 0, ly: 0, bx: bx, by: by, inward: false, out: false, main: false } );
 		}
 		// Each room's rectangles and each hall's air as boxes of blocks [x0,y0,z0,x1,y1,z1) with their
 		// owner and kind (room, hall; more from extra: a pit's shaft), filed in buckets; the bounds of

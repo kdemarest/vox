@@ -41,7 +41,7 @@ Module.add('town',function() {
 	//
 	// Coordinates are blocks: the plan is x 0..W-1, y 0..D-1 (y north); the ground's feet are z 0.
 
-	let { Mat, MatName, bk } = CarveParts;
+	let { Mat, MatName, bk, Compass } = CarveParts;
 	let TownLanterns = 60;	// % of the buildings with a lantern lying lit beside their doorway (Ken, 9 Dec 2026: "a bunch of lanterns just sitting around")
 
 	let Band = 2;		// blocks of rock round the plan, for the seal
@@ -55,6 +55,9 @@ Module.add('town',function() {
 	let Close = 4;		// the wrap's closing: rock notches narrower than twice this are filled with ground
 	let People = 20;	// who live in the town (design.md); and the traders visiting it, who lodge at the inn
 	let Traders = 3;
+	// The market's stalls are its room's placed districts (js/purposes.js, market's places): a stall for each trader.
+	let traderStalls = Purposes.table.market.room.places.trader;
+	if( traderStalls[0] != Traders || traderStalls[1] != Traders ) throw new Error( 'Town: the market\'s places.trader is '+JSON.stringify(traderStalls)+', not ['+Traders+','+Traders+'], a stall for each visiting trader (js/purposes.js)' );
 	// Very small towns (Ken, 3 Dec 2026, t37: "We need paths for very small towns: one block of path
 	// sided by a block of 'grass' on each side"): a town of at most SmallTown districts (the inn
 	// counted; towns have 11 to 16) has paths, not lanes: a block of PathFloor with a block of
@@ -70,7 +73,7 @@ Module.add('town',function() {
 	// buildings shaped"), its doorway DoorWide × DoorHigh (doorsPlan).
 	let Kinds = {
 		plaza:   { letter: 'P', name: 'plaza',     floor: 'COBBLESTONE',    public: true },
-		market:  { letter: 'M', name: 'market',    floor: 'SAND',           public: true },
+		market:  { letter: 'M', name: 'market',    floor: 'SAND', raised: 'JUNGLE_PLANKS', public: true },	// raised: its stalls' planked floors (DAIS: js/roomDistricts.js, DistrictKinds)
 		gardens: { letter: 'G', name: 'gardens',   floor: 'MOSSY_ROCK',     public: true },
 		lot:     { letter: 'L', name: 'empty lot', floor: 'GRAVEL',         public: true },
 		shack:   { letter: 'S', name: 'shack',     raised: 'PLANK',          size: 6,  holds: 2, shell: { wall: 'PLANK', roof: 'JUNGLE_PLANKS', tall: 4 } },
@@ -85,6 +88,14 @@ Module.add('town',function() {
 		else if( v.form == 'open' ) Kinds[id] = { letter: v.letter, name: v.name, floor: v.floor, public: true, venue: v };
 	}
 	Kinds.park = { letter: TownPark.letter, name: TownPark.name, floor: TownPark.floor, public: true, place: TownPark };
+	// Every venue the town stands as a district of its own is a purpose of its id (js/purposes.js), in its envelope
+	// (roomsPlan): its furnishing is there.
+	for( let id in TownVenues ) {
+		let v = TownVenues[id], e = { building: 'built', open: v.fence ? 'fenced' : 'open' }[v.form];
+		if( !e ) continue;	// a venue that is no district of its own (a mansion's, the inn's, a gate's, the traders')
+		if( !Purposes.table[id] ) throw new Error( 'Town: no purpose for the venue '+id+' (js/townVenues.js): add one, with its furnishing (js/purposes.js)' );
+		if( !Purposes.table[id].envelopes.includes(e) ) throw new Error( 'Town: Purposes.'+id+' is a venue '+v.form+', '+e+', which its envelopes don\'t list (js/purposes.js)' );
+	}
 	{
 		let seen = {};
 		for( let kind in Kinds ) {
@@ -101,13 +112,7 @@ Module.add('town',function() {
 	let HoldFront = 3;		// blocks of lane kept before each doorway, out from it, as the wall is pulled in (hug)
 	let SignNear = 2;			// blocks from a doorway's or a stand-in's middle: its notice says what it is (signNear)
 	let StandInSpacing = 2;		// along a building's back wall, StandInSpacing-1 blocks between one thing's end and the next's start
-	let LampHigh = 3;			// blocks from a floor up to a hung lamp (lights; Ken, 6 Dec 2026: "3 blocks up is better")
-	// The market's stalls (design.md): w×d blocks, a block high, each its own top.
-	let StallKinds = {
-		small: { w: 1, d: 2, letter: '1', top: 'PLANK',         name: 'small seller' },
-		tarp:  { w: 2, d: 3, letter: '2', top: 'JUNGLE_PLANKS', name: 'stall under a tarp' },
-		shop:  { w: 3, d: 5, letter: '3', top: 'STONE_BRICKS',  name: 'small shop' },
-	};
+	let Structure = new Set( [ Mat.WALL, Mat.CEILING, Mat.WINDOW, Mat.COLUMN, Mat.CAPITAL, Mat.ARCH ] );	// what of a room may meet the cavern's rock (roomsLay)
 	let LaneFloor = 'DIRT';
 	// The magic sun (Ken, 3 Dec 2026, t37: "most towns have one"; js/sun.js): SunShare in 100 towns,
 	// by the seed, have one, over the main plaza's middle; hoisted, its top half a block under the
@@ -120,7 +125,6 @@ Module.add('town',function() {
 	// The gates round the main plaza (gatesPlace): a blue teleporter to a dungeon of each theme, in a
 	// standing frame of the gates' stone (js/gates.js, Gates.Frame).
 	let GateThemes = [ 'crypt', 'sewer', 'cistern', 'cave', 'mines', 'deephall' ];
-	let StallAisle = 2, StallRowAisle = 3, StallMargin = 2;	// blocks between stalls in a row, between rows, round them
 
 	// A miss: this try's springs didn't settle; the next try rolls new ones. Anything else thrown is a bug.
 	class LayoutMiss extends Error {}
@@ -179,17 +183,16 @@ Module.add('town',function() {
 			let r = this.rng( 'districts', this.attempt );
 			let list = this.districts = [];
 			let add = (kind,w,h,extra) => this.districtAdd( kind, w, h, extra );
-			this.mainPlaza = add( 'plaza', r.intRange( 12, 18 ), r.intRange( 12, 18 ), { main: true } );
-			this.market = this.marketPiece( r );
-			this.market.feet = 0;	// public: on the ground (districtAdd)
-			list.push( this.market );
-			this.plaza2 = r.chance100(60) ? add( 'plaza', r.intRange( 8, 12 ), r.intRange( 8, 12 ) ) : null;
+			// Each district's footprint is its room's (roomsPlan); the market's stalls its room's placed districts.
+			this.mainPlaza = add( 'plaza', null, null, { main: true } );
+			this.market = add( 'market', null, null );
+			this.plaza2 = r.chance100(60) ? add( 'plaza', null, null, { purpose: 'square' } ) : null;
 			this.homes = this.homesFor( r );
-			for( let kind of [ 'mansion', 'house', 'shack' ] ) for( let n=0 ; n<this.homes[kind] ; ++n ) add( kind, Kinds[kind].size, Kinds[kind].size );
-			this.inn = add( 'inn', Kinds.inn.size, Kinds.inn.size );
+			for( let kind of [ 'mansion', 'house', 'shack' ] ) for( let n=0 ; n<this.homes[kind] ; ++n ) add( kind, null, null );
+			this.inn = add( 'inn', null, null );
 			let gardens = r.intRange( 2, 4 ), lots = r.intRange( 1, 3 );
-			for( let n=0 ; n<gardens ; ++n ) add( 'gardens', r.intRange( 6, 11 ), r.intRange( 6, 11 ) );
-			for( let n=0 ; n<lots ; ++n ) add( 'lot', r.intRange( 6, 10 ), r.intRange( 6, 10 ) );
+			for( let n=0 ; n<gardens ; ++n ) add( 'gardens', null, null );
+			for( let n=0 ; n<lots ; ++n ) add( 'lot', null, null );
 			this.people = list.reduce( (a,d) => a + ( d.k.holds || 0 ), 0 );
 			if( this.people != People ) throw new Error( 'Town: its homes hold '+this.people+', not '+People+' (homesFor)' );
 			this.lodged = list.reduce( (a,d) => a + ( d.k.lodges || 0 ), 0 );
@@ -210,30 +213,6 @@ Module.add('town',function() {
 			return d;
 		}
 
-		// The market, built alone: its stalls (a tarp stall for each visiting trader, a small shop or
-		// two, and small sellers) packed in rows across a width, StallAisle apart in a row and
-		// StallRowAisle between rows, StallMargin round them. Its footprint is what they need.
-		marketPiece(r) {
-			let stalls = [];
-			for( let n=0 ; n<Traders ; ++n ) stalls.push( { kind: 'tarp', trader: true } );
-			for( let n=r.intRange( 1, 3 ) ; n>0 ; --n ) stalls.push( { kind: 'shop' } );
-			for( let n=r.intRange( 4, 8 ) ; n>0 ; --n ) stalls.push( { kind: 'small' } );
-			for( let i=stalls.length-1 ; i>0 ; --i ) { let j = r.intRange( 0, i+1 ); [ stalls[i], stalls[j] ] = [ stalls[j], stalls[i] ]; }
-			let inner = r.intRange( 16, 24 );	// the rows' width
-			let x = StallMargin, y = StallMargin, rowD = 0, right = 0;
-			for( let s of stalls ) {
-				let sk = StallKinds[s.kind], turned = r.chance100(30);
-				s.w = turned ? sk.d : sk.w; s.d = turned ? sk.w : sk.d;
-				if( x > StallMargin && x + s.w > StallMargin + inner ) { y += rowD + StallRowAisle; x = StallMargin; rowD = 0; }
-				Object.assign( s, { x: x, y: y } );
-				x += s.w + StallAisle + r.intRange( 0, 2 );
-				rowD = Math.max( rowD, s.d );
-				right = Math.max( right, s.x + s.w );
-			}
-			let w = right + StallMargin, h = y + rowD + StallMargin;
-			return { kind: 'market', k: Kinds.market, id: 'M0', w: Math.max( w, 16 ), h: Math.max( h, 12 ), stalls: stalls };
-		}
-
 		// ---------- the venues and the residents (stage 2) ----------
 
 		// What the town's buildings and open places are, and who works in each (js/townVenues.js:
@@ -248,7 +227,8 @@ Module.add('town',function() {
 		//   (community: a tenth of the people in security), with its training grounds beside it;
 		// - a well (community's water: a cavern has no river or lake), and a park with a fountain;
 		// - the saltworks (vox's own: js/townVenues.js), a salt boiler at its salt pan;
-		// - the 3 visiting traders are community's caravans, of goods or of food (stalls' venue).
+		// - the 3 visiting traders are community's caravans, of goods or of food, each at a trader's stall of the market
+		//   (its room's placed districts: roomsPlan).
 		// Then the adults left work where community's shares send them (AspectShare: food, gear,
 		// building, entertainment, wisdom, health), each aspect's venue picked as community picks it
 		// (by chance, never a neverPickFirst first, each pick a third as likely again), staffed by 1
@@ -265,10 +245,7 @@ Module.add('town',function() {
 				venues.push(v);
 				return v;
 			};
-			let place = (type) => {	// a venue of its own district, turned at random
-				let turn = r.chance100(50);
-				return venue( type, this.districtAdd( type.id, turn ? type.h : type.w, turn ? type.w : type.h ) );
-			};
+			let place = (type) => venue( type, this.districtAdd( type.id, null, null ) );	// a venue of its own district, its footprint its room's (roomsPlan)
 			let mansions = of('mansion');
 			let palace = venue( V.palace, mansions[0] ), estate = mansions[1] ? venue( V.estate, mansions[1] ) : null;
 			let tavern = venue( V.tavern, this.inn );
@@ -276,8 +253,8 @@ Module.add('town',function() {
 			place( V[ V.barracks.also ] );
 			place( V.well );
 			let saltworks = place( V.saltworks );
-			this.park = this.districtAdd( 'park', TownPark.w, TownPark.h );
-			this.traders = this.market.stalls.filter( s => s.trader ).map( s => { s.venue = r.chance100(50) ? V.caravan : V.foodCaravan; return s; } );
+			this.park = this.districtAdd( 'park', null, null );
+			this.traders = Array.from( { length: Traders }, () => ( { venue: r.chance100(50) ? V.caravan : V.foodCaravan, stall: null } ) );
 			// The households.
 			let Folk = { man: 50, elf: 25, dwarf: 25 };
 			let pickBy = (weights) => {	// a key of weights, by its weight
@@ -345,15 +322,6 @@ Module.add('town',function() {
 			}
 			if( adults.length ) throw new Error( 'Town: '+adults.length+' adults left with no work after venuesRoll' );
 			for( let v of venues ) if( !v.workers.length && v.type.jobs ) throw new Error( 'Town: '+v.type.id+' has no one working there' );
-			// Each district's label (the overview's, the text's).
-			for( let d of list ) {
-				let size = d.w+'×'+d.h, name = d.venue ? d.venue.type.name : d.k.name;
-				if( d.kind == 'gardens' && !d.venue ) name = 'gardens';
-				let jobs = (ps) => { let count = {}; for( let p of ps ) count[p.job] = ( count[p.job] || 0 ) + 1; return Object.keys( count ).map( j => count[j] > 1 ? count[j]+' '+( j == 'child' ? 'children' : j+'s' ) : j ).join(', '); };
-				let who = d.household && d.kind != 'mansion' ? ': '+jobs( d.household.people ) : d.venue && d.venue.workers.length ? ': '+jobs( d.venue.workers ) : '';
-				d.label = ( d.household && d.kind != 'mansion' ? d.k.name : name+( d.kind == 'mansion' ? ' (a mansion)' : '' ) )+' '+size+who;
-				d.signText = ( d.household && d.kind != 'mansion' ? 'A '+d.k.name : 'The '+name )+' ('+d.id+')'+who;	// signNear
-			}
 		}
 
 		// The jobs of n workers at a venue of type t, as community's addPeopleFor picks them: one alone
@@ -375,6 +343,49 @@ Module.add('town',function() {
 				out.push( job );
 			}
 			return out;
+		}
+
+		// ---------- the districts' rooms (Ken, 12 Dec 2026) ----------
+
+		// Each district a standing room of its purpose (js/standingRoom.js; Ken: "all of the town's
+		// districts should have absolutely just be another sheathless room"; "the entire building should have been
+		// built before being handed off to the town to be arranged"): planned, furnished and built whole, square,
+		// in its envelope (a building built, a pen fenced, the rest open), before the springs arrange them. Its
+		// footprint is its room's, a building's turned a quarter at random; which of its two long ways its front
+		// faces is the doorways' (doorsPlan). Its purpose: its venue's (the palace, the tavern, a gardener's
+		// gardens), else its own (d.purpose: the second plaza a square), else its kind's. The same room for the
+		// same purpose's nth district in every try (this.roomCache), so a try that misses costs no rebuilding.
+		// d.purpose, d.envelope, d.built (the room as built), d.turned.
+		roomsPlan() {
+			let r = this.rng( 'rooms', this.attempt ), nth = {};
+			this.roomCache = this.roomCache || new Map();
+			if( !this.style ) throw new Error( 'Town: no builders\' style (TownOrganizer.styleRoll) for its rooms' );
+			for( let d of this.districts ) {
+				d.purpose = d.venue ? d.venue.type.id : d.purpose || d.kind;
+				d.envelope = d.k.shell ? 'built' : d.k.venue && d.k.venue.fence ? 'fenced' : 'open';
+				let n = nth[d.purpose] = ( nth[d.purpose] || 0 ) + 1, key = d.purpose+'|'+d.envelope+'|'+n;
+				if( !this.roomCache.has( key ) ) {
+					let o = StandingRoom.plan( { purpose: d.purpose, envelope: d.envelope, theme: this.plan, builders: this.style, seed: mixSeed( this.seed, 'town room', d.purpose, n ), tables: this.tables } );
+					this.roomCache.set( key, StandingRoom.build( o ) );
+				}
+				d.built = this.roomCache.get( key );
+				d.turned = d.built.door ? r.chance100(50) : false;	// an open room stands as planned: it opens every way
+				d.w = d.turned ? d.built.d : d.built.w;
+				d.h = d.turned ? d.built.w : d.built.d;
+			}
+			// Each visiting trader at a trader's stall of the market (its room's placed districts).
+			let stalls = this.market.built.places.filter( s => s.kind == 'trader' );
+			if( stalls.length != Traders ) throw new Error( 'Town: the market has '+stalls.length+' traders\' stalls, not one for each of the '+Traders+' traders (js/purposes.js, market\'s places)' );
+			this.traders.forEach( (t,k) => t.stall = stalls[k].name );
+			// Each district's label (the overview's, the text's), its size its room's.
+			for( let d of this.districts ) {
+				let size = d.w+'×'+d.h, name = d.venue ? d.venue.type.name : d.k.name;
+				if( d.kind == 'gardens' && !d.venue ) name = 'gardens';
+				let jobs = (ps) => { let count = {}; for( let p of ps ) count[p.job] = ( count[p.job] || 0 ) + 1; return Object.keys( count ).map( j => count[j] > 1 ? count[j]+' '+( j == 'child' ? 'children' : j+'s' ) : j ).join(', '); };
+				let who = d.household && d.kind != 'mansion' ? ': '+jobs( d.household.people ) : d.venue && d.venue.workers.length ? ': '+jobs( d.venue.workers ) : '';
+				d.label = ( d.household && d.kind != 'mansion' ? d.k.name : name+( d.kind == 'mansion' ? ' (a mansion)' : '' ) )+' '+size+who;
+				d.signText = ( d.household && d.kind != 'mansion' ? 'A '+d.k.name : 'The '+name )+' ('+d.id+')'+who;	// signNear
+			}
 		}
 
 		// ---------- the springs ----------
@@ -515,23 +526,31 @@ Module.add('town',function() {
 		// Each building's doorway (and the pen's gate in its fence): DoorWide blocks in the middle of
 		// the wall facing what it's sprung to (its link's nearest), opening on the lane in front.
 		// d.door: { face: the step out, cells: the wall's columns it opens, front: the lane's before them }.
+		// Each building's and pen's front turned to the lane its spring pulled it toward: of the two ways its footprint
+		// lets it face (its long sides, as turned: roomsPlan), the one nearer its spring's other end, else the other;
+		// a doorway with no lane before it either way is a miss. d.door { face, cells (its doorway's columns), front
+		// (the lane's before them) }; d.room, its room turned so.
 		doorsPlan() {
 			let { W, D } = this;
 			for( let d of this.districts ) {
-				if( !d.k.shell && !( d.k.venue && d.k.venue.fence ) ) continue;
+				if( !d.built ) continue;
+				if( !d.built.door ) { d.room = StandingRoom.turn( d.built, [0,-1] ); continue; }	// open every way: as planned
 				let l = this.links.find( o => o.a == d );
 				if( !l || !l.to ) throw new Error( 'Town: '+d.id+' has no spring to face its doorway toward (spring)' );
 				let dx = ( l.to.x + l.to.w/2 ) - ( d.x + d.w/2 ), dy = ( l.to.y + l.to.h/2 ) - ( d.y + d.h/2 );
-				let face = Math.abs(dx) > Math.abs(dy) ? [ Math.sign(dx), 0 ] : [ 0, dy < 0 ? -1 : 1 ];
-				let along = face[0] ? d.h : d.w, start = Math.floor( ( along - DoorWide )/2 );
-				if( start < 1 ) throw new Error( 'Town: '+d.id+'\'s wall is '+along+' long, too short for a doorway '+DoorWide+' wide between its corners' );
-				let cells = [], front = [];
-				for( let k=start ; k<start+DoorWide ; ++k ) {
-					let x = face[0] ? ( face[0] > 0 ? d.x+d.w-1 : d.x ) : d.x+k, y = face[0] ? d.y+k : ( face[1] > 0 ? d.y+d.h-1 : d.y );
-					cells.push( [x,y] ); front.push( [ x+face[0], y+face[1] ] );
+				let faces = d.turned ? [ [1,0], [-1,0] ] : [ [0,-1], [0,1] ];
+				if( faces[1][0]*dx + faces[1][1]*dy > faces[0][0]*dx + faces[0][1]*dy ) faces.reverse();
+				d.door = null;
+				for( let face of faces ) {
+					let t = StandingRoom.turn( d.built, face );
+					if( t.w != d.w || t.d != d.h ) throw new Error( 'Town: '+d.id+'\'s room turned is '+t.w+'×'+t.d+', its footprint '+d.w+'×'+d.h );
+					let cells = t.door.cols.map( ([x,y]) => [ d.x+x, d.y+y ] ), front = cells.map( ([x,y]) => [ x+face[0], y+face[1] ] );
+					if( front.some( ([x,y]) => x < 0 || y < 0 || x >= W || y >= D || this.rock[x*D+y] || this.own[x*D+y] >= 0 ) ) continue;
+					d.door = { face: face, cells: cells, front: front };
+					d.room = t;
+					break;
 				}
-				for( let [x,y] of front ) if( x < 0 || y < 0 || x >= W || y >= D || this.rock[x*D+y] || this.own[x*D+y] >= 0 ) throw new Error( 'Town: '+d.id+'\'s doorway opens at ('+x+','+y+'), not on a lane' );
-				d.door = { face: face, cells: cells, front: front };
+				if( !d.door ) throw new LayoutMiss( d.id+'\'s doorway has no lane before it, facing either way it can' );
 			}
 		}
 
@@ -641,25 +660,17 @@ Module.add('town',function() {
 
 		// ---------- the checks in the plan ----------
 
-		// From the arrival, walking lanes and public districts only (not through a home, not over a
-		// stall): every public district's every column, a column beside every home, and a column
-		// beside every stall are reached. this.problems2d: what isn't.
+		// From the arrival, walking lanes and public districts only (not through a home): every public
+		// district's every column and a column before every home's doorway are reached (a market's stalls are a
+		// step up: js/roomDistricts.js, placeDistricts). this.problems2d: what isn't.
 		reach2d() {
 			let { W, D } = this, n = W*D, list = this.districts;
-			let walkable = (i) => !this.rock[i] && !this.stallAt[i] && ( this.own[i] < 0 || list[ this.own[i] ].k.public );
+			let walkable = (i) => !this.rock[i] && ( this.own[i] < 0 || list[ this.own[i] ].k.public );
 			let seen = this.seen2d = new Uint8Array( n ), start = this.spawnAt[0]*D + this.spawnAt[1], queue = [start];
 			if( !walkable(start) ) throw new Error( 'Town: the arrival ('+this.spawnAt+') is not walkable ground' );
 			seen[start] = 1;
 			for( let k=0 ; k<queue.length ; ++k ) for( let j of near4( queue[k], W, D ) ) if( walkable(j) && !seen[j] ) { seen[j] = 1; queue.push(j); }
 			let problems = this.problems2d = [];
-			let besideSeen = (x0,y0,w,h) => {
-				for( let x=x0-1 ; x<=x0+w ; ++x ) for( let y=y0-1 ; y<=y0+h ; ++y ) {
-					let inside = x >= x0 && x < x0+w && y >= y0 && y < y0+h, corner = ( x == x0-1 || x == x0+w ) && ( y == y0-1 || y == y0+h );
-					if( inside || corner || x < 0 || y < 0 || x >= W || y >= D ) continue;
-					if( seen[x*D+y] ) return true;
-				}
-				return false;
-			};
 			for( let d of list ) {
 				if( d.k.public ) {
 					let missed = 0;
@@ -668,7 +679,6 @@ Module.add('town',function() {
 				}
 				else if( !d.door.front.some( ([x,y]) => seen[x*D+y] ) ) problems.push( d.id+' ('+d.k.name+') has no lane to its doorway' );
 			}
-			for( let s of this.market.stalls ) if( !besideSeen( this.market.x+s.x, this.market.y+s.y, s.w, s.d ) ) problems.push( 'the market\'s '+StallKinds[s.kind].name+' at ('+(this.market.x+s.x)+','+(this.market.y+s.y)+') has no aisle beside it' );
 			for( let p of this.pathMisses ) problems.push( 'paths: '+p );
 			this.reached2d = queue.length;
 		}
@@ -689,12 +699,13 @@ Module.add('town',function() {
 			// A very small town's ground off its paths: the cavern's own rock (the theme's natural wall).
 			let groundLook = [ this.small ? c.looks.push( look( base.WALL ) ) - 1 : 0, c.looks.push( look( PathFloor ) ) - 1, c.looks.push( look( VergeFloor ) ) - 1 ];
 			for( let kind in Kinds ) this.lookOf[kind] = c.looks.push( look( Kinds[kind].floor || LaneFloor, Kinds[kind].raised ) ) - 1;
-			// A building's walls and roof (shells), and a pen's fence: each kind's own.
+			// A building's walls and roof (roomsLay), and a pen's fence: each kind's own.
 			for( let kind in Kinds ) {
 				let sh = Kinds[kind].shell, v = Kinds[kind].venue;
 				// A style's shell (Styles, js/purposes.js: town.shell) in place of the kind's own walls, roof and raised floor.
 				let ss = this.townStyle.shell;
-				if( sh ) this.lookOf['shell '+kind] = c.looks.push( Object.assign( look( LaneFloor ), { WALL: ss ? ss.wall : sh.wall, CEILING: ss ? ss.roof : sh.roof } ) ) - 1;
+				// A building's room (roomsLay): its floor the kind's raised floor, its walls and roof the kind's.
+				if( sh ) this.lookOf['room '+kind] = c.looks.push( Object.assign( look( ss ? ss.raised : Kinds[kind].raised ), { WALL: ss ? ss.wall : sh.wall, CEILING: ss ? ss.roof : sh.roof } ) ) - 1;
 				if( sh && ss ) this.lookOf[kind] = c.looks.push( look( LaneFloor, ss.raised ) ) - 1;
 				// Cut into the cavern's wall (town.intoWall): its walls but the front and its roof the rock's, its
 				// front a carved face, pillars either side of its doorway.
@@ -706,7 +717,6 @@ Module.add('town',function() {
 				if( v && v.fence ) this.lookOf['fence '+kind] = c.looks.push( Object.assign( look( v.floor ), { WALL: v.fence } ) ) - 1;
 			}
 			if( c.looks.length > 255 ) throw new Error( 'Town: '+c.looks.length+' looks, over 255 (BlockGrid.look is a byte)' );
-			for( let sk in StallKinds ) this.lookOf['stall '+sk] = c.looks.push( look( Kinds.market.floor, StallKinds[sk].top ) ) - 1;
 			// A dwarven town's terraces: the rock under them, their paving; their stairs' masonry and treads (TownOrganizer.terraces).
 			let tr = this.townStyle.terrace;
 			if( tr ) {
@@ -715,9 +725,11 @@ Module.add('town',function() {
 				this.lookOf.stair = c.looks.push( Object.assign( look( tr.top ), { WALL: tr.stair, STEP: tr.top } ) ) - 1;
 			}
 			this.lookOf.gate = c.looks.push( Object.assign( look( Kinds.plaza.floor ), { WALL: Gates.Frame, TELEPORT: 'TELEPORTER_BLUE' } ) ) - 1;	// gatesPlace
-			let g = c.grid = new BlockGrid( -Band, -Band, -2, W+2*Band, D+2*Band, this.Top+4 );
+			// As deep as the deepest room's floor goes (a pool sunk in it: roomsLay), the rock under the ground.
+			let deep = Math.min( -2, ...this.districts.filter( d => d.room ).map( d => d.feet + Math.min( ...d.room.blocks.map( q => q[2] ) ) - 1 ) );
+			let g = c.grid = new BlockGrid( -Band, -Band, deep, W+2*Band, D+2*Band, this.Top+4-deep );
 			this.owner = new Int16Array( g.mat.length ).fill( -2 );	// by grid index: the district's index, -1 a lane, -2 none
-			let list = this.districts, m = this.market;
+			let list = this.districts;
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
 				let i = x*D+y;
 				if( this.rock[i] ) continue;
@@ -725,6 +737,7 @@ Module.add('town',function() {
 				let st = d ? this.lookOf[d.kind] : groundLook[ this.ground[i] ];
 				let feet = 0;
 				let set = (z,mat,s) => { let j = g.index(x,y,z); g.mat[j] = mat; g.look[j] = s; this.owner[j] = k; };
+				for( let z=deep+1 ; z<-1 ; ++z ) set( z, Mat.WALL, 0 );	// the rock under it, where a room's pool sinks (roomsLay)
 				set( -1, Mat.FLOOR, st );	// the ground, laid here so each kind's floor stops at its edge (the seal would take a neighbour's)
 				if( d && !d.k.public ) {	// a building, raised a block; on a dwarven terrace, on the rock under it (plinth)
 					for( let z=0 ; z<d.feet-1 ; ++z ) set( z, Mat.WALL, this.lookOf.plinth );
@@ -735,7 +748,6 @@ Module.add('town',function() {
 					for( let z=0 ; z<this.lift[i]-1 ; ++z ) set( z, Mat.WALL, step ? ls : this.lookOf.plinth );
 					set( this.lift[i]-1, step ? Mat.STEP : Mat.DAIS, ls ); feet = this.lift[i];
 				}
-				else if( this.stallAt[i] ) { set( 0, Mat.DAIS, this.lookOf[ 'stall '+m.stalls[ this.stallAt[i]-1 ].kind ] ); feet = 1; }
 				for( let z=feet ; z<this.ceil[i] ; ++z ) set( z, Mat.OPEN, st );
 			}
 		}
@@ -762,157 +774,69 @@ Module.add('town',function() {
 			this.standIns.push( { at: [x,y,z], what: what, id: d.id } );
 		}
 
-		// The buildings' shells (stage 2; Ken, 3 Dec 2026: "just get those buildings shaped ... don't
-		// worry about furnishings yet inside of all the houses"): on each building's raised floor, walls
-		// a block thick round its footprint, its kind's tall high, with its doorway (doorsPlan) DoorWide
-		// across and DoorHigh up, a lintel over it; a roof over that, stepping in a block each layer
-		// from the eaves, up to RoofSteps, then flat. Inside it is empty but for its venue's stand-ins
-		// in a row along the back wall (d.back, the row of floor against the wall facing the doorway;
-		// lights hangs a lamp over its ends). Where the cavern's ceiling comes lower than a wall or roof,
-		// the rock is the roof; headroom inside under Headroom is an error.
-		// The open places: a pen's fence, a block high, with its gate (doorsPlan); fields' crops in rows,
-		// an aisle between; stand-ins in the middle (a park's fountain, a well, a second plaza's statue,
-		// a peddler's wagon in a lot) or, for two, across it.
-		// Each stand-in that has a piece (js/dataPieces.js, PieceOf: an anvil, a well, a fountain; Ken,
-		// 5 Dec 2026) is that piece, its anchor where the stand-in would be and its other cells round
-		// it, facing out: a piece along a back wall toward the doorway, two in an open place toward each
-		// other, one in its middle toward the main plaza. this.pieces: { at (its anchor), what, id,
-		// piece (its key), side (the way it faces), cells (each block's place) }.
-		// The rest (StillStandIns) are still a STAND_IN block (js/dataBlocks.js) standing in for an
-		// object not yet made; its label is what (Ken, 3 Dec 2026: "a little diamond shaped cube").
-		// this.standIns: { at, what, id }.
-		shells() {
-			let D = this.D, g = this.carving.grid, list = this.districts;
+		// Each district's room (roomsPlan) laid in its footprint as built, turned as its doorway faces (doorsPlan), on
+		// its floor's feet (a building raised a block). Where the cavern's rock comes lower than its walls or roof, the
+		// rock is them (this.roofUnderRock: its roof's blocks so taken); headroom inside under Headroom, or anything
+		// it holds in the rock, is an error. A window that would look out on rock is wall. A building cut into the
+		// cavern's wall (d.intoWall, TownOrganizer.terraces): its walls and roof the rock's but its front, a carved
+		// face, a pillar either side of its doorway. Each light whose wall is gone (an open place's) hangs on, facing
+		// the way it was (Carving.wallsGone). this.pieces: { at (its first block), what, id, piece (its key), side,
+		// cells }; this.standIns: { at, what, id } (StillStandIns: a STAND_IN block, js/dataBlocks.js); this.hives:
+		// the kept hives, { at, id }.
+		roomsLay() {
+			let { W, D } = this, g = this.carving.grid, list = this.districts, c = this.carving;
 			this.standIns = [];
 			this.pieces = [];
-			this.hives = [];	// the park's kept hives: { at, id }
+			this.hives = [];
 			this.roofUnderRock = 0;
-			let standIn = (d,x,y,z,what,side) => this.standInAt( d, x, y, z, what, side );
-			// The side a piece in the middle of an open place faces: toward the main plaza's middle (the
-			// main plaza's own, FRONT, south).
-			let towardPlaza = (x,y) => {
-				let p = this.mainPlaza, dx = p.x + Math.floor( p.w/2 ) - x, dy = p.y + Math.floor( p.h/2 ) - y;
-				if( !dx && !dy ) return 'FRONT';
-				return Math.abs(dx) >= Math.abs(dy) ? pieceSideFacing( Math.sign(dx), 0 ) : pieceSideFacing( 0, Math.sign(dy) );
-			};
-			for( let d of list ) {
-				let sh = d.k.shell, type = d.venue ? d.venue.type : null;
-				let mx = d.x + Math.floor( d.w/2 ), my = d.y + Math.floor( d.h/2 );
-				let whats = d == this.plaza2 ? [ 'statue' ] : d.k.place ? d.k.place.standIns : type && type.standIns ? type.standIns : [];
-				if( sh ) {
-					// Cut into the wall (d.intoWall, TownOrganizer.terraces): the walls the rock's but the front, a carved
-					// face with a pillar either side of the doorway.
-					let feet = d.feet, top = feet + sh.tall, [fx0,fy0] = d.door.face, st = this.lookOf['shell '+d.kind];
-					let front = (x,y) => fx0 ? x == ( fx0 > 0 ? d.x+d.w-1 : d.x ) : y == ( fy0 > 0 ? d.y+d.h-1 : d.y );
-					let put = (x,y,z,mat,look) => {
-						if( z >= this.ceil[x*D+y] ) return false;	// the cavern's rock is there
-						let j = g.index(x,y,z);
-						if( g.mat[j] != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s shell at ('+bk(x,y,z)+') meets '+MatName[ g.mat[j] ]+', not open space' );
-						g.mat[j] = mat; g.look[j] = look === undefined ? st : look;
-						return true;
-					};
-					let door = new Set( d.door.cells.map( ([x,y]) => x*D+y ) );
-					let jamb = new Set( d.intoWall ? d.door.cells.flatMap( ([x,y]) => [ [x+fy0,y+fx0], [x-fy0,y-fx0] ] ).map( ([x,y]) => x*D+y ).filter( i => !door.has(i) ) : [] );
-					for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
-						let i = x*D+y, edge = x == d.x || y == d.y || x == d.x+d.w-1 || y == d.y+d.h-1;
-						if( !edge && this.ceil[i] - feet < Headroom ) throw new Error( 'Town: inside '+d.id+' at ('+x+','+y+') the cavern\'s ceiling leaves '+( this.ceil[i] - feet )+' blocks of headroom, under '+Headroom );
-						let look = !d.intoWall ? st : front(x,y) ? this.lookOf['face '+d.kind] : this.lookOf['cut '+d.kind];
-						if( edge ) for( let z=feet ; z<top ; ++z ) if( !( door.has(i) && z < feet+DoorHigh ) ) put( x, y, z, jamb.has(i) ? Mat.COLUMN : Mat.WALL, look );
+			c.wallsGone = new Map();
+			let rockAt = (x,y) => x < 0 || y < 0 || x >= W || y >= D || this.rock[x*D+y];
+			list.forEach( (d,k) => {
+				if( !d.built ) return;
+				let t = d.room, feet = d.feet, face = d.door ? d.door.face : null;
+				let look = this.lookOf[ ( d.envelope == 'built' ? 'room ' : d.envelope == 'fenced' ? 'fence ' : '' )+d.kind ];
+				if( look === undefined ) throw new Error( 'Town: no look for '+d.id+'\'s room (makeGrid, lookOf)' );
+				let inFront = (x,y) => face && ( face[0] ? x == ( face[0] > 0 ? d.w-1 : 0 ) : y == ( face[1] > 0 ? d.h-1 : 0 ) );
+				let door = new Set( d.door ? d.door.cells.map( ([x,y]) => (x-d.x)+','+(y-d.y) ) : [] );
+				let jamb = (x,y) => inFront(x,y) && !door.has( x+','+y ) && ( door.has( (x+1)+','+y ) || door.has( (x-1)+','+y ) || door.has( x+','+(y+1) ) || door.has( x+','+(y-1) ) );
+				let outward = (x,y) => [ [1,0], [-1,0], [0,1], [0,-1] ].filter( ([a,b]) => x+a < 0 || y+b < 0 || x+a >= d.w || y+b >= d.h ).some( ([a,b]) => rockAt( d.x+x+a, d.y+y+b ) );
+				for( let x=1 ; x<d.w-1 ; ++x ) for( let y=1 ; y<d.h-1 ; ++y ) if( d.envelope == 'built' && this.ceil[ (d.x+x)*D + d.y+y ] - feet < Headroom ) throw new Error( 'Town: inside '+d.id+' at ('+(d.x+x)+','+(d.y+y)+') the cavern\'s ceiling leaves '+( this.ceil[ (d.x+x)*D + d.y+y ] - feet )+' blocks of headroom, under '+Headroom );
+				for( let [x,y,dz,m] of t.blocks ) {
+					let gx = d.x+x, gy = d.y+y, z = feet+dz, i = gx*D+gy, lk = look;
+					if( z >= this.ceil[i] ) {	// what holds it up may meet the rock; nothing it holds may
+						if( !Structure.has( m ) ) throw new Error( 'Town: '+d.id+'\'s '+MatName[m]+' at ('+bk(gx,gy,z)+') is in the cavern\'s rock (its ceiling '+this.ceil[i]+')' );
+						if( m == Mat.CEILING && dz == t.inner ) this.roofUnderRock += 1;
+						continue;
 					}
-					let steps = Math.min( this.roofSteps, Math.floor( Math.min( d.w, d.h )/2 ) - 1 );
-					for( let s=0 ; s<=steps ; ++s ) for( let x=d.x+s ; x<d.x+d.w-s ; ++x ) for( let y=d.y+s ; y<d.y+d.h-s ; ++y ) {
-						if( !put( x, y, top+s, Mat.CEILING ) && s == 0 ) this.roofUnderRock += 1;
+					if( m == Mat.WINDOW && ( outward(x,y) || d.intoWall && !inFront(x,y) ) ) m = Mat.WALL;
+					if( d.intoWall && ( m == Mat.WALL || m == Mat.WINDOW || m == Mat.CEILING ) ) {
+						if( inFront(x,y) && m != Mat.CEILING ) { lk = this.lookOf['face '+d.kind]; if( jamb(x,y) && m == Mat.WALL ) m = Mat.COLUMN; }
+						else lk = this.lookOf['cut '+d.kind];
 					}
-					// The row against the back wall, from one corner to the other.
-					let [fx,fy] = d.door.face, back = d.back = [];
-					if( fy ) { let y = fy > 0 ? d.y+1 : d.y+d.h-2; for( let x=d.x+1 ; x<d.x+d.w-1 ; ++x ) back.push( [x,y] ); }
-					else { let x = fx > 0 ? d.x+1 : d.x+d.w-2; for( let y=d.y+1 ; y<d.y+d.h-1 ; ++y ) back.push( [x,y] ); }
-					// The things along it, each as wide along it as its piece (a stand-in one block), StandInSpacing-1
-					// blocks between them, centred, clear of both ends (under the hung lamps). The back row runs along x
-					// (a doorway in a y side) or y, from its low end; a piece's own x (across it) runs along it
-					// one way or the other, by the way it faces (step).
-					let side = pieceSideFacing( fx, fy );	// toward the doorway
-					let [ax,ay] = pieceTurnAt( side, [1,0,0] ), step = fy ? ax : ay;
-					let spans = whats.map( what => {
-						let p = PieceOf[what];
-						if( !p ) return [ 0, 0 ];
-						let xs = p.cells.map( c => c.at[0] );
-						return [ Math.min( ...xs ), Math.max( ...xs ) ];
-					} );
-					let span = spans.reduce( (a,[lo,hi]) => a + hi-lo+1, 0 ) + (StandInSpacing-1)*( whats.length-1 );
-					if( whats.length && span > back.length - 2 ) throw new Error( 'Town: '+d.id+'\'s back wall is '+back.length+' long inside, too short for its '+whats.join( ', ' )+' ('+span+' along it, and a brazier at each end)' );
-					let left = 1 + Math.floor( ( back.length - 2 - span )/2 );
-					whats.forEach( (what,k) => {
-						let [lo,hi] = spans[k], [x,y] = back[ step > 0 ? left - lo : left + hi ];
-						standIn( d, x, y, feet, what, side );
-						left += hi-lo+1 + StandInSpacing-1;
-					} );
-					continue;
+					let j = g.index( gx, gy, z ), was = g.mat[j];
+					if( was != Mat.OPEN && !( z < feet && ( was == Mat.FLOOR || was == Mat.DAIS || was == Mat.WALL ) ) ) throw new Error( 'Town: '+d.id+'\'s '+MatName[m]+' at ('+bk(gx,gy,z)+') meets '+MatName[was]+', not open space, or the ground and rock under its floor (a pool\'s)' );
+					g.mat[j] = m; g.look[j] = lk; this.owner[j] = k;
 				}
-				// An open place, on the ground (feet 0).
-				if( type && type.fence ) {
-					let st = this.lookOf['fence '+d.kind], gate = new Set( d.door.cells.map( ([x,y]) => x*D+y ) );
-					for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) {
-						let edge = x == d.x || y == d.y || x == d.x+d.w-1 || y == d.y+d.h-1;
-						if( !edge || gate.has( x*D+y ) ) continue;
-						if( g.get(x,y,0) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s fence at ('+bk(x,y,0)+') isn\'t in open space' );
-						let j = g.index(x,y,0); g.mat[j] = Mat.WALL; g.look[j] = st;
-					}
+				for( let [x,y,dz,dx,dy] of t.walls ) {
+					let side = Compass.find( q => q.x == dx && q.y == dy );
+					if( !side ) throw new Error( 'Town: '+d.id+'\'s light at local ('+x+','+y+') hung on a wall ('+dx+','+dy+') away, not beside it' );
+					c.wallsGone.set( bk( d.x+x, d.y+y, feet+dz ), side );
 				}
-				if( type && type.crops ) {	// rows along its longer side, every other row, inside a border a block wide
-					let alongX = d.w >= d.h;
-					for( let x=d.x+1 ; x<d.x+d.w-1 ; ++x ) for( let y=d.y+1 ; y<d.y+d.h-1 ; ++y ) {
-						if( ( alongX ? y-d.y : x-d.x ) % 2 == 0 ) continue;
-						if( x == mx && y == my ) continue;	// where one stands in its middle (carve)
-						if( g.get(x,y,0) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s crops at ('+bk(x,y,0)+') aren\'t in open space' );
-						g.set( x, y, 0, Mat.MUSHROOM );
-					}
+				for( let p of t.pieces ) {
+					let cells = p.cells.map( ([x,y,dz]) => [ d.x+x, d.y+y, feet+dz ] );
+					this.pieces.push( { at: cells[0], what: p.what, id: d.id, piece: p.piece, side: p.side, cells: cells } );
+					if( p.what == 'kept hive' ) this.hives.push( { at: cells[0], id: d.id } );
 				}
-				if( whats.length == 1 ) standIn( d, mx, my, 0, whats[0], towardPlaza( mx, my ) );
-				else if( whats.length == 2 ) { standIn( d, d.x+2, my, 0, whats[0], 'RIGHT' ); standIn( d, d.x+d.w-3, my, 0, whats[1], 'LEFT' ); }
-				else if( whats.length ) throw new Error( 'Town: '+d.id+' has '+whats.length+' stand-ins; an open place has room for one or two' );
-				// The park's hives (Ken, 7 Dec 2026: "make the bees"; the candles' wax is theirs): kept hives in
-				// two of its corners, two blocks in, clear of the lamps over its corners (lights).
-				if( d.kind == 'park' ) {
-					let mats = KeptHive.cells.map( c => {
-						let m = Mat[ c.blocks.FRONT ];
-						if( m === undefined ) throw new Error( 'Town: no material for the kept hive\'s '+c.blocks.FRONT+' (js/oilLights.js, KeptHive; js/carve.js, Mat)' );
-						return m;
-					} );
-					for( let [x,y] of [ [ d.x+2, d.y+2 ], [ d.x+d.w-3, d.y+d.h-3 ] ] ) {
-						KeptHive.cells.forEach( (c,k) => { if( g.get( x, y, c.at[2] ) != Mat.OPEN ) throw new Error( 'Town: '+d.id+'\'s hive at ('+bk( x, y, c.at[2] )+') isn\'t in open space' ); } );
-						KeptHive.cells.forEach( (c,k) => g.set( x, y, c.at[2], mats[k] ) );
-						this.hives.push( { at: [x,y,0], id: d.id } );
-					}
-				}
-			}
+				for( let s of t.standIns ) this.standIns.push( { at: [ d.x+s.at[0], d.y+s.at[1], feet+s.at[2] ], what: s.what, id: d.id } );
+			} );
 		}
 
 		// The town's oil lights (js/oilLights.js; Ken, 6 Dec 2026: "in towns ... hanging lanterns or pans
 		// of oil seem reasonable. just put them in mid air"; "3 blocks up is better, because two will feel
-		// like it is too close"): a lamp hung LampHigh blocks over each district's corners (over a home's
-		// raised floor, over a public district's ground), a pan of oil over a plaza's or a market's, a
-		// lantern over the rest's; and fonts on the cavern wall, at least 8 blocks apart, two blocks up.
+		// like it is too close"): every district a room, lit by its own lights (js/room.js, Interiors), the market's
+		// too; and fonts on the cavern wall, at least 8 blocks apart, two blocks up.
 		lights() {
-			let { W, D } = this, g = this.carving.grid, list = this.districts;
-			this.lamps = [];
-			let hang = (x,y,pan) => {
-				let i = x*D+y, feet = this.own[i] >= 0 ? list[ this.own[i] ].feet : this.lift[i];
-				if( this.stallAt[i] || g.get(x,y,feet) != Mat.OPEN ) throw new Error( 'Town: a lamp over ('+bk(x,y,feet)+') isn\'t over open ground' );
-				for( let z=feet+1 ; z<=feet+LampHigh ; ++z ) if( g.get(x,y,z) != Mat.OPEN ) throw new Error( 'Town: no open air '+LampHigh+' blocks over ('+bk(x,y,feet)+') to hang a lamp in' );
-				g.set( x, y, feet+LampHigh, pan ? Mat.PAN_HUNG : Mat.LANTERN_HUNG );
-				this.lamps.push( [x,y,feet+LampHigh] );
-			};
-			for( let d of list ) {
-				let count = d.kind == 'plaza' ? 4 : d.kind == 'market' || d.kind == 'mansion' || d.kind == 'inn' ? 2 : 1;
-				// A building's inside its walls, at the ends of the row along its back wall (shells); a
-				// fenced pen's inside its fence; anything else's on its corners.
-				let pan = d.kind == 'plaza' || d.kind == 'market';
-				if( d.k.shell ) { for( let [x,y] of [ d.back[0], d.back[ d.back.length-1 ] ].slice( 0, count ) ) hang( x, y, pan ); continue; }
-				let e = d.venue && d.venue.type.fence ? 1 : 0;
-				let corners = [ [d.x+e,d.y+e], [d.x+d.w-1-e,d.y+d.h-1-e], [d.x+d.w-1-e,d.y+e], [d.x+e,d.y+d.h-1-e] ];
-				for( let [x,y] of corners.slice( 0, count ) ) hang( x, y, pan );
-			}
+			let { W, D } = this, g = this.carving.grid;
 			this.fonts = 0;
 			let chosen = [];
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {
@@ -931,8 +855,7 @@ Module.add('town',function() {
 		// the gates' stone, three high, round a doorway a block wide and two high filled with the blue
 		// teleporter (js/dataBlocks.js, TELEPORTER_BLUE). Two on the south edge, at a third and two
 		// thirds along, two on the north the same (since 10 Dec 2026: six, with the Deep Halls), one in the
-		// middle of each other edge; the plaza is at least 12 across, so they
-		// keep clear of its corners' lamps. Stepping in loads the gate's dungeon (js/areas.js).
+		// middle of each other edge; the plaza is at least 12 across. Stepping in loads the gate's dungeon (js/areas.js).
 		// this.gates: gates (js/gates.js), each named by its theme (id, plan), to a dungeon of it, in the
 		// plan's blocks (feet z 0).
 		gatesPlace() {
@@ -1005,11 +928,13 @@ Module.add('town',function() {
 
 		// The town from above, a character a column, north up: # the cavern wall, . lanes and yards
 		// (a very small town's bare rock), = a path, " its verge (grass), each district its kind's
-		// letter (Kinds), the market's stalls their size (1: 1×2, 2: 2×3, 3: 3×5), * a hung lamp, @ the arrival,
+		// letter (Kinds), a room's placed districts their kind's letter (the market's stalls 1: 1×2, 2: 2×3, 3: 3×5:
+		// js/roomDistricts.js, DistrictKinds), @ the arrival,
 		// % a stand-in, & a piece (js/dataPieces.js).
 		map() {
 			let { W, D } = this, list = this.districts, lines = [];
-			let lamp = new Set( this.lamps.map( ([x,y]) => x*D+y ) );
+			let placed = new Map();
+			for( let d of list ) if( d.room ) for( let s of d.room.places ) for( let [x,y] of s.cells ) placed.set( (d.x+x)*D + d.y+y, DistrictKinds[s.kind].letter );
 			let standIn = new Set( this.standIns.map( s => s.at[0]*D+s.at[1] ) ), door = new Set();
 			let piece = new Set( [].concat( ...this.pieces.map( s => s.cells.map( ([x,y]) => x*D+y ) ) ) );
 			for( let d of list ) if( d.door ) for( let [x,y] of d.door.cells ) door.add( x*D+y );
@@ -1020,12 +945,11 @@ Module.add('town',function() {
 					if( this.rock[i] ) { row += near4( i, W, D ).some( j => !this.rock[j] ) ? '#' : ' '; continue; }
 					if( x == this.spawnAt[0] && y == this.spawnAt[1] ) row += '@';
 					else if( this.gates.some( gate => gate.at[0] == x && gate.at[1] == y ) ) row += 'T';
-					else if( lamp.has(i) ) row += '*';
 					else if( standIn.has(i) ) row += '%';
 					else if( piece.has(i) ) row += '&';
 					else if( door.has(i) ) row += '+';
 					else if( this.lift[i] ) row += this.stepAt.has(i) ? '/' : ':';
-					else if( this.stallAt[i] ) row += StallKinds[ this.market.stalls[ this.stallAt[i]-1 ].kind ].letter;
+					else if( placed.has(i) ) row += placed.get(i);
 					else row += this.own[i] >= 0 ? list[ this.own[i] ].k.letter : '.="'.charAt( this.ground[i] );
 				}
 				lines.push( row.replace( /\s+$/, '' ) );
@@ -1037,13 +961,13 @@ Module.add('town',function() {
 			let c = this.carving, list = this.districts, lines = [];
 			let count = (kind) => list.filter( d => d.kind == kind ).length;
 			let stalls = {};
-			for( let s of this.market.stalls ) stalls[s.kind] = ( stalls[s.kind] || 0 ) + 1;
+			for( let s of this.market.room.places ) stalls[s.kind] = ( stalls[s.kind] || 0 ) + 1;
 			let open = 0, footprint = 0;
 			for( let i=0 ; i<this.rock.length ; ++i ) if( !this.rock[i] ) { open += 1; if( this.own[i] >= 0 ) footprint += 1; }
 			lines.push( 'town '+this.plan+' '+this.seed+': '+this.W+'×'+this.D+' blocks under a cavern ('+( this.attempt+1 )+' tries), '+list.length+' districts, '+this.people+' people in '+( count('mansion')+count('house')+count('shack') )+' homes ('+count('mansion')+' mansion, '+count('house')+' house, '+count('shack')+' shack) and '+this.lodged+' traders lodging at the inn '+this.inn.id );
-			lines.push( '  market '+this.market.w+'×'+this.market.h+': '+( stalls.tarp || 0 )+' tarp stalls 2×3 ('+Traders+' the traders\'), '+( stalls.shop || 0 )+' small shops 3×5, '+( stalls.small || 0 )+' small sellers 1×2' );
+			lines.push( '  market '+this.market.w+'×'+this.market.h+' (its stalls its room\'s placed districts): '+( stalls.trader || 0 )+' traders\' stalls 2×3 (one each for the '+Traders+'), '+( stalls.shop || 0 )+' small shops 3×5, '+( stalls.small || 0 )+' small sellers 1×2' );
 			lines.push( '  the wall pulled in (hug): '+this.hugSides+' sides of districts now against the rock, '+this.hugged+' columns of lane made rock'+( this.hugKept ? ', '+this.hugKept+' sides left as they were, the lanes needing them' : '' )+'; '+this.districts.filter( d => { for( let x=d.x-1 ; x<=d.x+d.w ; ++x ) for( let y=d.y-1 ; y<=d.y+d.h ; ++y ) if( ( x < d.x || y < d.y || x >= d.x+d.w || y >= d.y+d.h ) && this.rock[x*this.D+y] ) return true; return false; } ).length+' of '+this.districts.length+' districts touch it' );
-			lines.push( '  ground: '+open+' columns open, '+footprint+' footprints, '+(open-footprint)+' lanes and yards; ceiling 6 at the wall to '+this.Top+'; '+this.lamps.length+' lamps hung, '+this.fonts+' fonts on the wall' );
+			lines.push( '  ground: '+open+' columns open, '+footprint+' footprints, '+(open-footprint)+' lanes and yards; ceiling 6 at the wall to '+this.Top+'; '+this.fonts+' fonts on the wall' );
 			if( this.sun ) lines.push( '  magic sun, the '+this.sun.model+': over '+this.mainPlaza.id+'\'s middle ('+Math.floor( this.sun.x )+','+Math.floor( this.sun.y )+'), its middle '+this.sun.low+' up by night, hoisted to '+this.sun.high+' by day (the ceiling there '+this.sun.ceil+'); the council\'s hours: uncovered '+hhmm( this.sun.hours.rise )+', up by '+hhmm( this.sun.hours.up )+', lowered '+hhmm( this.sun.hours.lower )+', covered '+hhmm( this.sun.hours.down )+', '+( 24 - this.sun.hours.down + this.sun.hours.rise )+' hours of night' );
 			else lines.push( '  no magic sun (one town in '+Math.round( 100/( 100-SunShare ) )+' has none)' );
 			let buildings = list.filter( d => d.k.shell );

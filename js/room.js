@@ -216,9 +216,10 @@ Module.add('room',function() {
 			low: { spurEnd: 50, E: 40, M: 30, R: 25 },	// mines are cut no higher than they must be
 		},
 	};
-	// Each theme's purposes (shapes, features and lights by what a room is for) are the one Purposes
-	// table's (js/purposes.js), seen through the theme's recipe (StoryPlans purposes).
-	for( let name in RoomThemes ) RoomThemes[name].purposes = Purposes.view( name, 'room' );
+	// Each theme's purposes (shapes, features and lights by what a room is for) are the area's Purposes table's
+	// (js/tables.js), seen through the theme's recipe (StoryPlans purposes): Styles.roomTheme puts them on the
+	// theme an area plans its rooms by, so RoomThemes holds none.
+	for( let name in RoomThemes ) if( RoomThemes[name].name != name ) throw new Error( 'RoomThemes.'+name+'.name is '+RoomThemes[name].name+' (js/room.js)' );
 
 	// ---- Shared by shapes: a plan in blocks (design.md, Rooms in blocks) ----
 	// Every shape plans in blocks, in the room's own frame (x across, y deep, the entry's wall at the
@@ -239,6 +240,7 @@ Module.add('room',function() {
 			stair: (x,y) => { at(x,y); return !!( step && step(x,y) ); },
 			base: (x,y) => { at(x,y); return base(x,y); },
 			up: (x,y) => { at(x,y); let s = step && step(x,y); return s ? s.up : -1; },
+			cap: (x,y) => { at(x,y); return null; },	// no placed districts: its floor's own block (districtFloor's)
 		};
 		f.flat = (x,y) => f.stair(x,y) ? null : f.feet(x,y);
 		return f;
@@ -1234,15 +1236,36 @@ Module.add('room',function() {
 			let feature = RoomFeatures[f];
 			if( !feature.planned && !feature.layouts( plan, null ).some( l => l.groups.length >= feature.min ) ) return 'sites';
 		}
+		// What it must be furnished with (its purpose's dress.must; js/dress.js, Dressing.needs): it grows till that
+		// fits (Ken: "forced features need big rooms"), by a reckoning (its wall's faces less its corners and
+		// doorways, its floor's middle), the dressing placing them and saying so loudly where it was short.
+		let need = program.needs;
+		if( need.wall || need.middle ) {
+			let faces = 0, area = 0, o = plan.outline;
+			for( let [x0,y0,x1,y1] of o.rects ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) {
+				area += 1;
+				for( let C of Compass ) if( !o.has( x+C.x, y+C.y ) ) faces += 1;
+			}
+			if( faces - 8 - FurnishDoor*( doors+1 ) < need.wall * FurnishSlack ) return 'furnishing';
+			if( need.middle * 3 > area ) return 'furnishing';
+		}
+		// Its placed districts (a market's stalls): it grows till they're all packed in.
+		if( program.places && !placeDistricts( plan.outline, program.placeSeed, program.places ) ) return 'districts';
 		return null;
 	};
+	let FurnishDoor = 7, FurnishSlack = 1.5;	// a doorway's blocks of wall, and its lips' and its light's (lacks); the room's wall to spare
 
 	// A role's spec with a purpose's changes (RoomThemes, purposes).
 	let purposeSpec = (spec,purpose,theme,beat) => {
 		let p = theme.purposes && theme.purposes[purpose];
 		if( !p ) throw new Error( 'RoomThemes.'+theme.name+'.purposes has no '+purpose+' (room '+beat.id+'; js/story.js, StoryPlans purposes, names it)' );
-		for( let k in p ) if( !['shapes','ceilings','defining','want','drop','light','stubs'].includes(k) ) throw new Error( 'RoomThemes.'+theme.name+'.purposes.'+purpose+' has '+k+', which planRoom doesn\'t know (js/room.js)' );
+		for( let k in p ) if( !['shapes','ceilings','defining','want','drop','light','stubs','min','wall','places'].includes(k) ) throw new Error( 'RoomThemes.'+theme.name+'.purposes.'+purpose+' has '+k+', which planRoom doesn\'t know (js/room.js)' );
 		let out = Object.assign( {}, spec );
+		// A purpose's own least size and walls (a town's: a shack small, a theater's stage tall), in place of its role's.
+		if( p.min ) out.min = p.min;
+		if( p.wall ) out.wall = p.wall;
+		// Its placed districts (js/roomDistricts.js, placeDistricts: a market's stalls): { kind: [least, most] }.
+		if( p.places ) out.places = p.places;
 		// A purpose weights the shapes its role allows, and never brings in one the role doesn't:
 		// a library at a spur's small end stays a rectangle, not a gallery 5×8 that crowds the
 		// layout (a 100-seed run, 30 Nov 2026).
@@ -1315,6 +1338,8 @@ Module.add('room',function() {
 				natural: !!shape.natural || !!theme.purposes[beat.purpose].natural,
 				// Stubs (placeStubs): how many, and of what kinds; a purpose that names none has none.
 				stubs: stubsOf( theme.purposes[beat.purpose].stubs, rand, theme, beat ),
+				// What its furnishing needs (lacks): a purpose with no dressing (a Test Box's) or nothing it must have, none.
+				needs: Dressing.needs( ( theme.tables.purpose( beat.purpose ).dress || {} ).must || [] ),
 			};
 			// Worked: made by people (Ken, 2 Dec 2026: "only worked rooms, which get a flag saying it
 			// is made by people. hallways need this too"); a hall's is hall.worked (js/dress.js,
@@ -1344,6 +1369,17 @@ Module.add('room',function() {
 				program.ledges = 0;
 			}
 			program.features = program.defining.concat(program.optional);
+			// Its placed districts, how many of each kind, and their packing's seed: rolled only for a purpose that
+			// names them, so no other room's draws move.
+			if( spec.places ) {
+				program.places = {};
+				for( let kind in spec.places ) {
+					let [lo,hi] = spec.places[kind];
+					if( !Number.isInteger(lo) || !Number.isInteger(hi) || lo > hi ) throw new Error( 'Room '+beat.id+': its purpose\'s places.'+kind+' is '+JSON.stringify(spec.places[kind])+', not [least, most] (js/purposes.js)' );
+					program.places[kind] = rand.intRange( lo, hi+1 );
+				}
+				program.placeSeed = rand.intRange( 1, 1<<30 );
+			}
 			let size = shape.start( spec.min );
 			let grew = [];
 			let plan, why;
@@ -1380,6 +1416,8 @@ Module.add('room',function() {
 			plan.size = size;
 			plan.program = program;
 			plan.grew = grew;
+			// Its placed districts, as lacks found they fit (a room with them has no others: js/bluLayout.js, RoomOffer).
+			if( program.places ) plan.districts = placeDistricts( plan.outline, program.placeSeed, program.places );
 			// A room with its dais on a line it is mirrored across (the spine, x = (w-1)/2) has that
 			// line as its axis: its districts are cut and raised alike either side (js/roomDistricts.js).
 			let ow = plan.outline.w, mirrored = (x,y) => plan.outline.has(x,y) == plan.outline.has(ow-1-x,y);
@@ -1434,6 +1472,7 @@ Module.add('room',function() {
 		base: (x,y) => ds.districtAt(x,y).edge,
 		flat: (x,y) => ds.flatAt(x,y),
 		up: (x,y) => -1,
+		cap: (x,y) => ds.districtAt(x,y).cap || null,	// a placed district's top block (a stall's DAIS); a cut district's is its floor
 	});
 
 	// ---- Interiors: after the layout, the path through each room, then its features ----
@@ -1487,9 +1526,10 @@ Module.add('room',function() {
 		doorsOf(room) {
 			let layout = this.layout;
 			let doors = room.doors.map( d => {
-				let hall = layout.halls[d.hall], dir = (d.dir - room.rot + 4) % 4, C = Compass[dir];
+				let dir = (d.dir - room.rot + 4) % 4, C = Compass[dir];
 				if( !Number.isInteger( d.bx ) ) throw new Error( 'Interiors '+room.id+': its door to '+d.hall+' has no block (bx, by: js/bluLayout.js, addHall)' );
-				return { bx: d.bx, by: d.by, ix: d.bx - C.x, iy: d.by - C.y, dir: dir, hall: d.hall, inward: hall.to == room.id };
+				for( let f of [ 'inward', 'out' ] ) if( typeof d[f] != 'boolean' ) throw new Error( 'Interiors '+room.id+': its door to '+d.hall+' has no '+f+' (js/bluLayout.js, addHall, addOpening)' );
+				return { bx: d.bx, by: d.by, ix: d.bx - C.x, iy: d.by - C.y, dir: dir, hall: d.hall, inward: d.inward, out: d.out };
 			} );
 			doors.sort( (p,q) => (q.inward?1:0) - (p.inward?1:0) );
 			for( let d of doors ) if( !room.plan.outline.has( d.ix, d.iy ) ) throw new Error( 'Interiors '+room.id+': its door to '+d.hall+' at ('+d.bx+','+d.by+') has no floor inside it' );
@@ -1625,6 +1665,8 @@ Module.add('room',function() {
 					if( o.has(x,y) && onFloor(x,y,s.z) ) for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) siteCost[ck(x+dx,y+dy)] = Math.max( siteCost[ck(x+dx,y+dy)] || 0, program.defining.includes(f) ? 12 : 4 );
 				}
 			}
+			// Its placed districts (a market's stalls: js/roomDistricts.js) are furnished inside: the path keeps to the aisles.
+			if( plan.districts && plan.districts.placed ) for( let s of plan.districts.districts ) if( !s.floor ) for( let [x,y] of s.blocks ) siteCost[ck(x,y)] = Math.max( siteCost[ck(x,y)] || 0, 12 );
 			// Lays the path, kept off the blocks in keep; the door it can't reach, or null.
 			let d0 = inside.doors[0];
 			let lay = (keep) => {
@@ -1656,6 +1698,9 @@ Module.add('room',function() {
 			// a site across two districts stands on each), not another
 			// feature's at its height (but over:<role>), off the path where it stands on the floor, off
 			// a landing for what blocks; its faces not a door's nor taken.
+			// A placed district's blocks (js/roomDistricts.js: a market's stalls), furnished by its kind: no feature that blocks stands there.
+			let placedAt = new Set();
+			if( plan.districts && plan.districts.placed ) for( let s of plan.districts.districts ) if( !s.floor ) for( let b of s.blocks ) placedAt.add( ck(...b) );
 			let free = (s,feature) => {
 				for( let [x,y] of siteBlocks(s) ) {
 					if( !o.has(x,y) ) return false;
@@ -1666,7 +1711,7 @@ Module.add('room',function() {
 					let k = ck(x,y), role = inside.roles[rk(x,y,s.z)];
 					if( role && !s.tags.includes('over:'+role) ) return false;
 					if( onFloor(x,y,s.z) && inside.path[k] && !feature.onPath ) return false;
-					if( feature.blocks && ( landings[k] || inside.stubFront[k] ) ) return false;
+					if( feature.blocks && ( landings[k] || inside.stubFront[k] || placedAt.has(k) ) ) return false;	// placedAt: a stall's floor is its own
 				}
 				for( let [x,y,w] of wallsOf(s) ) {
 					if( (onFloor(x,y,s.z) && doorFaces[ck(x,y)+'|'+w]) || inside.walls[fk(x,y,w,s.z)] ) return false;
@@ -1794,13 +1839,9 @@ Module.add('room',function() {
 				at[k] = { bx: bx, by: by, strength: strength, why: why };
 				inside.lights.push( at[k] );
 			};
-			let layout = this.layout;
 			let entry = inside.doors.find( d => d.inward );
-			// The way out: on to the next room of the main path, or, from the climax, the spur to the way home.
-			let isExit = (d) => {
-				let hall = layout.halls[d.hall];
-				return hall.from == room.id && (hall.beat.role == 'main' || hall.beat === layout.story.home.hall);
-			};
+			// The way out: on to the next room of the main path, or, from the climax, the spur to the way home (the door's out: js/bluLayout.js, addHall).
+			let isExit = (d) => d.out;
 			let doorFace = (x,y,dir) => inside.doors.some( d => d.dir == dir && Math.abs( (x-d.ix)*Compass[(dir+1)%4].x + (y-d.iy)*Compass[(dir+1)%4].y ) <= 1 && (x-d.ix)*Compass[dir].x + (y-d.iy)*Compass[dir].y == 0 );
 			let wallOn = (x,y,d) => o.has(x,y) && !o.has( x+Compass[d].x, y+Compass[d].y ) && !doorFace(x,y,d) && inside.walls[fk(x,y,d,plan.floor.base(x,y))] != 'stub';
 			// Beside each door but the way in, on its wall either side, past its lips: nearest best (two

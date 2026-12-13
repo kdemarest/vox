@@ -399,8 +399,93 @@ Module.add('roomDistricts',function() {
 		throw new Error( 'planDistricts: seed '+seed+' found no districts all reachable in '+Attempts+' attempts ('+region.length+' blocks, room '+roomHeight+' high)' );
 	};
 
+	// ---- Placed districts (Ken, 12 Dec 2026: "rooms can have districts right? why is each stall not a district?") ----
+	// A room's districts of kinds its purpose names (js/purposes.js, room.places: { kind: [least, most] }), each a
+	// rectangle of its kind's size at its kind's height off the room's floor, its floor's top its kind's block (cap),
+	// packed in rows on the floor (the rest one district at 0, the floor): PlaceAisle blocks apart in a row,
+	// PlaceRowAisle between rows, PlaceMargin from the room's edge, so its doorways and an aisle round them stay clear.
+	// Each is furnished as its kind says (dress.must, Props names: js/dress.js, Dressing.dressRoom), inside it, as a
+	// room's purpose furnishes a room: a district is a room without walls. A row of DistrictKinds is all a new kind
+	// takes. high: blocks off the room's floor (a stair's or a step's kit, js/room.js canStep, to reach it past 1).
+	// The market's stalls (Ken, 13 Dec 2026: "I don't know why districts within a market should be raised. I would
+	// understand putting a countertop"; no tarps: "we're underground. there is no rain, and the Sun is weak not
+	// harsh"): at the floor, planked (DAIS: the market's look), a counter in each.
+	//   small: a small seller's; trader: a visiting trader's stall (js/town.js, Traders); shop: a small shop.
+	let DistrictKinds = {
+		small:  { w: 1, d: 2, high: 0, cap: 'DAIS', letter: '1', what: 'small seller', dress: { must: [ 'counter' ] } },
+		trader: { w: 2, d: 3, high: 0, cap: 'DAIS', letter: '2', what: 'trader\'s stall', dress: { must: [ 'counter', 'CRATE', 'BARREL' ] } },
+		shop:   { w: 3, d: 5, high: 0, cap: 'DAIS', letter: '3', what: 'small shop', dress: { must: [ 'counter', 'cupboard', 'CRATE', 'SACK', 'BARREL' ] } },
+	};
+	let PlaceAisle = 2, PlaceRowAisle = 3, PlaceMargin = 2, PlaceTurned = 30;	// PlaceTurned: of 100, a kind's turned a quarter
+	// counts: { kind: n }, as the room's program rolled them (js/room.js, planRoom). Its districts, or null when they
+	// don't all fit (js/room.js, lacks: the room grows). The same interface as planDistricts'.
+	let placeDistricts = (footprint,seed,counts) => {
+		if( !Number.isInteger(seed) ) throw new Error( 'placeDistricts: seed must be an integer, not '+seed );
+		let o = readOutline(footprint), w = o.w, d = o.d;
+		let rand = new Random.PseudoGenerator();
+		rand.seed( seed );
+		let list = [];
+		for( let kind in counts ) {
+			if( !DistrictKinds[kind] ) throw new Error( 'placeDistricts: no district kind '+kind+' (DistrictKinds, js/roomDistricts.js)' );
+			for( let n=0 ; n<counts[kind] ; ++n ) list.push( kind );
+		}
+		for( let i=list.length-1 ; i>0 ; --i ) { let j = rand.intRange( 0, i+1 ); [ list[i], list[j] ] = [ list[j], list[i] ]; }
+		let own = new Int16Array( w*d ).fill(-1), idx = (x,y) => y*w+x;
+		for( let y=0 ; y<d ; ++y ) for( let x=0 ; x<w ; ++x ) if( o.has(x,y) ) own[idx(x,y)] = 0;
+		let inside = (x,y) => x >= 0 && y >= 0 && x < w && y < d && own[idx(x,y)] >= 0;
+		let districts = [ { id: 0, name: 'floor', kind: null, blocks: [], height: 0, edge: 0, drawn: 0, rimmed: false, pit: 0, floor: true } ];
+		let n = {};
+		for( let kind of list ) {
+			let k = DistrictKinds[kind], turned = rand.chance100( PlaceTurned ), kw = turned ? k.d : k.w, kd = turned ? k.w : k.d;
+			// The first place, row by row, where it and its margin are on the floor and its aisles hold no other.
+			let fits = (x0,y0) => {
+				for( let y=y0-PlaceMargin ; y<y0+kd+PlaceMargin ; ++y ) for( let x=x0-PlaceMargin ; x<x0+kw+PlaceMargin ; ++x ) if( !inside(x,y) ) return false;
+				for( let y=y0-PlaceRowAisle ; y<y0+kd+PlaceRowAisle ; ++y ) for( let x=x0-PlaceAisle ; x<x0+kw+PlaceAisle ; ++x ) if( inside(x,y) && own[idx(x,y)] > 0 ) return false;
+				return true;
+			};
+			let at = null;
+			for( let y=0 ; y<d && !at ; ++y ) for( let x=0 ; x<w && !at ; ++x ) if( fits(x,y) ) at = [x,y];
+			if( !at ) return null;
+			n[kind] = ( n[kind] || 0 ) + 1;
+			let s = { id: districts.length, name: kind+' '+n[kind], kind: kind, what: k.what, cap: k.cap, dress: k.dress, blocks: [], height: k.high, edge: k.high, drawn: k.high, rimmed: false, pit: 0, floor: false, rect: [ at[0], at[1], kw, kd ] };
+			for( let y=at[1] ; y<at[1]+kd ; ++y ) for( let x=at[0] ; x<at[0]+kw ; ++x ) { own[idx(x,y)] = s.id; s.blocks.push( [x,y] ); }
+			districts.push( s );
+		}
+		for( let y=0 ; y<d ; ++y ) for( let x=0 ; x<w ; ++x ) if( own[idx(x,y)] == 0 ) districts[0].blocks.push( [x,y] );
+		let at = (x,y,who) => {
+			if( !inside(x,y) ) throw new Error( 'placeDistricts '+who+': block '+ck(x,y)+' is outside the footprint' );
+			return districts[ own[idx(x,y)] ];
+		};
+		return {
+			seed: seed, tries: 1, size: [w,d], origin: [0,0], placed: true,
+			districts: districts, stairs: [], rims: [], joins: [],
+			topAt: (x,y) => at(x,y,'topAt').height,
+			districtAt: (x,y) => at(x,y,'districtAt'),
+			stairAt: () => false,	// placed districts are a step up, no stair
+			nearStair: () => false,
+			flatAt: (x,y) => at(x,y,'flatAt').height,
+			socketHeight(x,y,dir) {
+				let s = at(x,y,'socketHeight');
+				if( !s.floor ) throw new Error( 'placeDistricts socketHeight: the '+s.name+' took the block inside socket '+ck(x,y)+' dir '+dir+' (PlaceMargin keeps the edge clear)' );
+				return s.height;
+			},
+			text() {
+				let rows = [];
+				for( let y=d-1 ; y>=0 ; --y ) {
+					let row = '';
+					for( let x=0 ; x<w ; ++x ) row += own[idx(x,y)] < 0 ? ' ' : own[idx(x,y)] == 0 ? '.' : DistrictKinds[ districts[ own[idx(x,y)] ].kind ].letter;
+					rows.push( row.replace( /\s+$/, '' ) );
+				}
+				rows.push( districts.slice(1).map( s => s.name+( s.height ? ' +'+s.height : '' ) ).join(', ') );
+				return rows.join('\n');
+			},
+		};
+	};
+
 	return {
 		planDistricts: planDistricts,
+		placeDistricts: placeDistricts,
+		DistrictKinds: DistrictKinds,
 		DistrictHeightShares: heightShares,
 		DistrictLambda: Lambda,
 	}

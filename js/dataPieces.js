@@ -503,6 +503,119 @@ Module.add('pieces',function() {
 					b( 6.5, 7.5, 13, 14, 6, 10, Stalk ),
 					b( 0, 6.5, 12.5, 13.5, 7.5, 8.5, Post ) ] } ] ),						// and a prop under them
 		},
+		// ---- Furnishing (Ken, 12 Dec 2026: "I'm a little worried that the town furnishings are going to be sparse"):
+		// what a home, an inn or a shop is furnished with, in its purpose's furnishing (js/purposes.js, dress). ----
+		// A stalk chair, its back to the wall.
+		chair: {
+			what: [ 'chair' ],
+			cells: [ { at: [0,0,0], parts: [].concat(
+				[ b( 7, 8.5, 3.5, 12.5, 3.5, 12.5, Stalk ) ],
+				legs( 0, 7, 1.5, 3.5, 3.5, 3.5, Post ),
+				[ b( 8.5, 16, 3.5, 5, 11, 12.5, Post ), b( 8.5, 16, 11, 12.5, 11, 12.5, Post ),	// the back's posts
+				b( 12, 15, 5, 11, 11.3, 12.2, Stalk ), b( 9.5, 11, 5, 11, 11.3, 12.2, Stalk ) ] ) } ],	// its rails
+		},
+		// A hearth against the wall: a stone surround, a fire of embers, its chimney up the wall.
+		hearth: {
+			what: [ 'hearth' ],
+			cells: [
+				{ at: [0,0,0], light: [ 14, 9, 4 ], glowMask: true, flameAt: [ 8, 9, 3 ], parts: [
+					b( 0, 2, 0, 16, 0, 16, Stone ),										// the hearthstone
+					b( 2, 16, 0, 3, 3, 16, Brick ), b( 2, 16, 13, 16, 3, 16, Brick ),	// its sides
+					b( 2, 16, 3, 13, 14, 16, Sooty ),									// its back
+					b( 12, 16, 0, 16, 2, 14, Brick ),									// the mantel's lintel
+					b( 15, 16, 0, 16, 1, 15, Stone ),								// the mantel
+					b( 2, 3.5, 4, 12, 5, 12, Embers ),									// the fire
+					b( 3.5, 5, 5, 11, 7, 9, Post ), b( 3.5, 5, 7, 9, 5, 12, Post ) ] },	// its logs
+				{ at: [0,0,1], parts: [ b( 0, 16, 3, 13, 8, 16, Brick, { top: [ 4, 12, 10, 16 ] } ) ] },	// the chimney breast
+			],
+		},
+		// A cupboard two blocks high, its doors shut, a pot on top.
+		cupboard: {
+			what: [ 'cupboard' ],
+			cells: [
+				{ at: [0,0,0], parts: [ b( 0, 16, 1, 15, 3, 16, Stalk ), b( 1, 15, 1.5, 7.8, 2.5, 3, Crate ), b( 1, 15, 8.2, 14.5, 2.5, 3, Crate ),
+					b( 7, 8.5, 6.8, 7.5, 2, 2.5, Iron ), b( 7, 8.5, 8.5, 9.2, 2, 2.5, Iron ) ] },	// its doors and their pulls
+				{ at: [0,0,1], parts: [ b( 0, 13, 1, 15, 3, 16, Stalk ), b( 1, 12, 1.5, 7.8, 2.5, 3, Crate ), b( 1, 12, 8.2, 14.5, 2.5, 3, Crate ),
+					b( 13, 14, 0.5, 15.5, 2.5, 16, Stalk ), b( 14, 16, 9, 12, 8, 11, Clay ) ] },	// its cornice, a pot on it
+			],
+		},
+		// A shelf on the wall, a block up: a board on two brackets, jars and a book on it. It sticks to its wall: no window
+		// goes behind it (js/standingRoom.js); one walks under it, its parts met as they are.
+		wallShelf: {
+			what: [ 'wall shelf' ], sticks: true,
+			cells: [ { at: [0,0,1], collideParts: true, parts: [
+				b( 4, 5, 0.5, 15.5, 9, 16, Stalk ),
+				b( 1, 4, 2, 3, 14, 16, Iron ), b( 1, 4, 13, 14, 14, 16, Iron ),
+				b( 5, 8, 2, 4.5, 11, 13.5, Clay ), b( 5, 7, 5.5, 7.5, 11.5, 13.5, Clay ),
+				b( 5, 9.5, 10, 11.5, 10.5, 15, Linen ), b( 5, 9, 11.5, 13, 10.5, 15, Painting ) ] } ],
+		},
+		// A rug three blocks square on the floor, walked over.
+		rug: {
+			what: [ 'rug' ], symmetric: true,
+			cells: [ -1, 0, 1 ].flatMap( x => [ -1, 0, 1 ].map( y => ( { at: [x,y,0], passable: true, parts: [ b( 0, 0.4, x < 0 ? 1 : 0, x > 0 ? 15 : 16, y < 0 ? 1 : 0, y > 0 ? 15 : 16, Runner ) ] } ) ) ),
+		},
+		// A counter two blocks long, a shop's or a tavern's: a stalk top on a panelled front, a scale on it.
+		counter: {
+			what: [ 'counter' ],
+			cells: [
+				{ at: [0,0,0], parts: [ b( 0, 13.5, 0, 16, 2, 14, Stalk ), b( 13.5, 15, 0, 16, 1, 15, Stalk ), b( 15, 16, 3, 6, 5, 8, Iron ), b( 15, 15.5, 2, 7, 4, 9, Iron ) ] },
+				{ at: [1,0,0], parts: [ b( 0, 13.5, 0, 16, 2, 14, Stalk ), b( 13.5, 15, 0, 16, 1, 15, Stalk ), b( 15, 16, 9, 12, 6, 9, Clay ) ] },
+			],
+		},
+		// A double bed two blocks wide and two long, its head against the wall: a stalk frame, linen, a wool blanket.
+		doubleBed: {
+			what: [ 'double bed' ],
+			cells: [ 0, 1 ].flatMap( x => [
+				{ at: [x,0,0], parts: [
+					b( 0, 13, x ? 0 : 1, x ? 15 : 16, 14.5, 16, Stalk ),					// the headboard
+					b( 3, 5.5, x ? 0 : 1, x ? 15 : 16, 0, 14.5, Stalk ), b( 0, 3, x ? 12.5 : 1, x ? 14 : 2.5, 12, 14.5, Post ),
+					b( 5.5, 8.5, x ? 0 : 1.5, x ? 14.5 : 16, 0, 14.5, Linen ),
+					b( 8.5, 10.5, x ? 1 : 3, x ? 13 : 15, 10, 14, Linen ),					// a pillow each
+					b( 8.5, 9.3, x ? 0 : 1.3, x ? 14.7 : 16, 0, 8, Blanket ) ] },
+				{ at: [x,-1,0], parts: [
+					b( 3, 5.5, x ? 0 : 1, x ? 15 : 16, 2, 16, Stalk ), b( 0, 3, x ? 12.5 : 1, x ? 14 : 2.5, 2, 3.5, Post ),
+					b( 5.5, 8.5, x ? 0 : 1.5, x ? 14.5 : 16, 2, 16, Linen ),
+					b( 8.5, 9.3, x ? 0 : 1.3, x ? 14.7 : 16, 2, 16, Blanket ),
+					b( 0, 10, x ? 0 : 1, x ? 15 : 16, 1, 2, Stalk ) ] },					// the footboard
+			] ),
+		},
+		// A loom two blocks wide: its frame of posts, the warp strung down it, cloth wound on the beam.
+		loom: {
+			what: [ 'loom' ],
+			cells: [ 0, 1 ].flatMap( x => [
+				{ at: [x,0,0], parts: [
+					b( 0, 16, x ? 13 : 1, x ? 15 : 3, 4, 6, Post ), b( 0, 16, x ? 13 : 1, x ? 15 : 3, 12, 14, Post ),
+					b( 3, 5, x ? 0 : 1, x ? 15 : 16, 4, 14, Stalk ),						// the bench rail
+					b( 6, 9, x ? 0 : 3, x ? 13 : 16, 4.5, 7.5, Wool ),						// cloth on the beam
+					b( 9, 16, x ? 0 : 3, x ? 13 : 16, 8.8, 9.2, Linen ) ] },				// the warp
+				{ at: [x,0,1], parts: [
+					b( 0, 6, x ? 13 : 1, x ? 15 : 3, 12, 14, Post ),
+					b( 0, 4, x ? 0 : 3, x ? 13 : 16, 8.8, 9.2, Linen ),
+					b( 4, 6, x ? 0 : 1, x ? 15 : 16, 8, 10, Post ) ] },						// the top beam
+			] ),
+		},
+		// An iron cauldron on three legs over embers.
+		cauldron: {
+			what: [ 'cauldron' ], symmetric: true,
+			cells: [ { at: [0,0,0], light: [ 9, 5, 2 ], glowMask: true, collideParts: true, parts: [
+				b( 0, 1, 5, 11, 5, 11, Embers ),
+				b( 0, 3, 3.5, 5, 3.5, 5, Iron ), b( 0, 3, 11, 12.5, 3.5, 5, Iron ), b( 0, 3, 7.25, 8.75, 11.5, 13, Iron ),
+				b( 3, 10, 3, 13, 3, 13, Iron, { top: [ 2, 14, 2, 14 ] } ),
+				b( 9.5, 10, 4, 12, 4, 12, Water, { collide: false } ),
+				b( 10, 11, 2, 14, 2, 3, Iron ), b( 10, 11, 2, 14, 13, 14, Iron ), b( 10, 11, 2, 3, 3, 13, Iron ), b( 10, 11, 13, 14, 3, 13, Iron ) ] } ],
+		},
+		// A clay oven two blocks high, its mouth glowing, its flue up the wall.
+		oven: {
+			what: [ 'oven' ],
+			cells: [
+				{ at: [0,0,0], light: [ 12, 7, 3 ], glowMask: true, flameAt: [ 8, 6, 7 ], parts: [
+					b( 0, 5, 0, 16, 1, 16, Brick ),
+					b( 5, 16, 1, 15, 2, 16, Clay ),
+					b( 5, 6, 5, 11, 1.8, 6, Embers ),
+					b( 6, 10, 5, 11, 1.8, 2.2, Sooty ) ] },	// its mouth's door, ajar
+				{ at: [0,0,1], parts: [ b( 0, 6, 2, 14, 3, 16, Clay, { top: [ 4, 12, 6, 16 ] } ), b( 6, 16, 6, 10, 12, 16, Sooty ) ] },	// its dome, the flue
+			],
+		},
 	};
 	// The stand-ins with no piece yet (js/town.js leaves a STAND_IN for each): too big, alive or not yet
 	// drawn. A stand-in named in neither is an error (js/town.js, standIn), so a new one is never missed.

@@ -20,7 +20,7 @@ Module.add('organizeMassive',function() {
 
 	let { bk } = CarveParts;
 	let { LayoutMiss, Headroom, Blur, Threshold, Wobble, Worked, Band } = MassiveParts;
-	let { Mat, Piece } = CarveParts;
+	let { Mat, Piece, Compass } = CarveParts;
 	// The hub is open ground: no canyon between raised masses narrower than its envelope's rule (js/compose.js).
 	let Canyon = ComposeParts.EnvelopeRules.open.canyon;
 	let overlaps = (a,b,m) => a.x < b.x+b.w+m && b.x < a.x+a.w+m && a.y < b.y+b.h+m && b.y < a.y+a.h+m;
@@ -46,6 +46,9 @@ Module.add('organizeMassive',function() {
 	//   trapped     a stair into it has a trapped step (stairsPiece)
 	//   alone       touches no mass but the hub (a space: under it is open ground, and no stair may rise there)
 	//   keep(t,x,y) its columns kept clear of stairs, in its own frame (x 0..w-1, y 0..d-1, y 0 its front, at the hub)
+	//   room        the purpose of a standing room on its mass (js/standingRoom.js), built whole by the room kit as a
+	//               dungeon's room is, in its envelope (open: its sheath off; built: a building, its door to the hub), a
+	//               ring of plain floor (ring) round it; its size its own
 	//   space       the SpaceKinds row it is (js/spaceKinds.js): sized and built by that row, standing in the air
 	//               over ground at the hub's feet (a row's front, y 0, before it, its ladder's), held up and
 	//               reached as the row says; its rise, its over
@@ -64,6 +67,14 @@ Module.add('organizeMassive',function() {
 		maze:		{ purpose: 'maze', envelope: 'open', place: 'beside', space: 'maze', stairWidth: null, alone: true,
 			keep: (t,x,y) => y > 0 || Math.abs( x - t.entry[0] ) <= 1, piece: 'spacePiece' },
 	};
+	// Every room that may stand open, and every one that may be a building (Ken, 12 Dec 2026: "nearly any room
+	// without a sheath of wall, and nearly any district"; "you could always find a hermit blacksmith in a massive";
+	// "let the massive be pretty random in its district selection"): a row each, room:<purpose> standing open and
+	// building:<purpose> a building, as likely as any other row.
+	// ring: blocks of plain floor round it on its mass: an open room's one, a building's two, so a stair's top step
+	// (which takes the first) leaves a way round its walls to its door.
+	for( let [prefix,envelope,ring] of [ [ 'room', 'open', 1 ], [ 'building', 'built', 2 ] ] ) for( let purpose of StandingRoom.purposes( envelope ) )
+		MassiveDistricts[prefix+':'+purpose] = { purpose: purpose, envelope: envelope, ring: ring, place: 'beside', room: purpose, rise: [1,4], stairWidth: 3, piece: 'roomPiece' };
 	class MassiveOrganizer extends Massive {
 		constructor(spec) {
 			for( let f of [ 'seed', 'areaKind' ] ) if( spec[f] === undefined ) throw new Error( 'MassiveOrganizer: the spec has no '+f+' (Compose.area)' );
@@ -80,7 +91,8 @@ Module.add('organizeMassive',function() {
 		layDistricts(r,k) {
 			let { H, F } = this, d = this.districts, names = this.asked;
 			if( !names ) {
-				let pool = Object.keys( MassiveDistricts );
+				// Every row alike; a room's only where the theme lays out rooms (LayoutPlans: the mines dig theirs).
+				let pool = Object.keys( MassiveDistricts ).filter( n => !MassiveDistricts[n].room || LayoutPlans[this.plan] );
 				for( let i=pool.length-1 ; i>0 ; --i ) { let j = r.intRange( 0, i+1 ); [ pool[i], pool[j] ] = [ pool[j], pool[i] ]; }
 				names = pool.slice( 0, Count );
 			}
@@ -102,6 +114,11 @@ Module.add('organizeMassive',function() {
 					Object.assign( t, { w: w, d: dd+1, feet: H, over: over, ctx: ctx, holds: Spaces.holds( ctx, w, dd ), entry: [ ctx.entrance[0], 0 ] } );
 					t.top = H + over;	// its floor's feet: the ceiling clears it (ceiling)
 				}
+				else if( row.room ) {
+					let o = StandingRoom.plan( { purpose: row.room, envelope: row.envelope, theme: this.plan, builders: 'human', seed: mixSeed( this.seed, 'massive room', name, k ), tables: this.tables } );
+					Object.assign( t, { w: o.w + 2*row.ring, d: o.d + 2*row.ring, feet: H + roll( row.rise ), room: o, ring: row.ring } );
+					t.top = t.feet + o.plan.program.wall + ( StandingRoom.Envelopes[row.envelope].roof ? StandingRoom.Envelopes[row.envelope].roof.steps + 1 : 0 );	// its walls' height, a roof's over them: the ceiling clears it (ceiling)
+				}
 				else {
 					Object.assign( t, { w: roll( row.size.w ), d: roll( row.size.d ) } );
 					t.feet = row.sunk ? F : H + roll( row.rise );
@@ -112,6 +129,7 @@ Module.add('organizeMassive',function() {
 
 		organize(comp) {
 			let t0 = Date.now();
+			this.tables = comp.tables;	// the area's (js/tables.js): its standing rooms' purposes, as updated
 			this.misses = [];
 			for( let k=0 ; k<Attempts && !this.laid ; ++k ) {
 				try { this.lay(k); this.laid = true; }
@@ -378,6 +396,30 @@ Module.add('organizeMassive',function() {
 			return p;
 		}
 
+		// A standing room on its mass (MassiveDistricts, room; js/standingRoom.js), in its district's frame: its mass up
+		// to its feet, the room built whole on it in its envelope, ring blocks in from the edge, its front (a building's
+		// door) toward the hub.
+		roomPiece(t) {
+			let base = this.F-1, feet = t.feet - base, b = StandingRoom.build( t.room );
+			let high = Math.max( 1, ...b.blocks.map( q => q[2]+1 ) );
+			let p = new Piece( 'the '+t.room.purpose, t.w, t.d, feet + high + 1, Worked ).place( t.rect.x, t.rect.y, base, t.turns );
+			for( let x=0 ; x<t.w ; ++x ) for( let y=0 ; y<t.d ; ++y ) p.tower( x, y, feet );
+			for( let [x,y,dz,m] of b.blocks ) {
+				if( feet+dz < 0 ) throw new Error( 'MassiveOrganizer: the '+t.room.purpose+' reaches '+(-dz)+' under its floor, under its mass ('+t.name+')' );
+				p.set( x+t.ring, y+t.ring, feet+dz, m );
+			}
+			for( let wp of b.waypoints ) p.mark( 'waypoint', wp.what, wp.at[0]+t.ring, wp.at[1]+t.ring, feet+wp.at[2] );
+			// Its monsters, spawned as a dungeon room's (ready: the carving's layout.rooms), and where one stands in it.
+			p.room = { purpose: t.room.purpose, monsters: b.monsters.map( q => ( { kind: q.kind, boss: q.boss, at: p.world( q.at[0]+t.ring, q.at[1]+t.ring, feet+q.at[2] ) } ) ),
+				standAt: p.world( b.waypoints[0].at[0]+t.ring, b.waypoints[0].at[1]+t.ring, feet+b.waypoints[0].at[2] ) };
+			// Each light whose wall was taken off: the way its wall was, in the world (ready: the carving's wallsGone).
+			p.wallsGone = b.walls.map( ([x,y,dz,dx,dy]) => {
+				let at = p.world( x+t.ring, y+t.ring, feet+dz ), to = p.world( x+t.ring+dx, y+t.ring+dy, feet+dz );
+				return [ at, { x: to[0]-at[0], y: to[1]-at[1] } ];
+			} );
+			return p;
+		}
+
 		// The dome (Massive.ceiling), by the Cavern: Headroom over the highest feet where it meets the
 		// wall, its crown a seeded rise above that, a third of the seeds low.
 		ceiling() {
@@ -415,7 +457,22 @@ Module.add('organizeMassive',function() {
 				blueprint: this,
 			} );
 			c.waypoints.push( { at: spawn[0].at, what: 'the entry, home' } );
+			// Its standing rooms (roomPiece), each a room of the layout with its monsters (js/monsters.js spawns them: each
+			// by its block column, here the column it stands on), as the mines' rooms are (js/organizeMine.js, columns).
+			for( let p of this.pieces ) if( p.room ) {
+				let id = p.name, cols = c.columns[id] = {};
+				let monsters = p.room.monsters.map( q => { cols[ q.at[0]+','+q.at[1] ] = { x: q.at[0], y: q.at[1], feet: q.at[2] }; return { kind: q.kind, boss: q.boss, bx: q.at[0], by: q.at[1] }; } );
+				c.layout.rooms[id] = { id: id, beat: { role: 'room', purpose: p.room.purpose, difficulty: 'M' }, z0: p.room.standAt[2], feet: p.room.standAt[2], dress: { monsters: monsters, loot: [], props: [] }, standAt: p.room.standAt };
+			}
+			c.standIn = (room) => room.standAt;
 			c.spaces = Object.values( this.districts ).filter( t => t.built ).map( t => t.built );	// the spaces of a kind it stands (spacePiece)
+			// Its rooms standing open's lights, each facing the way its wall was (roomPiece; Carving.wallSide).
+			c.wallsGone = new Map();
+			for( let p of this.pieces ) for( let [at,C] of p.wallsGone || [] ) {	// wallsGone: only a room's piece has any
+				let side = Compass.find( q => q.x == C.x && q.y == C.y );
+				if( !side ) throw new Error( 'MassiveOrganizer: '+p.name+'\'s light at ('+bk( ...at )+') hung on a wall ('+C.x+','+C.y+') away, not beside it' );
+				c.wallsGone.set( bk( ...at ), side );
+			}
 			let keys = marks.filter( m => m.kind == 'key' ).map( m => { let [x,y,z] = c.worldPos( m.at ); return { name: 'key', at: [ x+0.5, y+0.5, z+12/16 ] }; } );
 			c.keyItems = () => keys;
 			let markers = marks.filter( m => m.kind == 'trap' || m.kind == 'loot' ).map( m => ({ kind: m.kind, text: m.what, at: [ m.at[0]+0.5, m.at[1]+0.5, m.at[2]+( m.kind == 'trap' ? 0.3 : 1.2 ) ], level: 0 }) );
@@ -494,6 +551,10 @@ Module.add('organizeMassive',function() {
 			if( !k ) throw why( 'space '+r.space+' is no SpaceKinds row (js/spaceKinds.js)' );
 			if( k.deploys != 'air' || k.holds != 'pillars' || k.connectors.length != 1 || k.connectors[0].kind != 'ladder' ) throw why( 'its space '+r.space+' isn\'t one in the air on pillars up a ladder, the only kind a Massive stands yet' );
 			if( !r.alone || r.place != 'beside' ) throw why( 'a space stands beside the hub, alone' );
+		}
+		else if( r.room ) {
+			if( !StandingRoom.purposes( r.envelope ).includes( r.room ) ) throw why( 'its room '+r.room+' is never '+r.envelope+' (js/purposes.js, envelopes)' );
+			if( r.place != 'beside' || !r.rise || !( r.stairWidth >= 1 ) ) throw why( 'a room stands beside the hub, with a rise and a stairWidth' );
 		}
 		else if( r.place == 'beside' && !( r.size && ( r.sunk || r.rise ) && r.stairWidth >= 1 ) ) throw why( 'beside the hub, it needs a size, a rise or sunk, and a stairWidth' );
 	}

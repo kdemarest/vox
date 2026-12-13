@@ -272,6 +272,30 @@ Community generates cultures per game. Whatever it generates must keep these:
 
 Depth is danger: deeper is darker, harsher, more of Balgur's and less of the sun's.
 
+**Warmth follows depth** (Ken, 13 Dec 2026). The world is reckoned in levels, from the mountain tops down; play starts around level 7. Each level's usual warmth:
+
+| Level | Where | Warmth |
+|---|---|---|
+| 0 | mountain tops, on the surface | −200 °F (−129 °C) |
+| 1 | the highlands | −110 °F (−79 °C) |
+| 2 | the surface at ordinary altitude | −80 °F (−62 °C) |
+| 3 | the surface's valleys | −60 °F (−51 °C) |
+| 4 | the first level underground, or deep chasms in the surface | −30 °F (−34 °C) |
+| 5 | still underground and cold | 0 °F (−18 °C) |
+| 6 | still underground and cold | 30 °F (−1 °C), about freezing |
+| 7 | where play starts | 50 °F (10 °C) |
+| 8 and down | the deep | 10 °F (5 °C) warmer each level down: 60 °F at 8, 70 °F at 9 |
+
+- On average, the deeper, the hotter. Fumaroles, steam vents and hot rivers warm the places round them.
+- **The day's swing, by Balgur's breath** (Ken, 13 Dec 2026): the Squall, his breathing out at night, drives an area's warmth up about 10 °F (5 °C); the Zephyr, his breathing in at dawn, pulls cold air down from above and drops it about 10 °F.
+- **Hot places:** about one area in ten, from the surface's valleys down, has steam vents or lava running under it: underground it is about 80 °F (27 °C) whatever its level; in the surface's valleys, just above freezing, the occasional oasis.
+- **Up is worse than down:** climbing from play's level is more dangerous, level for level, than going down.
+- **The cold levels show it:** on the upper levels giant icicles and frozen drips are decor, and water freezes over.
+- **Cold places in the deep:** a deep area colder than its level has a gate to the moon in it, whose cold has come through over long ages.
+- **The moon's warmth** (Ken, 13 Dec 2026): its surface and craters are about −200 °F (−129 °C), like the mountain tops; its interior, the Ilargians' great cavern, is about 70 °F (21 °C).
+- **What freezes** (Ken, 13 Dec 2026): pitch sets solid below freezing (32 °F, 0 °C), as water does: hard enough to walk on, brittle enough to break out, and no longer a pool to swim or hide in. Naphtha stays liquid down to about −130 °F (−90 °C), so it freezes only on the mountain tops (level 0), and runs thick in the highlands.
+- Underground there is no rain, and the towns' suns are weak, not harsh.
+
 ## Towns, and what peoples know
 
 Ken, 5 Dec 2026, from community's world generation (`community/Generation.md`, which applies these when it makes a game). The first four are lore: true of the world. The last is a limit of the game that the fiction is written to fit.

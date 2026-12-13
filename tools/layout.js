@@ -32,7 +32,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'purposes.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'finish.js', 'organizers.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -56,14 +56,14 @@ const layoutPlan = vox.LayoutPlans[planName];
 if (!storyPlan || !layoutPlan) throw new Error(`layout.js: plan "${planName}" must be in both StoryPlans (js/story.js) and LayoutPlans (js/bluLayout.js)`);
 
 // The blu lays out the story with real rooms (js/bluLayout.js, asLayout), in the old grid layout's shape.
-const lay = (seed, sp = storyPlan, lp = layoutPlan) => vox.layDungeon(new vox.Story(seed, sp).build(), lp.name);
+const lay = (seed, sp = storyPlan, lp = layoutPlan) => vox.layDungeon(new vox.Story(seed, sp, vox.Tables.forArea({ organizer: 'blu', areaKind: lp.name, seed, level: vox.Levels.play })).build(), lp.name);
 const dungeon = (seed, sp = storyPlan, lp = layoutPlan) => { const i = new vox.Interiors(lay(seed, sp, lp)).build(); new vox.Dressing(i).build(); return i; };
 // The test builds every dungeon with both meta features (js/carve.js rolls each for a fifth of
 // dungeons in the game), so they are always tested; the break tests build without them, unless a
 // break needs the chasm, so a river doesn't carry the walk check round what they break.
 const both = { chasm: true, river: true }, neither = { chasm: false, river: false };
 // Composed, as the game does (js/compose.js): the same story, layout, rooms and dressing as dungeon's, then the Finish.
-const carve = (seed, sp = storyPlan, lp = layoutPlan, meta = both) => vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, storyPlan: sp }, meta).carving;
+const carve = (seed, sp = storyPlan, lp = layoutPlan, meta = both) => vox.Compose.area({ organizer: 'blu', areaKind: lp.name, seed, level: vox.Levels.play, storyPlan: sp }, meta).carving;
 
 if (!test) {
 	for (const seed of nums.length ? nums : [1, 2, 3]) {

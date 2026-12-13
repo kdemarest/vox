@@ -32,7 +32,7 @@ Module.add('organizers',function() {
 			this.storyPlan = spec.storyPlan || StoryPlans[spec.areaKind];
 		}
 		organize(comp) {
-			let story = this.story = new Story( this.spec.seed, this.storyPlan ).build();
+			let story = this.story = new Story( this.spec.seed, this.storyPlan, comp.tables ).build();
 			let layout = this.layout = this.lay( story );
 			let interiors = this.interiors = new Interiors( layout ).build();
 			new Dressing( interiors ).build();

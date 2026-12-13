@@ -241,15 +241,19 @@ Module.add('story',function() {
 		: beat.difficulty;
 
 	class Story {
-		constructor(seed,plan) {
+		// tables: the area's (js/tables.js, Tables.forArea), carried for all that builds from the story (the
+		// layout's rooms, their dressing).
+		constructor(seed,plan,tables) {
 			if( !Number.isInteger(seed) ) {
 				throw new Error( 'Story: the seed must be a whole number, not '+seed );
 			}
 			if( !plan || !plan.name ) {
 				throw new Error( 'Story: no plan given (StoryPlans in js/story.js)' );
 			}
+			if( !tables || !tables.purposes || !tables.conditions ) throw new Error( 'Story: no area tables (js/tables.js, Tables.forArea: its level, its updates)' );
 			this.seed  = seed;
 			this.plan  = plan;
+			this.tables = tables;
 			this.beats = [];		// rooms and halls
 			this.doors = [];		// { a, b, oneWay, lock }: a beat to a beat; a one-way door passes only a → b
 			this.byId  = {};

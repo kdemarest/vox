@@ -118,12 +118,17 @@ Module.add('dress',function() {
 			water:		[],
 		},
 	};
-	// Each theme's purposes (props, walls, kinds, runner by what a room is for) are the one Purposes
-	// table's (js/purposes.js), seen through the theme's recipe (StoryPlans purposes).
-	for( let name in DressThemes ) DressThemes[name].purposes = Purposes.view( name, 'dress' );
+	// Each theme's purposes (props, walls, kinds, runner by what a room is for) are the area's Purposes table's
+	// (js/tables.js), seen through the theme's recipe (StoryPlans purposes): Dressing takes them from the tables its
+	// layout's theme carries (Styles.roomTheme), so DressThemes holds none.
 
-	// What stands against a wall (js/carve.js names each block in its palette): its height in
-	// blocks; row: it fills all three blocks of the wall (a bookshelf), not one.
+	// What furnishes a room: its height in blocks (tall); row: it fills all three blocks of the wall (a bookshelf),
+	// not one; sticks: it hangs on the wall it stands at, so no window goes behind it (js/standingRoom.js; Ken,
+	// 12 Dec 2026: "a shelf alone sticks to the wall"); stands: 'wall' (its back to a wall, the default) or
+	// 'middle' (out on the floor, as near the middle as it fits: a well, a fountain). A thing of several blocks is
+	// a piece (js/dataPieces.js, TownPieces: an anvil, a forge, a well; a kept hive), its prop named as what it
+	// stands for (PieceOf), added below: piece, the piece; it faces into the room from its wall, or toward the room's first
+	// doorway out in the middle.
 	let Props = {
 		BOOKSHELF:	{ tall: 2, row: true },
 		RACK:		{ tall: 2 },
@@ -141,7 +146,18 @@ Module.add('dress',function() {
 		MUSHROOM:	{ tall: 1 },
 		STALAGMITE:	{ tall: 2 },
 		ORE:		{ tall: 2 },
+		'cave goats':	{ tall: 1, stands: 'middle', look: 'STAND_IN' },	// still a stand-in (StillStandIns, js/dataPieces.js): look, its block
 	};
+	// Where a piece stands, if not against a wall.
+	let PieceStands = { well: 'middle', fountain: 'middle', statue: 'middle', 'training dummy': 'middle', 'peddler\'s wagon': 'middle', 'kept hive': 'middle', rug: 'middle' };
+	let pieceProp = (what,p) => {
+		if( Props[what] ) throw new Error( 'Props: '+what+' is a prop and a piece (PieceOf, js/dataPieces.js)' );
+		Props[what] = { piece: p, tall: Math.max( ...p.cells.map( c => c.at[2] ) ) + 1, stands: PieceStands[what] || 'wall', sticks: !!p.sticks };	// sticks: a piece that says so (a wall shelf)
+	};
+	for( let what in PieceOf ) pieceProp( what, PieceOf[what] );
+	pieceProp( 'kept hive', KeptHive );	// a park's (js/oilLights.js; Ken, 7 Dec 2026: "make the bees")
+	for( let what in PieceStands ) if( !Props[what] ) throw new Error( 'PieceStands names '+what+', no piece (PieceOf, js/dataPieces.js)' );
+	for( let name in Props ) if( Props[name].stands && Props[name].stands != 'wall' && Props[name].stands != 'middle' ) throw new Error( 'Props.'+name+'.stands is '+Props[name].stands+', not wall or middle' );
 
 	// What the one rack with a weapon holds (Dressing.racks), by weight: a club most often, else a war hammer,
 	// or a spear (Ken, 8 Dec 2026: "a spear may be found in a weapon rack").
@@ -175,8 +191,9 @@ Module.add('dress',function() {
 			this.layout = interiors.layout;
 			this.story = this.layout.story;
 			let name = this.layout.theme.name;
-			this.theme = DressThemes[name];
-			if( !this.theme ) throw new Error( 'Dressing: no DressThemes.'+name+' (js/dress.js)' );
+			if( !DressThemes[name] ) throw new Error( 'Dressing: no DressThemes.'+name+' (js/dress.js)' );
+			if( !this.layout.theme.tables ) throw new Error( 'Dressing: the layout\'s theme carries no area tables (Styles.roomTheme, js/purposes.js)' );
+			this.theme = Object.assign( {}, DressThemes[name], { purposes: Purposes.view( name, 'dress', this.layout.theme.tables.purposes ) } );
 			this.lighting = this.layout.theme.lighting;
 			this.base = LightMoods[this.lighting.mood];
 			this.ruined = this.story.plan.dilapidated;
@@ -356,17 +373,29 @@ Module.add('dress',function() {
 			// two; never at a corner beside one against the other wall, so two never shut a corner's
 			// block in between them; not before a niche.
 			let cornered = (x,y,d) => { for( let dx=-1 ; dx<=1 ; ++dx ) for( let dy=-1 ; dy<=1 ; ++dy ) { let u = used[ck(x+dx,y+dy)]; if( u !== undefined && u >= 0 && u != d ) return true; } return false; };
+			// First what every room of its purpose has (purpose.must), each where it stands (Props stands), then
+			// its rows (purpose.rows), then the props by chance. A thing that finds no place is a loud error: the
+			// room is too small for its purpose (its room plan's min, js/purposes.js).
+			// Each placed district (js/roomDistricts.js: a market's stalls) first, furnished as its kind says, inside it.
+			let ds = plan.districts;
+			if( ds && ds.placed ) for( let s of ds.districts ) if( !s.floor ) {
+				let within = new Set( s.blocks.map( b => ck(...b) ) );
+				for( let name of s.dress.must ) this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand, within, district: s.name } );
+			}
+			for( let name of purpose.must || [] ) this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand } );
+			if( purpose.rows ) this.placeRows( room, purpose.rows, { used, take, open } );
 			for( let r of runs ) {
 				for( let i=0 ; i<r.blocks.length ; ++i ) {
 					if( !rand.chance100(purpose.walls/3) ) continue;
 					let name = pickWeighted( purpose.props, rand ), prop = Props[name];
+					if( prop.piece || prop.stands == 'middle' ) { this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand, at: { r, i }, chance: true } ); continue; }
 					let blocks = r.blocks.slice( i, i + ( prop.row ? 3 : 1 ) );
 					if( blocks.length < ( prop.row ? 3 : 1 ) ) continue;
 					let ok = (x,y) => open(x,y) && !inside.path[ck(x,y)] && !cornered(x,y,r.d);
 					let ends = [ r.blocks[i-1], r.blocks[i+blocks.length] ].filter( b => b );
 					if( !blocks.every( ([x,y],k) => ok(x,y) && !r.niche[i+k] ) || ends.some( ([x,y]) => used[ck(x,y)] !== undefined ) ) continue;
 					for( let [x,y] of blocks ) {
-						dress.props.push( { bx: x, by: y, name: name, tall: prop.tall, look: name, lies: null } );	// look, lies: furnish
+						dress.props.push( { bx: x, by: y, name: name, tall: prop.tall, look: prop.look || name, lies: null } );	// look, lies: furnish
 						take( x, y, r.d );
 					}
 					i += blocks.length;	// and the block clear after it
@@ -402,6 +431,125 @@ Module.add('dress',function() {
 			}
 			this.dressStubs( room, rand );
 			dress.short = count - (dress.monsters.length - (beat.role == 'climax' && daisMiddle ? 1 : 0));
+		}
+
+		// What things (Props names) need of a room, for its plan to grow till they fit (js/room.js, lacks): wall,
+		// blocks along its walls (each as wide as it is, and a block clear); middle, blocks of its floor (each with a
+		// block all round it).
+		static needs(names) {
+			let out = { wall: 0, middle: 0 };
+			for( let name of names ) {
+				let prop = Props[name];
+				if( !prop ) throw new Error( 'Dressing.needs: '+name+' is not in Props (js/dress.js)' );
+				let xs = prop.piece ? prop.piece.cells.map( c => c.at[0] ) : [ 0, prop.row ? 2 : 0 ], ys = prop.piece ? prop.piece.cells.map( c => c.at[1] ) : [ 0 ];
+				let w = Math.max( ...xs ) - Math.min( ...xs ) + 1, d = Math.max( ...ys ) - Math.min( ...ys ) + 1;
+				if( prop.stands == 'middle' ) out.middle += (w+2)*(d+2);
+				else out.wall += w+1;
+			}
+			return out;
+		}
+
+		// One thing (Props name) placed in a room: a piece's blocks, or a prop's column, where it stands. Against a
+		// wall: on a run of free wall (dressRoom's runs), its back to the wall, every block it takes open, off the
+		// path, on one floor, a block clear at either end along the wall, no corner shut; at ctx.at ({ r, i }) only,
+		// when a chance put it there (ctx.chance: no place there is no error). In the middle: as near the middle of
+		// the floor as it fits, facing the way in, every block round it free, so one walks all round it.
+		// ctx: dressRoom's runs, used, take, open, cornered, entry, rand; within (a Set of block keys) and district (its
+		// name): a placed district's, where it stands inside, the path's margin a block either side of its line no bar.
+		placeThing(room,name,ctx) {
+			let prop = Props[name], inside = room.inside, floor = inside.floor, o = room.plan.outline, dress = room.dress;
+			if( !prop ) throw new Error( 'Dressing '+room.id+': its purpose '+room.beat.purpose+' names '+name+', not in Props (js/dress.js)' );
+			let lit = {};
+			for( let l of inside.lights ) lit[ck(l.bx,l.by)] = true;
+			for( let l of dress.lights ) lit[ck(l.bx,l.by)] = true;
+			// Its blocks at anchor x,y facing side: [bx, by, dz, look].
+			let cellsAt = (x,y,side) => prop.piece
+				? prop.piece.cells.map( c => { let [dx,dy,dz] = pieceTurnAt( side, c.at ); return [ x+dx, y+dy, dz, c.blocks[ prop.piece.symmetric ? 'FRONT' : side ] ]; } )
+				: Array.from( { length: prop.tall }, (_,dz) => [ x, y, dz, prop.look || name ] );
+			let columns = (cells) => [ ...new Set( cells.map( c => ck(c[0],c[1]) ) ) ].map( k => k.split(',').map( Number ) );
+			let line = ctx.within ? new Set( inside.line.map( b => ck(...b) ) ) : null;
+			let pathAt = (k) => ctx.within ? line.has(k) : inside.path[k];
+			let fits = (cells,d) => {
+				let cols = columns( cells ), feet = null;
+				for( let [x,y] of cols ) {
+					if( ctx.within && !ctx.within.has( ck(x,y) ) ) return false;
+					if( !o.has(x,y) || !ctx.open(x,y) || pathAt( ck(x,y) ) || lit[ck(x,y)] || floor.flat(x,y) === null ) return false;
+					if( d !== undefined && ctx.cornered(x,y,d) ) return false;
+					if( feet === null ) feet = floor.feet(x,y); else if( floor.feet(x,y) != feet ) return false;
+				}
+				return true;
+			};
+			let put = (cells,d,side) => {
+				let [bx,by] = cells.find( c => !c[2] ) || cells[0];
+				let p = { bx: bx, by: by, name: name, tall: prop.tall, look: prop.look || name, lies: null };
+				if( prop.piece ) Object.assign( p, { piece: prop.piece.key, side: prop.piece.symmetric ? 'FRONT' : side, cells: cells } );
+				dress.props.push( p );
+				for( let [x,y] of columns( cells ) ) ctx.take( x, y, d === undefined ? -1 : d );
+				return true;
+			};
+			let middle = () => {
+				// The floor's blocks: the room's, or its district's.
+				let floorBlocks = [];
+				if( ctx.within ) for( let k of ctx.within ) floorBlocks.push( k.split(',').map( Number ) );
+				else for( let [x0,y0,x1,y1] of o.rects ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) floorBlocks.push( [x,y] );
+				let cx = 0, cy = 0;
+				for( let [x,y] of floorBlocks ) { cx += x; cy += y; }
+				cx /= floorBlocks.length; cy /= floorBlocks.length;
+				let cands = floorBlocks.map( ([x,y]) => [ x, y, (x-cx)*(x-cx) + (y-cy)*(y-cy) ] );
+				cands.sort( (a,b) => a[2]-b[2] );
+				// Facing the way in, else turned another way; with a block free all round it, else (a crowded floor) not.
+				for( let roundOnly of [ true, false ] ) for( let [x,y] of cands ) {
+					let dx = ctx.entry.ix - x, dy = ctx.entry.iy - y;
+					let toward = !dx && !dy ? 'FRONT' : Math.abs(dx) >= Math.abs(dy) ? pieceSideFacing( Math.sign(dx), 0 ) : pieceSideFacing( 0, Math.sign(dy) );
+					for( let side of [ toward ].concat( Compass.map( C => pieceSideFacing( C.x, C.y ) ).filter( q => q != toward ) ) ) {
+						let cells = cellsAt( x, y, side );
+						if( !fits( cells ) ) continue;
+						let round = columns( cells ).every( ([u,v]) => { for( let a=-1 ; a<=1 ; ++a ) for( let b=-1 ; b<=1 ; ++b ) { let k = ck(u+a,v+b); if( ctx.used[k] !== undefined && !cells.some( c => ck(c[0],c[1]) == k ) ) return false; } return true; } );
+						if( round || !roundOnly ) return put( cells, undefined, side );
+					}
+				}
+				return false;
+			};
+			if( prop.stands == 'middle' ) {
+				if( ctx.at ) return false;	// a chance along a wall: a thing of the middle stands only there
+				if( middle() ) return true;
+				throw new Error( 'Dressing '+room.id+': no place out on '+( ctx.district ? 'its '+ctx.district+'\'s floor (js/roomDistricts.js, DistrictKinds: its size)' : 'its floor' )+' for its '+name+' (a '+room.beat.purpose+' '+o.w+'×'+o.d+'; its room plan\'s min, js/purposes.js)' );
+			}
+			// Against a wall: its back to it, facing in.
+			let tries = [];
+			for( let r of ctx.at ? [ ctx.at.r ] : ctx.runs ) for( let i = ctx.at ? ctx.at.i : 0 ; i < ( ctx.at ? ctx.at.i+1 : r.blocks.length ) ; ++i ) {
+				let C = Compass[r.d], side = pieceSideFacing( -C.x, -C.y ), [x,y] = r.blocks[i];
+				let cells = cellsAt( x, y, side ), cols = columns( cells );
+				if( r.niche[i] || !fits( cells, r.d ) ) continue;
+				// A block clear at either end along the wall.
+				let P = Compass[(r.d+1)%4], along = cols.map( ([u,v]) => (u-x)*P.x + (v-y)*P.y ), lo = Math.min( ...along ), hi = Math.max( ...along );
+				let ends = [ [ x+(lo-1)*P.x, y+(lo-1)*P.y ], [ x+(hi+1)*P.x, y+(hi+1)*P.y ] ];
+				if( ends.some( ([u,v]) => ctx.used[ck(u,v)] !== undefined ) ) continue;
+				tries.push( { cells, d: r.d, side } );
+			}
+			if( tries.length ) { let t = tries[ ctx.rand.intRange( 0, tries.length ) ]; return put( t.cells, t.d, t.side ); }
+			if( ctx.chance ) return false;
+			// No straight wall long enough (a cavern's, a round room's): what doesn't stick to its wall stands out on the
+			// floor instead (Ken, 12 Dec 2026: a bookcase doesn't stick to the wall; a shelf does).
+			if( !prop.sticks && middle() ) return true;
+			if( ctx.district ) {
+				// What took each of its blocks.
+				let why = [ ...ctx.within ].map( k => { let [x,y] = k.split(',').map( Number ); return k+' '+( !ctx.open(x,y) ? ( ctx.used[k] !== undefined ? 'taken' : 'blocked' ) : pathAt(k) ? 'the path' : lit[k] ? 'a light' : floor.flat(x,y) === null ? 'not flat' : 'free' ); } );
+				throw new Error( 'Dressing '+room.id+': no place in its '+ctx.district+' for its '+name+( prop.sticks ? ', which sticks to a wall: a district has none' : '' )+' ('+why.join(', ')+'; js/roomDistricts.js, DistrictKinds: its size and dress)' );
+			}
+			throw new Error( 'Dressing '+room.id+': no free wall for its '+name+( prop.sticks ? ', which sticks to one' : ', nor floor' )+' (a '+room.beat.purpose+' '+o.w+'×'+o.d+'; its room plan\'s min, js/purposes.js)' );
+		}
+		// Rows of a prop (purpose.rows: a field's crops) across the floor along its longer side, every other row, off
+		// the path, on flat floor, where nothing stands.
+		placeRows(room,name,ctx) {
+			let prop = Props[name], inside = room.inside, floor = inside.floor, o = room.plan.outline, alongX = o.w >= o.d;
+			if( !prop || prop.piece || prop.tall != 1 ) throw new Error( 'Dressing '+room.id+': its rows of '+name+' are no prop a block high (Props, js/dress.js)' );
+			let lit = new Set( inside.lights.concat( room.dress.lights ).map( l => ck(l.bx,l.by) ) );
+			for( let [x0,y0,x1,y1] of o.rects ) for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) {
+				if( ( alongX ? y : x ) % 2 == 0 || !ctx.open(x,y) || inside.path[ck(x,y)] || lit.has( ck(x,y) ) || floor.flat(x,y) === null ) continue;
+				room.dress.props.push( { bx: x, by: y, name: name, tall: 1, look: prop.look || name, lies: null } );
+				ctx.take( x, y, -1 );
+			}
 		}
 
 		// A room's stubs (js/room.js, placeStubs): each furnished as what it is for (StubKinds), props
@@ -464,7 +612,10 @@ Module.add('dress',function() {
 				for( let l of dress.loot ) place( 'the '+l.name, l.bx, l.by );
 				for( let l of dress.lights ) place( 'a light '+l.why, l.bx, l.by );
 				for( let r of dress.rubble ) place( 'rubble', r.bx, r.by );
-				for( let p of dress.props ) place( 'a '+p.name, p.bx, p.by );
+				for( let p of dress.props ) {
+					if( !p.cells ) { place( 'a '+p.name, p.bx, p.by ); continue; }
+					for( let k of new Set( p.cells.map( c => ck(c[0],c[1]) ) ) ) place( 'a '+p.name, ...k.split(',').map( Number ) );
+				}
 				// A niche is in the room's wall, never in a door's row (its middle and lips).
 				for( let n of dress.niches ) for( let [x,y] of n.blocks ) {
 					let C = Compass[n.d], P = Compass[(n.d+1)%4];

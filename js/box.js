@@ -49,7 +49,8 @@ Module.add('box',function() {
 	//               its schedule, to change as a council would), and sunOn(x,y), the light it adds to the
 	//               floor at place x,y
 	//   rooms:    [ { id, from: [x,y], to: [x,y] } ]	rooms, as a dungeon's (Carving.columns), floor to ceiling
-	//   area:     { kind: 'town' or 'dungeon', plan, seed }	no box: that area, as the game builds it
+	//   level:    n			the level the box stands at (js/levels.js), whose warmth its tables are updated by (js/tables.js; play's, 7)
+	//   area:     { kind: 'town' or 'dungeon', plan, seed, level }	no box: that area, as the game builds it (level: the box's if left out)
 	//               (js/areas.js), the player at its spawn; its gates lead on (Areas), every area made
 	//               boxed too. Nothing of the box's own in it (terrain, things, monsters, player.at).
 	//               Expressions see areas (js/areas.js) too
@@ -85,7 +86,11 @@ Module.add('box',function() {
 				spec = Object.assign( { name: param }, spec );
 			}
 			if( !Array.isArray( spec.monsters ) ) throw new Error( 'Test box '+spec.name+': monsters must be a list (it may be empty)' );
-			return Object.assign( {}, Defaults, spec );
+			// A box, and the area it's in, stand at play's level (js/levels.js) unless it says: a box is a test, and
+			// its level genuinely optional.
+			spec = Object.assign( { level: Levels.play }, Defaults, spec );
+			if( spec.area && spec.area.level === undefined ) spec.area = Object.assign( {}, spec.area, { level: spec.level } );
+			return spec;
 		}
 
 		// The box's carving: a Carving (js/carve.js) with no layout, its grid the box, walked from
@@ -94,7 +99,7 @@ Module.add('box',function() {
 		static carve(world,spec) {
 			if( spec.area ) return TestBox.carveArea( world, spec );
 			// Composed (js/compose.js): the box organizer lays it (lay) and the Finish walks it.
-			let c = Compose.area( { organizer: 'box', box: spec } ).carving;
+			let c = Compose.area( { organizer: 'box', areaKind: 'box', seed: spec.seed, level: spec.level, box: spec } ).carving;
 			c.toWorld( world, false );
 			// The traps' blocks, set before the box is lit (TestBox places the traps): a fire gout's
 			// plate under where one stands at at; a fireball shooter's nozzle the block at, facing face.

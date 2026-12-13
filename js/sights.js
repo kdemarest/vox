@@ -249,7 +249,7 @@ Module.add('sights',function() {
 			return { what: what, at: d2w( d.standAt, up ), dist: Math.max( 5, Math.min( 9, Math.max( d.w, d.h )*0.5 ) ) };
 		};
 		let name = (d) => d.venue ? d.venue.type.name : d.k.name;
-		out.push( district( town.market, 'the market '+town.market.id+', its '+town.market.stalls.length+' stalls', 1 ) );
+		out.push( district( town.market, 'the market '+town.market.id+', its '+town.market.room.places.length+' stalls', 1 ) );
 		out.push( district( town.inn, 'the inn '+town.inn.id+' (the tavern), where the traders lodge', 1 ) );
 		let park = town.park;
 		if( !park ) throw new Error( 'Sights: the town has no park (js/town.js, venuesRoll: every town has one)' );

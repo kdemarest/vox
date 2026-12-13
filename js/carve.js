@@ -109,6 +109,14 @@ Module.add('carve',function() {
 	// own name: solid, as a stand-in was
 	if( typeof PieceBlockNames == 'undefined' ) throw new Error( 'Carve: no PieceBlockNames: load js/dataPieces.js before js/carve.js (index.html, tools/box.js, the tools\' voxload lists)' );
 	for( let name of PieceBlockNames ) Mat[name] = Object.keys(Mat).length;
+	// and a building's window (js/standingRoom.js, the built envelope): glass (CommonThings)
+	Mat.WINDOW = Object.keys(Mat).length;
+	// and what freezes in a frozen area (js/frost.js; js/dataBlocks.js, ICE...): a pool's top frozen over, half a
+	// block (a slab: HalfOf); ice whole; pitch and naphtha set solid; and the icicles hung from its ceilings, a
+	// frozen drip and a giant icicle's top and tip, passable (open to the walk check, cut as moulding)
+	let FrostMats = [ 'ICE_SLAB', 'ICE', 'FROZEN_PITCH', 'FROZEN_NAPHTHA', 'FROZEN_DRIP', 'ICICLE_TOP', 'ICICLE_TIP' ];
+	let IcicleMats = [ 'FROZEN_DRIP', 'ICICLE_TOP', 'ICICLE_TIP' ];
+	for( let name of FrostMats ) Mat[name] = Object.keys(Mat).length;
 	let MatName = Object.keys(Mat);
 	if( MatName.length > 65536 ) throw new Error( 'Carve: '+MatName.length+' materials, more than a grid\'s Uint16Array (BlockGrid.mat) holds' );
 	// The lights that hang on a wall (toWorld turns each to face out from its wall: wallSide).
@@ -142,7 +150,8 @@ Module.add('carve',function() {
 	OpenOf[ Mat.LIFT_CALL ] = 1;	// a button on the wall: no collision
 	for( let name of PortcullisMats ) OpenOf[ Mat[name] ] = 1;	// a portcullis, as a plain door: one can always lift it
 	if( typeof PieceOpenNames == 'undefined' ) throw new Error( 'Carve: no PieceOpenNames (js/dataPieces.js)' );
-	for( let name of PieceOpenNames ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// decor pieces with no collision, or low enough to step over (js/dataPieces.js, buildPiece); the overview cuts them as moulding
+	for( let name of PieceOpenNames ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }
+	for( let name of IcicleMats ) { OpenOf[ Mat[name] ] = 1; MouldingOf[ Mat[name] ] = 1; }	// icicles, hung out of reach, passable (js/frost.js)	// decor pieces with no collision, or low enough to step over (js/dataPieces.js, buildPiece); the overview cuts them as moulding
 	let isOpen = (m) => OpenOf[m] === 1;
 	// What the walk check finds in its way (Carving.solid): 0 nothing, 1 a wall. A container is no
 	// obstacle: a tap takes it.
@@ -162,6 +171,7 @@ Module.add('carve',function() {
 	// that doesn't count halves takes it for a whole block.
 	let HalfOf = new Uint8Array( MatName.length );
 	HalfOf[ Mat.SLAB ] = 1;
+	HalfOf[ Mat.ICE_SLAB ] = 1;	// a pool frozen over (js/frost.js)
 	// What one in the water touching it, over it or beside it, breathes from (Carving.breathes): an air vent
 	// (js/dataBlocks.js, givesAir, the game's own; js/oilLights.js, airVent).
 	let BreathOf = new Uint8Array( MatName.length );
@@ -276,12 +286,14 @@ Module.add('carve',function() {
 		STALAGMITE:	'STALAGMITE',
 		ORE:		{ IRON: 60, GOLD: 40 },
 		STAND_IN:	'STAND_IN',
+		WINDOW:		'GLASS',
 		LIFT_CALL:	'LIFT_CALL',
 	};
 	for( let name of MouldingMats ) CommonThings[name] = name;	// the moulding's blocks, each its material's name
 	for( let name of RungMats ) CommonThings[name] = name;		// and the ladders' and vines'
 	for( let name of PortcullisMats ) CommonThings[name] = name;	// and a portcullis's
 	for( let name of PieceBlockNames ) CommonThings[name] = name;	// and the town's pieces'
+	for( let name of FrostMats ) CommonThings[name] = name;		// and what freezes (js/frost.js)
 	// Doors in doorways (Ken, 3 Dec 2026: "themes can specify door frequency from 0.0 to 1.0. default
 	// is 0.5."; Carving.hangDoors): each theme's doorFrequency is the chance a doorway into a worked
 	// room gets a door, DoorFrequency where it doesn't say; its doorMix, which door, as weights adding
@@ -920,20 +932,11 @@ Module.add('carve',function() {
 			// GridMarginZ over and under, and more over and under for the chasm's reach (js/rift.js).
 			let M = GridMargin, MZ = GridMarginZ;
 			this.grid = new BlockGrid( b.x0-M, b.y0-M, b.z0-MZ - Rift.margin, b.w+2*M, b.d+2*M, b.h+2*MZ + 2*Rift.margin );
-			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
-			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
-			this.roomLook = {};	// room id → its look (this.looks), by its purpose and natural
-			this.lights = [0,0,0,0,0];	// how many of each strength
-			this.lightsOut = 0;
+			this.roomsBegin();
 			this.floorVents = 0;		// vents burning in the floor at squeezes (each hall piece's, js/hall.js)
-			this.unlit = [];			// lights with no place, and why
-			this.niches = [];		// { blocks: [[x,y,z]...], niche, room }: the niches cut (room: its room's id; none, a hall's)
 			// Each room built complete in its own grid, then composed into this one (the blu's step 1:
 			// buildRoom, RoomPiece); the halls, the doorways in the rooms' sockets, and the seal of
 			// what the rooms didn't seal follow, as before.
-			this.roomPieces = {};	// room id → its RoomPiece (roomAt)
-			this.stubDoors = {};	// room id → [{ x, y, feet, top }]: each of its stubs' doorway blocks (js/room.js, placeStubs), the space one walks through
-			this.roomsSealed = 0;
 			for( let id in this.layout.rooms ) this.buildRoom( this.layout.rooms[id] );
 			this.frames = new Uint8Array( this.grid.mat.length );	// 1: a doorway's lip or lintel (hallDoorways), by grid index
 			this.doorways = [];		// { hall, room, cols: [[x,y]...] its row's three block columns, blocks: [[x,y,z,look]...] its lips and lintel, the look of the air they were, main }
@@ -984,7 +987,26 @@ Module.add('carve',function() {
 
 		// A room built complete in its own grid (RoomPiece: its floor, its walls and ceiling by its own
 		// seal, its features, niches, lights and dressing), then composed into the dungeon's grid.
+		// What building rooms keeps (buildSpaces; a room standing alone, js/standingRoom.js, with no grid of the area's).
+		roomsBegin() {
+			this.columns = {};		// room id → local block key → { x, y, feet, top }: each block column of a room
+			this.chasms = [];		// [x, y, bottom, top]: each block column a chasm opens, for its climbable sides
+			this.roomLook = {};	// room id → its look (this.looks), by its purpose and natural
+			this.lights = [0,0,0,0,0];	// how many of each strength
+			this.lightsOut = 0;
+			this.unlit = [];			// lights with no place, and why
+			this.niches = [];		// { blocks: [[x,y,z]...], niche, room }: the niches cut (room: its room's id; none, a hall's)
+			this.roomPieces = {};	// room id → its RoomPiece (roomAt)
+			this.stubDoors = {};	// room id → [{ x, y, feet, top }]: each of its stubs' doorway blocks (js/room.js, placeStubs), the space one walks through
+			this.roomsSealed = 0;
+		}
 		buildRoom(room) {
+			let p = this.roomBuilt( room );
+			this.composeRoom( room, p );
+			return p;
+		}
+		// A room built complete in its own grid, not yet composed into the area's (buildRoom; js/standingRoom.js).
+		roomBuilt(room) {
 			let p = this.roomPiece( room );
 			this.carveRoom( room, p );
 			this.carveFeatures( room, p );
@@ -995,7 +1017,6 @@ Module.add('carve',function() {
 			for( let { blocks, niche } of p.niches ) this.fillNiche( p, blocks, niche );
 			this.lightRoom( room, p );
 			this.dressRoom( room, p );
-			this.composeRoom( room, p );
 			return p;
 		}
 
@@ -1042,13 +1063,12 @@ Module.add('carve',function() {
 			// A socket at each door: the doorway's row of three block columns, its middle the door's block
 			// just past the floor (bx, by: js/room.js, planRoom), its door and lintel high (SocketHigh), where
 			// the hall's end piece meets it (Carving.hallDoorways frames it).
-			let main = {};	// the halls of the main way (story.main: its rooms and halls in order)
-			for( let b of this.story.main ) if( b.kind == 'hall' ) main[b.id] = true;
 			for( let door of room.doors ) {
+				if( typeof door.main != 'boolean' ) throw new Error( 'Carving '+room.id+': its door to '+door.hall+' doesn\'t say whether it\'s on the main way (main: js/bluLayout.js, addHall, addOpening)' );
 				let dir = (door.dir - room.rot + 4) % 4, C = Compass[dir], P = Compass[(dir+1)%4];
 				if( !Number.isInteger( door.bx ) ) throw new Error( 'Carving '+room.id+': its door to '+door.hall+' has no block (bx, by: js/room.js planRoom, js/bluLayout.js addHall)' );
 				let mx = door.bx, my = door.by, z = this.doorFeet(room,door) - p.at.z;
-				let socket = { hall: door.hall, dir: dir, cols: [], z: z, height: z - p.F0, kind: z == p.F0 ? 'floor' : 'district', main: main[door.hall] === true };
+				let socket = { hall: door.hall, dir: dir, cols: [], z: z, height: z - p.F0, kind: z == p.F0 ? 'floor' : 'district', main: door.main };
 				for( let k=-1 ; k<=1 ; ++k ) {
 					let [lx,ly] = p.block( mx + k*P.x, my + k*P.y );
 					socket.cols.push( [lx,ly] );
@@ -1078,6 +1098,8 @@ Module.add('carve',function() {
 				let top = F0 + wall - 1 + this.vaultOver(plan,lbx,lby);
 				let stair = floor.stair(lbx,lby), feet = F0 + floor.feet(lbx,lby);
 				for( let z=F0 ; z<feet ; ++z ) p.set( x, y, z, stair && z==feet-1 ? Mat.STEP : Mat.FLOOR );
+				let cap = floor.cap(lbx,lby);	// a placed district's floor's top block (a stall's planks), as a dais's (below)
+				if( cap ) p.set( x, y, feet-1, Mat[cap] );
 				if( stair && feet <= F0 ) p.set( x, y, feet-1, Mat.STEP );	// a step at the floor or under it, beside a sunken district: a step all the same (halfSteps)
 				for( let z=feet ; z<=top ; ++z ) p.open( x, y, z, cut );
 				columns[ck(lbx,lby)] = { x: x, y: y, feet: feet, top: top, floor: F0 + floor.base(lbx,lby), stair: stair };
@@ -1679,6 +1701,17 @@ Module.add('carve',function() {
 			for( let r of room.dress.rubble ) put( 'rubble', r.bx, r.by, Mat.RUBBLE );
 			// Props stack as tall as they are; one can't climb onto a tall one's top.
 			for( let prop of room.dress.props ) {
+				// A piece (js/dress.js, placeThing): each of its blocks on its column's floor, dz up.
+				if( prop.cells ) {
+					for( let [bx,by,dz,look] of prop.cells ) {
+						let col = columns[ck(bx,by)], m = Mat[look];
+						if( !col ) throw new Error( 'Carving '+room.id+': its '+prop.name+'\'s block at local ('+bx+','+by+') has no block column' );
+						if( m === undefined ) throw new Error( 'Carving '+room.id+': no material for its '+prop.name+'\'s block '+look+' (Mat, js/carve.js; js/dataPieces.js)' );
+						if( p.get(col.x,col.y,col.feet+dz) != Mat.OPEN ) throw new Error( 'Carving '+room.id+': its '+prop.name+' at ('+bk(col.x,col.y,col.feet+dz)+', its own grid) would stand in '+MatName[p.get(col.x,col.y,col.feet+dz)] );
+						p.set( col.x, col.y, col.feet+dz, m );
+					}
+					continue;
+				}
 				let mat = Mat[prop.look];	// how it looks: its name's material, or another the dressing chose (js/dress.js, furnish: a bookcase emptied)
 				if( mat === undefined ) throw new Error( 'Carving '+room.id+': no material for prop '+prop.name+' looking as '+prop.look+' (Mat, js/carve.js; Props, js/dress.js)' );
 				let col = columns[ck(prop.bx,prop.by)];
@@ -2661,13 +2694,16 @@ Module.add('carve',function() {
 		// The side a light on a wall at grid block x,y,z faces (js/dataPieces.js, Sides: FRONT faces y-),
 		// its back to its wall: of the four blocks beside it, the structure or rock first (WallTier), else
 		// anything solid; among the best, the first round from a side picked by its place, so a corner's
-		// light hangs on either of its walls. Null with nothing beside it to hang on.
+		// light hangs on either of its walls. With nothing beside it, the way its wall was where that wall was
+		// taken off (wallsGone: a room standing open, js/standingRoom.js; Ken, 12 Dec 2026: "just put the sconce
+		// there ... in midair"); else null, nothing to hang on.
 		wallSide(x,y,z) {
 			let g = this.grid, start = hash100(x,y,z) % 4, best = null, tier = 3;
 			for( let k=0 ; k<4 ; ++k ) {
 				let C = Compass[(start+k)%4], t = WallTier[ g.get( x+C.x, y+C.y, z ) ];
 				if( t < tier ) { tier = t; best = C; }
 			}
+			if( !best && this.wallsGone ) best = this.wallsGone.get( bk(x,y,z) ) || null;	// genuinely optional: only an area with rooms standing open has any
 			return best ? pieceSideFacing( -best.x, -best.y ) : null;
 		}
 		// Each light on a wall with no wall left beside it (wallSide) goes: its wall was cut away (the
@@ -3303,6 +3339,13 @@ Module.add('carve',function() {
 				world.setBlock( x-g.x0, y-g.y0, z-g.z0, block );
 			} );
 			world.bulkChangeEnd();
+			// What may freeze and thaw (js/frost.js), in the world, for play to settle to the hour (js/settle.js): each
+			// record's world block, its block liquid and frozen by its look, its warmth and freezing point.
+			if( this.frost ) this.frost.cells = this.frost.records.map( r => {
+				let [x,y,z] = g.coords( r.i ), look = types[ g.look[r.i] ];
+				let one = (m) => { let mix = look[m]; if( mix.length != 1 || mix[0][0].sides ) throw new Error( 'Carving.toWorld: '+MatName[m]+' is a mix or a piece by its wall, not one block, so it can\'t freeze and thaw (js/frost.js)' ); return mix[0][0]; };
+				return { at: [ x-g.x0, y-g.y0, z-g.z0 ], liquid: one( r.fluid ), frozen: one( r.frozen ), warmth: r.warmth, below: r.below };
+			} );
 			// The river's currents (js/body.js reads them): the world's cells are the grid's, in its order.
 			if( world.strideX != g.sy*g.sz || world.strideY != g.sz ) throw new Error( 'Carving.toWorld: the world\'s cells aren\'t laid out as the grid\'s' );
 			world.flow = g.flow;

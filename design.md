@@ -53,7 +53,7 @@ Every area is to be put together one way, in the words above: volumes holding sp
   - Proven: 54 dungeons, 30 pits and 101 boxes identical both ways, chasms and rivers among them; boxes in Ocular and gen 2 dungeons and pits in the page.
 - **M2, done 9 Dec 2026:** towns compose here (organizer `town`, `js/organizeTown.js`).
   - The town organizer is the old Town's layout (districts, venues, springs, doorways, paths, shells, lights, gates, the sun) with the cavern taken out of it: `js/cavern.js` holds the cavern volume's wrap, closing, joining, vault, hug and rising ceiling, for the Massive to share in M3.
-  - Records: the cavern is the volume (no cut crosses it yet); each building a built space on its floor; each plaza, market, garden, lot and open venue an open space; the main plaza the hub; the market also a volume, its stalls built spaces in it; each spring a lane connector between its two districts; each doorway onto its lane; each gate a teleporter to its dungeon.
+  - Records: the cavern is the volume (no cut crosses it yet); each building a built space on its floor; each plaza, market, garden, lot and open venue an open space; the main plaza the hub; each spring a lane connector between its two districts; each doorway onto its lane; each gate a teleporter to its dungeon.
   - The Finish's rules: a literal volume (a Test Box's) takes no step that changes blocks; doors hang only in doorways into carved spaces (a building's doorway stays open, 3 wide); the steps that work on pieces' records leave out an area of none; the spawn is the organizer's where no space is the entry. A town runs the seal, the cuts (none may cross), lights cut away, half steps and the walk, and says why it left out each other step.
   - Not the same town as the old (Ken, 9 Dec 2026: "non identicality is probably fine as long as builds exist, lanes run among them, districts exist, and lanes are not allowed between the cavern walls and the buildings"). The wall is pulled in to every building's back and sides but its doorway's, however far, over all the ground nearer that building than any other footprint (`Cavern.hug`, own `nearest`). The old town pulled it only over lanes within 3 blocks of a district, so most buildings near the wall kept a lane 4 or more wide behind them. A try where that cut the lanes (a district or the arrival reached only round a building's back) is a miss, and the springs are tried anew.
   - Proven: 100 towns build and pass their walk check, none with lane between a building's back and the wall; `tools/town.js --gen=2` passes its venue and sun checks; boxes in towns pass under gen 2.
@@ -133,6 +133,102 @@ In the Wright, one moving head decides everything at once as it carves: the stor
 - a new hall segment couldn't overwrite the previous one, which left a 2-block step.
 
 Separating the layers means each decision is made once, by the layer that has what it needs to make it, before anything below depends on it.
+
+## A room is a purpose in an envelope (Ken, 12 Dec 2026)
+
+Ken: "a district is simply an unsheathed room, but one could wrap any district in a shell"; "building a building
+is no different from making a room, right? just a matter of its envelope. dungeon rooms do not need windows.
+town houses do." So a space is four things apart: its purpose (what furnishes and decorates it: an ossuary in a
+crypt, a cave or the open is one ossuary), its envelope (carved: the rock's walls; built: walls, roof, door and
+windows; open: none, an edge one walks over), its shape and size, and its style (the theme's and the builders'
+blocks). The code didn't hold to it: a dungeon room's furnishing was the room kit's, a town building's its own
+(stand-ins in a row on its back wall, js/town.js), each Massive district its own piece.
+
+The plan, each step its own: 1. the room kit builds a room standing alone, its doorways openings with no hall
+(done 12 Dec 2026); 2. the open envelope, for the Massive's rooms (done 12 Dec 2026); 3. the built envelope, from
+js/town.js's shells with windows, town buildings through it and their stand-ins into Purposes (so a smithy stands
+in a house or in the open); 4. the Massive draws its three spaces from all of them alike (Ken: "let the massive be
+pretty random"; done for rooms); 5. the region's gates follow community's Canon.areasOff.
+
+- **A room standing alone** (js/standingRoom.js, StandingRoom.plan and build): planned, furnished, dressed and built by
+  the room kit as a dungeon's room is, its layout (BluDungeon) holding it alone: its doorways openings onto ground
+  of its own (BluDungeon.addOpening) at its plan's own door spots, one a side where it has one. A door says itself
+  whether it's the way in, the way on and on the main way (inward, out, main: addHall), so the room kit asks no
+  hall. Carving.roomBuilt builds a room in its own grid; buildRoom composes it into the area's. Dungeons came out
+  block for block the same (tools/sameBlocks.js, 24 of 27 areas: the 3 Massives changed).
+- **Open** (Ken: "do not try to reposition furnishings. just let them be where ever they would have been for a
+  stone envelope"; "anything mounted on a wall does NOT need a wall ... just put the sconce there, or a gas crack in
+  midair"): its walls and ceiling taken off, everything else where it was built, a sconce facing the way its wall
+  was (Carving.wallsGone, read by wallSide). Planned without a balcony or stubs ("those can't exist in the open air
+  district version of a room"), bonework and skulls in its corners (the bones are its wall) or a chasm (it needs a
+  dungeon's rock under it): StandingRoom's EnvelopeDrops. Its shape is its theme's where its purpose's shapes aren't
+  among them (a library in a cave is a cavern). Every purpose with a room plan may stand open but those whose
+  walls are what they are (Purposes sheathed: an entrance, a crossing, a mouth, a shaft); so their envelopes take
+  open. A theme's purposes (Purposes.view) hold every purpose, so a sewer's Massive may have a library.
+- **In the Massive**: a row of MassiveDistricts for each, room:<purpose>, on a mass beside the hub (rise 1–4, a
+  stair 3 wide), a ring of plain floor round it; drawn as likely as any other row (so its own five, the maze among
+  them, come up seldom). A mines Massive has none: the mines lay out no rooms (LayoutPlans). Test Box open-rooms.
+  building:<purpose> stands a built room on a ring of 2 (its stair's top step needs a block past its doorway), its
+  door toward the hub (the piece is placed with its turns, its front at local y 0).
+- **Monsters** (Ken, 12 Dec 2026, d1): a standing room's dressing picks its monsters as a dungeon room's
+  (built.monsters, [{ kind, boss, at }], at its floor's height from its first doorway's). The Massive registers
+  each of its rooms in its carving's layout.rooms with columns for them (MassiveOrganizer.ready), so
+  js/monsters.js spawns them as in a dungeon. A town's buildings and open places hold none (roomsLay ignores them).
+- **Furnishing** (Ken, 12 Dec 2026, d3: "I'm a little worried that the town furnishings are going to be sparse"):
+  ten pieces in js/dataPieces.js (TownPieces): chair, hearth, cupboard, wall shelf (sticks: no window behind
+  it), rug (stands in the middle, walked over), counter, double bed, loom, cauldron, oven; the homes, the inn and
+  the shops must have or may have them (js/purposes.js, dress): a shop that sells over it has a counter (Ken, 13 Dec
+  2026: shops "are more likely to have a countertop"); a cauldron only where something is boiled (the inn's
+  kitchen, the brewery's wort, the doctor's brews). No dungeon purpose names them, so dungeons are unchanged. The
+  loom is in the clothier's on trial (Ken, 13 Dec 2026: "go ahead and put it in the clothier. I'll see how I feel
+  about it"; on 5 Dec he'd said "loom might be a big ask in a world that is kind of scroungy").
+- **Placed districts** (Ken, 12–13 Dec 2026): a purpose may name districts of kinds (its room.places; js/
+  roomDistricts.js, DistrictKinds and placeDistricts), packed on its floor in rows, each at its kind's height (the
+  market's at the floor), its floor its kind's block, furnished inside by its kind's dress; the room grows till
+  they fit. The market's stalls are its; see Towns, the market.
+
+## Levels, warmth, and changing the tables (Ken, 13 Dec 2026)
+
+Every area stands at a **level** (`js/levels.js`, Levels): 0 the mountain tops, deeper as it grows; play's is
+7. Its warmth, °F: −200, −110, −80, −60, −30, 0, 30, 50 for levels 0–7, then +10 a level. From level 3 down a
+tenth of areas are a **hot place** (80 °F underground, 35 °F in a surface valley, never cooler than the level);
+from level 8 down a twentieth take **the moon's cold** (0 °F). Ken's d4: the moon is −200 °F on its surface and
+in its craters, 70 °F inside (guidance/Core Canon.md, "The moon's warmth"). Warmth falls into **bands**: frozen
+below 32, cold below 40, mild below 80, hot below 120, searing above. `Climate.ofArea(spec)` rolls it from the
+seed (a spec's `source` may name it); `Climate.ofSpace` warms a space by the warmest fire its purpose must have
+(Fires: hearth 100 … forge 120), up to 70 °F. Every spec carries `level` (old saves: 7); a Test Box and the URL
+take `level` too (`?level=`). Community's layers map to levels (`js/community.js`, LayerLevels).
+
+**Changing the tables for an area** (Ken: "the AI commissioning a dungeon or a town will always need this kind
+of capability"): updates written as **MongoDB's filters and update operators**, a language AIs know well
+(`js/updates.js`: `$eq $ne $in $nin $all $exists $gt… $size $not $and $or $nor`; `$set $unset $inc $push
+$addToSet $pull`). An update (`js/tables.js`) is `{ by, table, area, where, update }`: `area` filters the
+area's climate (`{ band: { $in: ['frozen','cold'] } }`), `where` the table's rows (each seen with its `name`),
+`update` changes each. `Tables.forArea(spec)` applies vox's updates, then the game's, then the commission's own
+(`spec.updates`), in that order, to copies; rows record what changed them (`updatedBy`). Loud errors: an
+update that picks no row, one that changes a fixed field (a purpose's envelopes), a row left broken. The
+composition carries the result (`comp.tables`); the Story carries it to the rooms and the dressing
+(`theme.tables`). Purposes carry **tags** (`dungeon`, `mine`, `town` with `outdoors`/`home`/`lodging`/`shop`/
+`public`, `massive`, `region`, `test`) for updates to pick by. vox's own: a cold town's shops and halls keep a
+hearth. Next: the cast (named monsters and NPCs placed by a filter over spaces); the difficulty by level (d5,
+later).
+
+**Frost** (`js/frost.js`, a Finish step after decor). Water's top block freezes to a half slab of ice below
+32 °F, pitch sets below 32 °F (d3), naphtha only below −130 °F (level 0). Only the shallows freeze: a run of
+fluid one block deep with two open blocks over it (one walks on its ice; deeper water keeps its warmth, so a
+pool's bottom and a swim's air are never sealed). Icicles hang under rock where the area is below freezing,
+with three clear blocks under them: frozen drips, and giant icicles two blocks long; never in a doorway.
+
+**Settling to the hour** (`js/settle.js`; Ken's d1, d2). What follows the clock is brought to the present at
+once, not played through: as one enters an area or the page adopts one, and while one is there only as the
+clock crosses an hour a settler names. **Balgur's breath** swings the warmth (Breath, `js/levels.js`): the
+Zephyr 05:00–09:00 −10 °F, the Squall 21:00–05:00 +10 °F. Frost records every block that may freeze at some
+hour; the carving settles them to the area's own warmth, and the Finish's **walk the day** step checks the walk
+again at each swing that changes any. Play keeps the records in the world (`carving.frost.cells`) and swaps
+only a block as the area left it (one dug or burning stays), lifting a body onto new ice. Each settler is a row
+of Settlers (`what, hours, has, settle`); townsfolk by their schedules will be one when they have schedules.
+Boxes: `frost` (shots of a giant icicle and the ice), `frost-day` (a sewer at level 6 thawing at 21:00 and
+freezing at 05:00).
 
 ## Kits: the objective (Ken, 11 Dec 2026)
 
@@ -1345,7 +1441,7 @@ Ken, 3 Dec 2026, b27: "start a worker on the pit"; then b32: "make the pit a rea
   - market
 - **The Market** is a district of stalls, so it must be fairly big:
   - 1×2 for small sellers;
-  - 2×3 for sellers under a tarp roof;
+  - 2×3 for sellers under a tarp roof (since 13 Dec 2026 a trader's stall, no tarp: underground there's no rain, and the sun is weak);
   - 3×5 for small shops.
 - **Population:** a town has about 20 people, plus 3 visiting traders at a time selling things.
 - **Not every building's interior need be made** when the town is (see Areas).
@@ -1375,13 +1471,13 @@ Ken's staged plan, shells only; stage 1 is the layout on flat land, walkable. `j
 - **No sky yet: an enclosing cavern.** The ground is flat at feet 0 under a rough dome, 6 blocks of headroom at the wall rising to about 18; the theme's rough rock (`?plan=`) is the wall. Braziers on district corners and torches on the wall light it.
 - **Districts and homes.** One plaza, or two (60%); the market; the inn; 2 or 3 gardens; 1 or 2 empty lots; homes for 20 people by this rule: a mansion holds 6 (a family of four and two servants), a house 4, a shack 2. One mansion, or two (25%); one to three houses; the rest in shacks, at least two (fewer houses if need be). So 1 mansion, a house and 5 shacks or 2 houses and 3 shacks; or 2 mansions, a house and 2 shacks: always exactly 20. The 3 traders lodge at the inn.
 - **The inn** (Ken, 3 Dec 2026, t40: "Make an inn where the traders sleep"): every town has one, `I0`, 14×14, a little bigger than a house (12×12), raised a block like a home with a wood (oak plank) floor, and two braziers. The 3 visiting traders lodge there; it holds none of the 20 residents, so the home rule is unchanged. It is sprung (strongly, 0.5) to the nearest of the market and the plazas: on 20 seeds 3 to 11 blocks from it, but 23 on seed 9, where the market's side is crowded.
-- **The market is built alone first** (as the blueprint's pieces): a tarp stall 2×3 for each trader, 1 or 2 small shops 3×5 and 4 to 7 small sellers 1×2, packed in rows 16 to 23 wide, 2 blocks apart in a row and 3 between rows, 2 round them. Its footprint is what they need, at least 16×12: 18×13 to 27×23 on the 20 seeds checked.
+- **The market is an open standing room like every district** (Ken, 12 Dec 2026: "rooms can have districts right? why is each stall not a district?"): its stalls are its room's **placed districts** (`js/roomDistricts.js`, `placeDistricts`; its purpose's `room.places`, `js/purposes.js`): a trader's stall 2×3 for each trader, 1 or 2 small shops 3×5 and 4 to 7 small sellers 1×2 (rows of `DistrictKinds`), packed row by row 2 blocks apart in a row, 3 between rows and 2 from its edge; the room grows till they all fit (`lacks`: 'districts'), in whatever shape it drew. Each is at the floor (Ken, 13 Dec 2026: "I don't know why districts within a market should be raised. I would understand putting a countertop"), its floor planked (`DAIS`, the market's look), and furnished inside as its kind's `dress` says, as a room by its purpose (a district is a room without walls; `Dressing.dressRoom`, `placeThing`'s `within`): a small seller a counter; a trader's stall a counter, a crate and a barrel; a small shop a counter, a cupboard, a crate, a sack and a barrel. No tarps: underground there's no rain, and the sun is weak, not harsh. The room's path keeps to the aisles. Any purpose may name placed districts; a room with them has no cut districts. Each trader is linked to a trader's stall (`Town.roomsPlan`). Stalls are no composition spaces of their own.
 - **Springs, not a grid.** The main plaza is the anchor. The market and the mansions are sprung to it, a second plaza 10 to 16 beyond it or the market, houses to a plaza, shacks to the nearest of the market, the second plaza and the other shacks, and gardens and lots to the nearest home. Every pair is pushed apart to keep its own lane, 4 to 7 blocks, and all are drawn gently in. After 400 steps, 100 more only push apart; then they are snapped to blocks, and any two closer than 3 are pushed apart. No two footprints are ever within 3 blocks.
 - **The wrap** (as the blueprint's): every footprint and 3 blocks round it are open, plus the cluster's footprint blurred, wobbled and cut. The open ground is then closed, so no rock notch narrower than 8 reaches in, and rock enclosed by the town is opened. The town is one open floor in its cavern, with no pillars or spines.
-- **The greybox.** Lanes and yards are dirt. Each kind has its own floor: public districts are flush with the lanes (plaza cobblestone, market sand, gardens mossy rock, empty lot gravel); homes are raised a block, a step up (shack planks, house brick, mansion polished stone); stalls are a block high (small sellers planks, tarp stalls jungle planks, shops stone bricks). The overview labels each district by its id and kind, e.g. `X0 mansion 18×18`.
+- **The greybox.** Lanes and yards are dirt. Each kind has its own floor: public districts are flush with the lanes (plaza cobblestone, market sand, gardens mossy rock, empty lot gravel); homes are raised a block, a step up (shack planks, house brick, mansion polished stone); stalls are at the floor, planked with jungle planks. The overview labels each district by its id and kind, e.g. `X0 mansion 18×18`.
 - **Paths in very small towns** (Ken, 3 Dec 2026, t37: "We need paths for very small towns: one block of path sided by a block of 'grass' on each side"). A town of 12 districts or fewer (the inn counted; towns have 11 to 16, and 5 of the 20 seeds checked are this small: 3, 5, 15, 17, 20) has paths, not lanes. Each path is a block of dirt (`DIRT`) with a block of moss (`MOSSY_ROCK`, the grass; vox has no grass block) either side; the rest of its open ground is the cavern's own bare rock (the theme's natural wall, `ROUGH_STONE` in the crypt). Bigger towns keep their dirt lanes. The paths are a tree over the lanes (`Town.paths`): from the main plaza's edge, each the cheapest way from the paths so far to the edge of the next district, or to the arrival. A step costs 2, a turn 3 more, and a column against a footprint or the wall 6 more, so paths run straight down the lanes' middles. A public district reached (a plaza, the market, gardens, a lot) is walked across, and paths go on from its edges; a building is only reached. The check fails any district or arrival no path reaches. In the ASCII map `=` is a path and `"` its verge.
 - **The arrival** is the town's edge: a lane column two blocks from the wall, clear of every footprint by 3, toward a seeded way out from the main plaza, facing it.
-- **The checks.** Lanes: from the arrival, walking only lanes and public districts (never through a home, never over a stall) reaches every public district whole, the edge of every home, and an aisle beside every stall. Then the carving is sealed and walked as every dungeon is (`Carving.check`), to every district's middle. On 20 seeds all pass, each first try, in 350 to 700 ms (with the inn and paths, 3 Dec 2026).
+- **The checks.** Lanes: from the arrival, walking only lanes and public districts (never through a home) reaches every public district whole and the front of every home's doorway. Then the carving is sealed and walked as every dungeon is (`Carving.check`), to every district's middle. On 20 seeds all pass, each first try, in 350 to 700 ms (with the inn and paths, 3 Dec 2026).
 - **Not yet:** hills, a sky, people. (The buildings: stage 2, below; the teleporters to the dungeons: below.) Stage 2's venues made towns bigger, so this section's counts (11 to 16 districts, 350 to 700 ms) are stage 1's.
 
 ### Town, stage 2: community's buildings, shaped (3 Dec 2026)

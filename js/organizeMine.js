@@ -240,7 +240,7 @@ Module.add('organizeMine',function() {
 
 		organize(comp) {
 			let t0 = Date.now();
-			this.story = new Story( this.seed, this.storyPlan ).build();
+			this.story = new Story( this.seed, this.storyPlan, comp.tables ).build();
 			this.misses = [];
 			for( let k=0 ; k<Attempts && !this.laid ; ++k ) {
 				try { this.lay(k); this.laid = true; }
@@ -877,7 +877,7 @@ Module.add('organizeMine',function() {
 			this.monsterCount = 0;
 			for( let o of this.spaces ) {
 				o.dress = { monsters: [], loot: [], props: [] };
-				let p = Purposes.of( o.purpose ), props = p.dress && p.dress.props;
+				let p = this.story.tables.purpose( o.purpose ), props = p.dress && p.dress.props;
 				let edge = [];
 				for( let x=o.x ; x<o.x+o.w ; ++x ) for( let y=o.y ; y<o.y+o.d ; ++y ) if( x == o.x || y == o.y || x == o.x+o.w-1 || y == o.y+o.d-1 ) edge.push( [x,y] );
 				let free = (x,y) => g.get( x, y, o.feet ) == Mat.OPEN && g.get( x, y, o.feet+1 ) == Mat.OPEN && !this.nearMouth( o, x, y );
