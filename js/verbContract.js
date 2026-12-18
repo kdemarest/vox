@@ -45,7 +45,7 @@ Module.add('verbContract',function() {
 		},
 		"isAt": {
 			"kind": "query",
-			"summary": "Whether a person or thing is in a place (a carried thing is where its holder is).",
+			"summary": "Whether a person or thing is in a place, or in an Area (a carried thing is where its holder is).",
 			"args": [
 				{
 					"id": "who",
@@ -54,7 +54,7 @@ Module.add('verbContract',function() {
 				},
 				{
 					"id": "place",
-					"type": "place",
+					"type": "placeOrArea",
 					"optional": false
 				}
 			],
@@ -161,7 +161,7 @@ Module.add('verbContract',function() {
 		},
 		"job": {
 			"kind": "query",
-			"summary": "A person's job, in words: \"farmer\", \"farm hand\", \"priest\"; a child's is \"baby\", \"toddler\" or \"child\".",
+			"summary": "A person's job, in words: \"farmer\", \"farm hand\", \"priest\"; a minor's is \"baby\" (under 2), \"toddler\" (2 and 3), \"child\" (to 12) or \"teen\".",
 			"args": [
 				{
 					"id": "who",
@@ -311,6 +311,62 @@ Module.add('verbContract',function() {
 				{
 					"id": "other",
 					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"feeling": {
+			"kind": "query",
+			"summary": "How who feels about other, from -100 (hatred) to 100 (love); 0 when they have no feelings about them.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "other",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"members": {
+			"kind": "query",
+			"summary": "Who belongs to a guild.",
+			"args": [
+				{
+					"id": "guild",
+					"type": "guild",
+					"optional": false
+				}
+			],
+			"refuses": [],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"officeHolder": {
+			"kind": "query",
+			"summary": "Who holds an office of the town now, or null when no one does.",
+			"args": [
+				{
+					"id": "office",
+					"type": "office",
 					"optional": false
 				}
 			],
@@ -649,6 +705,61 @@ Module.add('verbContract',function() {
 				"actor"
 			]
 		},
+		"hire": {
+			"kind": "action",
+			"summary": "The traveller hires a hireling, an adventurer for hire with their Legacy: its price (Hirelings.price, 1 salt), and they follow the traveller until dismissed. A visiting one becomes one of the town's own hirelings from then on.",
+			"args": [
+				{
+					"id": "by",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"either is dead",
+				"by isn't the traveller (only the traveller hires)",
+				"who is no hireling",
+				"who is hired already",
+				"by carries less than the price",
+				"who is out of by's reach (inReach)"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"dismiss": {
+			"kind": "action",
+			"summary": "The traveller dismisses a hireling they hired: they stop following and go back to their settlement and their day, for hire again.",
+			"args": [
+				{
+					"id": "by",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"either is dead",
+				"by isn't the traveller",
+				"who isn't a hireling the traveller hired"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
 		"wait": {
 			"kind": "action",
 			"summary": "Let time pass, in hours: the traveller waits, and the world goes on.",
@@ -670,7 +781,7 @@ Module.add('verbContract',function() {
 		},
 		"travel": {
 			"kind": "action",
-			"summary": "The traveller goes to an Area, and those following them go too; the journey takes hours (2 within a region, 8 to another). A settlement there is built when first come to.",
+			"summary": "The traveller goes to an Area, and those following them go too. The journey takes hours (2 within a region, 8 to another). A settlement there is built when first come to.",
 			"args": [
 				{
 					"id": "who",
@@ -824,7 +935,7 @@ Module.add('verbContract',function() {
 		},
 		"craft": {
 			"kind": "action",
-			"summary": "Make a thing of your own work, at once, into your hands (a stand-in until making takes time at a workplace: the Activities kit). thing is its new id; name, what it is called.",
+			"summary": "Make a thing of your own work, at once, into your hands (a stand-in until making takes time at a workplace: the Activities kit). thing is its new id; name, what it is called; kind, its item kind, once judged (tools/things.js).",
 			"args": [
 				{
 					"id": "who",
@@ -840,11 +951,362 @@ Module.add('verbContract',function() {
 					"id": "name",
 					"type": "text",
 					"optional": false
+				},
+				{
+					"id": "kind",
+					"type": "itemKind",
+					"optional": true
 				}
 			],
 			"refuses": [
 				"who is dead",
 				"something already has the id"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"makeTome": {
+			"kind": "action",
+			"summary": "Make a tome, into someone's hands: a book of one trade at a level, such as \"Fisher II\", a fitting reward. Given to a worker of its trade, it stands on a glowing plinth where they work, and every worker of that trade in their settlement is that many steps more skilled while it stands there. thing is its new id.",
+			"args": [
+				{
+					"id": "holder",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "thing",
+					"type": "newThing",
+					"optional": false
+				},
+				{
+					"id": "job",
+					"type": "job",
+					"optional": false
+				},
+				{
+					"id": "level",
+					"type": "tomeLevel",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"holder is dead",
+				"something already has the id",
+				"no tome teaches the job (only trades that make food, gear, buildings or potions have tomes)"
+			],
+			"callers": [
+				"sim",
+				"author"
+			]
+		},
+		"feel": {
+			"kind": "action",
+			"summary": "Change how you feel about someone, with why: forgive (up), make peace (up), take a side (up for one, down for the other), fall out (down). by is the change, from -100 to 100.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "about",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "by",
+					"type": "delta",
+					"optional": false
+				},
+				{
+					"id": "why",
+					"type": "text",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead",
+				"about is who",
+				"who is the traveller (the player's feelings are their own)"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"changeMind": {
+			"kind": "action",
+			"summary": "Change your own mind: add or drop an opinion (add \"topic: stance\"; remove the topic, or the opinion as it stands), a goal or a limit (what you won't do), its words as they are; or your fear: overcome it (remove it), or come to fear something (one of the fears the world knows; one at most).",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "part",
+					"type": "mindPart",
+					"optional": false
+				},
+				{
+					"id": "add",
+					"type": "text",
+					"optional": true
+				},
+				{
+					"id": "remove",
+					"type": "text",
+					"optional": true
+				}
+			],
+			"refuses": [
+				"who is dead, or the traveller",
+				"neither add nor remove",
+				"an opinion added without \"topic: stance\"",
+				"removing what isn't there"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"takeUpJob": {
+			"kind": "action",
+			"summary": "Take up a job, giving up the one you had, at the workplace for it in your settlement; your day follows the new job.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "job",
+					"type": "job",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead, the traveller or a child",
+				"a child's job",
+				"it is their job already",
+				"their settlement has no workplace for it"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"appoint": {
+			"kind": "action",
+			"summary": "Name someone to an office of the town: they hold it from now on, in place of whoever held it. by is who names them; how one comes to the office is the town's (its offices' how).",
+			"args": [
+				{
+					"id": "by",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "office",
+					"type": "office",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"by or who is dead",
+				"who holds it already",
+				"who is a child"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"marry": {
+			"kind": "action",
+			"summary": "Marry someone: to moves into who's home.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "to",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"either is dead, or the traveller (who has no home in the sim yet)",
+				"either is under the marrying age",
+				"either is married (a widow or widower may marry again)",
+				"they are kin",
+				"they live in different settlements"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"separate": {
+			"kind": "action",
+			"summary": "End your marriage: you are no longer married. Where each lives is theirs to change (moveIn); children keep their parents.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead",
+				"who isn't married (a late spouse's death ended it already)"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"takeUpHabit": {
+			"kind": "action",
+			"summary": "Take up a habit: drinking, praying, visiting kin, shopping, playing, begging. It fills the hours you took your ease.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "habit",
+					"type": "habit",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead, or the traveller",
+				"they have taken it up already"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"giveUpHabit": {
+			"kind": "action",
+			"summary": "Give up a habit: drinking, praying, visiting kin, shopping, playing, begging. Those hours you take your ease at home instead.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "habit",
+					"type": "habit",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead, or the traveller",
+				"they have given it up already"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"joinGuild": {
+			"kind": "action",
+			"summary": "Join a guild of the world: you are its member from now on.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "guild",
+					"type": "guild",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead",
+				"they belong to it already"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"leaveGuild": {
+			"kind": "action",
+			"summary": "Leave a guild you belong to, or be put out of it.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "guild",
+					"type": "guild",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is dead",
+				"they don't belong to it"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
+			]
+		},
+		"moveIn": {
+			"kind": "action",
+			"summary": "Move into another home: come home, move in with someone, leave your family's house; or leave for another settlement, to live in a home there. One who moves to another settlement works there: their job, if it has a workplace for it, or job.",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				},
+				{
+					"id": "home",
+					"type": "household",
+					"optional": false
+				},
+				{
+					"id": "job",
+					"type": "job",
+					"optional": true
+				}
+			],
+			"refuses": [
+				"who is dead, or the traveller",
+				"it is their home already",
+				"another settlement with no workplace for their job, and no job given that it has",
+				"a child moving alone to another settlement"
 			],
 			"callers": [
 				"sim",
@@ -937,7 +1399,7 @@ Module.add('verbContract',function() {
 				},
 				{
 					"id": "area",
-					"type": "text",
+					"type": "area",
 					"optional": true
 				}
 			],
@@ -950,6 +1412,65 @@ Module.add('verbContract',function() {
 			"callers": [
 				"sim",
 				"author"
+			]
+		},
+		"makePerson": {
+			"kind": "action",
+			"summary": "Bring someone new into the world, who isn't in it yet, of a culture of the world and from a place where it lives: in town, a visitor lodging at the tavern or the field; in an Area beyond town, someone met there (a fence at a camp, a goblin archer at a ford). who is what they are, as people would know them; entity what they are as vox shows them (a goblin archer: of the goblins, so of a goblin culture); secret what they hide; hold the quest card whose quest keeps them in town while it lasts.",
+			"args": [
+				{
+					"id": "person",
+					"type": "newPerson",
+					"optional": false
+				},
+				{
+					"id": "who",
+					"type": "text",
+					"optional": false
+				},
+				{
+					"id": "at",
+					"type": "area",
+					"optional": false
+				},
+				{
+					"id": "job",
+					"type": "job",
+					"optional": true
+				},
+				{
+					"id": "entity",
+					"type": "entity",
+					"optional": true
+				},
+				{
+					"id": "culture",
+					"type": "culture",
+					"optional": true
+				},
+				{
+					"id": "secret",
+					"type": "text",
+					"optional": true
+				},
+				{
+					"id": "hold",
+					"type": "card",
+					"optional": true
+				}
+			],
+			"refuses": [
+				"someone already has the id",
+				"a child's is no job",
+				"an entity kind with no mind yet (not of a people)",
+				"a culture not of the entity's people",
+				"no place of the world is home to the culture or people",
+				"in town, nowhere to sleep (no tavern, no field)"
+			],
+			"callers": [
+				"sim",
+				"author",
+				"actor"
 			]
 		},
 		"setStage": {

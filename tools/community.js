@@ -45,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js', 'itemKinds.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -193,7 +193,22 @@ const contractText = `Module.add('verbContract',function() {
 if (process.argv.includes('--contract')) { fs.writeFileSync(contractFile, contractText); console.log(`\nwrote ${contractFile}: ${Object.keys(contract).length} verbs`); }
 else if (!fs.existsSync(contractFile) || fs.readFileSync(contractFile, 'utf8') !== contractText) drift.push('verbs: js/verbContract.js differs from community\'s verbs (node tools/community.js --contract writes it again; then js/verbs.js answers any change)');
 console.log('  ' + vox.Verbs.text());
-console.log('  item kinds: community has none yet (its items are instances; Ken, 13 Dec 2026: the shared table grows as play needs a kind)');
+// Item kinds (js/itemKinds.js, S4; Ken, 18 Dec 2026, x1-x4): vox holds the master table. A kind community proposed in
+// its itemKinds.json that vox hasn't taken in (as a placeholder row) is drift, and so are community's broad classes
+// (tools/things.js, USES) differing from vox's ItemUses.
+{
+	const proposed = JSON.parse(fs.readFileSync(path.join(dir, 'itemKinds.json'), 'utf8'));
+	if (!Array.isArray(proposed)) throw new Error(`community.js: ${path.join(dir, 'itemKinds.json')} isn't a list of item kinds`);
+	const thingsText = fs.readFileSync(path.join(dir, 'tools', 'things.js'), 'utf8');
+	const usesM = thingsText.match(/const USES = (\[[^\]]*\]);/);
+	if (!usesM) throw new Error('community.js: no `const USES = [...]` in community\'s tools/things.js: where did its broad classes go?');
+	const uses = JSON.parse(usesM[1]);
+	if (JSON.stringify(uses) !== JSON.stringify(vox.ItemUses)) drift.push(`item kinds: vox's ItemUses (js/itemKinds.js) differs from community's USES (tools/things.js): theirs ${JSON.stringify(uses)}`);
+	const untaken = proposed.filter(k => !vox.ItemKinds[k.id]).map(k => k.id);
+	if (untaken.length) drift.push(`item kinds: community proposed ${untaken.join(', ')} (itemKinds.json), not taken into js/itemKinds.js: add each as a row, placeholder: true, with its by and said`);
+	const kinds = Object.values(vox.ItemKinds);
+	console.log(`  item kinds: ${kinds.length} in vox (${kinds.filter(k => k.carried).length} carried, ${kinds.filter(k => k.stands).length} built, ${kinds.filter(k => k.placeholder).length} community's placeholders); community proposed ${proposed.length}, ${untaken.length} not taken in`);
+}
 drift.push(...missing);
 
 if (drift.length) { console.log('\nDRIFT (js/community.js against community\'s files):\n  ' + drift.join('\n  ')); process.exit(1); }

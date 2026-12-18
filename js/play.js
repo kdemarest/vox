@@ -1137,6 +1137,18 @@ Module.add('play',function() {
 		'book': 5, 'salt': 20, 'stalk plank': 15,	// Ken, 8 Dec 2026: "planks pile to 15"; books and salt ours
 		'shovel': 1, 'rock salt': 1, 'gold ore': 1,	// Ken, 10 Dec 2026: rock salt "is heavy ... it stacks 1x in inventory. same with gold ore"
 	};
+	// Every thing's name an item kind (js/itemKinds.js; Ken, 18 Dec 2026, x1): each table of what things do, keyed by
+	// kind, names only kinds (the bare hand, Hand, is none: no thing, never carried in a slot); each kind carried, unless
+	// a placeholder vox can't draw yet, has a sprite (Things), and each kind that stands is a buildable's.
+	let kindsCheck = (table,keys) => { for( let k of keys ) if( k !== 'hand' && !ItemKinds[k] ) throw new Error( 'Play: '+table+' (js/play.js) names '+k+', which is no item kind (ItemKinds, js/itemKinds.js): add its row there' ); };
+	for( let [name,table] of [ [ 'Things', Things ], [ 'PileMax', PileMax ], [ 'Lights', Lights ], [ 'Hurled', Hurled ], [ 'Bulky', Bulky ], [ 'Treasures', Treasures ], [ 'Bags', Bags ], [ 'Countable', Countable ], [ 'Uses', Uses ] ] ) kindsCheck( name, Object.keys( table ) );
+	for( let id in ItemKinds ) {
+		let k = ItemKinds[id];
+		if( k.carried && !k.placeholder && !Things[id] ) throw new Error( 'Play: the item kind '+id+' is carried but has no sprite (Things, js/play.js)' );
+		if( !k.carried && Things[id] ) throw new Error( 'Play: '+id+' has a sprite (Things) but its item kind isn\'t carried (js/itemKinds.js)' );
+		if( k.stands != !!Buildables[id] ) throw new Error( 'Play: the item kind '+id+( k.stands ? ' stands but is no buildable' : ' is a buildable but doesn\'t stand' )+' (js/dataBlocks.js, Buildables; js/itemKinds.js)' );
+	}
+	for( let id in Buildables ) if( !ItemKinds[id] ) throw new Error( 'Play: the buildable '+id+' is no item kind (js/itemKinds.js)' );
 	// Things no longer in the game, which an old save may still carry: dropped as it loads (fromSave),
 	// each with why. Not a fallback: the save is right, the thing is gone (Ken's order).
 	let Retired = {
@@ -1196,6 +1208,9 @@ Module.add('play',function() {
 	for( let id in Containers ) if( Containers[id].lid && !BlockType[ Containers[id].lid ] ) throw new Error( 'Play: the '+Containers[id].name+'\'s lid leaves a '+Containers[id].lid+', which is no block (js/dataBlocks.js)' );
 	for( let id in Containers ) if( Containers[id].opened && !BlockType[ Containers[id].opened ] ) throw new Error( 'Play: the '+Containers[id].name+' opens into '+Containers[id].opened+', which is no block (js/dataBlocks.js)' );
 	// How each kind of breakable block gives up what it holds when broken (js/dataBlocks.js, Breakables): Play's method.
+	let LyingApart = 0.3;	// m between things lying on one floor, or one put down is moved apart (Play.spotApart)
+	let SpotsApart = [ 0.5, 0.25, 0.75 ].flatMap( x => [ 0.5, 0.25, 0.75 ].map( y => [ x, y ] ) );	// the spots in a block one may be moved to, its middle first
+	let Cardinal = [ [1,0], [-1,0], [0,1], [0,-1] ];	// the four ways round a block, as the wet layer's (js/world.js, WetFrom): what flows in (Play.flowIn)
 	let BreakAs = { door: 'breakDoor', container: 'breakContainer', bones: 'breakBones', rack: 'breakRack', furniture: 'breakFurniture' };
 	let SlotsMax = 4 + 4 + 2;	// PackSlots and every bag's
 	// The pack's light slot (Ken, 6 Dec 2026, "a dedicated item slot in the Pack"; 7 Dec: "a regular
@@ -1918,6 +1933,9 @@ Module.add('play',function() {
 		// A thing: its name, how many (gold and food come in piles), the pack slot it was last kept
 		// in (null: never), and, lying about, where it rests (at) and its bob's phase.
 		thing(name,count,at,slot) {
+			let k = ItemKinds[name];
+			if( !k ) throw new Error( 'Play.thing: a '+name+' is no item kind (ItemKinds, js/itemKinds.js)' );
+			if( k.placeholder ) throw new Error( 'Play.thing: a '+name+' is a placeholder item kind, community\'s: vox can\'t draw or make one yet (js/itemKinds.js)' );
 			spriteOf(name);		// one with no sprite says so now
 			if( count > pileMax(name) ) throw new Error( 'Play: a pile of '+count+' '+name+', more than piles up ('+pileMax(name)+', PileMax in js/play.js)' );
 			let t = { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Random.True.randomFloat*Math.PI*2, id: this.nextId++ };	// the bob needn't repeat: true random
@@ -4034,13 +4052,28 @@ Module.add('play',function() {
 			t.glowAt = null;
 			if( this.world.getBlock( ...c ) === BlockType[ Lights[t.name].glow ] ) this.world.setBlock( ...c, BlockType.AIR );
 		}
-		// Thing t lying at at (none: nothing). A sun (SunModels) hangs there once it lands (hang).
+		// Thing t lying at at (none: nothing). A sun (SunModels) hangs there once it lands (hang). Another lying
+		// within LyingApart of it on the same floor, it's moved apart, within its own block (spotApart; Ken, 18 Dec
+		// 2026, n21: what a broken container leaves "needed to be spread out a little bit more within the square").
 		putDown(t,at) {
 			if( !t ) return;
-			t.at = at;
+			t.at = SunModels[t.name] ? at : this.spotApart( at );
 			if( SunModels[t.name] ) t.hang = true;
 			this.things.push(t);
 			this.glowOn( t );	// a lit light shines where it lies (Lights); thrown, as it lands (landedAt)
+		}
+		// Where a thing put down at at lies: there, unless another lying thing is within LyingApart of it on
+		// the same floor; then the spot of its block (SpotsApart) farthest from those, at its height.
+		spotApart(at) {
+			let near = this.things.filter( o => !o.flight && o.at && !o.pose && Math.abs( o.at[2] - at[2] ) < 0.3 && Math.hypot( o.at[0]-at[0], o.at[1]-at[1] ) < 1.5 );
+			let gap = (x,y) => Math.min( ...near.map( o => Math.hypot( o.at[0]-x, o.at[1]-y ) ) );
+			if( !near.length || gap( at[0], at[1] ) >= LyingApart ) return at;
+			let bx = Math.floor( at[0] ), by = Math.floor( at[1] ), best = at, most = gap( at[0], at[1] );
+			for( let [sx,sy] of SpotsApart ) {
+				let g = gap( bx+sx, by+sy );
+				if( g > most + 1e-9 ) { most = g; best = [ bx+sx, by+sy, at[2] ]; }
+			}
+			return best;
 		}
 		// One of what's held, out of the hand (a trap's plug: js/traps.js); the hand
 		// keeps the rest of its pile.
@@ -4110,7 +4143,7 @@ Module.add('play',function() {
 				this.pickUp( th, from );
 			}
 			if( food && !( first && first.count ) ) says.unshift( '+1 food, from a '+c.name+( c.none ? ' ('+c.none+')' : '' ) );	// none: why it gave nothing else, if it says
-			let line = says.length ? says.join( ', and ' ) : broken ? 'The '+c.name+' breaks' : 'The '+c.name+' is empty';
+			let line = says.length ? ( broken ? 'The '+c.name+' breaks: ' : '' )+says.join( ', and ' ) : broken ? 'The '+c.name+' breaks: nothing in it' : 'The '+c.name+' is empty';	// broken, it says so before what it gave (n21)
 			if( lies ) line += says.length ? '; no room for the rest, left on the floor' : ': what it held lies on the floor';
 			this.notice( line );
 			this.save();
@@ -4143,7 +4176,8 @@ Module.add('play',function() {
 		// to the breakable block hit ({ x, y, z, block }; js/dataBlocks.js, Breakables): bits burst from
 		// where it was struck (js/combat.js, burstAt); its hp spent (dents, by its grid block), it
 		// breaks, its pieces flying apart along way as an entity's do (scatter), and gives what a tap
-		// would (BreakAs: a door gone, a container opened, bones searched, a rack's weapon taken).
+		// would (BreakAs: a door gone, a container opened, bones searched, a rack's weapon taken); a fluid
+		// beside where it stood takes its place (flowIn).
 		blow(hit,damage,at,way) {
 			let b = hit.block.breaks;
 			if( !b ) throw new Error( 'Play.blow: a '+hit.block.id+' doesn\'t break (js/dataBlocks.js, Breakables)' );
@@ -4154,7 +4188,29 @@ Module.add('play',function() {
 			this.combatNow().scatter( this.blockBoxes( hit, b.bits ), way, [ hit.x+0.5, hit.y+0.5, hit.z+0.4 ], b.bits );
 			let how = BreakAs[ b.as ];
 			if( !how || !this[how] ) throw new Error( 'Play.blow: a '+hit.block.id+' breaks as '+b.as+', which BreakAs (js/play.js) has no method for' );
+			let cells = b.whole == 'touching' ? this.touchingOf( hit ) : this.wholeOf( hit );
 			this[how]( hit, way );
+			this.flowIn( cells );
+		}
+		// Each of cells ([x,y,z]) that is air now, a thing broken there (blow), taken by a fluid beside it, the four ways
+		// round (Ken, 18 Dec 2026: "If I destroy a barrel or any container, and there is a block of a liquid adjacent to
+		// it in a cardinal direction, then that liquid should take the place of this destroyed container"): the first
+		// found, as the wet layer's (js/world.js, rewet). A cell filled may fill the next, round again till none does.
+		flowIn(cells) {
+			let w = this.world, left = cells.slice(), more = true;
+			while( more ) {
+				more = false;
+				for( let i=left.length-1 ; i>=0 ; --i ) {
+					let [x,y,z] = left[i];
+					if( w.getBlock( x, y, z ) !== BlockType.AIR ) { left.splice( i, 1 ); continue; }
+					let f = null;
+					for( let [dx,dy] of Cardinal ) { let n = w.getBlock( x+dx, y+dy, z ); if( n.isFluid ) { f = n; break; } }
+					if( !f ) continue;
+					w.setBlock( x, y, z, f );
+					left.splice( i, 1 );
+					more = true;
+				}
+			}
 		}
 		// The key of the thing the breakable block hit is part of, for its hp (dents): its own grid block's,
 		// or, one of several blocks that are one thing (breaks.whole), its lowest block's: a door's every
@@ -4163,32 +4219,36 @@ Module.add('play',function() {
 			let w = this.world, b = hit.block.breaks, best = [ hit.x, hit.y, hit.z ];
 			let lower = (x,y,z) => z < best[2] || ( z == best[2] && ( y < best[1] || ( y == best[1] && x < best[0] ) ) );
 			if( b.whole == 'column' ) { while( w.getBlock( best[0], best[1], best[2]-1 ) === hit.block ) best[2] -= 1; }
-			else if( b.whole == 'touching' ) {
-				let todo = [ [hit.x,hit.y,hit.z] ], seen = {};
-				while( todo.length ) {
-					let [x,y,z] = todo.pop(), k = x+','+y+','+z, n = w.getBlock(x,y,z).breaks;
-					if( seen[k] || !n || n.as != b.as ) continue;
-					seen[k] = true;
-					if( lower(x,y,z) ) best = [x,y,z];
-					todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
-				}
-			}
+			else if( b.whole == 'touching' ) { for( let c of this.touchingOf( hit ) ) if( lower( ...c ) ) best = c; }
 			else if( b.whole == 'thing' ) { for( let c of this.wholeOf( hit ) ) if( lower( ...c ) ) best = c; }
 			else if( b.whole !== null ) throw new Error( 'Play.breakKey: a '+hit.block.id+'\'s breaks.whole is '+b.whole+', not touching, column, thing or null (js/dataBlocks.js, BreakKinds)' );
 			return this.gridKey( { x: best[0], y: best[1], z: best[2] } );
 		}
 		// The blocks of the one thing block hit is part of, as its breaks.whole says: its column ('column'),
 		// every block touching it of the same thing ('thing': a piece's cells, js/dataBlocks.js Buildables),
-		// or itself alone (null).
+		// every block touching it that breaks as it does ('touching': a door's), or itself alone (null).
 		wholeOf(hit) {
 			let b = hit.block.breaks;
+			if( b.whole == 'touching' ) return this.touchingOf( hit );
 			if( b.whole == 'column' ) return this.columnOf( hit );
 			if( b.whole === null ) return [ [ hit.x, hit.y, hit.z ] ];
-			if( b.whole != 'thing' ) throw new Error( 'Play.wholeOf: a '+hit.block.id+'\'s breaks.whole is '+b.whole+', not column, thing or null' );
+			if( b.whole != 'thing' ) throw new Error( 'Play.wholeOf: a '+hit.block.id+'\'s breaks.whole is '+b.whole+', not column, touching, thing or null' );
 			let w = this.world, todo = [ [hit.x,hit.y,hit.z] ], seen = {}, out = [];
 			while( todo.length ) {
 				let [x,y,z] = todo.pop(), k = x+','+y+','+z;
 				if( seen[k] || w.getBlock(x,y,z).thing !== hit.block.thing ) continue;
+				seen[k] = true;
+				out.push( [x,y,z] );
+				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );
+			}
+			return out;
+		}
+		// Every block touching block hit (any of six ways, on and on) that breaks as it does: a door's blocks (breaks.whole 'touching').
+		touchingOf(hit) {
+			let w = this.world, as = hit.block.breaks.as, todo = [ [hit.x,hit.y,hit.z] ], seen = {}, out = [];
+			while( todo.length ) {
+				let [x,y,z] = todo.pop(), k = x+','+y+','+z, n = w.getBlock(x,y,z).breaks;
+				if( seen[k] || !n || n.as != as ) continue;
 				seen[k] = true;
 				out.push( [x,y,z] );
 				todo.push( [x+1,y,z], [x-1,y,z], [x,y+1,z], [x,y-1,z], [x,y,z+1], [x,y,z-1] );

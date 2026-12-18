@@ -3544,6 +3544,21 @@ Module.add('boxes',function() {
 		],
 	};
 
+	// Item kinds (js/itemKinds.js, S4; Ken, 18 Dec 2026, x1-x4): every thing is of a kind; a name of none, or a placeholder
+	// kind of community's vox can't draw yet, is refused loudly; every carried kind but a placeholder makes a thing.
+	TestBoxes['item-kinds'] = {
+		size: [8,8,3], light: 15, entities: [],
+		player: { at: [2,2], face: [4,4] },
+		steps: [
+			{ expect: '( () => { try { play.thing( "cyclotron", 1 ); return false; } catch( e ) { return /cyclotron is no item kind \\(ItemKinds/.test( e.message ); } } )()', say: 'a cyclotron: no item kind, refused, naming the table' },
+			{ do: 'ItemKinds[ "tin whistle" ] = { id: "tin whistle", name: "tin whistle", brief: "a small whistle", carried: true, stands: false, use: "instrument", placeholder: true, by: "traveller", said: [ "tin whistle" ] }' },
+			{ expect: '( () => { try { play.thing( "tin whistle", 1 ); return false; } catch( e ) { return /placeholder item kind/.test( e.message ); } } )()', say: 'a placeholder of community\'s: refused, vox can\'t draw one yet' },
+			{ do: 'delete ItemKinds[ "tin whistle" ]' },
+			{ expect: 'Object.values( ItemKinds ).filter( k => k.carried && !k.placeholder ).every( k => play.thing( k.id, 1 ).name === k.id )', say: 'every carried kind makes a thing, its name its kind\'s id' },
+			{ expect: 'Object.values( ItemKinds ).filter( k => k.stands ).every( k => Buildables[ k.id ] ) && Object.keys( Buildables ).every( id => ItemKinds[ id ].stands )', say: 'the kinds that stand are the buildables, every one' },
+		],
+	};
+
 	TestBoxes['breaking'] = {
 		size: [16,14,4], light: 15, entities: [],
 		player: { at: [8,2], face: [8,5], holding: 'club', food: 0 },
@@ -3552,6 +3567,7 @@ Module.add('boxes',function() {
 			{ from: [11,10,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [11,10,1], mat: 'PLAIN_DOOR' },
 			{ from: [5,9,0], to: [5,9,1], mat: 'RACK' },
 			{ from: [2,5,0], mat: 'CHEST' }, { from: [4,5,0], mat: 'BARREL' }, { from: [6,5,0], mat: 'CRATE' },
+			{ from: [4,6,0], mat: 'WATER' },	// behind the barrel: it flows in where the barrel stood
 			{ from: [8,5,0], mat: 'SACK' }, { from: [10,5,0], mat: 'URN' }, { from: [12,5,0], mat: 'BONEPILE' },
 		],
 		steps: [
@@ -3570,7 +3586,7 @@ Module.add('boxes',function() {
 			{ expect: 'play.carried().length > keep.n || play.gold > 0', say: 'and what it held taken, as a tap would' },
 			// the barrel, the crate, the sack, the urn
 			{ do: 'put( 4, 3 )' }, { run: 0.1 }, { do: 'hit( 4, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 4, 5, 0 )' }, { run: 1 },
-			{ expect: 'blockAt( 4, 5, 0 ) == "AIR" && play.food == 1', say: 'the barrel broken: a food' },
+			{ expect: 'blockAt( 4, 5, 0 ) == "WATER" && play.food == 1 && /^The barrel breaks: \\+1 food/.test( play.noticeEl.textContent )', say: 'the barrel broken: a food, and it says so (n21); the water behind it flows in where it stood (Ken, 18 Dec 2026, n20)' },
 			{ do: 'put( 6, 3 ), keep.g = play.gold, keep.f = has( "dead flesh" )' }, { run: 0.1 }, { do: 'hit( 6, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 6, 5, 0 )' }, { run: 1 },
 			{ expect: 'blockAt( 6, 5, 0 ) == "AIR" && ( play.gold > keep.g || has( "dead flesh" ) > keep.f )', say: 'the crate broken: its gold, or dead flesh' },
 			{ do: 'put( 8, 3 )' }, { run: 0.1 }, { do: 'hit( 8, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 8, 5, 0 )' }, { run: 1 },
@@ -3580,6 +3596,9 @@ Module.add('boxes',function() {
 			{ do: 'hit( 10, 5, 0 )' }, { run: 0.7 }, { do: 'hit( 10, 5, 0 )' }, { run: 1 },
 			{ expect: 'blockAt( 10, 5, 0 ) == "AIR" && play.things.some( t => t.name == "bone meal" && !t.flight && Math.floor( t.at[0] ) == at( 10, 5, 0 )[0] )', say: 'the urn broken, the pack full: its bone meal lies where it stood' },
 			{ do: '( () => { for( let i of keep.full ) play.slots[i] = null; } )()' },
+			// two put down at one spot lie apart, in their block (Ken, 18 Dec 2026, n21)
+			{ do: '( ([x,y,z]) => { keep.at = play.fall( [ x+0.5, y+0.5, z+0.05 ] ); play.putDown( play.thing( "rock", 1 ), keep.at ); play.putDown( play.thing( "stalk plank", 6 ), keep.at ); } )( at( 3, 8, 0 ) )' },
+			{ expect: '( (a,b) => Math.hypot( a.at[0]-b.at[0], a.at[1]-b.at[1] ) >= 0.25 && a.at[2] == b.at[2] && Math.floor( b.at[0] ) == Math.floor( keep.at[0] ) && Math.floor( b.at[1] ) == Math.floor( keep.at[1] ) )( ...play.things.slice( -2 ) )', say: 'a rock and planks put down at one spot: apart, in the same block, on its floor' },
 			// the bone pile
 			{ do: 'put( 12, 3 )' }, { run: 0.1 }, { do: 'hit( 12, 5, 0, 0.2 )' }, { run: 0.7 }, { do: 'hit( 12, 5, 0, 0.2 )' }, { run: 1 },
 			{ expect: 'blockAt( 12, 5, 0 ) == "AIR" && play.searched[ play.gridKey( { x: at( 12, 5, 0 )[0], y: at( 12, 5, 0 )[1], z: at( 12, 5, 0 )[2] } ) ]', say: 'the bone pile broken: searched, as a tap does' },

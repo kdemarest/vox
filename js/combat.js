@@ -34,6 +34,7 @@ Module.add('combat',function() {
 		club:			{ ...Standard, damage: 1.2, block: 'WEAPON_CLUB', found: true, says: 'strikes for 1.2' },
 		'war hammer':	{ ...Standard, damage: 1.5, block: 'WEAPON_WAR_HAMMER', found: true, says: 'strikes for 1.5' },
 	};
+	for( let k in Weapons ) if( k !== 'hand' && !ItemKinds[k] ) throw new Error( 'Combat: Weapons (js/combat.js) names '+k+', which is no item kind (ItemKinds, js/itemKinds.js)' );	// the bare hand punches, and is no thing
 	for( let name in Weapons ) {
 		let w = Weapons[name];
 		for( let f of [ 'damage', 'reach', 'every', 'block', 'found', 'says' ] ) if( w[f] === undefined ) throw new Error( 'Combat: the '+name+' has no '+f+' (Weapons, js/combat.js)' );

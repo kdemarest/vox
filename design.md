@@ -138,7 +138,13 @@ Community asks to be told, in its "vox needs.md" or by message, when a region ca
   - The Settle row `routine` puts those out of sight at their routine's spot.
   - The player's bare hand on a fixture does its activities (`perform`).
   - The verbs `doing`, `goTo`, `follow` and `resume` now work.
-- S4 item kinds, S5 makers, S6 people, S7 lineages: next.
+- **S4, item kinds** (`js/itemKinds.js`, `manuals/items.md`; Ken, 18 Dec 2026, x1–x4):
+  - vox holds the master table, every kind one carries or builds: `{ name, brief, carried, stands, use }`, keyed by its id, which is a thing's name.
+  - What a kind does stays in vox's own tables (Things, PileMax, Lights, Weapons, Buildables...), keyed by the same id and checked against ItemKinds as they load (x1).
+  - Kinds that stand are the buildables (x2). Ordinary blocks are not item kinds.
+  - Community proposes new kinds in its `itemKinds.json`. vox takes each in as a row marked `placeholder`, which `play.thing` refuses until vox can draw it (x3). `node tools/community.js` reports any not taken in as drift.
+  - Community reads the table with `node tools/itemKinds.js` (x4).
+- S5 makers, S6 people, S7 lineages: next.
 
 ## The region (Ken, 12 Dec 2026)
 

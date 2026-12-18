@@ -44,6 +44,12 @@ Module.add('verbs',function() {
 	let need = (p,a,f,what) => { let w = whoOf( p, a[f] ); if( !w ) throw new Error( 'Verbs: no one is '+JSON.stringify( a[f] )+' ('+what+')' ); return w; };
 	let placeholder = (why) => ( { does: 'placeholder', why: why } );
 	let Persons = 'vox has no persons of community\'s yet (design.md, the placeholder plan, S6)';
+	let Minds = 'vox\'s people have no minds yet (community rolls them for a kind that names its people: Natures.people, js/entities.js)';
+	let Guilds = 'vox has no guilds yet';
+	let Offices = 'vox\'s towns have no offices yet';
+	let Hirelings = 'vox has no hirelings yet';
+	let Households = 'vox\'s towns keep no kin or households yet (a person\'s home is a house of the town: js/town.js)';
+	let Habits = 'vox\'s townsfolk keep the day their job gives them (js/activities.js, RoutineForJob); habits, not yet';
 
 	let VoxVerbs = {
 		// ---- queries ----
@@ -72,6 +78,9 @@ Module.add('verbs',function() {
 		time:		{ does: 'real', can: () => null, run: () => ( { day: clock.day, hour: clock.hour, text: clock.text() } ) },
 		help:		{ does: 'real', can: (p,a) => a.topic === undefined || Contract[a.topic] || Own[a.topic] ? null : 'no verb '+a.topic, run: (p,a) => a.topic === undefined ? Object.keys( Contract ).concat( Object.keys( Own ) ).join(', ') : ( Contract[a.topic] || Own[a.topic] ).summary },
 		legacyLevel: placeholder( 'vox has no Legacies yet' ),
+		feeling:	placeholder( Minds ),
+		members:	placeholder( Guilds ),
+		officeHolder: placeholder( Offices ),
 		// ---- actions ----
 		give:		placeholder( 'vox\'s entities don\'t take a thing handed to them yet' ),
 		pay:		placeholder( 'vox\'s entities don\'t take salt yet' ),
@@ -138,6 +147,21 @@ Module.add('verbs',function() {
 		markQuestDone: placeholder( 'vox has no quest cards yet' ),
 		make:		placeholder( 'vox makes things only of the kinds it has (item kinds, S4)' ),
 		setStage:	placeholder( 'vox has no quest stages yet' ),
+		hire:		placeholder( Hirelings ),
+		dismiss:	placeholder( Hirelings ),
+		makeTome:	placeholder( 'vox has no tomes yet (item kinds, S4)' ),
+		feel:		placeholder( Minds ),
+		changeMind:	placeholder( Minds ),
+		takeUpJob:	placeholder( 'vox\'s townsfolk keep the job their town gave them (js/town.js); taking up another, not yet' ),
+		appoint:	placeholder( Offices ),
+		marry:		placeholder( Households ),
+		separate:	placeholder( Households ),
+		moveIn:		placeholder( Households ),
+		takeUpHabit: placeholder( Habits ),
+		giveUpHabit: placeholder( Habits ),
+		joinGuild:	placeholder( Guilds ),
+		leaveGuild:	placeholder( Guilds ),
+		makePerson:	placeholder( 'vox brings no one new into an area yet: its townsfolk are its town\'s (js/town.js)' ),
 		say:		{ does: 'real', can: (p,a) => whoOf( p, a.who ) ? null : 'no one is '+a.who, run: (p,a) => p.notice( ( a.who === 'player' ? 'You' : need( p, a, 'who', 'say' ).name )+': "'+a.text+'"' ) },
 	};
 

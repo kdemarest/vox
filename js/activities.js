@@ -58,6 +58,8 @@ Module.add('activities',function() {
 		school:	row( { text: 'at school', word: 'learning', at: 'learn', who: [ 'folk' ], seconds: 5, from: 'community' } ),
 		pray:	row( { text: 'at prayer', word: 'praying', at: 'pray', who: [ 'folk', 'player' ], seconds: 5, from: 'community' } ),
 		beg:	row( { text: 'begging', at: null, who: [ 'folk' ], seconds: 4, from: 'community' } ),
+		perform: row( { text: 'performing', at: null, who: [ 'folk' ], seconds: 5, from: 'community' } ),	// entertainers who visit (community's visitors.js)
+		errand:	row( { text: 'on an errand', at: null, who: [ 'folk' ], seconds: 4, from: 'community' } ),	// a messenger who visits, at their host's door
 		// vox's own (Ken: "stirring a pot")
 		stir:	row( { text: 'stirring the pot', word: 'stirring', at: 'stir', who: [ 'folk', 'player' ], seconds: 5, from: 'vox' } ),
 	};
@@ -110,6 +112,12 @@ Module.add('activities',function() {
 		little: [ { from: 19, to: 7, do: 'sleep' }, { from: 7, to: 19, do: 'play', at: 'home' } ],
 		domestic: [ { from: 22, to: 6, do: 'sleep' }, { from: 6, to: 18, do: 'work', at: 'home' }, { from: 18, to: 19, do: 'shop' }, { from: 19, to: 22, do: 'rest', at: 'home' } ],
 		indigent: [ { from: 22, to: 7, do: 'sleep' }, { from: 7, to: 22, do: 'beg' } ],
+		// Visitors (community's visitors.js; vox has none yet, so no one of vox's keeps these: RoutineForJob names none)
+		trader: [ { from: 23, to: 6, do: 'sleep' }, { from: 6, to: 7, do: 'rise' }, { from: 7, to: 8, do: 'eat' }, { from: 8, to: 12, do: 'work' }, { from: 12, to: 13, do: 'eat', at: { eatery: 1, home: 1 } }, { from: 13, to: 17, do: 'work' }, { from: 17, to: 18, do: 'visit' }, { from: 18, to: 19, do: 'eat' }, { from: 19, to: 20, do: 'shop' }, { from: 20, to: 23, do: 'rest' } ],
+		guest: [ { from: 23, to: 7, do: 'sleep' }, { from: 7, to: 8, do: 'rise' }, { from: 8, to: 9, do: 'eat', at: 'home' }, { from: 9, to: 12, do: 'visit' }, { from: 12, to: 13, do: 'eat', at: { home: 1, eatery: 1 } }, { from: 13, to: 17, do: 'rest', at: { home: 2, tavern: 1, entertainment: 1 } }, { from: 17, to: 19, do: 'visit' }, { from: 19, to: 23, do: 'drink' } ],
+		messenger: [ { from: 22, to: 6, do: 'sleep' }, { from: 6, to: 7, do: 'rise' }, { from: 7, to: 8, do: 'eat', at: 'eatery' }, { from: 8, to: 12, do: 'errand' }, { from: 12, to: 13, do: 'eat', at: 'eatery' }, { from: 13, to: 18, do: 'rest', at: { tavern: 2, entertainment: 1 } }, { from: 18, to: 22, do: 'drink' } ],
+		journeyman: [ { from: 23, to: 6, do: 'sleep' }, { from: 6, to: 7, do: 'rise' }, { from: 7, to: 8, do: 'eat', at: 'eatery' }, { from: 8, to: 12, do: 'work', at: 'tavern' }, { from: 12, to: 13, do: 'eat', at: 'eatery' }, { from: 13, to: 18, do: 'work', at: 'tavern' }, { from: 18, to: 23, do: 'drink' } ],
+		perform: [ { from: 3, to: 11, do: 'sleep' }, { from: 11, to: 12, do: 'rise' }, { from: 12, to: 13, do: 'eat', at: 'eatery' }, { from: 13, to: 18, do: 'rest', at: { tavern: 1, entertainment: 1, shop: 1 } }, { from: 18, to: 19, do: 'eat', at: 'eatery' }, { from: 19, to: 3, do: 'perform' } ],
 		idle: [ { from: 1, to: 9, do: 'sleep' }, { from: 9, to: 10, do: 'eat', at: 'eatery' }, { from: 10, to: 12, do: 'shop' }, { from: 12, to: 13, do: 'eat', at: 'eatery' }, { from: 13, to: 18, do: 'rest', at: { entertainment: 1, tavern: 1, home: 1 } }, { from: 18, to: 1, do: 'drink' } ],
 	};
 	// Each job's routine; a job not listed keeps the town's ordinary day (trade), as community's.
@@ -128,7 +136,7 @@ Module.add('activities',function() {
 	// Community gives a child a routine by age (child, or little under 6); vox's children have no ages, so each is 'child'.
 	let ChildRoutine = 'child';
 	// Where each activity happens unless a package says (community's Routine.activityHash, at).
-	let ActivityPlaces = { sleep: 'home', rise: 'home', eat: { home: 2, eatery: 1 }, work: 'work', shop: 'shop', visit: 'kin', drink: 'tavern', rest: { home: 3, entertainment: 1, tavern: 1 }, play: { home: 3, kin: 1 }, school: 'school', pray: 'temple', beg: { shop: 2, tavern: 1, temple: 1 } };
+	let ActivityPlaces = { sleep: 'home', rise: 'home', eat: { home: 2, eatery: 1 }, work: 'work', shop: 'shop', visit: 'kin', drink: 'tavern', rest: { home: 3, entertainment: 1, tavern: 1 }, play: { home: 3, kin: 1 }, school: 'school', pray: 'temple', beg: { shop: 2, tavern: 1, temple: 1 }, perform: 'tavern', errand: 'host' };
 	// The conditions a package may name. nightWatch: half a venue's guards, the second, fourth... of them.
 	let Conditions = {
 		restDay: (person,day) => day % 7 === 6,
@@ -157,6 +165,7 @@ Module.add('activities',function() {
 		school:		(town,person) => nearHome( town, person, v => v.type.id == 'school' ),
 		entertainment: (town,person) => nearHome( town, person, v => v.type.aspect == 'entertainment' ),
 		kin:		(town,person) => person.home,	// vox's towns keep no kin yet (community's: a kin's home, or home if none has one)
+		host:		(town,person) => { throw new Error( 'Routine: a '+person.job+' has a package at their host\'s, and vox has no visitors yet, so no host (community\'s visit.host, visitors.js)' ); },
 	};
 	// The district of the venue nearest the person's home that test passes, or their home if the town has none.
 	let nearHome = (town,person,test) => {
