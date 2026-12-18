@@ -3636,41 +3636,25 @@ Module.add('entities',function() {
 			}
 			return t0 <= t1 ? t0 : null;
 		}
-		// A tap (screen x,y): if its ray passes through the arc of a blow being swept, or of a leap,
-		// within reach, the blow is blocked: it stops, and its striker staggers (a leaper is knocked
-		// back). Whether it was.
-		tap(x,y) {
-			let t = gameTime(), [o,d] = this.play.rayAt( x, y );
+		// The blow being struck that the ray from o along d meets, within reach, if any (a tap on it parries it: parry;
+		// js/commands.js, the parry act): { m, form } (leap, swoop, chomp or sweep), else null. Only looks.
+		blowMet(o,d) {
 			let dl = hypot( d[0], d[1], d[2] ), u = [ d[0]/dl, d[1]/dl, d[2]/dl ];
 			for( let m of this.list ) {
 				let k = m.strike;
 				if( k && k.leap && k.phase == 'leap' ) {
 					if( hypot( m.pos.x-o[0], m.pos.y-o[1], m.pos.z-o[2] ) > 5 ) continue;
-					for( let i=0 ; i<10 ; ++i ) {
-						let hop = blowOf( m.kind ).hop;
-						if( rayToSegment( o, u, onArc( k.from, k.to, i/10, hop ), onArc( k.from, k.to, (i+1)/10, hop ) ) > BlockNear ) continue;
-						m.strike = { form: 'leap', phase: 'knocked', t0: t, leap: true, back: [ m.pos.x, m.pos.y, m.pos.z ], from: k.home };	// back to where it leapt from (a spider: the foot of its wall)
-						this.play.notice( 'Knocked back!' );
-						return true;
-					}
+					let hop = blowOf( m.kind ).hop;
+					for( let i=0 ; i<10 ; ++i ) if( rayToSegment( o, u, onArc( k.from, k.to, i/10, hop ), onArc( k.from, k.to, (i+1)/10, hop ) ) <= BlockNear ) return { m: m, form: 'leap' };
 					continue;
 				}
-				// A swoop diving (Attacks.swoop): a tap on it parries it, near enough knocks it out of the air.
 				if( k && k.form == 'swoop' ) {
-					if( this.rayMeets( m, o, d, 6 ) === null ) continue;
-					let a = blowOf( m.kind ), pb = m.foe.body, near = hypot( m.pos.x-pb.pos.x, m.pos.y-pb.pos.y, m.pos.z-pb.pos.z-pb.getEyeHeight() ) < a.close;
-					m.strike = null;
-					if( near ) { this.afflict( m, 'stunned' ); m.body.lastUpdate = null; this.play.notice( 'Knocked out of the air!' ); }
-					else { m.nextAttack = t + a.rest*2; m.calmUntil = t + 1; this.play.notice( 'Parried!' ); }
-					return true;
+					if( this.rayMeets( m, o, d, 6 ) !== null ) return { m: m, form: 'swoop' };
+					continue;
 				}
-				// A chomp, shivering before it darts (Ken: "tap them during the vibration to block"): a tap on it blocks it.
 				if( k && k.form == 'chomp' && k.phase == 'shiver' ) {
-					if( this.rayMeets( m, o, d, 5 ) === null ) continue;
-					this.stagger( m, null );
-					this.knock( m, atan2( m.pos.x-o[0], m.pos.y-o[1] ), 1 );
-					this.play.notice( 'Blocked!' );
-					return true;
+					if( this.rayMeets( m, o, d, 5 ) !== null ) return { m: m, form: 'chomp' };
+					continue;
 				}
 				if( !m.strike || m.strike.phase != 'sweep' ) continue;
 				let arm = Arms[ shapeOf( m.kind ) ];
@@ -3680,14 +3664,39 @@ Module.add('entities',function() {
 				for( let i=0 ; i<=8 ; ++i ) {
 					let a = armAt( i/8 );
 					let e = toWorld( m, [ sh[0]+a[0]*len, sh[1]+a[1]*len, sh[2]+a[2]*len ] );
-					if( rayToSegment( o, u, s, e ) > BlockNear ) continue;
-					let f = min( 1, (t - m.strike.t0) / blowOf( m.kind ).sweep );
-					this.stagger( m, armAt(f) );
-					this.play.notice( 'Blocked!' );
-					return true;
+					if( rayToSegment( o, u, s, e ) <= BlockNear ) return { m: m, form: 'sweep' };
 				}
 			}
-			return false;
+			return null;
+		}
+		// The blow met (blowMet), parried from the eye at o: a leaper knocked back, a swoop parried (near enough, knocked
+		// out of the air), a chomp's shiver blocked, a sweep blocked, its striker staggering.
+		parry(b,o) {
+			let t = gameTime(), m = b.m, k = m.strike;
+			if( b.form == 'leap' ) {
+				m.strike = { form: 'leap', phase: 'knocked', t0: t, leap: true, back: [ m.pos.x, m.pos.y, m.pos.z ], from: k.home };	// back to where it leapt from (a spider: the foot of its wall)
+				this.play.notice( 'Knocked back!' );
+				return;
+			}
+			// A swoop diving (Attacks.swoop): a tap on it parries it, near enough knocks it out of the air.
+			if( b.form == 'swoop' ) {
+				let a = blowOf( m.kind ), pb = m.foe.body, near = hypot( m.pos.x-pb.pos.x, m.pos.y-pb.pos.y, m.pos.z-pb.pos.z-pb.getEyeHeight() ) < a.close;
+				m.strike = null;
+				if( near ) { this.afflict( m, 'stunned' ); m.body.lastUpdate = null; this.play.notice( 'Knocked out of the air!' ); }
+				else { m.nextAttack = t + a.rest*2; m.calmUntil = t + 1; this.play.notice( 'Parried!' ); }
+				return;
+			}
+			// A chomp, shivering before it darts (Ken: "tap them during the vibration to block"): a tap on it blocks it.
+			if( b.form == 'chomp' ) {
+				this.stagger( m, null );
+				this.knock( m, atan2( m.pos.x-o[0], m.pos.y-o[1] ), 1 );
+				this.play.notice( 'Blocked!' );
+				return;
+			}
+			if( b.form != 'sweep' ) throw new Error( 'Entities.parry: a blow of form '+b.form+', none of leap, swoop, chomp, sweep' );
+			let f = min( 1, (t - k.t0) / blowOf( m.kind ).sweep );
+			this.stagger( m, armAt(f) );
+			this.play.notice( 'Blocked!' );
 		}
 
 		// ---------- the body: its Want, as inputs ----------

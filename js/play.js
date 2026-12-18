@@ -38,13 +38,13 @@ Module.add('play',function() {
 	//     square) are drawn on the floor under one, always ("my centroid and a hollow square
 	//     showing my footprint render down there"; FootDraw).
 	//   - The pack (the menu): food, gold and keys, each an icon with its count inside, and the
-	//     slots. A swipe from one toward the hand, a drag let go on the hand's generous box
-	//     (HandDropScale), or a tap, takes it (one of a count or a pile) into the hand, and the held
-	//     thing goes back to the pack (a slot: the one it was last kept in, or the first free); both
-	//     fly. Let go over the world, it's thrown there, one of a count or a pile. A hold of
-	//     PackHold first moves the whole count or pile (packGestures; Ken, 2 Dec 2026); let go
-	//     unmoved, it takes it all into the hand (h3). The place what's held belongs to has a green rim; a tap on it uses what's
-	//     held: food is eaten (Ken, 1 Dec 2026; packElement).
+	//     slots. A swipe from one toward the hand, or a drag let go on the hand's generous box
+	//     (HandDropScale), takes the whole count or pile into the hand, and the held thing goes back
+	//     to the pack (a slot: the one it was last kept in, or the first free); both fly. A drag
+	//     that comes to rest over the world throws one of it there; a swipe never does (Ken, 18 Dec
+	//     2026: "swipes never drop in the world"). A tap says what it is; a long press uses it on
+	//     oneself (food eaten, a light lit or put out), a ring over the finger filling as it's held
+	//     (pressStart; Commands.selfAct). The place what's held belongs to has a green rim (packElement).
 	//   - The stomach holds StomachFull food and empties in StomachEmptiesIn seconds; empty, all
 	//     movement is half speed (js/body.js, pace). No food bar (Ken).
 	//   - Statuses, left of the hand: hunger (the food icon with how full one is inside, at
@@ -102,9 +102,9 @@ Module.add('play',function() {
 	// What the menu draws, on its first page (the pack's): let go on one, a drag from the pack stays;
 	// the empty space between them, inside the menu's box, is the world (packDrop).
 	let MenuDrawn = 'select, button, .packCount, .packSlot, .stat';
-	let LightHold = 1;			// s a finger rests unmoved on a light in the hand or the pack to light it or put it out (Ken, 14 Dec 2026: "one second should do it"); the world's: js/touchControls.js, HoldTime
-	let PackHold = 0.5;			// s a finger rests on a pack place, unmoved, to move all its pile (Ken, 2 Dec 2026: "a long hold before a swipe moves them all")
-	let HoldRim = 'rgb( 255, 200, 60 )';	// the rim a pack place shows once its hold registers: Use mode's rim, in amber, unlike the green of the place what's held belongs to
+	let PressLift = 64;			// px from the finger to the middle of a long press's ring (pressStart), so the finger doesn't hide it
+	let PressSlop = 15;			// px a long press's finger may move and still be pressing
+	let PressShowAfter = 0.15;	// s a long press's ring waits before it shows (pressFrame), so a tap never flashes one
 	let ThrowChest = 0.75;		// of the eye's height: where a throw leaves the body (its chest: 1.28 m standing, 0.98 crouched, 0.6 crawling)
 	let ThrowAhead = 1.0;		// m in front of the body, toward the landing, a throw leaves from, so it shows at the screen's foot: standing and looking level, 23° under the view's middle (of 35), on screen till one looks 12° up; crouched or crawling, more (worked out by hand, 2 Dec 2026)
 	let ThrowRise = [ 0.3, 0.15 ];	// m a throw's arc rises over its line: this much, and this much more a metre thrown
@@ -2053,6 +2053,10 @@ Module.add('play',function() {
 			let text = window.localStorage.getItem(SaveKey);	// storage refused: it throws, said by the page
 			let area = text === null ? null : JSON.parse(text).area || null;
 			if( area && !Number.isInteger( area.depth ) ) throw new Error( 'The saved game is from before areas had a depth (13 Dec 2026), and old saves aren\'t kept up. To start a new game, open '+location.origin+'/index.html?newgame' );
+			// The home town without its region: saved before it opened off the home valley (js/atlas.js, 18 Dec 2026), so it has no gate there.
+			let spot = text === null ? null : JSON.parse(text).townSpot;
+			let home = Atlas.home, oldHome = (s) => !!s && s.kind == home.kind && s.plan == home.plan && s.seed == home.seed && s.region === undefined;
+			if( oldHome( area ) || spot && oldHome( spot.town ) ) throw new Error( 'The saved game is from before the home town opened off the valley (18 Dec 2026): its town has no gate to it, and old saves aren\'t kept up. To start a new game, open '+location.origin+'/index.html?newgame' );
 			return area;
 		}
 		// The saved game thrown away (index.html's ?newgame, asked for by Ken): the next load is a new game.
@@ -2132,23 +2136,25 @@ Module.add('play',function() {
 			this.handGestures();
 			this.showHand();
 		}
-		// The hand: a tap is Use mode on or off; a drag toward the pack puts in the pack; any other
-		// drag throws.
+		// The hand: a tap is Use mode on or off; a long press uses what's held on oneself (Commands.selfAct: food eaten, a
+		// light lit or put out), its ring filling over the finger (pressStart); a swipe toward the pack, or a drag let go on
+		// it, puts it in the pack; a drag that comes to rest over the world throws one of it there; a swipe any other way
+		// does nothing (Ken, 18 Dec 2026: "swipes never drop in the world").
 		handGestures() {
 			let el = this.handEl, down = null;
 			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
 			el.addEventListener( 'pointerdown', (e) => {
 				e.preventDefault(); e.stopPropagation();
-				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, lit: false };
-				// A light held, the hand held LightHold unmoved: lit or put out as the second passes (Ken, 14 Dec 2026: "if a light
-				// source is in my hand and I long press it the same thing happens").
-				setTimeout( () => { if( down === d && !d.far && this.held && Lights[this.held.name] && !this.handOff() ) { d.lit = true; this.lightToggle( this.held ); } }, LightHold*1000 );
+				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, trail: [], press: null, pressed: false };
+				let act = this.held && !this.handOff() ? Commands.selfAct( this.held, 'hand' ) : null;
+				if( act ) d.press = this.pressStart( e.clientX, e.clientY, Commands.holdOf( act ), () => { d.pressed = true; this.command( act, { is: 'self' }, { el: this.handEl } ); } );
 			} );
 			// Its moves and its up, wherever it goes (a touch's events stay with the hand; a mouse's don't).
 			window.addEventListener( 'pointermove', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
-				if( Math.hypot( e.clientX-down.x, e.clientY-down.y ) >= 15 ) down.far = true;	// a drag, not a hold
-				this.dragHeld( down, e.clientX, e.clientY, e.pointerId );
+				this.trailAdd( down, e.clientX, e.clientY );
+				if( down.press && !this.pressDue( down.press ) && Math.hypot( e.clientX-down.x, e.clientY-down.y ) >= PressSlop ) { this.pressCancel( down.press ); down.press = null; }	// moved off: no long press
+				if( !down.pressed ) this.dragHeld( down, e.clientX, e.clientY, e.pointerId );
 			} );
 			window.addEventListener( 'pointerup', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
@@ -2156,29 +2162,42 @@ Module.add('play',function() {
 				let from = down, shown = this.dragFrom();
 				down = null;
 				this.dragHide();
+				if( from.press && !this.pressDue( from.press ) ) this.pressCancel( from.press );	// let go before it filled
+				if( from.pressed ) return;	// used as the ring filled
 				// A tap is Use mode on or off, an empty hand too (the bare hand, Hand); a drag needs something held.
 				if( this.handOff() ) { this.handRefused( this.handEl ); return; }	// no use of the hand now (HandOffs)
-				if( from.lit ) return;	// lit or put out as the second passed
-				if( Math.hypot( e.clientX-from.x, e.clientY-from.y ) < 15 ) {
-					if( this.held && Lights[this.held.name] && wallTime()*1000 - from.t >= LightHold*1000 ) { this.lightToggle( this.held ); return; }	// the clock too: a Test Box's (fast) wall time runs ahead of the timer
-					this.setUse( !this.useMode );
-					return;
-				}
+				if( Math.hypot( e.clientX-from.x, e.clientY-from.y ) < 15 ) { this.setUse( !this.useMode ); return; }
 				if( !this.held ) return;
 				// The stow starts where what's held was drawn over the finger; a throw, from the body's
 				// chest (throwFrom), the picture gone.
-				if( this.dropsInPack( from, e.clientX, e.clientY ) ) this.toPack( shown );
-				else this.throwAt( e.clientX, e.clientY );
+				if( this.dropsInPack( from, e.clientX, e.clientY ) ) this.command( 'stow', { is: 'pack' }, { shown: shown } );
+				else if( !this.flung( from, e.clientX, e.clientY ) ) this.command( 'throwHeld', { is: 'screen', x: e.clientX, y: e.clientY } );
+				// else a swipe away from the pack: it stays in the hand
 			} );
-			el.addEventListener( 'pointercancel', () => { down = null; this.dragHide(); } );
+			el.addEventListener( 'pointercancel', () => { if( down && down.press ) this.pressCancel( down.press ); down = null; this.dragHide(); } );
 			// A drag from the pack whose place was remade meanwhile (showPack, when the page's places change: packShape) never hears its own up:
 			// its picture goes anyway. This runs after the place's and the hand's own ups, which read it first.
 			let lost = (e) => { if( e.pointerId === this.dragId ) this.dragHide(); };
 			window.addEventListener( 'pointerup', lost );
 			window.addEventListener( 'pointercancel', lost );
 		}
-		// A light in pack place place held LightHold (Ken, 14 Dec 2026: "the same long press works inside your inventory"):
-		// lit or put out where it is, in the light slot; in another it can't burn (Ken, 7 Dec 2026, d4), and says so. False: no light there.
+		// A command (js/commands.js) from the hand or the pack: act on object, ui what the screen needs to show it; subject,
+		// what's held (or the bare hand) unless given.
+		command(act,object,ui,subject) {
+			let more = { ui: ui || null };
+			if( subject ) more.subject = subject;
+			return Commands.issue( this, Commands.make( this, act, object, more ) );
+		}
+		// A command on pack place place ('food', 'gold', 'key' or a slot's number), its thing the subject: all, the
+		// whole count or pile; x,y, where a throw from it was let go.
+		packCommand(act,place,ui,all,x,y) {
+			let subject = this.packThing( place );
+			if( !subject ) { if( act == 'look' ) this.notice( typeof place == 'number' ? slotSays( place ) : 'No '+place ); return false; }	// nothing there to act with: a tap says what goes there
+			return this.command( act, { is: 'pack', place: place, all: !!all, x: x, y: y }, ui || { el: null, shown: null }, subject );
+		}
+		// A light in pack place place pressed long (Ken, 14 Dec 2026: "the same long press works inside your inventory"; the
+		// tendSlot act, js/commands.js): lit or put out where it is, in the light slot; in another it can't burn (Ken, 7 Dec
+		// 2026, d4), and says so. False: no light there.
 		packLightHold(place) {
 			let s = typeof place == 'number' ? this.slots[place] : null;
 			if( !s || !Lights[s.name] ) return false;
@@ -2186,9 +2205,24 @@ Module.add('play',function() {
 			else this.notice( 'The '+s.name+' only burns in your hand or the light slot' );
 			return true;
 		}
-		// Whether a drag from the hand that began at from ({ x, y, t }), let go at x,y now, puts what's
-		// held in the pack (toPack) rather than throwing it: within PackAngle of the way to the pack
-		// (its icon, or, open, the square it would go to: packTarget), quick or let go on it.
+		// Whether a finger that went down at from ({ x, y, t, trail: its moves' { x, y, t }, the last PackFlingTime's }) is
+		// still moving as it lets go at x,y now: this fast (PackFling) over its last PackFlingTime. Let go moving, a drag is
+		// a swipe, which goes to the pack or the hand or nowhere, and never drops in the world (Ken, 18 Dec 2026: "swipes
+		// never drop in the world. I currently accidentally drop things all the time"); come to rest first, it's put there.
+		flung(from,x,y) {
+			let now = wallTime()*1000, back = from;
+			for( let s of from.trail ) if( now - s.t >= PackFlingTime*1000 ) back = s;
+			return Math.hypot( x-back.x, y-back.y ) / Math.max( 0.001, ( now - back.t )/1000 ) >= PackFling;
+		}
+		// A finger's move (pointermove) kept in from.trail, the last PackFlingTime's and the one before (flung).
+		trailAdd(from,x,y) {
+			let now = wallTime()*1000;
+			from.trail.push( { x: x, y: y, t: now } );
+			while( from.trail.length > 1 && now - from.trail[1].t >= PackFlingTime*1000 ) from.trail.shift();	// the one before the window stays: where the finger was then
+		}
+		// Whether a drag from the hand that began at from, let go at x,y now, puts what's held in the pack (toPack): let go
+		// on the pack (its icon, or, open, the square it would go to: packTarget), or swiped within PackAngle of the way
+		// there, quick (PackFlick) and still moving (flung).
 		dropsInPack(from,x,y) {
 			let dx = x - from.x, dy = y - from.y, dt = ( wallTime()*1000 - from.t )/1000;
 			let place = this.packPlace( this.held ), target = place === null || place == 'twice' || place == 'bulky' ? this.menu.button : this.packTarget( place );
@@ -2196,7 +2230,7 @@ Module.add('play',function() {
 			let px = pack.left + pack.width/2 - from.x, py = pack.top + pack.height/2 - from.y;
 			let cos = (dx*px + dy*py) / ( Math.hypot(dx,dy) * Math.hypot(px,py) );
 			let onPack = target === this.menu.button ? x < pack.right + 20 && y < pack.bottom + 20 : this.packRoot.contains( document.elementFromPoint( x, y ) );
-			return cos >= Math.cos( PackAngle*Math.PI/180 ) && ( dt <= PackFlick || onPack );
+			return onPack || ( cos >= Math.cos( PackAngle*Math.PI/180 ) && dt <= PackFlick && this.flung( from, x, y ) );
 		}
 		// A drag from the hand that began at from is at x,y (pointer id): what's held draws over the
 		// finger (dragAt), as big as it would look lying where letting go there would throw it
@@ -2215,6 +2249,69 @@ Module.add('play',function() {
 			// Looking steeply up, a throw that hits nothing falls to a floor behind the eye: it has
 			// no size on screen, so it stays DragSize.
 			return s ? s.perMetre*ThingSize : DragSize;
+		}
+		// A long press (Ken, 18 Dec 2026: "long press now gets a visual, above your finger showing progress to completion,
+		// so some things can take longer than others"): a ring PressLift over the finger at x,y fills over seconds (the
+		// act's hold: Commands.holdOf), and done() runs as it's full. One at a time: a new one ends the last. pressFrame
+		// fills it each frame; pressDue, as a finger lets go, finishes it if its time has passed (a Test Box's fast wall
+		// time runs ahead of the frames). Returns it, for pressCancel.
+		pressStart(x,y,seconds,done) {
+			if( !( seconds > 0 ) ) throw new Error( 'Play.pressStart: a long press of '+seconds+' s; each act\'s hold is more than 0 (Commands.holdOf)' );
+			if( this.press ) this.pressCancel( this.press );
+			let el = this.pressEl;
+			if( !el ) {
+				el = this.pressEl = document.createElement('div');
+				el.className = 'playPress';
+				el.innerHTML = '<div></div>';
+				document.body.appendChild(el);
+			}
+			el.style.left = x+'px';
+			el.style.top = ( y - PressLift )+'px';
+			el.style.display = 'none';	// till PressShowAfter (pressFrame)
+			let h = this.press = { start: wallTime(), seconds: seconds, done: done, fired: false };
+			this.pressShow( 0 );
+			return h;
+		}
+		// The ring filled to share f (0 to 1).
+		pressShow(f) {
+			let deg = Math.round( Math.min( 1, f )*360 );
+			this.pressEl.firstChild.style.background = 'conic-gradient( rgba(255,255,255,0.95) 0deg '+deg+'deg, rgba(0,0,0,0.35) '+deg+'deg 360deg )';
+		}
+		// Each frame: the ring filling, and the press done once it's full.
+		pressFrame() {
+			let h = this.press;
+			if( !h ) return;
+			let f = ( wallTime() - h.start )/h.seconds;
+			if( wallTime() - h.start >= PressShowAfter ) this.pressEl.style.display = 'block';
+			this.pressShow( f );
+			if( f >= 1 ) this.pressFire( h );
+		}
+		// Whether press h is done: if its time has passed, it's done now.
+		pressDue(h) {
+			if( !h.fired && wallTime() - h.start >= h.seconds ) this.pressFire( h );
+			return h.fired;
+		}
+		pressFire(h) {
+			h.fired = true;
+			this.pressCancel( h );
+			h.done();
+		}
+		// Press h ended: its ring gone (fired, or let go or moved off before it filled).
+		pressCancel(h) {
+			if( this.press !== h ) return;
+			this.press = null;
+			this.pressEl.style.display = 'none';
+		}
+		// A long press on the world beginning at screen x,y (index.html's controls: js/touchControls.js, js/controls.js):
+		// the press command there (Commands.world's press), its ring filling over its act's hold, done as it's full; the
+		// controls call cancel() if the finger moves off or lets go first, and consumed() is told once it's done, so that
+		// touch is no tap. Nothing to press there: null, no ring (and the touch is a tap or nothing, as ever).
+		pressWorld(x,y,consumed) {
+			if( this.building || this.handOff() ) return null;	// the hammer's grid, or no use of the hand now (HandOffs): a hold is nothing
+			let act = Commands.preview( this, 'press', x, y );
+			if( !act ) return null;
+			let h = this.pressStart( x, y, Commands.holdOf( act ), () => { consumed(); this.hold( x, y ); } );
+			return { cancel: () => this.pressCancel( h ), due: () => this.pressDue( h ) };
 		}
 		// What's dragged from the hand or the pack (Ken, 2 Dec 2026: "if I am dragging an item from
 		// hand or pack, it should draw above my finger, scaled to the world size where it will
@@ -2488,41 +2585,35 @@ Module.add('play',function() {
 			this.lanternWorld = w;
 			this.lanternWasBaked = baked;
 		}
-		// A pack place's taps, swipes and drags: place is 'food', 'gold', 'key' or a slot's number.
-		// A tap takes one into the hand (of a count, or of a slot's pile), or, on the place what's
-		// held belongs to, uses it. A drag goes to the hand or into the world (packDrop): one of it,
-		// or, after a finger rested on it PackHold unmoved, all of it, the place's rim then showing
-		// (holdRim; Ken, 2 Dec 2026: "when we throw food for an animal, we need only one to be thrown.
-		// so do b for now, and a long hold before a swipe moves them all"). A hold let go unmoved
-		// takes all of it into the hand too (Ken, 2 Dec 2026, h3).
+		// A pack place's taps, presses, swipes and drags: place is 'food', 'gold', 'key' or a slot's number (Ken, 18 Dec
+		// 2026). A tap says what's there (look), and moves nothing. A long press uses it on oneself (Commands.selfAct: food
+		// eaten, a light lit or put out), its ring filling over the finger (pressStart). A swipe toward the hand, or a drag
+		// let go on the hand's box, takes the whole count or pile into the hand (packDrop; c6). A drag that comes to rest
+		// over the world before it's let go throws one of it there (Ken, 2 Dec 2026: "when we throw food for an animal, we
+		// need only one to be thrown"); a swipe never drops (Ken, 18 Dec 2026: "swipes never drop in the world").
 		// Its handlers read the place's state when they fire, never what was there when it was made: its square is kept while
 		// what's in it changes (showPack).
 		packGestures(el,place) {
 			let down = null;
 			let there = () => typeof place == 'number' ? !!this.slots[place] : this[ place == 'key' ? 'keys' : place ] > 0;
-			let hold = (d) => { clearTimeout( d.timer ); if( !d.long && !d.moved && there() ) { d.long = true; this.holdRim( el, true ); } };
-			let end = (d) => { clearTimeout( d.timer ); this.holdRim( el, false ); };
 			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
 			el.addEventListener( 'pointerdown', (e) => {
 				e.preventDefault(); e.stopPropagation();
 				if( e.pointerType != 'touch' ) el.setPointerCapture( e.pointerId );	// a touch's events stay with it already; a mouse's must be held
-				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, long: false, moved: false, timer: null, trail: [] };	// trail: its moves' { x, y, t }, the last PackFlingTime's (packDrop)
-				d.timer = setTimeout( () => { if( down === d ) hold(d); }, PackHold*1000 );	// the rim shows while the finger still rests
-				setTimeout( () => { if( down === d && !d.moved && this.packLightHold( place ) ) d.lit = true; }, LightHold*1000 );	// a light, lit or put out as the second passes
+				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, moved: false, trail: [], press: null, pressed: false };	// trail: its moves' { x, y, t }, the last PackFlingTime's (flung)
+				let t = this.packThing( place ), act = t && !this.handOff() ? Commands.selfAct( t, 'pack' ) : null;
+				if( act ) d.press = this.pressStart( e.clientX, e.clientY, Commands.holdOf( act ), () => { d.pressed = true; this.packCommand( act, place, { el: el, shown: null } ); } );
 			} );
 			// While it's dragged, what's there draws over the finger (dragAt): DragSize across while
 			// letting go would take it into the hand, else as big as it would look lying where it would
 			// be thrown (landingSize).
 			el.addEventListener( 'pointermove', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
-				let d = down, far = Math.hypot( e.clientX-d.x, e.clientY-d.y ) >= 15, now = wallTime()*1000;
-				d.trail.push( { x: e.clientX, y: e.clientY, t: now } );
-				while( d.trail.length > 1 && now - d.trail[1].t >= PackFlingTime*1000 ) d.trail.shift();	// the one before the window stays: where the finger was then
-				if( !d.long && !d.moved ) {
-					if( wallTime()*1000 - d.t >= PackHold*1000 ) hold(d);	// the clock says so too: a Test Box's (fast) wall time runs ahead of the timer
-					else if( far ) { d.moved = true; clearTimeout( d.timer ); }	// a quick drag: one
-				}
-				if( !there() || !far ) { this.dragHide(); return; }	// nothing to drag, or a tap so far
+				let d = down, far = Math.hypot( e.clientX-d.x, e.clientY-d.y ) >= 15;
+				this.trailAdd( d, e.clientX, e.clientY );
+				if( d.press && !this.pressDue( d.press ) && Math.hypot( e.clientX-d.x, e.clientY-d.y ) >= PressSlop ) { this.pressCancel( d.press ); d.press = null; }	// moved off: no long press
+				if( far ) d.moved = true;
+				if( d.pressed || !there() || !far ) { this.dragHide(); return; }	// used, nothing to drag, or a tap so far
 				let t = typeof place == 'number' ? this.slots[place] : null;
 				let px = this.packDrop( d, e.clientX, e.clientY ) == 'world' ? this.landingSize( e.clientX, e.clientY ) : DragSize;
 				this.dragAt( t ? spriteNow(t) : place, e.clientX, e.clientY, px, e.pointerId );
@@ -2532,25 +2623,22 @@ Module.add('play',function() {
 				e.preventDefault(); e.stopPropagation();
 				let dx = e.clientX - down.x, dy = e.clientY - down.y, from = down, shown = this.dragFrom();
 				down = null;
-				if( !from.long && !from.moved && wallTime()*1000 - from.t >= PackHold*1000 ) hold(from);	// the clock, as pointermove's: a Test Box's (fast) wall time runs ahead of the timer
-				end( from );
 				this.dragHide();
-				// Let go where it was pressed: after a hold, all of it into the hand, as a hold then a
-				// drag to the hand (Ken, 2 Dec 2026, h3: "yes"); else a tap.
-				if( Math.hypot(dx,dy) < 15 ) {
-					// A light held LightHold, unmoved, was lit or put out as the second passed (packLightHold); a tap takes it to the hand, as any (d4).
-					if( from.lit ) return;
-					if( wallTime()*1000 - from.t >= LightHold*1000 && this.packLightHold( place ) ) return;	// the clock, as above
-					if( from.long ) this.takeFromPack( place, el, null, true );
-					else if( this.inHand(place) ) this.useHeld(el);
-					else this.takeFromPack(place,el);
-					return;
-				}
+				if( from.press && !this.pressDue( from.press ) ) this.pressCancel( from.press );	// let go before it filled
+				if( from.pressed ) return;	// used as the ring filled
+				if( Math.hypot(dx,dy) < 15 ) { this.packCommand( 'look', place, { el: el, shown: null } ); return; }	// a tap: what it is
 				let way = this.packDrop( from, e.clientX, e.clientY );
-				if( way == 'hand' ) this.takeFromPack( place, el, shown, from.long );	// it flies to the hand from where it was drawn
-				else if( way == 'world' ) this.throwFromPack( place, e.clientX, e.clientY, from.long );	// from the chest (throwFrom)
+				if( way == 'hand' ) this.packCommand( 'wield', place, { el: el, shown: shown }, true );	// the whole of it, flying to the hand from where it was drawn
+				else if( way == 'world' && !this.flung( from, e.clientX, e.clientY ) ) this.packCommand( 'throwFromPack', place, null, false, e.clientX, e.clientY );	// one, from the chest (throwFrom)
+				// else let go on what the menu draws, or swiped off over the world: it stays
 			} );
-			el.addEventListener( 'pointercancel', () => { if( down ) end( down ); down = null; this.dragHide(); } );
+			el.addEventListener( 'pointercancel', () => { if( down && down.press ) this.pressCancel( down.press ); down = null; this.dragHide(); } );
+		}
+		// What's in pack place place: a slot's thing, or a count's (food, gold, keys) as a thing of its count; null for an empty slot or none counted.
+		packThing(place) {
+			if( typeof place == 'number' ) return this.slots[place] || null;
+			let n = this[ place == 'key' ? 'keys' : place ];
+			return n > 0 ? { name: place, count: n, slot: null } : null;
 		}
 		// Where a drag from a pack place that began at from ({ x, y, t, trail }), let go at x,y now,
 		// goes: 'hand' for a quick swipe within PackAngle of the way to the hand, the finger still
@@ -2577,12 +2665,6 @@ Module.add('play',function() {
 			for( let el of this.menu.besideEl.children ) if( on(el) ) return null;	// settings' button, by the menu's
 			if( this.menu.isOpen() ) for( let el of this.menu.items.querySelectorAll( MenuDrawn ) ) if( on(el) ) return null;
 			return 'world';
-		}
-		// A pack place's rim once a finger's hold on it registers (PackHold), or gone.
-		holdRim(el,on) {
-			el.style.borderColor = on ? HoldRim : '';
-			el.style.boxShadow = on ? '0 0 12px '+HoldRim : '';
-			el.style.transform = on ? 'scale(1.08)' : '';
 		}
 		// The pack's page again, if it's showing, after a change: each place's square updated where it is (packLook), so
 		// a finger on one keeps its square and its gesture (Ken, 16 Dec 2026, d2: rebuilding the whole pack on every change
@@ -2664,31 +2746,50 @@ Module.add('play',function() {
 			let open = this.menu.isOpen() && this.menu.page == 'main' && this.packRoot && this.packRoot.isConnected;
 			return open && this.packRoot.querySelector( '[data-place="'+place+'"]' ) || this.menu.button;
 		}
-		// A tap on the place what's held belongs to: it's used. Food is eaten, and another from the
-		// pack, if any, takes its place in the hand, so taps go on eating; a thing with a use (Uses)
-		// is Use mode, the menu closed; others say what they do.
-		useHeld(el) {
+		// The food held, eaten (a long press on the hand: the eat act, js/commands.js), and another from the pack, if any,
+		// takes its place in the hand, so presses go on eating. Full, it says so, the hand (el) flashing red.
+		eatHeld(el) {
 			let h = this.held;
-			if( h.name == 'food' ) {
-				if( this.stomach > StomachFull-1 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); this.notice( 'You\'re full' ); return; }
-				this.stomach += 1;
-				this.ate();
-				h.count -= 1;
-				if( !h.count ) {
-					this.held = null;
-					if( this.food > 0 ) { this.food -= 1; this.held = this.thing( 'food', 1 ); }
-				}
-				this.save();
-				this.showHand();
-				this.showPack();
-				return;
+			if( !h || h.name != 'food' ) throw new Error( 'Play.eatHeld: the hand holds '+( h ? 'a '+h.name : 'nothing' )+', no food (Commands.selfAct gives eat only for food)' );
+			if( this.stomach > StomachFull-1 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); this.notice( 'You\'re full' ); return; }
+			this.stomach += 1;
+			this.ate();
+			h.count -= 1;
+			if( !h.count ) {
+				this.held = null;
+				if( this.food > 0 ) { this.food -= 1; this.held = this.thing( 'food', 1 ); }
 			}
-			if( Bulky[h.name] ) { this.notice( 'The '+h.name+': held, it shields you from blows ahead'+( Bulky[h.name].shield.takes < 1 ? ', taking '+Math.round( Bulky[h.name].shield.takes*100 )+'% of them' : '' )+'; too bulky for the pack, and you drop it to crawl' ); return; }
-			if( Uses[h.name] ) { this.menu.close(); this.setUse(true); this.notice( 'Tap what to use the '+h.name+' on' ); return; }
-			if( Treasures[h.name] ) { this.notice( 'The '+h.name+': '+Treasures[h.name].says ); return; }
-			if( SunModels[h.name] ) { this.notice( 'The '+h.name+', '+SunModels[h.name].says+': put it down under a high ceiling and it hangs there, hoisted by day' ); return; }
-			if( h.name == 'key' ) { this.notice( 'A key opens a locked door: tap the door' ); return; }
-			this.notice( 'The '+h.name+' has no use of its own' );
+			this.save();
+			this.showHand();
+			this.showPack();
+		}
+		// A food from the pack's count, eaten (a long press on it: the eatFromPack act). Full, or none, it says so, its
+		// square (el) flashing red.
+		eatFromPack(el) {
+			if( this.food < 1 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); this.notice( 'No food' ); return; }
+			if( this.stomach > StomachFull-1 ) { this.flash( el, 'rgba(230,40,40,0.9)' ); this.notice( 'You\'re full' ); return; }
+			this.stomach += 1;
+			this.ate();
+			this.food -= 1;
+			this.save();
+			this.showPack();
+		}
+		// What thing t is and does, in words (a tap on its place in the pack: the look act; Ken, 18 Dec 2026, c5: "it shows
+		// what the item is, and moves nothing").
+		tells(t) {
+			let n = t.count > 1 ? t.count+' '+t.name : t.name;
+			if( t.name == 'food' ) return n+': long press to eat one';
+			if( t.name == 'gold' ) return t.count+' gold';
+			if( t.name == 'key' ) return n+': a key opens a locked door: tap the door';
+			if( Lights[t.name] ) return 'The '+t.name+', '+( t.lit ? 'lit' : 'out' )+': long press to light it or put it out, in your hand or the light slot';
+			if( Bulky[t.name] ) return 'The '+t.name+': held, it shields you from blows ahead'+( Bulky[t.name].shield.takes < 1 ? ', taking '+Math.round( Bulky[t.name].shield.takes*100 )+'% of them' : '' )+'; too bulky for the pack, and you drop it to crawl';
+			if( Treasures[t.name] ) return 'The '+t.name+': '+Treasures[t.name].says;
+			if( SunModels[t.name] ) return 'The '+t.name+', '+SunModels[t.name].says+': put it down under a high ceiling and it hangs there, hoisted by day';
+			if( Weapons[t.name] ) return 'The '+t.name+': it '+Weapons[t.name].says;
+			if( Hurled[t.name] && Hurled[t.name].says ) return n+': '+Hurled[t.name].says;
+			if( Uses[t.name] && Uses[t.name].what ) return n+': in Use mode, it can '+Uses[t.name].what;
+			if( Bags[t.name] ) return 'A '+t.name+': kept in the pack, '+Bags[t.name]+' more slots';
+			return n+': it has no use of its own';
 		}
 		// Bulky's entry for name (js/combat.js draws one held), or null: not bulky.
 		bulky(name) { return Bulky[name] || null; }
@@ -3117,118 +3218,12 @@ Module.add('play',function() {
 			this.verbLog.push( { verb: name, who: 'player', args: args, at: gameTime() } );
 			if( this.verbLog.length > VerbLogMax ) this.verbLog.shift();
 		}
+		// A tap on the world at screen x,y: a command (js/commands.js), from what's tapped (its row's gestures), or in Use
+		// mode what's held applied there.
 		tap(x,y) {
 			if( this.eatsTap() ) return;	// the tap that ended a close look (endRead)
-			let [o,d] = this.rayAt(x,y);
 			this.tapAt = [x,y];		// where a leap that can't go shows its miss (leapToward)
-			if( this.useMode ) { this.use(o,d,x,y); return; }
-			let far = 40;
-			// A lamp is lit or put out by a long hold (hold): a plain tap passes it by, unless it's one taken down
-			// (takesAs) within reach; out of reach, it passes that by too.
-			let hit = castRay( this.world, o, d, far, (b) => !!b.takesAs );
-			if( hit && hit.block.takesAs && hit.t > Reach ) hit = castRay( this.world, o, d, far );
-			let time = gameTime();
-			let near = this.thingOnRay( o, d, hit ? hit.t : far, time );
-			let sunT = this.sunOnRay( o, d, near ? near.t : hit ? hit.t : far );
-			this.tapName( o, d, hit, near, sunT, far );
-			// A townsperson (js/entities.js, townsfolk), nearer than all else: talked to within TalkReach
-			// (js/quests.js), else a leap toward them. With ?entities=0 there are none.
-			let who = this.entities ? this.entities.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
-			if( who && who.m.mine && this.act( 'talk', () => this.mineTalk( who ) ) ) return;
-			if( this.act( 'press', () => this.liftTap( o, d, who ? who.t : near ? near.t : hit ? hit.t : far ) ) ) return;	// a mine's lift (liftFrame)
-			if( who && who.t <= TalkReach ) this.entities.wake( who.m, 'talk' );	// asleep, spoken to, it wakes (Activities' wakes)
-			if( who && who.m.person ) {
-				if( who.t <= TalkReach ) this.act( 'talk', () => this.quests.talk( who.m ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			// The magic sun hanging here (js/sun.js): within reach, or from its hoist's foot whatever
-			// its height, taken (takeSun); else a leap toward its foot.
-			if( sunT !== null ) {
-				let s = this.sun, b = this.body;
-				if( sunT <= Reach || Math.hypot( s.x - b.pos.x, s.y - b.pos.y ) <= SunHoistFoot ) this.act( 'take', () => this.takeSun() );
-				else this.act( 'jump', () => this.leapToward( [ s.x - b.pos.x, s.y - b.pos.y, 0 ] ) );
-				return;
-			}
-			if( near ) {
-				if( near.t <= Reach ) this.act( 'take', () => this.take( near.thing, time ) );
-				else this.act( 'jump', () => this.leapToThing( near.thing ) );
-				return;
-			}
-			if( hit && hit.block.takesAs ) { this.act( 'take', () => this.takeLamp( hit ) ); return; }	// a lamp one carries (js/oilLights.js, Takeable), within reach
-			if( hit && hit.block.shelf ) {	// a bookcase (js/dataBlocks.js, shelf): its book
-				if( hit.t <= Reach ) this.act( 'take', () => this.takeFromShelf( hit ) );
-				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
-				return;
-			}
-			if( hit && hit.block === BlockType.WEAPON_RACK ) {
-				if( hit.t <= Reach ) this.act( 'take', () => this.rackTake( hit ) );
-				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
-				return;
-			}
-			if( hit && this.isContainer(hit.block) ) {
-				if( hit.t <= Reach ) this.act( 'open', () => this.open( hit ) );
-				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
-				return;
-			}
-			if( hit && hit.block.bones ) {	// a bone pile, a niche's bones or skull (js/dataBlocks.js, bones)
-				if( hit.t <= Reach ) this.act( 'search', () => this.search( hit ) );
-				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
-				return;
-			}
-			// Something hidden in the block (Hidden; Ken, 7 Dec 2026): a tap in reach finds it.
-			let hid = hit && this.hiddenAt[ this.gridKey( hit ) ];
-			if( hid ) {
-				if( hit.t <= Reach ) this.act( 'search', () => this.reveal( hid ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			if( hit && hit.block.reads ) {	// a stele (js/dataBlocks.js, reads): a close look at its face, a tactic written there
-				if( hit.t <= Reach ) this.act( 'read', () => this.readAt( hit ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			if( hit && hit.block.refines ) {	// a refiner's work place (js/dataPieces.js, refines): the saltworks' salt pan
-				if( hit.t <= Reach ) this.act( 'refine', () => this.refine( hit ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			if( hit && hit.block.combs != null ) {	// a wild hive's block (js/oilLights.js): a comb's wax and honey
-				if( hit.t <= Reach ) this.act( 'take', () => this.takeComb( hit ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			if( hit && hit.block.honey ) {	// a kept hive's block (js/oilLights.js, KeptHoney): its honey
-				if( hit.t <= Reach ) this.act( 'take', () => this.takeHoney( hit ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			if( hit && hit.block.door ) {
-				if( hit.t <= Reach ) this.act( 'unlock', () => this.unlock( hit ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			// A trap's part a tap works on (js/traps.js, tappable): a fireball shooter's nozzle or a
-			// wall spear's holed wall, to plug it with what's held or take a plug back. Holding what
-			// plugs nothing (gold), it isn't the trap's: the tap goes on as on any wall.
-			if( !this.traps ) throw new Error( 'Play.tap: no traps: new Traps( world, playerBody, entities, play ) sets play.traps (js/traps.js); index.html and tools/box.js make one after Play' );
-			let trap = hit && this.traps.tappable( hit.x, hit.y, hit.z );
-			if( trap ) {
-				if( hit.t <= Reach ) this.act( 'plug', () => this.traps.tap( trap, along( o, d, hit.t ), hit.x, hit.y, hit.z ) );
-				else this.act( 'jump', () => this.leapToward( d ) );
-				return;
-			}
-			// A climbable wall's face (by tap, js/body.js, climbByTap; Ken, 2 Dec 2026): within reach,
-			// one takes hold of it at once; out of reach, the leap toward it below takes hold on arrival.
-			if( hit && hit.n && hit.n[2] == 0 && this.body.climbByTap && this.act( 'climb', () => this.body.takeHoldTapped( hit.x, hit.y, hit.z, { x: -hit.n[0], y: -hit.n[1] } ) ) ) return;
-			// The top of the block one stands on: a step to its edge the way one faces, not a leap.
-			if( hit && hit.n && hit.n[2] == 1 && this.onOwnBlock( hit ) ) {
-				let to = this.body.edgeOf( hit.x, hit.y );
-				this.act( 'jump', () => this.body.slideTo( to.x, to.y ) );
-				return;
-			}
-			if( hit && hit.n && hit.n[2] == 1 && this.act( 'jump', () => this.leapOnto( along(o,d,hit.t) ) ) ) return;
-			this.act( 'jump', () => this.leapToward( d ) );
+			Commands.world( this, this.useMode ? 'use' : 'tap', x, y );
 		}
 		// A lamp held a second (hold; Ken, 14 Dec 2026: "turning world lights on and off is now a long press"), or
 		// touched by a lit light in Use mode (kindle): lit, put out (snuffsTo); out, lit again (relightsTo).
@@ -3247,14 +3242,11 @@ Module.add('play',function() {
 		// oil only with air over it, by hand: no flame need be carried (Ken, 14 Dec 2026, d2). Nothing there, it says so.
 		hold(x,y) {
 			if( this.building || this.handOff() ) return;	// the hammer's grid, or no use of the hand now (HandOffs): a hold is nothing
-			let [o,d] = this.rayAt(x,y);
-			let burns = (b) => !!( b.snuffsTo || b.relightsTo || b.dousesTo || b.lightsTo );
-			let hit = castRay( this.world, o, d, 40, burns );
-			let near = this.thingOnRay( o, d, hit ? hit.t : Reach, gameTime() );
-			if( near && near.t <= Reach && Lights[near.thing.name] ) { this.thingToggle( near.thing ); return; }
-			let b = this.body, fx = Math.floor(b.pos.x), fy = Math.floor(b.pos.y), fz = Math.floor(b.pos.z);
-			if( !hit || !burns( hit.block ) ) { this.miss(x,y); this.notice( 'Nothing there to light or put out' ); return; }
-			if( !( Math.abs(hit.x-fx) <= HoldReach && Math.abs(hit.y-fy) <= HoldReach && hit.z >= fz-HoldReach && hit.z <= fz+1+HoldReach ) ) { this.miss(x,y); this.notice( 'Too far' ); return; }
+			this.tapAt = [x,y];
+			Commands.world( this, 'press', x, y );
+		}
+		// A lamp, vent or oil held (hold: js/commands.js, tendBlock), in reach: lit, put out.
+		tendBlock(hit,x,y) {
 			if( hit.block.snuffsTo || hit.block.relightsTo ) { this.lampTap( hit ); return; }
 			if( hit.block.dousesTo ) { this.fire.douse( hit.x, hit.y, hit.z ); this.notice( 'Put out' ); return; }
 			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
@@ -3729,57 +3721,59 @@ Module.add('play',function() {
 			if( t.place ) { this.unplaceSun( t.place ); t.place = null; }	// a sun that lay dark (hang)
 			this.pickUp( t, from );
 		}
-		// Thing t, picked up from world point from (Ken, 2 Dec 2026: "picking up any countable thing
-		// while holding that thing simply increases the count in hand of that thing. while holding
-		// any thing, picking up a new thing causes that new thing to go into the pack, and it animates
-		// appropriately: flying to the pack icons if pack closed, or to the slot in the pack if pack
-		// open"). With the hand empty, into the hand, flying there. Holding a pile of the same thing,
-		// onto that pile as far as it piles (pileMax: a Countable thing without end; Ken, 2 Dec 2026:
-		// bone meal to 20, dead flesh to 5, sacks and tools never); nothing flies. What's left, or all
-		// of it holding anything else, into the pack (packPlan: onto its piles there, then free slots),
-		// flying from where it was to its place there (packTarget: its square while the pack is open,
-		// else the pack's icon), its count or slot showing only when it lands (land). done(), if
-		// given, once it's there. The caller has made sure there's room for all of t (fits).
+		// Thing t, picked up from world point from (Ken, 18 Dec 2026: "tap in world: on item picks it up to pack"): into
+		// the pack (packPlan: onto its piles there, then free slots; a light to the light slot), flying from where it was
+		// to its place there (packTarget: its square while the pack is open, else the pack's icon), its count or slot
+		// showing only when it lands (land). What the pack has no room for goes to the hand (c1: "goes to the hand if the
+		// hand is empty, with a notice"): all of it into an empty hand, or onto the hand's pile of the same as far as it
+		// piles (handRoom). One too bulky for the pack (Bulky) goes to the hand, whatever's held: that into the pack, or,
+		// too bulky itself or with no room, dropped before one (dropAhead). done(), if given, once it's there. The caller
+		// has made sure there's room for all of t (fits).
 		pickUp(t,from,done) {
 			let h = this.held;
-			let there = () => { this.showHand(); if( done ) done(); };
 			t.at = null;
 			t.pose = null;	// one lodged in a block, taken out (lodge)
-			// One too bulky for the pack (Bulky) goes to the hand, whatever's held: that into the pack, or,
-			// too bulky itself or with no room, dropped before one (dropAhead).
-			if( h && Bulky[t.name] ) {
-				let plan = this.packPlan( h );
-				this.held = null;
-				if( plan === null || plan == 'twice' || plan == 'bulky' ) { this.dropAhead( h ); this.notice( ( plan == 'bulky' ? 'You set down the ' : 'No room in the pack: you set down the ' )+h.name ); }
-				else {
-					this.stow( h, plan );
-					let hand = this.handEl.getBoundingClientRect(), to = this.packTarget( plan[0][0] ), landed = this.landPlan( plan );
-					this.fly( spriteNow(h), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, landed );
+			if( Bulky[t.name] ) {
+				if( h ) {
+					let plan = this.packPlan( h );
+					this.held = null;
+					if( plan === null || plan == 'twice' || plan == 'bulky' ) { this.dropAhead( h ); this.notice( ( plan == 'bulky' ? 'You set down the ' : 'No room in the pack: you set down the ' )+h.name ); }
+					else {
+						this.stow( h, plan );
+						let hand = this.handEl.getBoundingClientRect(), to = this.packTarget( plan[0][0] ), landed = this.landPlan( plan );
+						this.fly( spriteNow(h), { x: hand.left+hand.width/2, y: hand.top+hand.height/2, scale: 1 }, to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, landed );
+					}
 				}
-				h = null;
-			}
-			if( !h ) {
 				this.held = t;
 				this.save();
-				this.flyToHand( spriteNow(t), from, there );
+				this.flyToHand( spriteNow(t), from, () => { this.showHand(); if( done ) done(); } );
 				return;
 			}
-			let onHand = this.handRoom(t);
-			h.count += onHand;
-			if( onHand == t.count ) {
-				this.save();
-				there();
-				return;
+			let inPack = Math.min( t.count, this.packRoom( t ) ), rest = t.count - inPack;
+			let part = (n) => { let q = this.thing( t.name, n, null, t.slot ); if( t.lit !== undefined ) q.lit = t.lit; return q; };	// a light's lit or out goes with it
+			let toPack = inPack == t.count ? t : inPack ? part( inPack ) : null, toHand = !rest ? null : toPack ? part( rest ) : t;
+			if( toHand ) {
+				if( !h ) {
+					this.held = toHand;
+					this.notice( 'No room in the pack: the '+t.name+' is in your hand' );
+					this.flyToHand( spriteNow(toHand), from, () => { this.showHand(); if( !toPack && done ) done(); } );
+				}
+				else {
+					if( this.handRoom( toHand ) < rest ) throw new Error( 'Play.pickUp: no room for '+rest+' '+t.name+' in the pack or the hand; its caller picks up only what fits (fits)' );
+					h.count += rest;
+					this.showHand();
+					if( !toPack && done ) done();
+				}
 			}
-			t.count -= onHand;
-			let plan = this.packPlan(t);
-			if( plan === null || plan == 'twice' || plan == 'bulky' ) throw new Error( 'Play.pickUp: no room in the pack for a '+t.name+' ('+this.noRoom(t,plan)+'); its caller picks up only what fits' );
-			this.stow( t, plan );
+			this.save();
+			if( !toPack ) return;
+			let plan = this.packPlan( toPack );
+			if( plan === null || plan == 'twice' || plan == 'bulky' ) throw new Error( 'Play.pickUp: no room in the pack for '+toPack.count+' '+t.name+' ('+this.noRoom(toPack,plan)+'), though packRoom said there was' );
+			this.stow( toPack, plan );
 			this.save();
 			let landed = this.landPlan( plan ), to = this.packTarget( plan[0][0] );
 			this.showPack();
-			if( onHand ) this.showHand();
-			this.fly( spriteNow(t), this.flyFrom(from), to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, () => { landed(); if( done ) done(); } );
+			this.fly( spriteNow(toPack), this.flyFrom(from), to.getBoundingClientRect(), to === this.menu.button ? 0.6 : 1, () => { landed(); if( done ) done(); } );
 		}
 		// How many of thing t the hand's pile of it takes (pileMax), holding something: none if it
 		// holds something else.
@@ -5036,16 +5030,13 @@ Module.add('play',function() {
 			this.throwFlame = fl && fl.block.flameAt ? { x: fl.x, y: fl.y, z: fl.z, p: along( o, d, fl.t ) } : null;
 			return hit && hit.n && hit.n[2] == 1 ? along( o, d, hit.t ) : this.fall( along( o, d, hit ? Math.max( 0, hit.t-0.1 ) : reach ) );
 		}
-		// Throws what's held to where the screen point x,y shows (throwLanding), from the body's
-		// chest (launch).
+		// Throws one of what's held to where the screen point x,y shows (throwLanding), from the body's
+		// chest (launch); the hand keeps the rest of its pile (Ken, 18 Dec 2026, c6: "a drag into the world
+		// throws one").
 		throwAt(x,y) {
 			this.throwAimed = null;	// throwLanding says, if its ray met a block
 			let p = this.throwLanding(x,y), aim = this.throwAimed;
-			// A handful (salt: Hurled, spills) goes one at a time; anything else, all that's held.
-			let h = Hurled[ this.held.name ], t = h && h.spills ? this.fromHand() : this.held;
-			if( t === this.held ) this.held = null;
-			this.showHand();
-			this.launch( t, p, aim );
+			this.launch( this.fromHand(), p, aim );
 		}
 		// One of what's held, a thing one hurls (Hurled), thrown at what the tap's ray from o along d
 		// names within its reach (Ken, 7 Dec 2026: "thrown like any item to the spot, same arc and
@@ -5517,6 +5508,7 @@ Module.add('play',function() {
 			this.areaFrame( now );	// its sun, portcullises, throws landing
 			this.combatNow().frame();	// the fight's bits flying (js/combat.js)
 			if( this.performing ) this.performFrame( now );
+			this.pressFrame();	// a long press's ring filling (pressStart)
 			// A fall of FallDown blocks or more drops one to a crawl, to stand up from as usual (Ken, 7 Dec
 			// 2026: "for the player falling, at five blocks you fall to ... the crawl movement mode").
 			if( this.body.falls != this.fallsSeen ) {
@@ -5683,7 +5675,12 @@ Module.add('play',function() {
 		Treasures: Treasures,	// the wall spear's button weighs the golden ones (js/traps.js)
 		Things: Things,			// the traps say which plug their holes (js/traps.js, Plugs)
 		Containers: Containers,	// a Test Box may fill one with more than fits (js/boxes.js, partial)
-		Reach: Reach,			// the verbs' reach (js/verbs.js: inReach, take)
+		Reach: Reach,			// the verbs' reach (js/verbs.js: inReach, take; js/commands.js, Acts)
+		TalkReach: TalkReach,	// the commands' reaches (js/commands.js, Acts)
+		HoldReach: HoldReach,
+		SunHoistFoot: SunHoistFoot,
+		Lights: Lights,			// a light lying about is lit or put out by a long press (js/commands.js, ThingKinds)
+		Hand: Hand,				// the bare hand, a command's subject with nothing held (js/commands.js)
 		BagSlots: BagSlots,		// a Test Box flies a bag to its place (js/boxes.js, pack-kept)
 	};
 });

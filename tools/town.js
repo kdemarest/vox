@@ -17,7 +17,7 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'dataBlocks.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'dataBlocks.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
 
 const args = process.argv.slice(2);
 let plan = 'crypt', brief = false, depth = null;

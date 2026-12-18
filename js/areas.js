@@ -34,7 +34,7 @@ Module.add('areas',function() {
 	// spot (Play.townSpot); worlds aren't saved. Loading the page with no area asked for builds that
 	// area afresh from its seed (index.html), or, with none saved, a new game's HomeTown.
 
-	let HomeTown = { kind: 'town', plan: 'crypt', seed: 1, depth: Depths.play };	// where a new game starts (Ken: "start the player in town"); seed 1 has a magic sun and two plazas
+	let HomeTown = Atlas.home;	// where a new game starts (Ken: "start the player in town"), off the home region (js/atlas.js)
 	let DungeonSeeds = 100000;	// a gate's dungeon's seed is under this, as index.html's random seeds are
 	// The renderer's draw hooks an area's things set (js/play.js, entities.js, flame.js, sun.js,
 	// specks.js, floorPaint.js): each is one slot, so each area keeps its own and puts them back.
@@ -42,9 +42,11 @@ Module.add('areas',function() {
 	let lastUid = 0;
 	let PreviousEvery = 1;	// the area left last steps every this many frames (stepPrevious)
 
-	// What an area is: a town, a dungeon, the Massive (no gate leads there yet: a Test Box goes, and
-	// ?frame=massive plays one; spec.districts, optional, the three spaces round its hub, js/organizeMassive.js),
-	// or a region (js/organizeRegion.js; spec.regionKind, one of RegionShapes: its gates lead to towns and dungeons).
+	// What an area is: a town, a dungeon (spec.layout, optional: 'pit', laid out round a shaft, js/pit.js; else by its
+	// plan's organizer), the Massive (a region's gate leads there, and ?frame=massive plays one; spec.districts, optional,
+	// the three spaces round its hub, js/organizeMassive.js), or a region (js/organizeRegion.js; spec.regionKind, one of
+	// RegionShapes: its gates lead to towns, dungeons and the regions either side; spec.chain, optional, its place along
+	// the atlas's chain, js/atlas.js).
 	let AreaKinds = [ 'town', 'dungeon', 'massive', 'region' ];
 	// spec.story, optional: the area's story from community's quest card (js/community.js; Community.specOf
 	// makes a whole spec from a card's away place); it goes to the composition, which says what of it vox
@@ -59,6 +61,8 @@ Module.add('areas',function() {
 		if( s.updates !== undefined && !Array.isArray( s.updates ) ) throw new Error( 'Areas: an area\'s updates are a list (js/tables.js), not '+JSON.stringify( s.updates ) );
 		if( s.cast !== undefined ) Cast.check( s.cast, 'Areas ('+s.kind+' '+s.plan+' '+s.seed+')' );
 		if( ( s.kind == 'region' ) != ( s.regionKind !== undefined ) ) throw new Error( 'Areas: a region, and only a region, has a regionKind (RegionShapes, js/organizeRegion.js): '+JSON.stringify(s) );
+		if( s.chain !== undefined && ( s.kind != 'region' || !Number.isInteger( s.chain ) ) ) throw new Error( 'Areas: only a region has a place along the chain (js/atlas.js), a whole number: '+JSON.stringify(s) );
+		if( s.layout !== undefined && ( s.kind != 'dungeon' || s.layout != 'pit' || !LayoutPlans[s.plan] ) ) throw new Error( 'Areas: only a dungeon is laid out otherwise than by its plan, as the pit (js/pit.js), in a theme the blu lays out (LayoutPlans): '+JSON.stringify(s) );
 		if( s.kind == 'region' && !RegionShapes[s.regionKind] && !( Community.RegionKinds[s.regionKind] && Community.RegionKinds[s.regionKind].placeholder ) ) throw new Error( 'Areas: no region of kind '+s.regionKind+' built (RegionShapes, js/organizeRegion.js: '+Object.keys( RegionShapes ).join(', ')+') or stood in for (Community.RegionKinds, placeholder)' );
 		// A dungeon a placeholder stands in for (js/organizePlaceholder.js): placeholder, community's word for its kind.
 		if( s.placeholder !== undefined && ( s.kind != 'dungeon' || !Community.PlaceholderKinds[s.placeholder] ) ) throw new Error( 'Areas: only a dungeon is a placeholder, for one of Community.PlaceholderKinds ('+Object.keys( Community.PlaceholderKinds ).join(', ')+'): '+JSON.stringify(s) );
@@ -69,17 +73,20 @@ Module.add('areas',function() {
 		return s;
 	};
 	let storyId = (s) => s.story ? s.story.area : null;
-	let regionOf = (s) => s.region ? JSON.stringify( [ s.region.spec.kind, s.region.spec.plan, s.region.spec.seed, s.region.spec.depth, s.region.spec.regionKind, storyId( s.region.spec ), s.region.gate ] ) : null;
+	let regionOf = (s) => s.region ? JSON.stringify( [ s.region.spec.kind, s.region.spec.plan, s.region.spec.seed, s.region.spec.depth, s.region.spec.regionKind, s.region.spec.chain, storyId( s.region.spec ), s.region.gate ] ) : null;
 	let commissionOf = (s) => JSON.stringify( [ s.updates || null, s.cast || null ] );	// none: an area no AI commissioned
-	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && a.depth == b.depth && storyId(a) == storyId(b) && a.regionKind == b.regionKind && a.placeholder == b.placeholder && regionOf(a) == regionOf(b) && commissionOf(a) == commissionOf(b);
+	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && a.depth == b.depth && storyId(a) == storyId(b) && a.regionKind == b.regionKind && a.chain == b.chain && a.layout == b.layout && a.placeholder == b.placeholder && regionOf(a) == regionOf(b) && commissionOf(a) == commissionOf(b);
 	// The seed of the area a gate leads to: fixed by the seed of the area it's in and the gate's id (a town's
 	// gates are named by their themes, js/town.js, gatesPlace).
 	let gateSeed = (fromSeed,id) => mixSeed( fromSeed, 'gate', id ) % DungeonSeeds;
-	// The page's address for an area, as index.html builds it (a town off a region, without its region: alone).
+	// The page's address for an area, as index.html builds it: a town off a region with its region (its spec, as JSON),
+	// a region on the chain by its place (js/atlas.js), a pit by its frame.
 	let queryOf = (s) => ( s.placeholder !== undefined ? 'frame=placeholder&seed='+s.seed+'&placeholder='+encodeURIComponent( s.placeholder )
 		: s.kind == 'region' && !RegionShapes[s.regionKind] ? 'frame=placeholder&seed='+s.seed+'&regionKind='+s.regionKind
-		: s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.districts ? '&districts='+s.districts.join(',') : '' )
-		: s.kind == 'region' ? 'frame=region&seed='+s.seed+'&plan='+s.plan+'&regionKind='+s.regionKind : 'seed='+s.seed+'&plan='+s.plan )+'&depth='+s.depth;
+		: s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan+( s.region ? '&region='+encodeURIComponent( JSON.stringify( s.region ) ) : '' )
+		: s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.districts ? '&districts='+s.districts.join(',') : '' )
+		: s.kind == 'region' ? 'frame=region&seed='+s.seed+'&plan='+s.plan+'&regionKind='+s.regionKind+( s.chain !== undefined ? '&chain='+s.chain : '' )
+		: s.layout == 'pit' ? 'frame=pit&seed='+s.seed+'&plan='+s.plan : 'seed='+s.seed+'&plan='+s.plan )+'&depth='+s.depth;
 
 	class Area {
 		// spec null: a page's own carving that is no town or dungeon (a Test Box, the Massive).
@@ -139,7 +146,8 @@ Module.add('areas',function() {
 			let comp = null;
 			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story, spec.region ? { region: spec.region } : {} ), { lookAnyway: true } );	// region: optional, the one it opens off
 			else if( spec.placeholder !== undefined || spec.kind == 'region' && !RegionShapes[spec.regionKind] ) comp = Compose.area( Object.assign( { organizer: 'placeholder', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, spec.placeholder !== undefined ? { placeholder: spec.placeholder } : { regionKind: spec.regionKind }, story ), { lookAnyway: true } );	// js/organizePlaceholder.js
-			else if( spec.kind == 'region' ) comp = Compose.area( Object.assign( { organizer: 'region', areaKind: spec.plan, regionKind: spec.regionKind, seed: spec.seed, depth: spec.depth }, story ), { lookAnyway: true } );
+			else if( spec.kind == 'region' ) comp = Compose.area( Object.assign( { organizer: 'region', areaKind: spec.plan, regionKind: spec.regionKind, seed: spec.seed, depth: spec.depth }, spec.chain !== undefined ? { chain: spec.chain } : {}, story ), { lookAnyway: true } );	// chain: optional, its place along the atlas's
+			else if( spec.layout == 'pit' ) comp = Compose.area( Object.assign( { organizer: 'pit', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story ), { lookAnyway: true } );	// js/pit.js
 			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story, spec.districts ? { districts: spec.districts } : {} ), { lookAnyway: true } );	// districts: optional, those asked for
 			else if( !StoryPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans)' );
 			else {
@@ -267,7 +275,7 @@ Module.add('areas',function() {
 				arrive = { at: [ px+0.5, py+0.5, pz ], yaw: Math.atan2( pair.face[0], pair.face[1] ) };
 			}
 			this.enter( a, arrive );
-			let called = spec.kind == 'dungeon' && spec.placeholder === undefined ? StoryPlans[spec.plan] && StoryPlans[spec.plan].called : gate.what;
+			let called = spec.kind == 'dungeon' && spec.placeholder === undefined && spec.layout === undefined ? StoryPlans[spec.plan] && StoryPlans[spec.plan].called : gate.what;
 			if( !called ) throw new Error( 'Areas.throughGate: StoryPlans.'+spec.plan+' says no called, what its gate\'s notice names it (js/story.js)' );
 			play.notice( 'Through the blue teleporter: '+called );
 		}

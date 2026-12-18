@@ -454,7 +454,7 @@ Module.add('organizeMassive',function() {
 				spawn: spawn[0].at, spawnYaw: Math.atan2( ix, iy ),
 				waypoints: [ { at: spawn[0].at, what: 'the entry' } ].concat( marks.filter( m => m.kind == 'waypoint' ).map( m => ({ at: m.at, what: m.what }) ) ),
 				niches: [], fleshIn: {}, columns: {}, chasms: [], doors: [], pull: null, river: null, rift: null,
-				lights: [0,0,0,0,0], lightsOut: 0, unlit: [],
+				lights: [0,0,0,0,0], lightsOut: 0, unlit: [], trapSites: [],	// no traps yet (its skips): none placed as one comes through a gate (js/areas.js, enter)
 				blueprint: this,
 			} );
 			c.waypoints.push( { at: spawn[0].at, what: 'the entry, home' } );

@@ -66,6 +66,7 @@
 <script src="js/dress.js" charset="utf-8"></script>
 <script src="js/carve.js" charset="utf-8"></script>
 <script src="js/gates.js" charset="utf-8"></script>
+<script src="js/atlas.js" charset="utf-8"></script>
 <script src="js/decor.js" charset="utf-8"></script>
 <script src="js/rift.js" charset="utf-8"></script>
 <script src="js/river.js" charset="utf-8"></script>
@@ -102,6 +103,7 @@
 <script src="js/happenings.js" charset="utf-8"></script>
 <script src="js/entities.js" charset="utf-8"></script>
 <script src="js/combat.js" charset="utf-8"></script>
+<script src="js/commands.js" charset="utf-8"></script>
 <script src="js/fire.js" charset="utf-8"></script>
 <script src="js/gas.js" charset="utf-8"></script>
 <script src="js/blockIndex.js" charset="utf-8"></script>
@@ -270,7 +272,9 @@ RoomBrush
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		// Composed (js/compose.js): the springs (js/organizeTown.js) in the cavern volume, then the Finish.
-		let comp = Compose.area( { organizer: 'town', areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth }, { lookAnyway: true } );
+		// ?region= the region it opens off, { spec, gate } as JSON (js/areas.js, areaQuery), genuinely optional: most towns open off none.
+		let region = params.get('region') === null ? null : JSON.parse( params.get('region') );
+		let comp = Compose.area( Object.assign( { organizer: 'town', areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth }, region ? { region: region } : {} ), { lookAnyway: true } );
 		let town = comp.organizer;
 		window.comp = comp;
 		carving = town.carving;
@@ -283,6 +287,7 @@ RoomBrush
 		window.carving = carving;
 		window.town = town;
 		areaSpec = { kind: 'town', plan: planName, seed: pseudoRandomSeed, depth: areaDepth };
+		if( region ) areaSpec.region = region;
 	}
 	else if( new URLSearchParams(query).get('frame') == 'region' ) {
 		// ?frame=region: a region (js/organizeRegion.js; design.md, The region), ?regionKind= one of RegionShapes
@@ -292,17 +297,28 @@ RoomBrush
 		let regionKind = params.get('regionKind') === null ? 'subterraneanValley' : params.get('regionKind');
 		if( !RegionShapes[regionKind] ) throw new Error( '?regionKind='+regionKind+' is none of RegionShapes (js/organizeRegion.js): '+Object.keys( RegionShapes ).join(', ') );
 		let planName = params.get('plan') === null ? RegionShapes[regionKind].theme : params.get('plan');
-		let comp = Compose.area( { organizer: 'region', areaKind: planName, regionKind: regionKind, seed: pseudoRandomSeed, depth: areaDepth }, { lookAnyway: true } );
+		// ?chain=N: the region at place N along the atlas's chain (js/atlas.js), its seed the atlas's; without it, a region
+		// off the chain, its ends walled.
+		let chain = params.get('chain') === null ? undefined : parseInt( params.get('chain'), 10 );
+		if( chain !== undefined ) {
+			let at = Atlas.region( chain );
+			if( seedParam !== null && pseudoRandomSeed != at.seed ) throw new Error( '?chain='+chain+' is the region of seed '+at.seed+' (js/atlas.js), not ?seed='+pseudoRandomSeed+': give one of them' );
+			if( at.regionKind != regionKind || at.plan != planName ) throw new Error( '?chain='+chain+' is a '+at.regionKind+' in '+at.plan+'\'s rock (js/atlas.js), not a '+regionKind+' in '+planName+'\'s' );
+			pseudoRandomSeed = at.seed;
+			Random.Pseudo.seed( pseudoRandomSeed );
+		}
+		let comp = Compose.area( Object.assign( { organizer: 'region', areaKind: planName, regionKind: regionKind, seed: pseudoRandomSeed, depth: areaDepth }, chain !== undefined ? { chain: chain } : {} ), { lookAnyway: true } );
 		window.comp = comp;
 		carving = comp.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( comp.organizer.text()+'\n'+comp.text()+'\n(this one again: ?frame=region&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+'&regionKind='+regionKind+')' );
+		console.log( comp.organizer.text()+'\n'+comp.text()+'\n(this one again: ?frame=region&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+'&regionKind='+regionKind+( chain !== undefined ? '&chain='+chain : '' )+')' );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
 		areaSpec = { kind: 'region', plan: planName, regionKind: regionKind, seed: pseudoRandomSeed, depth: areaDepth };
+		if( chain !== undefined ) areaSpec.chain = chain;
 	}
 	else if( new URLSearchParams(query).get('frame') == 'placeholder' ) {
 		// ?frame=placeholder: the placeholder for a kind of area community writes and vox doesn't build yet (js/organizePlaceholder.js):
@@ -336,6 +352,7 @@ RoomBrush
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
 		window.pit = pit;
+		areaSpec = { kind: 'dungeon', plan: planName, seed: pseudoRandomSeed, depth: areaDepth, layout: 'pit' };	// the area it is, for the saved game (js/areas.js)
 	}
 	else if( new URLSearchParams(query).get('frame') !== null ) {
 		// ?frame=massive: a dungeon laid out by the blueprint (js/massive.js; design.md, Blueprint),
@@ -358,6 +375,8 @@ RoomBrush
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
 		window.blu = blu;
+		areaSpec = { kind: 'massive', plan: planName, seed: pseudoRandomSeed, depth: areaDepth };	// the area it is, for the saved game (js/areas.js)
+		if( params.get('districts') !== null ) areaSpec.districts = params.get('districts').split(',');
 	}
 	else if( maker == 'layers' ) {
 		// ?plan=crypt|sewer|cistern|cave|mines: the theme (StoryPlans, js/story.js). With no seed and no
@@ -516,10 +535,10 @@ RoomBrush
 		window.addEventListener( 'keydown', () => play.endRead( false ), true );
 		for( let type of [ 'touchend', 'touchcancel', 'click' ] ) window.addEventListener( type, () => { play.readAte = false; } );
 	}
-	let tapWorld = (x,y) => { if( play && play.eatsTap() ) return; if( window.entities && window.entities.tap(x,y) ) { if( play ) play.nameAt(x,y); return; } if( play ) play.tap(x,y); };
-	let holdWorld = (x,y) => { if( play ) play.hold(x,y); };	// a long hold (js/play.js, hold); the Wright's dungeon has no Play, so none there
-	let controls = new PlayerControls(canvas,player.body,tapWorld,holdWorld);
-	let touchControls = new TouchControls(canvas,player.body,tapWorld,holdWorld,play ? play.pens : null);
+	let tapWorld = (x,y) => { if( play ) play.tap(x,y); };	// a command (js/commands.js): a blow parried, a thing taken, a door opened...; the Wright's dungeon has no Play, so none there
+	let pressWorld = (x,y,consumed) => play ? play.pressWorld(x,y,consumed) : null;	// a long press, its ring filling (js/play.js, pressWorld); the Wright's dungeon has no Play, so none there
+	let controls = new PlayerControls(canvas,player.body,tapWorld,pressWorld);
+	let touchControls = new TouchControls(canvas,player.body,tapWorld,pressWorld,play ? play.pens : null);
 	// Returned to, the game reloads if its code changed meanwhile (js/reloadOnReturn.js); a Test Box never: it runs as it loaded.
 	if( !boxSpec ) window.reloadOnReturn = new ReloadOnReturn( (text) => { if( play ) play.notice( text ); else console.warn( text ); } );	// with no play (a frame=map page), the console says it	// play.pens: drawing on the floor with bone meal or salt (js/floorPaint.js)
 	// Under the pack, the debugging lines (Ken, 8 Dec 2026): the dropdown of dungeons to look at, Places to
@@ -671,6 +690,9 @@ RoomBrush
 	// else live, as the game plays on.
 	let box = boxSpec ? new TestBox( boxSpec, played ) : null;
 	window.box = box;
+	// &shots=<prefix> (tools/box.js): each shot is sent to vox's server (tools/serve.py, POST /shot/<prefix>-<n>.jpg) as it's
+	// taken, not handed back through Ocular's bridge, which cuts every answer at 20000 characters (Ken, 18 Dec 2026, p2).
+	if( box ) box.shotsTo = new URLSearchParams(query).get('shots');	// genuinely optional: a box watched in a browser keeps its shots in its report
 	if( box && new URLSearchParams(query).get('fast') == '1' ) await box.run( true );
 	else {
 		window.requestAnimationFrame(window.tick);

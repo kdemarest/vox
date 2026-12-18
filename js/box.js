@@ -56,6 +56,8 @@ Module.add('box',function() {
 	//               (js/areas.js), the player at its spawn; its gates lead on (Areas), every area made
 	//               boxed too. Nothing of the box's own in it (terrain, things, entities, player.at).
 	//               Expressions see areas (js/areas.js) too
+	//   page:     true		it needs the browser (what's drawn, the page's layout), so it always runs in Ocular
+	//               (tools/box.js); left out, it runs in Node, unless it's run alone with shots to take (Ken, 18 Dec 2026, d1)
 	//   watch:    [ '<expression>' ... ]	logged every `every` seconds (1)
 	//   steps:    [ { run: s }, { until: '<expression>', max: s }, { do: '<js>' },
 	//               { expect: '<expression>', say: '<what it means>' }, { shot: '<name>' } ]
@@ -240,6 +242,7 @@ Module.add('box',function() {
 			this.game = game;
 			this.named = {};
 			this.kept = {};		// what a box's steps keep between them (keep.y0 = ...)
+			this.shotsTo = null;	// a prefix for its shots' files on vox's server (index.html, &shots=), or null: kept in the report
 			Random.Play = new Random.PseudoGenerator();	// the game's live chances, seeded (js/utilities.js)
 			Random.Play.seed( spec.seed );
 			EntitySpeed.scale = spec.entitySpeed === undefined ? 1 : spec.entitySpeed;	// genuinely optional: full speed, as the boxes were written
@@ -361,7 +364,14 @@ Module.add('box',function() {
 			b.angles[0] = b.pitch; b.angles[1] = b.yaw;	// as Body.update sets them, which may not have run yet
 			while( r.chunks.some( c => c.dirty ) ) r.buildChunks( 100 );
 			this.game.draw();
-			this.report.shots[name] = this.game.canvas.toDataURL( 'image/jpeg', 0.85 );
+			let url = this.game.canvas.toDataURL( 'image/jpeg', 0.85 );
+			if( this.shotsTo ) {
+				// To vox's server (index.html, &shots=); the report names the file, and run waits for every send.
+				let file = this.shotsTo+'-'+Object.keys( this.report.shots ).length+'.jpg';
+				this.report.shots[name] = file;
+				this.sending.push( fetch( '/shot/'+file, { method: 'POST', body: url } ).then( res => { if( !res.ok ) throw new Error( 'Test box '+this.spec.name+': shot '+name+' not saved: '+res.status+' '+res.statusText ); } ) );
+			}
+			else this.report.shots[name] = url;
 			this.say( 'shot '+name );
 		}
 		// Plays the box's steps; the report in window.boxReport. fast: in game time, as fast as it steps (and wall time with it).
@@ -369,6 +379,7 @@ Module.add('box',function() {
 			let spec = this.spec, play = this.game.play;
 			this.fast = fast;
 			this.report = { box: spec.name, ok: true, log: [], shots: {}, failed: [] };
+			this.sending = [];	// the shots on their way to vox's server (shot, shotsTo)
 			let real = performance.now.bind( performance );
 			if( fast ) {
 				// From the same moment every run, so a box plays the same each time (the time's phase
@@ -414,6 +425,8 @@ Module.add('box',function() {
 			}
 			finally {
 				performance.now = real;
+				// Every shot sent first, so the report's files are there when tools/box.js reads it; one not saved is the box's error.
+				for( let r of await Promise.allSettled( this.sending ) ) if( r.status == 'rejected' ) { this.report.ok = false; this.report.error = ( this.report.error ? this.report.error+'\n' : '' )+r.reason.message; }
 				this.report.ms = Math.round( real() - t0 );
 				this.report.t = this.t;
 				window.boxReport = this.report;

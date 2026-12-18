@@ -2,7 +2,7 @@ Module.add('settings',function() {
 
 	// The pack's settings (its gear, js/play.js; Ken, 30 Nov 2026): brightness, fog, water fog and
 	// relief, and how one climbs, each kept in the browser's storage (SettingsKey) and shown on the
-	// menu's settings page.
+	// menu's settings page, and New game last on it.
 
 	let SettingsKey = 'vox.settings';
 	let Sliders = {
@@ -105,7 +105,31 @@ Module.add('settings',function() {
 				} );
 				root.appendChild(row);
 			}
+			root.appendChild( this.newGameElement() );
 			return root;
+		}
+		// New game, last on the page (Ken, 18 Dec 2026: "a New Game button in an appropriate place").
+		// The first tap only asks, the second within 4 s throws the saved game away: it opens index.html's
+		// ?newgame, which forgets it (Play.forget) and begins in the home town. Its own click, not the
+		// menu's touchstart, so a drag that scrolls the menu never presses it.
+		newGameElement() {
+			let button = document.createElement('button');
+			button.className = 'newGame';
+			let idle = () => { button.textContent = 'New game'; button.classList.remove('asking'); };
+			let timer = null;
+			idle();
+			button.addEventListener( 'click', (event) => {
+				event.preventDefault(); event.stopPropagation();
+				if( !button.classList.contains('asking') ) {
+					button.textContent = 'Tap again: this game is lost';
+					button.classList.add('asking');
+					timer = setTimeout( idle, 4000 );	// UI, wall time
+					return;
+				}
+				clearTimeout( timer );
+				location.href = location.pathname+'?newgame';	// pagehide saves this game first; ?newgame then forgets it
+			} );
+			return button;
 		}
 	}
 

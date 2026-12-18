@@ -3,23 +3,25 @@
 // composition's (what the Finish ran and left out, and why), its walk check's result and, with --plan,
 // its plan from above.
 //
-//   node tools/region.js [seed ...] [--plan] [--kind=subterraneanValley] [--theme=cave]
-//     seeds 1..3 by default; the theme is the kind's own (RegionShapes: theme) unless given. On the plan:
-//     # rock, ~ the river, = a bridge's deck, G a gate's teleporter, g its mouth, @ the arrival, b a bowl,
-//     * a candle, and 1-9 the ground's feet.
+//   node tools/region.js [seed ...] [--plan] [--kind=subterraneanValley] [--theme=cave] [--chain=N ...]
+//     seeds 1..3 by default; --chain=N, the region at place N along the atlas's chain (js/atlas.js), its seed the
+//     atlas's; the theme is the kind's own (RegionShapes: theme) unless given. On the plan: # rock, G a gate's
+//     teleporter, g its mouth, @ the arrival, b a bowl, * a candle, and 0-9 the ground's feet (a hump's high).
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js']);
 
 const args = process.argv.slice(2);
-for (const a of args) if (!/^\d+$/.test(a) && a != '--plan' && !a.startsWith('--kind=') && !a.startsWith('--theme=')) throw new Error(`region.js: unknown argument ${a}`);
+for (const a of args) if (!/^\d+$/.test(a) && a != '--plan' && !a.startsWith('--kind=') && !a.startsWith('--theme=') && !a.startsWith('--chain=')) throw new Error(`region.js: unknown argument ${a}`);
 const arg = (name) => { const a = args.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
 const kind = arg('kind') || 'subterraneanValley';
 if (!vox.RegionShapes[kind]) throw new Error(`region.js: no region of kind ${kind} (RegionShapes: ${Object.keys(vox.RegionShapes).join(', ')})`);
 const theme = arg('theme') || vox.RegionShapes[kind].theme;
 const seeds = args.filter(a => /^\d+$/.test(a)).map(Number);
-if (!seeds.length) seeds.push(1, 2, 3);
+const chains = args.filter(a => a.startsWith('--chain=')).map(a => Number(a.slice(8)));
+if (!seeds.length && !chains.length) seeds.push(1, 2, 3);
+const specs = seeds.map(seed => ({ seed })).concat(chains.map(chain => ({ seed: vox.Atlas.region(chain).seed, chain })));
 
 const { Mat } = vox.CarveParts;
 const plan = (o) => {
@@ -47,14 +49,14 @@ const plan = (o) => {
 };
 
 let failed = 0;
-for (const seed of seeds) {
+for (const { seed, chain } of specs) {
 	let comp;
-	try { comp = vox.Compose.area({ organizer: 'region', areaKind: theme, regionKind: kind, seed, depth: vox.Depths.play }, { lookAnyway: true }); }
+	try { comp = vox.Compose.area(Object.assign({ organizer: 'region', areaKind: theme, regionKind: kind, seed, depth: vox.Depths.play }, chain !== undefined ? { chain } : {}), { lookAnyway: true }); }
 	catch (e) { failed += 1; console.log(`region ${kind} seed ${seed}: BROKE: ${e.stack}`); continue; }
 	console.log(comp.organizer.text());
 	console.log(comp.text());
 	if (args.includes('--plan')) console.log(plan(comp.organizer));
 	if (comp.carving.problems) failed += 1;
 }
-console.log(`${seeds.length - failed} of ${seeds.length} passed`);
+console.log(`${specs.length - failed} of ${specs.length} passed`);
 process.exit(failed ? 1 : 0);

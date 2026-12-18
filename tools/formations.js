@@ -14,7 +14,7 @@
 //   node tools/formations.js [--organizer blu|town|massive|region] [--plan cave|crypt|...|all] [--seeds n] [--from n]
 'use strict';
 const voxload = require('./voxload.js');
-const vox = voxload(["utilities.js", "dataPieces.js", "classical.js", "formations.js", "oilLights.js", "story.js", "depths.js", "updates.js", "purposes.js", "tables.js", "room.js", "planner.js", "roomDistricts.js", "bluLayout.js", "dress.js", "carve.js", "hall.js", "decor.js", "rift.js", "river.js", "traps.js", "community.js", "compose.js", "spaceKinds.js", "frost.js", "cast.js", "finish.js", "organizers.js", "clock.js", "sun.js", "gates.js", "townVenues.js", "happenings.js", "town.js", "pit.js", "cavern.js", "standingRoom.js", "organizeTown.js", "massive.js", "organizeMassive.js", "organizeRegion.js", "organizePlaceholder.js"]);
+const vox = voxload(["utilities.js", "dataPieces.js", "classical.js", "formations.js", "oilLights.js", "story.js", "depths.js", "updates.js", "purposes.js", "tables.js", "room.js", "planner.js", "roomDistricts.js", "bluLayout.js", "dress.js", "carve.js", "hall.js", "decor.js", "rift.js", "river.js", "traps.js", "community.js", "compose.js", "spaceKinds.js", "frost.js", "cast.js", "finish.js", "organizers.js", "clock.js", "sun.js", "gates.js", "atlas.js", "townVenues.js", "happenings.js", "town.js", "pit.js", "cavern.js", "standingRoom.js", "organizeTown.js", "massive.js", "organizeMassive.js", "organizeRegion.js", "organizePlaceholder.js"]);
 
 const args = process.argv.slice(2);
 let plans = ['cave', 'crypt', 'cistern', 'sewer', 'deephall'], seeds = 12, from = 1, organizer = 'blu';

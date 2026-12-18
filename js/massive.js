@@ -545,24 +545,30 @@ Module.add('massive',function() {
 			return [ x+hr.x, y+hr.y ];
 		}
 
-		// The entry: a short tunnel in the rock behind the descent's balcony (its top 5 steps, at E), where
-		// one starts, facing the hub. In the wall the balcony is its mouth. In its back wall, behind the
-		// spawn, the way to town (Ken, 3 Dec 2026: "each dungeon's entry room has such a teleporter set
-		// into its wall, returning player to that spot in town"; js/carve.js, cutTownDoor): a faux doorway a
-		// block wide and two high, a block deep into the rock, filled with the blue teleporter, the
-		// tunnel's end wall either side its lips and over it its lintel (checked in carve).
+		// The entry: a foyer in the rock behind the descent's balcony (its top 5 steps, at E), where one starts,
+		// facing the hub (Ken, 18 Dec 2026: "dungeons generally have a kind of foyer that has the blue teleporter
+		// in it ... the massive and the pit should certainly expect to have that. there's never a monster in the
+		// foyer. and treasure there should be minimal"): its mouth 5 wide onto the balcony, then a room 5 by 6 and 4
+		// high, a bench along each side under a light at either end, and nothing to take; no entity stands in it
+		// (the Massive's stand in its rooms, roomPiece). In its back wall, behind the spawn, the way to town (Ken,
+		// 3 Dec 2026: "each dungeon's entry room has such a teleporter set into its wall, returning player to that
+		// spot in town"; js/carve.js, cutTownDoor): a faux doorway a block wide and two high, a block deep into the
+		// rock, filled with the blue teleporter, the foyer's end wall either side its lips and over it its lintel
+		// (checked in carve).
 		entryPiece() {
-			let p = new Piece( 'the entry', 5, 7, 5, Rough );
-			p.fill( 0, 0, 1, 4, 1, 3, Mat.OPEN );
-			p.fill( 1, 2, 1, 3, 5, 3, Mat.OPEN );
-			p.set( 1, 4, 2, Mat.FONT_LARGE ); p.set( 3, 4, 2, Mat.FONT_LARGE );
-			p.set( 0, 1, 2, Mat.FONT_LARGE ); p.set( 4, 1, 2, Mat.FONT_LARGE );
-			p.mark( 'spawn', 'the entry', 2, 3, 1 );
-			p.set( 2, 6, 1, Mat.TELEPORT_TOWN ); p.set( 2, 6, 2, Mat.TELEPORT_TOWN );
-			p.mark( 'town', 'the entry\'s blue teleporter to town', 2, 6, 1 );
-			p.mark( 'town front', 'before the way to town', 2, 5, 1 );
+			let p = new Piece( 'the entry', 7, 9, 6, Rough );
+			p.fill( 1, 0, 1, 5, 1, 3, Mat.OPEN );
+			p.fill( 1, 2, 1, 5, 7, 4, Mat.OPEN );
+			for( let x of [ 1, 5 ] ) {
+				p.set( x, 3, 2, Mat.FONT_LARGE ); p.set( x, 6, 2, Mat.FONT_LARGE );
+				p.set( x, 4, 1, Mat.BENCH ); p.set( x, 5, 1, Mat.BENCH );
+			}
+			p.mark( 'spawn', 'the entry', 3, 5, 1 );
+			p.set( 3, 8, 1, Mat.TELEPORT_TOWN ); p.set( 3, 8, 2, Mat.TELEPORT_TOWN );
+			p.mark( 'town', 'the entry\'s blue teleporter to town', 3, 8, 1 );
+			p.mark( 'town front', 'before the way to town', 3, 7, 1 );
 			let t = this.ramp, [x,y] = this.behindStep( t.path.top, t.path.entryRow );
-			return p.placeBy( t.turns, [2,0,0], [ x, y, this.E-1 ] );
+			return p.placeBy( t.turns, [3,0,0], [ x, y, this.E-1 ] );
 		}
 
 		// The little room off the descent (Ken: "find a little door to a room"), in the rock behind the

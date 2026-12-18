@@ -30,7 +30,9 @@ Module.add('verbs',function() {
 		return m ? { entity: m, body: m.body, name: m.name || m.kind } : null;
 	};
 	// A thing by id or name: carried by the player, or lying about; null if none.
+	let Counted = { gold: 'gold', food: 'food', key: 'keys' };	// the pack's counts (js/play.js): carried, but as a number, not a thing
 	let thingOf = (p,id) => {
+		if( Counted[id] && p[ Counted[id] ] > 0 ) return { thing: { name: id, count: p[ Counted[id] ] }, carried: true };
 		let match = (t) => t.id === id || t.name === id;
 		let c = p.carried().find( match );
 		if( c ) return { thing: c, carried: true };
@@ -45,7 +47,7 @@ Module.add('verbs',function() {
 
 	let VoxVerbs = {
 		// ---- queries ----
-		has:		{ does: 'part', why: 'an entity\'s carrying is the things stuck on it, not asked yet', can: (p,a) => a.who === 'player' ? null : 'vox answers has only for the player yet', run: (p,a) => !!p.carried().find( t => t.id === a.thing || t.name === a.thing ) },
+		has:		{ does: 'part', why: 'an entity\'s carrying is the things stuck on it, not asked yet', can: (p,a) => a.who === 'player' ? null : 'vox answers has only for the player yet', run: (p,a) => { let t = thingOf( p, a.thing ); return !!t && t.carried; } },
 		salt:		{ does: 'part', why: 'only the player\'s', can: (p,a) => a.who === 'player' ? null : 'vox answers salt only for the player yet', run: (p) => p.carriedCount( 'salt' ) },
 		isAt:		{ does: 'part', why: 'a place is an area\'s name; a venue in it, not yet', can: (p,a) => whoOf( p, a.who ) ? null : 'no one is '+a.who, run: (p,a) => p.areas.current.name === a.place || p.areas.current.spec && p.areas.current.spec.plan === a.place },
 		whereIs:	{ does: 'part', why: 'the area and the block, not the venue', can: (p,a) => whoOf( p, a.who ) ? null : 'no one is '+a.who, run: (p,a) => { let q = posOf( need( p, a, 'who', 'whereIs' ) ); return { area: p.areas.current.name, at: [ Math.floor(q.x), Math.floor(q.y), Math.floor(q.z) ] }; } },
@@ -158,6 +160,12 @@ Module.add('verbs',function() {
 		unlock:		{ kind: 'action', summary: 'Unlock, unbar or swing a door.' },
 		press:		{ kind: 'action', summary: 'Press a button: a mine lift\'s, to send or call it.' },
 		perform:	{ kind: 'action', summary: 'Do an activity at a fixture that affords it: sleep in a bed, stir a pot (js/activities.js).' },
+		// The player's commands' own (js/commands.js, Acts; Ken, 18 Dec 2026).
+		parry:		{ kind: 'action', summary: 'Block or parry a blow being struck.' },
+		stow:		{ kind: 'action', summary: 'Put what one holds in one\'s pack.' },
+		wield:		{ kind: 'action', summary: 'Take a thing from one\'s pack into one\'s hand.' },
+		look:		{ kind: 'action', summary: 'Look at what one holds: what it is and what it does.' },
+		use:		{ kind: 'action', summary: 'Use what one holds on what one points at (Use mode).' },
 	};
 
 	// Checked as loaded: a row for every verb of the contract, of its kind; a placeholder says why; a real one has can and run.

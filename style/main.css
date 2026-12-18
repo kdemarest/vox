@@ -835,6 +835,21 @@ body.inOverview #playSounds { display: none; }
 	font: inherit;
 }
 
+/* New game, last on the settings page (js/settings.js, newGameElement): red while it asks for a second
+   tap. Under #gameMenu, whose button rule it outdoes; a drag on it scrolls the menu. */
+#gameMenu .settings .newGame {
+	width: 100%;
+	min-width: 240px;
+	height: 48px;
+	margin-top: 18px;
+	text-align: center;
+	touch-action: pan-y;
+}
+
+#gameMenu .settings .newGame.asking {
+	background: rgba( 170, 20, 20, 0.85 );
+}
+
 /* The hammer's grid of what it builds (js/play.js, showBuild): over the view, the things drawn in 3D
    in each cell's upper part (drawBuild), its name and stalk planks under; red with no room there, faded
    lacking planks. A tap off the cells shuts it. */
@@ -1022,4 +1037,22 @@ body.inOverview #playSounds { display: none; }
 	position: fixed; left: 0; top: 0; z-index: 12; pointer-events: none; display: none;
 	font-family: Georgia, 'Times New Roman', serif; font-style: italic; color: #fff3d6;
 	text-shadow: 0 0 4px #000, 0 1px 2px #000; white-space: nowrap;
+}
+
+/* A long press's ring (js/play.js, pressStart): over the finger, filling as it's held; the act is done as it's full. */
+.playPress {
+	display: none;
+	position: fixed;
+	width: 56px; height: 56px;
+	margin: -28px 0 0 -28px;
+	border-radius: 50%;
+	z-index: 60;
+	pointer-events: none;
+	box-shadow: 0 0 6px rgba( 0, 0, 0, 0.6 );
+}
+.playPress > div {
+	position: absolute; inset: 0;
+	border-radius: 50%;
+	-webkit-mask: radial-gradient( circle, transparent 17px, black 18px );
+	mask: radial-gradient( circle, transparent 17px, black 18px );
 }

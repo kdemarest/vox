@@ -231,7 +231,7 @@ Module.add('boxes',function() {
 				{ run: 0.2 },
 				{ do: 'play.setUse(true), aimAt(slug), play.tap( 0, 0 )' },
 				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "shiver"', max: 15 },
-				{ do: 'aimAt(slug), entities.tap( 0, 0 )' },
+				{ do: 'aimAt(slug), play.tap( 0, 0 )' },
 				{ expect: '!slug.strike && entities.under( slug, "staggered", gameTime() )', say: 'a tap while it shivers blocks it' },
 				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "dart"', max: 15 },
 				{ until: 'play.combat.shakeNow() > 0.05', max: 1 },
@@ -412,7 +412,7 @@ Module.add('boxes',function() {
 			],
 		},
 		// A weapon rack holding a club (Play.racksOf, as a dungeon's one armed rack): a tap within reach
-		// takes it into the hand; a tap again, the rack is empty.
+		// takes it into the pack (Ken, 18 Dec 2026); a tap again, the rack is empty.
 		'combat-rack': {
 			player: { at: [8,6] },
 			terrain: [ { from: [8,8,0], to: [8,8,1], mat: 'RACK' } ],
@@ -423,7 +423,7 @@ Module.add('boxes',function() {
 				{ expect: 'play.world.getBlock( ...keep.at ) === BlockType.WEAPON_RACK && play.world.getBlock( keep.at[0], keep.at[1], keep.at[2]-1 ) !== BlockType.WEAPON_RACK', say: 'the rack\'s lower block, two ahead' },
 				{ do: 'play.racks[ (keep.at[0]+keep.g.x0)+","+(keep.at[1]+keep.g.y0)+","+(keep.at[2]+keep.g.z0) ] = { name: "club", at: keep.at, drawn: null }, play.debugName = () => {}, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ keep.at[0]+0.5-e[0], keep.at[1]+0.3-e[1], keep.at[2]+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
 				{ run: 1 },
-				{ expect: 'play.held && play.held.name == "club"', say: 'the club is in the hand' },
+				{ expect: '!play.held && play.carried().some( t => t.name == "club" )', say: 'the club is in the pack' },
 				{ expect: 'Object.keys( play.racks ).length == 0', say: 'the rack holds nothing now' },
 				{ do: 'play.tap( 0, 0 )' },
 				{ expect: 'play.noticeEl.textContent.includes( "empty" )', say: 'a tap again: the rack is empty' },
@@ -749,13 +749,12 @@ Module.add('boxes',function() {
 				{ expect: 'rat.pos.y > 10 && play.world.getBlock( 9, 9, 5 ) === BlockType.PORTCULLIS_TEETH_X', say: 'the rat can\'t follow' },
 			],
 		},
-		// Picking up while holding (Ken, 2 Dec 2026: "picking up any countable thing while holding
-		// that thing simply increases the count in hand of that thing. while holding any thing,
-		// picking up a new thing causes that new thing to go into the pack"): gold onto the hand's
-		// gold; food and dead flesh, held gold, into the pack, each showing there only when its
-		// flight lands, the flesh flying to its own square with the pack open; food past the pack's
-		// 99 stays lying; with the hand empty, a key into the hand. play.fly is held back by hand
-		// (flown) to see the flight land.
+		// Picking up (Ken, 18 Dec 2026: "tap in world: on item picks it up to pack"): gold into the
+		// pack's gold, the hand's gold untouched; food and dead flesh into the pack, each showing there
+		// only when its flight lands, the flesh flying to its own square with the pack open; food past
+		// the pack's 99 stays lying while the hand holds something else, and goes to an empty hand
+		// (c1: "goes to the hand if the hand is empty, with a notice"); a key to the pack's keys, the
+		// hand empty or not. play.fly is held back by hand (flown) to see the flight land.
 		pickup: {
 			player: { at: [8,1], holding: 'gold', food: 10 },
 			entities: [],
@@ -768,11 +767,11 @@ Module.add('boxes',function() {
 			],
 			steps: [
 				{ do: 'play.take( play.things.find( t => t.name == "gold" ), 0 )' },
-				{ expect: 'play.held.name == "gold" && play.held.count == 6 && play.gold == 0', say: 'the gold joins the hand\'s gold, none to the pack' },
+				{ expect: 'play.held.name == "gold" && play.held.count == 1 && play.gold == 5', say: 'the gold goes to the pack\'s gold, the hand\'s untouched' },
 				{ expect: '!play.things.some( t => t.name == "gold" )', say: 'the gold is gone from the floor' },
 				{ do: 'play.flown = [], ( find => play.packTarget = (place) => ( play.target = find(place) ) )( play.packTarget.bind(play) ), play.fly = (sprite,from,to,k,done) => play.flown.push( done )' },
 				{ do: 'play.take( play.things.find( t => t.name == "food" && t.count == 3 ), 0 )' },
-				{ expect: 'play.held.name == "gold" && play.held.count == 6', say: 'the hand still holds the gold' },
+				{ expect: 'play.held.name == "gold" && play.held.count == 1', say: 'the hand still holds its gold' },
 				{ expect: 'play.food == 13 && play.landing.food == 3 && play.flown.length == 1', say: 'the food is in the pack, flying there' },
 				{ expect: 'play.target === play.menu.button', say: 'with the pack shut, it flies to the pack\'s icon' },
 				{ expect: 'play.packElement().querySelector( \'[data-place="food"] span\' ).textContent == "10"', say: 'the pack shows the old count till it lands' },
@@ -787,10 +786,13 @@ Module.add('boxes',function() {
 				{ expect: 'play.packRoot.querySelector( \'[data-place="0"]\' ).title == "dead flesh"', say: 'landed, the square shows it' },
 				{ do: 'play.menu.close(), delete play.fly, delete play.packTarget, play.food = 99' },
 				{ do: 'play.take( play.things.find( t => t.name == "food" ), 0 )' },
-				{ expect: 'play.food == 99 && play.things.some( t => t.name == "food" )', say: 'with the pack\'s food full, the food stays lying' },
+				{ expect: 'play.food == 99 && play.things.some( t => t.name == "food" )', say: 'with the pack\'s food full and the hand holding gold, the food stays lying' },
+				{ do: 'play.held = null' },
+				{ do: 'play.take( play.things.find( t => t.name == "food" ), 0 )' },
+				{ expect: 'play.food == 99 && play.held && play.held.name == "food" && play.held.count == 2 && /No room in the pack/.test( play.noticeEl.textContent )', say: 'the hand empty, it goes to the hand, saying the pack has no room' },
 				{ do: 'play.held = null' },
 				{ do: 'play.take( play.things.find( t => t.name == "key" ), 0 )' },
-				{ expect: 'play.held && play.held.name == "key" && play.held.count == 1 && play.keys == 0', say: 'with the hand empty, the key goes to the hand' },
+				{ expect: '!play.held && play.keys == 1', say: 'with the hand empty, the key goes to the pack\'s keys' },
 			],
 		},
 		// What's dragged draws over the finger (Ken, 2 Dec 2026: "if I am dragging an item from hand
@@ -814,23 +816,23 @@ Module.add('boxes',function() {
 				{ expect: 'play.held && play.held.name == "dead flesh" && !play.slots[0]', say: 'let go toward the hand, it\'s taken into the hand' },
 				{ expect: 'play.flown.length == 1 && play.flown[0].x == 80 && play.flown[0].y == 160-64 && play.flown[0].scale == 1', say: 'it flies to the hand from where it was drawn (at the last move)' },
 				{ expect: 'play.dragEl.style.display == "none" && play.dragId === null', say: 'and the dragged picture is gone' },
-				{ do: 'play.menu.close(), play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 304, 302, 4 )' },
+				{ do: 'play.menu.close(), play.dragHeld( { x: 300, y: 300, t: wallTime()*1000, trail: [] }, 304, 302, 4 )' },
 				{ expect: 'play.dragId === null', say: 'a few px from the hand is a tap so far: nothing drawn' },
-				{ do: 'play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 200, 200, 4 )' },
+				{ do: 'play.dragHeld( { x: 300, y: 300, t: wallTime()*1000, trail: [] }, 200, 200, 4 )' },
 				{ expect: 'play.dragId === 4 && play.dragPos.y == 200-64 && play.dragPos.scale == 1', say: 'dragged quick from the hand toward the pack, it draws 48 px across' },
 				{ do: 'play.toPack( play.dragFrom() ), play.dragHide()' },
 				{ expect: '!play.held && play.slots[0] && play.slots[0].name == "dead flesh" && play.flown[1].x == 200 && play.flown[1].y == 136', say: 'stowed, it flies to the pack from where it was drawn' },
 				{ expect: 'document.querySelectorAll(".playFly").length == 1', say: 'one element for every drag, kept' },
 				{ do: 'play.held = play.slots[0], play.slots[0] = null, play.dragAt( "deadFlesh", 10, 10, 48, 5 ), play.ev( play.handEl, "pointerdown", 300, 300 ), play.ev( play.handEl, "pointercancel", 300, 300 )' },
 				{ expect: 'play.dragId === null && play.dragEl.style.display == "none"', say: 'a cancelled drag\'s picture is gone' },
-				{ expect: '( () => { try { play.dragHeld( { x: 300, y: 300, t: wallTime()*1000 }, 300, 500, 4 ); } catch( e ) { return /no canvas/.test( e.message ); } } )()', say: 'dragged away from the pack, Node has no view to size it by, and says so' },
+				{ expect: '( () => { try { play.dragHeld( { x: 300, y: 300, t: wallTime()*1000, trail: [] }, 300, 500, 4 ); } catch( e ) { return /no canvas/.test( e.message ); } } )()', say: 'dragged away from the pack, Node has no view to size it by, and says so' },
 				{ do: 'delete play.fly, delete play.ev, delete play.flown, delete play.slotEl' },
 			],
 		},
 		// An urn, and piles (Ken, 2 Dec 2026: "urns now hold bone meal, and vanish when touched";
 		// "bone meal is an inventory item, piled up to 20"; "sacks and tools never pile. dead flesh
-		// piles to 5"): the urn tapped gives a bone meal and is gone; bone meal piles to 20 in the
-		// hand and in a slot, the 21st going on in another slot, and stowed it tops up a slot's pile
+		// piles to 5"): the urn tapped gives a bone meal, into the pack (Ken, 18 Dec 2026), and is gone; bone meal
+		// piles to 20 in a slot, the 21st going on in another slot, and stowed it tops up a slot's pile
 		// first; dead flesh piles to 5; a sack and a torch never pile; past a full pile with the pack
 		// full, the bone meal stays where it lies. The urn is at world block 9,3,5.
 		'urn-piles': {
@@ -849,21 +851,21 @@ Module.add('boxes',function() {
 			steps: [
 				{ expect: 'play.world.getBlock( 9, 3, 5 ) === BlockType.URN && play.isContainer( BlockType.URN )', say: 'an urn stands there, a container' },
 				{ do: 'play.open( { x: 9, y: 3, z: 5, block: play.world.getBlock( 9, 3, 5 ), t: 1 } )' },
-				{ expect: 'play.held && play.held.name == "bone meal" && play.held.count == 1', say: 'opened, the urn gives a bone meal, into the empty hand' },
+				{ expect: '!play.held && play.slots[0] && play.slots[0].name == "bone meal" && play.slots[0].count == 1', say: 'opened, the urn gives a bone meal, into the pack' },
 				{ expect: 'play.world.getBlock( 9, 3, 5 ) === BlockType.AIR', say: 'the urn is gone' },
-				{ do: 'play.held.count = 19' },
+				{ do: 'play.slots[0].count = 19' },
 				{ do: 'play.take( play.things.find( t => t.name == "bone meal" && t.count == 2 ), 0 )' },
-				{ expect: 'play.held.count == 20 && play.slots[0] && play.slots[0].name == "bone meal" && play.slots[0].count == 1', say: 'the hand piles to 20; the 21st goes to a slot' },
+				{ expect: 'play.slots[0].count == 20 && play.slots[1] && play.slots[1].name == "bone meal" && play.slots[1].count == 1 && !play.held', say: 'a slot piles to 20; the 21st goes on in the next' },
 				{ do: 'play.take( play.things.find( t => t.name == "bone meal" ), 0 )' },
-				{ expect: 'play.held.count == 20 && play.slots[0].count == 2 && !play.slots[1]', say: 'more piles onto the slot\'s bone meal' },
-				{ do: 'play.slots[0].count = 20' },
+				{ expect: 'play.slots[1].count == 2 && !play.slots[2]', say: 'more piles onto the slot\'s bone meal' },
+				{ do: 'play.slots[1].count = 20' },
 				{ do: 'play.take( play.things.find( t => t.name == "bone meal" ), 0 )' },
-				{ expect: 'play.slots[0].count == 20 && play.slots[1] && play.slots[1].name == "bone meal" && play.slots[1].count == 1', say: 'a slot piles to 20 too; the 21st goes on in the next' },
-				{ do: 'play.held.count = 5, play.slots[1].count = 18, play.toPack()' },
-				{ expect: '!play.held && play.slots[0].count == 20 && play.slots[1].count == 20 && play.slots[2] && play.slots[2].count == 3', say: 'stowed, the hand\'s 5 top up the slot\'s 18 to 20, the other 3 in a free slot' },
-				{ do: 'play.slots.fill( null ), play.held = play.thing( "dead flesh", 4 )' },
+				{ expect: 'play.slots[1].count == 20 && play.slots[2] && play.slots[2].name == "bone meal" && play.slots[2].count == 1', say: 'full, the next goes on in a third' },
+				{ do: 'play.held = play.thing( "bone meal", 5 ), play.slots[2].count = 18, play.toPack()' },
+				{ expect: '!play.held && play.slots[2].count == 20 && play.slots[3] && play.slots[3].count == 3', say: 'stowed, the hand\'s 5 top up the slot\'s 18 to 20, the other 3 in a free slot' },
+				{ do: 'play.slots.fill( null ), play.slots[0] = play.thing( "dead flesh", 4, null, 0 )' },
 				{ do: 'play.take( play.things.find( t => t.name == "dead flesh" ), 0 )' },
-				{ expect: 'play.held.count == 5 && play.slots[0] && play.slots[0].name == "dead flesh" && play.slots[0].count == 1', say: 'dead flesh piles to 5 in the hand; the 6th goes to a slot' },
+				{ expect: 'play.slots[0].count == 5 && play.slots[1] && play.slots[1].name == "dead flesh" && play.slots[1].count == 1', say: 'dead flesh piles to 5 in a slot; the 6th goes to another' },
 				{ do: 'play.slots.fill( null ), play.held = play.thing( "sack", 1 )' },
 				{ do: 'play.take( play.things.find( t => t.name == "sack" ), 0 )' },
 				{ expect: 'play.held.count == 1 && play.things.some( t => t.name == "sack" )', say: 'a sack never piles: the hand keeps one, and a second stays lying (one bag at most)' },
@@ -905,19 +907,18 @@ Module.add('boxes',function() {
 				{ expect: '( t => t && t.count == 2 && Math.floor( t.at[0] ) == 9 && Math.floor( t.at[1] ) == 3 && Math.abs( t.at[2] - 5 ) < 0.01 )( play.things.find( t => t.name == "bone meal" ) )', say: 'the other 2 lie on the floor where the urn stood' },
 			],
 		},
-		// The pack's drags (Ken, 2 Dec 2026): a tap on a slot's pile takes one; a drag let go over the
-		// world throws one, from the body's chest (Play.throwFrom), drawn while dragged at the size it
-		// would lie there; a hold of 0.5 s first shows the slot's rim and moves the whole pile; a
-		// quick swipe toward the hand goes to the hand wherever it's let go; a slow one let go over the
-		// world throws, and so does a quick one that comes to rest before it's let go (Ken, 2 Dec
-		// 2026: such drags went to the hand); let go in the open menu's box but on nothing it draws,
-		// it's thrown, on a slot it stays (the box's and a slot's rects stubbed, as the real page's in
-		// landscape); a tap on a count takes one, a hold first throws all of it. A throw leaves the
-		// chest small and grows to full size as it lands (h1). A hold let go unmoved takes all of a
-		// pile or count into the hand (h3). Driven by the
-		// pack places' own pointer events (play.ev). Node has no view: the landing (throwLanding, 6
-		// m ahead) and its size on screen (landingSize, 30 px) are stubbed, and every rect is at 0,0,
-		// so the hand's box is the 24 px round 0,0 (HandDropMargin) and nothing is the menu.
+		// The pack's gestures (Ken, 18 Dec 2026: "pack swipe right: item to hand, pack or hand drag into world: drop/throw
+		// item"; c5, c6: "a swipe between pack and hand moves the whole pile, and a drag into the world throws only one";
+		// "swipes never drop in the world"; "long press in pack: use item on self"). A tap says what's there and moves
+		// nothing. A drag that comes to rest over the world throws one, from the body's chest (Play.throwFrom), drawn while
+		// dragged at the size it would lie there; it leaves the chest small and grows to full size as it lands (h1). A swipe
+		// toward the hand, or a drag let go on the hand's box, takes the whole pile or count into the hand, what was held
+		// going back; a swipe any other way leaves it where it was. Let go in the open menu's box but on nothing it draws,
+		// a drag at rest is thrown; on a slot it stays (the box's and a slot's rects stubbed, as the real page's in
+		// landscape). A long press on the food eats one, its ring filling first. Driven by the pack places' own pointer
+		// events (play.ev). Node has no view: the landing (throwLanding, 6 m ahead) and its size on screen (landingSize,
+		// 30 px) are stubbed, and every rect is at 0,0, so the hand's box is the 24 px round 0,0 (HandDropMargin) and
+		// nothing is the menu.
 		'pack-drag': {
 			player: { at: [8,1], face: 0, food: 10, gold: 7 },
 			entities: [],
@@ -925,39 +926,46 @@ Module.add('boxes',function() {
 				{ do: 'play.slots[0] = play.thing( "bone meal", 5, null, 0 ), play.slots[1] = play.thing( "dead flesh", 2, null, 1 ), play.menu.show("main"), play.ev = (place,type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 7, pointerType: "touch" } ); play.packRoot.querySelector( \'[data-place="\'+place+\'"]\' ).dispatchEvent( e ); }' },
 				{ do: '( l => play.throwLanding = () => l.slice() )( [ P.pos.x, P.pos.y + 6, P.pos.z ] ), play.landingSize = () => 30' },
 				{ do: 'play.ev( 0, "pointerdown", 100, 200 ), play.ev( 0, "pointerup", 100, 200 )' },
-				{ expect: 'play.held && play.held.name == "bone meal" && play.held.count == 1 && play.slots[0].count == 4', say: 'a tap on a slot of 5 takes one into the hand' },
+				{ expect: '!play.held && play.slots[0].count == 5 && /5 bone meal/.test( play.noticeEl.textContent ) && play.lastCommand.verb == "look"', say: 'a tap on a slot of 5 says what it is, and moves nothing' },
 				{ do: 'play.ev( 0, "pointerdown", 100, 200 ), play.ev( 0, "pointermove", 200, 300 )' },
 				{ expect: 'play.dragId === 7 && play.dragPos.scale == 30/48', say: 'dragged over the world, it draws at the size it would lie where it lands' },
+				{ run: 0.3 },
 				{ do: 'play.ev( 0, "pointerup", 200, 300 ), play.thrown = play.things.find( t => t.name == "bone meal" )' },
-				{ expect: 'play.slots[0].count == 3 && play.thrown && play.thrown.count == 1 && play.held.count == 1', say: 'let go over the world, one is thrown; the hand is untouched' },
+				{ expect: 'play.slots[0].count == 4 && play.thrown && play.thrown.count == 1 && !play.held', say: 'come to rest over the world and let go, one is thrown; the hand is untouched' },
 				{ expect: '( f => Math.abs( f[0] - P.pos.x ) < 0.01 && Math.abs( f[1] - P.pos.y - 1 ) < 0.01 && Math.abs( f[2] - P.pos.z - P.getEyeHeight()*0.75 ) < 0.01 )( play.thrown.flight.from )', say: 'it leaves from the chest, 1 m ahead toward the landing' },
 				{ expect: 'Math.abs( play.thrown.at[1] - P.pos.y - 6 ) < 0.01 && play.dragId === null', say: 'it lands where it was let go over, and the picture is gone' },
 				{ expect: '( f => Math.abs( play.sizeOf( play.thrown, f.t0 ) - 0.075 ) < 1e-9 && Math.abs( play.sizeOf( play.thrown, f.t0 + f.seconds/2 ) - 0.2875 ) < 1e-9 && play.sizeOf( play.thrown, f.t0 + f.seconds ) == 0.5 )( play.thrown.flight )', say: 'it leaves the chest small (0.075 m, about the hand picture\'s 48 px there), half grown half way, full size (0.5 m) as the arc ends (h1)' },
 				{ run: 1 },
 				{ expect: '!play.thrown.flight && play.sizeOf( play.thrown, 0 ) == 0.5 && play.drawList[ play.things.indexOf( play.thrown ) ].size == 0.5', say: 'landed, it draws at the size of things lying about, as it ended its flight: no pop' },
-				{ do: 'play.held = null, play.ev( 0, "pointerdown", 100, 200 )' },
-				{ run: 0.6 },
-				{ do: 'play.ev( 0, "pointermove", 102, 201 )' },
-				{ expect: 'play.packRoot.querySelector( \'[data-place="0"]\' ).style.boxShadow.includes( "255, 200, 60" )', say: 'held 0.5 s, the slot shows its rim' },
-				{ do: 'play.ev( 0, "pointermove", 60, 120 ), play.ev( 0, "pointerup", 10, 10 )' },
-				{ expect: 'play.held && play.held.name == "bone meal" && play.held.count == 3 && !play.slots[0]', say: 'held first, then let go on the hand\'s box, the whole pile goes to the hand' },
+				{ do: 'play.ev( 0, "pointerdown", 100, 200 ), play.ev( 0, "pointermove", 60, 120 ), play.ev( 0, "pointerup", 10, 10 )' },
+				{ expect: 'play.held && play.held.name == "bone meal" && play.held.count == 4 && !play.slots[0]', say: 'let go on the hand\'s box, the whole pile goes to the hand' },
 				{ do: 'play.ev( 1, "pointerdown", 300, 400 ), play.ev( 1, "pointerup", 200, 200 )' },
-				{ expect: 'play.held.name == "dead flesh" && play.held.count == 1 && play.slots[1].count == 1', say: 'a quick swipe toward the hand, let go far from it, takes one into the hand' },
-				{ expect: 'play.slots.some( s => s && s.name == "bone meal" && s.count == 3 )', say: 'and what was held goes back to the pack' },
+				{ expect: 'play.held.name == "dead flesh" && play.held.count == 2 && !play.slots[1]', say: 'a quick swipe toward the hand, let go far from it, takes the whole pile into the hand' },
+				{ expect: 'play.slots.some( s => s && s.name == "bone meal" && s.count == 4 )', say: 'and what was held goes back to the pack' },
+				{ do: 'play.held = null, play.slots[1] = play.thing( "dead flesh", 2, null, 1 ), play.showPack()' },
 				{ do: 'play.ev( 1, "pointerdown", 300, 400 ), play.ev( 1, "pointermove", 280, 360 )' },
 				{ run: 0.5 },
 				{ do: 'play.ev( 1, "pointerup", 200, 200 )' },
-				{ expect: '!play.slots[1] && play.things.some( t => t.name == "dead flesh" )', say: 'the same way slowly, let go over the world, it is thrown' },
-				{ do: 'play.held = null, play.ev( "food", "pointerdown", 100, 100 ), play.ev( "food", "pointerup", 100, 100 )' },
-				{ expect: 'play.held.name == "food" && play.held.count == 1 && play.food == 9', say: 'a tap on the food takes one' },
-				{ do: 'play.ev( "gold", "pointerdown", 100, 100 )' },
-				{ run: 0.6 },
-				{ do: 'play.ev( "gold", "pointermove", 100, 300 ), play.ev( "gold", "pointerup", 100, 300 )' },
-				{ expect: 'play.gold == 0 && play.things.some( t => t.name == "gold" && t.count == 7 )', say: 'held first, then let go over the world, all 7 gold is thrown' },
+				{ expect: 'play.slots[1].count == 1 && play.things.filter( t => t.name == "dead flesh" ).length == 1', say: 'the same way slowly, let go over the world, one is thrown' },
+				{ do: 'play.ev( 1, "pointerdown", 300, 400 ), play.ev( 1, "pointerup", 500, 420 )' },
+				{ expect: 'play.slots[1].count == 1 && play.things.filter( t => t.name == "dead flesh" ).length == 1 && !play.held', say: 'a swipe away from the hand, still moving as it lets go over the world: nothing drops, it stays' },
+				{ do: 'play.ev( "food", "pointerdown", 100, 100 ), play.ev( "food", "pointerup", 100, 100 )' },
+				{ expect: 'play.food == 10 && !play.held && /long press to eat/.test( play.noticeEl.textContent )', say: 'a tap on the food says what it is' },
+				{ do: 'play.stomach = 0, play.ev( "food", "pointerdown", 100, 100 )' },
+				{ run: 0.3 },
+				{ expect: 'play.pressEl.style.display == "block" && play.food == 10', say: 'pressed long, a ring shows over the finger, filling; nothing yet' },
+				{ run: 0.4 },
+				{ expect: 'play.food == 9 && play.stomach > 0.9 && play.pressEl.style.display == "none" && play.lastCommand.act == "eatFromPack"', say: 'full, it eats one from the pack, the ring gone' },
+				{ do: 'play.ev( "food", "pointerup", 100, 100 )' },
+				{ expect: 'play.food == 9 && !play.held', say: 'let go after: nothing more' },
+				{ do: 'play.ev( "gold", "pointerdown", 100, 100 ), play.ev( "gold", "pointermove", 100, 300 )' },
+				{ run: 0.5 },
+				{ do: 'play.ev( "gold", "pointerup", 100, 300 )' },
+				{ expect: 'play.gold == 6 && play.things.some( t => t.name == "gold" && t.count == 1 )', say: 'dragged over the world and let go at rest, one gold is thrown' },
 				{ do: 'play.slots[3] = play.thing( "dead flesh", 3, null, 3 ), play.showPack(), play.ev( 3, "pointerdown", 300, 400 ), play.ev( 3, "pointermove", 200, 200 )' },
 				{ run: 0.15 },
 				{ do: 'play.ev( 3, "pointermove", 200, 200 ), play.ev( 3, "pointerup", 200, 200 )' },
-				{ expect: 'play.slots[3].count == 2 && play.held.name == "food" && play.things.filter( t => t.name == "dead flesh" ).length == 2', say: 'a quick drag toward the hand that comes to rest over the world before it\'s let go is thrown there, not taken: only a swipe still moving as it lets go goes to the hand (in landscape the way to the hand crosses the world\'s middle)' },
+				{ expect: 'play.slots[3].count == 2 && !play.held && play.things.filter( t => t.name == "dead flesh" ).length == 2', say: 'a quick drag toward the hand that comes to rest over the world before it\'s let go is thrown there, not taken: only a swipe still moving as it lets go goes to the hand (in landscape the way to the hand crosses the world\'s middle)' },
 				{ do: 'play.menu.items.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300 })' },
 				{ do: 'play.ev( 3, "pointerdown", 300, 400 ), play.ev( 3, "pointermove", 250, 250 )' },
 				{ run: 0.5 },
@@ -968,15 +976,51 @@ Module.add('boxes',function() {
 				{ do: 'play.ev( 3, "pointermove", 30, 200 ), play.ev( 3, "pointerup", 30, 200 )' },
 				{ expect: 'play.slots[3].count == 1 && play.things.filter( t => t.name == "dead flesh" ).length == 3', say: 'let go on a slot the menu draws, it stays' },
 				{ do: 'delete play.menu.items.getBoundingClientRect, play.slots[3] = null' },
-				{ do: 'play.slots[2] =play.thing( "bone meal", 4, null, 2 ), play.showPack(), play.ev( 2, "pointerdown", 100, 200 )' },
-				{ run: 0.6 },
+				{ do: 'play.slots[2] = play.thing( "bone meal", 4, null, 2 ), play.showPack(), play.ev( 2, "pointerdown", 100, 200 )' },
+				{ run: 0.8 },
 				{ do: 'play.ev( 2, "pointerup", 100, 200 )' },
-				{ expect: 'play.held.name == "bone meal" && play.held.count == 4 && !play.slots[2] && play.food == 10', say: 'held 0.5 s and let go unmoved, the whole pile goes to the hand, and the food held goes back (h3)' },
-				{ do: 'play.ev( "food", "pointerdown", 100, 100 )' },
-				{ run: 0.6 },
-				{ do: 'play.ev( "food", "pointerup", 100, 100 )' },
-				{ expect: 'play.held.name == "food" && play.held.count == 10 && play.food == 0 && play.slots.reduce( (n,s) => n + ( s && s.name == "bone meal" ? s.count : 0 ), 0 ) == 7', say: 'the same on a count: all 10 food to the hand, the 4 bone meal back onto the pack\'s 3 (h3)' },
+				{ expect: '!play.held && play.slots[2].count == 4 && play.pressEl.style.display == "none"', say: 'a long press on what has no use on oneself: no ring, and let go it only says what it is' },
 				{ do: 'delete play.ev, delete play.thrown, delete play.throwLanding, delete play.landingSize, play.menu.close()' },
+			],
+		},
+		// Commands (Ken, 18 Dec 2026: "whatever the ux does, it boils down to a command, like Use or Apply, a Subject and
+		// an Object"; js/commands.js): a tap on a thing takes it into the pack; on a creature out of reach, a leap toward it;
+		// in reach, a strike with the fist (c2); on a bed, its activity (perform). On the hand: a long press eats the food
+		// held, its ring filling first; a swipe away from the pack drops nothing; a drag that comes to rest over the world
+		// throws one; a tap is Use mode. Each a command, its verb, subject and object, the last in play.lastCommand.
+		commands: {
+			size: [12,12,4], light: 15, entitySpeed: 0.01,
+			player: { at: [5,2], face: 0, food: 3 },
+			terrain: [ { from: [9,2,0], mat: 'BED' } ],
+			things: [ { item: 'rock', at: [5,3], count: 1 } ],
+			entities: [ { name: 'rat', kind: 'giant rat', at: [5,7], mode: 'stand' } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.aimPt = (q) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ q[0]-e[0], q[1]-e[1], q[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.C = () => play.lastCommand, window.hand = (type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 9, pointerType: "touch" } ); ( type == "pointerdown" ? play.handEl : document.defaultView ).dispatchEvent( e ); }' },
+				{ do: 'aimPt( play.middle( play.things[0], gameTime() ) ), keep.hp0 = rat.hp, play.tap( 0, 0 )' },
+				{ expect: 'C().act == "take" && C().verb == "take" && C().who == "player" && C().subject.name == "hand" && C().object.is == "thing" && !play.held && play.carried().some( t => t.name == "rock" ) && !play.things.length', say: 'a rock tapped: take, the bare hand its subject, the rock its object, into the pack' },
+				{ do: 'aimAt( rat ), play.tap( 0, 0 )' },
+				{ expect: 'C().act == "leapToward" && C().verb == "jump" && C().object.is == "entity" && rat.hp == keep.hp0', say: 'the rat tapped, out of the fist\'s reach: a leap toward it, no blow' },
+				{ do: 'P.pos.y = rat.pos.y - 1.2, P.velocity = new Vector( 0, 0, 0 ), aimAt( rat ), play.tap( 0, 0 )' },
+				{ expect: 'C().act == "strike" && C().verb == "strike" && C().subject.name == "hand" && rat.hp < keep.hp0', say: 'in reach: struck with the fist (c2)' },
+				{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y-1.2, z ); P.velocity = new Vector( 0, 0, 0 ); aimPt( [ x+0.5, y+0.5, z+0.2 ] ); } )( at( 9, 2, 0 ) ), play.tap( 0, 0 )' },
+				{ expect: 'C().act == "perform" && C().verb == "perform" && C().object.is == "block"', say: 'a bed tapped: its activity, without Use mode' },
+				{ do: 'play.performing = null, play.stomach = 0, play.held = play.thing( "food", 2 ), play.showHand(), hand( "pointerdown", 300, 300 )' },
+				{ run: 0.3 },
+				{ expect: 'play.held.count == 2 && play.pressEl.style.display == "block"', say: 'the hand pressed long, holding food: a ring fills over the finger' },
+				{ run: 0.4 },
+				{ expect: 'play.held.count == 1 && play.stomach > 0.9 && C().act == "eat" && C().object.is == "self"', say: 'full, one is eaten: eat, the food its subject, oneself its object' },
+				{ do: 'hand( "pointerup", 300, 300 )' },
+				{ expect: 'play.held.count == 1 && !play.useMode', say: 'let go after, it\'s no tap: Use mode stays off' },
+				{ do: '( l => play.throwLanding = () => l.slice() )( [ P.pos.x, P.pos.y + 4, P.pos.z ] ), play.landingSize = () => 30, play.held = play.thing( "rock", 3 ), play.showHand(), hand( "pointerdown", 300, 300 ), hand( "pointermove", 450, 350 ), hand( "pointerup", 600, 400 )' },
+				{ expect: 'play.held && play.held.count == 3 && !play.things.length', say: 'a swipe away from the pack, still moving as it lets go: nothing drops (Ken: "swipes never drop in the world")' },
+				{ do: 'hand( "pointerdown", 300, 300 ), hand( "pointermove", 300, 500 )' },
+				{ run: 0.3 },
+				{ do: 'hand( "pointerup", 300, 500 )' },
+				{ expect: 'play.held.count == 2 && play.things.filter( t => t.name == "rock" ).length == 1 && play.things[0].count == 1 && C().act == "throwHeld"', say: 'a drag that comes to rest over the world: one rock thrown (c6)' },
+				{ do: 'hand( "pointerdown", 300, 300 ), hand( "pointerup", 300, 300 )' },
+				{ expect: 'play.useMode', say: 'a tap on the hand: Use mode' },
+				{ do: 'play.setUse( false ), delete play.throwLanding, delete play.landingSize' },
 			],
 		},
 		// The pack's squares are kept while what's in them changes (Ken, 16 Dec 2026, d2: rebuilding the whole pack on every
@@ -991,7 +1035,7 @@ Module.add('boxes',function() {
 				{ expect: 'play.packRoot === keep.root && play.sq(0) === keep.a && play.sq("food") === keep.food', say: 'with a finger down, a change to the pack keeps every square' },
 				{ expect: 'play.sq(1).textContent == "5" && keep.food.textContent == "6"', say: 'each shows what it holds now' },
 				{ do: 'play.ev( 0, "pointerup", 100, 200 )' },
-				{ expect: 'play.held && play.held.name == "dead flesh" && play.slots[0].count == 1', say: 'and the finger let go is still its tap: one dead flesh to the hand' },
+				{ expect: '!play.held && play.slots[0].count == 2 && /2 dead flesh/.test( play.noticeEl.textContent )', say: 'and the finger let go is still its tap: it says what\'s there now' },
 				{ expect: 'keep.a.classList.contains( "inHand" ) == false && play.sq("food").classList.contains( "inHand" ) == false', say: 'no green rim but where what\'s held belongs (it came from a pile still there)' },
 				{ do: 'play.landing[ BagSlots[0] ] = 1, play.showPack()' },
 				{ expect: 'play.packRoot !== keep.root && play.sq( BagSlots[0] )', say: 'a bag flying in gives the page a new place: it is drawn anew' },
@@ -1096,17 +1140,20 @@ Module.add('boxes',function() {
 				{ expect: 'areas.current === areas.list[1] && play.world.getBlock( ...play.carving.worldPos( play.carving.home.at ) ) === BlockType.TELEPORTER', say: 'the crypt\'s purple way home, off its climax, still goes to its spawn, in the crypt' },
 			],
 		},
-		// The region (js/organizeRegion.js; design.md, The region): the subterranean valley, seed 1. One arrives
-		// before its gate to the town. Into its gate to the cave: the cave, made now, its seed fixed by the
-		// region's and the gate's; its way out leads back to the valley, before that gate. Into the gate to the
-		// town: a town that opens off the valley, with a gate back cut in its wall by its arrival; into that,
-		// back in the valley before the town's gate, facing out of it.
+		// The region (js/organizeRegion.js; design.md, The region): the home region, the subterranean valley at place 0
+		// along the atlas's chain (js/atlas.js). Its gates lead to every kind: the home town, each dungeon's theme, the
+		// Massive, the pit, and the regions either side. One arrives before its gate to the town. Into its gate to the
+		// cave: the cave, made now, its seed fixed by the region's and the gate's; its way out leads back to the valley,
+		// before that gate. Into the pit's and the Massive's: each arrives in its foyer, no monster near, and its way
+		// out leads back. Into the east end: the next valley along, before its west end; into that, back. Into the gate
+		// to the town: the home town, with a gate back cut in its wall by its arrival; into that, back in the valley
+		// before the town's gate, facing out of it.
 		'region': {
-			area: { kind: 'region', plan: 'cave', regionKind: 'subterraneanValley', seed: 1 },
+			area: Atlas.region( 0 ),
 			entities: [],
 			steps: [
-				{ do: 'keep.walkIn = (g) => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; }, keep.t = play.carving.gates.find( g => g.to.kind == "town" ), keep.d = play.carving.gates.find( g => g.to.kind == "dungeon" && g.plan == "cave" )' },
-				{ expect: 'areas.current.spec.kind == "region" && play.carving.gates.length >= 5 && keep.t && keep.d && play.carving.gates.every( g => [ 0, 1 ].every( dz => play.world.getBlock( ...( ([x,y,z]) => [ x, y, z+dz ] )( play.carving.worldPos( g.at ) ) ) === BlockType.TELEPORTER_BLUE ) )', say: 'in the valley: five gates or more, each a blue teleporter two high, one to a town and one to a cave' },
+				{ do: 'keep.walkIn = (g) => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; }, keep.walkOut = () => ( (c,t) => { let f = t.facing, [x,y,z] = c.worldPos( [ t.at[0]+f.x, t.at[1]+f.y, t.at[2] ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -f.x, -f.y ); P.forward = 1; } )( play.carving, play.carving.townDoor ), keep.lead = (l) => play.carving.gates.find( g => g.lead == l ), keep.t = keep.lead( "town" ), keep.d = keep.lead( "cave" ), keep.p = keep.lead( "pit" ), keep.m = keep.lead( "massive" ), keep.e = keep.lead( "east" ), keep.calm = () => !areas.current.entities || areas.current.entities.list.every( m => m.dead || Math.hypot( m.body.pos.x - P.pos.x, m.body.pos.y - P.pos.y, m.body.pos.z - P.pos.z ) > 5 )' },
+				{ expect: 'areas.current.spec.kind == "region" && [ "west", "east", "town", "crypt", "sewer", "cistern", "cave", "deephall", "mines", "massive", "pit" ].every( l => keep.lead( l ) ) && play.carving.gates.every( g => [ 0, 1 ].every( dz => play.world.getBlock( ...( ([x,y,z]) => [ x, y, z+dz ] )( play.carving.worldPos( g.at ) ) ) === BlockType.TELEPORTER_BLUE ) )', say: 'in the home valley: gates to the town, every dungeon\'s theme, the Massive, the pit and the valleys either side, each a blue teleporter two high' },
 				{ expect: '( (s,w) => Math.hypot( P.pos.x - w[0] - 0.5, P.pos.y - w[1] - 0.5 ) < 0.6 && Math.hypot( s[0] - keep.t.front[0], s[1] - keep.t.front[1] ) <= 1.5 )( play.carving.spawn, play.carving.worldPos( play.carving.spawn ) )', say: 'arrived before the gate to the town' },
 				{ do: 'P.pitch = -0.2' },
 				{ run: 0.3 },
@@ -1114,15 +1161,39 @@ Module.add('boxes',function() {
 				{ do: 'keep.walkIn( keep.d )' },
 				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
 				{ do: 'P.forward = 0' },
-				{ expect: 'areas.current.spec.plan == "cave" && areas.current.spec.seed == gateSeed( 1, keep.d.id ) && play.townSpot.town.kind == "region" && play.townSpot.gate == keep.d.id', say: 'through the gate to the cave: a cave, made now, its seed fixed by the valley\'s and the gate\'s; the spot before the gate kept' },
-				{ do: '( (c,t) => { let f = t.facing, [x,y,z] = c.worldPos( [ t.at[0]+f.x, t.at[1]+f.y, t.at[2] ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -f.x, -f.y ); P.forward = 1; } )( play.carving, play.carving.townDoor )' },
+				{ expect: 'areas.current.spec.plan == "cave" && areas.current.spec.seed == gateSeed( areas.list[0].spec.seed, keep.d.id ) && play.townSpot.town.kind == "region" && play.townSpot.gate == keep.d.id', say: 'through the gate to the cave: a cave, made now, its seed fixed by the valley\'s and the gate\'s; the spot before the gate kept' },
+				{ do: 'keep.walkOut()' },
 				{ until: 'areas.current.spec.kind == "region"', max: 5 },
 				{ do: 'P.forward = 0' },
 				{ expect: 'areas.current === areas.list[0] && P.pos.x == play.townSpot.at[0] && P.pos.y == play.townSpot.at[1] && P.pos.z == play.townSpot.at[2]', say: 'the cave\'s way out: back in the valley, before the gate to the cave' },
+				{ do: 'keep.walkIn( keep.p )' },
+				{ until: 'areas.current.spec.kind == "dungeon"', max: 10 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'areas.current.spec.layout == "pit" && areas.current.spec.plan == keep.p.plan && play.carving.layout.rooms[ play.carving.townDoor.room ].beat.role == "entry" && play.carving.layout.rooms[ play.carving.townDoor.room ].dress.entities.length == 0 && play.carving.layout.rooms[ play.carving.townDoor.room ].dress.loot.length == 0 && keep.calm()', say: 'through the gate to the pit: the pit, arrived in its foyer by its blue teleporter, no monster or treasure in it' },
+				{ run: 0.3 },
+				{ shot: 'pit foyer' },
+				{ do: 'keep.walkOut()' },
+				{ until: 'areas.current.spec.kind == "region"', max: 5 },
+				{ do: 'P.forward = 0, keep.walkIn( keep.m )' },
+				{ until: 'areas.current.spec.kind == "massive"', max: 10 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'play.carving.townDoor.room == "the entry" && keep.calm()', say: 'through the gate to the Massive: arrived in its foyer by its blue teleporter, no monster near' },
+				{ run: 0.3 },
+				{ shot: 'Massive foyer' },
+				{ do: 'keep.walkOut()' },
+				{ until: 'areas.current.spec.kind == "region"', max: 5 },
+				{ do: 'P.forward = 0, keep.walkIn( keep.e )' },
+				{ until: 'areas.current.spec.kind == "region" && areas.current.spec.chain == 1', max: 10 },
+				{ do: 'P.forward = 0, keep.w = play.carving.gates.find( g => g.lead == "west" )' },
+				{ expect: 'keep.w && keep.w.to.chain == 0 && ( (w) => Math.abs( P.pos.x - w[0] - 0.5 ) < 0.01 && Math.abs( P.pos.y - w[1] - 0.5 ) < 0.01 )( play.carving.worldPos( keep.w.front ) )', say: 'through the east end: the next valley along the chain, arrived before its west end' },
+				{ do: 'keep.walkIn( keep.w )' },
+				{ until: 'areas.current.spec.kind == "region" && areas.current.spec.chain == 0', max: 5 },
+				{ do: 'P.forward = 0' },
+				{ expect: 'areas.current === areas.list[0] && ( (w) => Math.abs( P.pos.x - w[0] - 0.5 ) < 0.01 && Math.abs( P.pos.y - w[1] - 0.5 ) < 0.01 )( play.carving.worldPos( keep.e.front ) )', say: 'back through its west end: the home valley, before its east end' },
 				{ do: 'keep.walkIn( keep.t )' },
-				{ until: 'areas.current.spec.kind == "town"', max: 5 },
+				{ until: 'areas.current.spec.kind == "town"', max: 10 },
 				{ do: 'P.forward = 0, keep.r = play.carving.gates.find( g => g.id == "region" )' },
-				{ expect: 'areas.current.spec.region.gate == keep.t.id && keep.r && keep.r.what == "the valley" && play.world.getBlock( ...play.carving.worldPos( keep.r.at ) ) === BlockType.TELEPORTER_BLUE', say: 'through the gate to the town: a town off the valley, with a blue teleporter back to it' },
+				{ expect: 'areas.current.spec.kind == "town" && areas.current.spec.seed == HomeTown.seed && areas.current.spec.plan == HomeTown.plan && areas.current.spec.region.gate == keep.t.id && keep.r && keep.r.what == "the valley" && play.world.getBlock( ...play.carving.worldPos( keep.r.at ) ) === BlockType.TELEPORTER_BLUE', say: 'through the gate to the town: the home town, with a blue teleporter back to the valley' },
 				{ expect: '( (s,w) => Math.hypot( P.pos.x - w[0] - 0.5, P.pos.y - w[1] - 0.5 ) < 0.6 && Math.hypot( s[0] - keep.r.front[0], s[1] - keep.r.front[1] ) <= 1.5 )( play.carving.spawn, play.carving.worldPos( play.carving.spawn ) )', say: 'arrived in the town before its gate back' },
 				{ run: 0.5 },
 				{ do: 'keep.walkIn( keep.r )' },
@@ -1269,7 +1340,7 @@ Module.add('boxes',function() {
 		// The sun as a thing (Ken, 3 Dec 2026: "the 'sun' our town has should be an item. when tapped
 		// you can pick it up. when you drop it, it becomes what one currently sees, and rises and falls
 		// automatically"; js/play.js, takeSun, hang): at noon the town sun hangs 7 over the floor, 2
-		// off; tapped from its hoist's foot, it comes into the hand, the box dark. Put down under a
+		// off; tapped from its hoist's foot, it comes into the pack (Ken, 18 Dec 2026), the box dark. Put down under a
 		// roof 3 high (box x 14 on), it lies dark; taken again and thrown into the open, it hangs where
 		// it lands, on the ground, uncovering, hoisted over an hour of game (2 minutes), and at night
 		// lowered and covered on its own.
@@ -1286,13 +1357,13 @@ Module.add('boxes',function() {
 				{ expect: 'sun.model == \'town sun\' && sun.height == 1 && sun.strength == 1 && sun.z - P.pos.z > 7', say: 'noon: the town sun hoisted, its light full, over 7 above one' },
 				{ do: 'play.debugName = () => {}, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], s = play.sun, d = [ s.x-e[0], s.y-e[1], s.z-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
 				{ run: 0.2 },
-				{ expect: 'play.sun === null && play.render.sun === null && play.held && play.held.name == \'town sun\'', say: 'tapped from its hoist\'s foot, 2 off its column: lowered and taken into the hand; no sun lights the box' },
-				{ do: 'play.putDown( play.fromHand(), [ P.pos.x + 12, P.pos.y, P.pos.z ] )' },
+				{ expect: 'play.sun === null && play.render.sun === null && !play.held && play.carried().some( t => t.name == \'town sun\' )', say: 'tapped from its hoist\'s foot, 2 off its column: lowered and taken into the pack; no sun lights the box' },
+				{ do: 'window.outOfPack = (name) => { let t = play.carried().find( t => t.name == name ); play.slots[ t.slot ] = null; return t; }, play.putDown( outOfPack( \'town sun\' ), [ P.pos.x + 12, P.pos.y, P.pos.z ] )' },
 				{ run: 0.2 },
 				{ expect: 'play.sun === null && play.things.some( t => t.name == \'town sun\' && !t.hang )', say: 'put down under the roof 3 high: it lies dark, too low to hoist' },
 				{ do: 'play.take( play.things.find( t => t.name == \'town sun\' ), 0 )' },
-				{ expect: 'play.held && play.held.name == \'town sun\' && !play.things.length', say: 'taken up again' },
-				{ do: 'play.launch( play.fromHand(), [ P.pos.x + 4, P.pos.y + 2, P.pos.z ], null )' },
+				{ expect: 'play.carried().some( t => t.name == \'town sun\' ) && !play.things.length', say: 'taken up again' },
+				{ do: 'play.launch( outOfPack( \'town sun\' ), [ P.pos.x + 4, P.pos.y + 2, P.pos.z ], null )' },
 				{ run: 1 },
 				{ expect: 'sun && sun.model == \'town sun\' && sun.x == Math.floor( P.pos.x + 4 ) + 0.5 && sun.y == Math.floor( P.pos.y + 2 ) + 0.5 && sun.height < 0.01 && sun.open > 0 && sun.open < 0.2 && !play.things.length', say: 'thrown into the open at noon: it hangs over where it landed, on the ground, its cover coming off' },
 				{ run: 125 },
@@ -1366,8 +1437,8 @@ Module.add('boxes',function() {
 			entities: [],
 			steps: [
 				{ expect: 'play.world.getBlock( 9, 5, 6 ) === BlockType.CLIMBING_MOSS && play.world.getBlock( 8, 5, 6 ) === BlockType.CLIMBING_STONE', say: 'a climbing-stone wall, glowing moss in it' },
-				{ do: 'play.useHeld( null )' },
-				{ expect: 'play.useMode', say: 'bone meal has a use: tapped in the pack, Use mode' },
+				{ do: 'play.setUse( true )' },
+				{ expect: 'play.useMode', say: 'bone meal held, Use mode (a tap on the hand)' },
 				{ do: 'play.held.count = 5, play.lit = play.world.light.level[1][ play.world.light.index( 6, 4, 6 ) ]' },
 				{ expect: '!play.world.light.sources.some( s => s.x == 8 && s.y == 5 && s.z == 6 )', say: 'the plain block gives no light' },
 				{ do: 'play.use( [ 9.5, 3.5, 6.5 ], [ -1/Math.sqrt(5), 2/Math.sqrt(5), 0 ], 0, 0 )' },
@@ -1493,6 +1564,7 @@ Module.add('boxes',function() {
 		// draws (Ken, 2 Dec 2026, w3: "if you put bone meal in Use mode, you can draw, and must leave
 		// use mode to look and move"); out of Use mode (as a tap on the hand leaves it), it does both.
 		'floor-arrow': {
+			page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 			player: { at: [8,1], face: [8,7], pitch: -40, holding: 'bone meal' },
 			entities: [],
 			steps: [
@@ -1779,7 +1851,7 @@ Module.add('boxes',function() {
 				{ run: 4 },
 				{ expect: 'traps.list[0].shots == traps.mark && !traps.list[0].awake', say: 'plugged, with the player in its lane 4 s: it never wakes' },
 				{ do: 'P.pos.y = traps.list[0].y - 1.5, play.tap( 0, 0 )' },
-				{ expect: '!traps.list[0].plug && play.held && play.held.name == "golden owl" && !play.stuck.length', say: 'the plug tapped: the golden owl back in the hand' },
+				{ expect: '!traps.list[0].plug && !play.held && play.carried().some( t => t.name == "golden owl" ) && !play.stuck.length', say: 'the plug tapped: the golden owl back, into the pack' },
 				{ until: 'traps.list[0].shots == traps.mark + 1', max: 0.5 },
 				{ expect: 'traps.list[0].awake', say: 'unplugged, the shooter wakes and fires again: Pow!' },
 				{ do: 'play.held = play.thing( "food", 3 ), play.tap( 0, 0 )' },
@@ -1929,8 +2001,8 @@ Module.add('boxes',function() {
 				{ do: 'play.held = play.thing( "golden owl", 1 ), play.tap( 0, 0 )' },
 				{ expect: 'traps.list[0].plugged == 1 && !play.held && play.stuck.length == 1 && play.stuck[0].name == "golden owl" && play.noticeEl.textContent == "Plugged!"', say: 'a golden owl: "Plugged!", into the hole nearest the tap, out of the hand, stuck there' },
 				{ do: 'play.tap( 0, 0 )' },
-				{ expect: '!traps.list[0].plugged && play.held && play.held.name == "golden owl" && !play.stuck.length', say: 'empty handed, the plug tapped: the owl back in the hand' },
-				{ do: 'play.tap( 0, 0 ), traps.owl = play.stuck[0], play.held = play.thing( "food", 3 ), play.tap( 0, 0 ), traps.plug2 = play.stuck[1]' },
+				{ expect: '!traps.list[0].plugged && !play.held && play.carried().some( t => t.name == "golden owl" ) && !play.stuck.length', say: 'empty handed, the plug tapped: the owl back, into the pack' },
+				{ do: '( t => { play.slots[ t.slot ] = null; play.held = t; } )( play.carried().find( t => t.name == "golden owl" ) ), play.tap( 0, 0 ), traps.owl = play.stuck[0], play.held = play.thing( "food", 3 ), play.tap( 0, 0 ), traps.plug2 = play.stuck[1]' },
 				{ expect: 'traps.list[0].plugged == 2 && play.stuck.length == 2 && traps.plug2.name == "food" && traps.plug2.count == 1 && play.held.count == 2 && traps.list[0].plugs.indexOf( traps.owl ) != traps.list[0].plugs.indexOf( traps.plug2 )', say: 'one of three food in the next hole: two holes plugged, two food held' },
 				{ do: 'traps.mark = P.stabs, P.pos.x = traps.list[0].x + 0.5, P.pos.y = traps.list[0].y + 0.5' },	// onto the button
 				{ until: 'traps.list[0].springs == 6', max: 1 },
@@ -2058,7 +2130,7 @@ Module.add('boxes',function() {
 				{ do: 'play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ 0, 0, -1 ] ], play.nameAt( 0, 0 )' },
 				{ expect: '/^[A-Z_]+ \\(\\d+,\\d+,\\d+\\)$/.test( play.tapped )', say: 'the floor: the block\'s type and where, as before' },
 				{ do: 'P.pos.x = play.things[0].at[0] - 1.5, play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], gameTime() ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }, play.tap( 0, 0 )' },
-				{ expect: 'play.tapped == "food ×3" && play.held && play.held.name == "food" && !play.things.length', say: 'a tap within reach names the food and still takes it' },
+				{ expect: 'play.tapped == "food ×3" && !play.things.length && play.lastCommand.act == "take"', say: 'a tap within reach names the food and still takes it' },
 			],
 		},
 		// Places to see (js/sights.js; Ken, 3 Dec 2026): the town's and then, through its crypt gate, the
@@ -2234,6 +2306,7 @@ Module.add('boxes',function() {
 		// a torch set behind one and taken away before those chunks' turn leaves them as they were,
 		// dropped from the queue unredrawn. Out, its light goes; its slot in the pack puts it out.
 		lantern: {
+			page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 			size: [12,40,4], light: 0, entities: [], lantern: true,
 			player: { at: [6,2], face: [6,39] },
 			terrain: [].concat( ...[ 4, 9, 14, 19, 24, 29, 34 ].map( y => [ { from: [1,y,0], to: [1,y,3], mat: 'WALL' }, { from: [10,y,0], to: [10,y,3], mat: 'WALL' } ] ) ),
@@ -2262,8 +2335,8 @@ Module.add('boxes',function() {
 				{ expect: 'render.world.renderQueue.every( c => c.queued ) && render.chunks.every( c => !c.dirty || c.queued )', say: 'every chunk still to redraw is in the queue, and every one in it knows it' },
 				// The light slot (Ken, 7 Dec 2026: "a regular inventory slot that only light giving objects can
 				// occupy. Therefore it is holdable in hand"): a long hold on the light slot puts it out, and lights it
-				// again, where it is (Ken, 14 Dec 2026: "the same long press works inside your inventory"); a tap
-				// takes it into the hand, still lit (d4); a long hold on the hand then puts it out ("if a light source
+				// again, where it is (Ken, 14 Dec 2026: "the same long press works inside your inventory"); a drag let
+				// go on the hand takes it into the hand, still lit (d4; since 18 Dec 2026 a tap says what it is); a long hold on the hand then puts it out ("if a light source
 				// is in my hand and I long press it the same thing happens"); stowed, it goes back to the light slot.
 				{ do: 'play.menu.show( "main" ), window.press = (el,type) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: 5, clientY: 5, pointerId: 9, pointerType: "touch" } ); ( type == "pointerup" && el === play.handEl ? document.defaultView : el ).dispatchEvent( e ); }, window.tapEl = (el) => { press( el, "pointerdown" ); press( el, "pointerup" ); }, window.lightEl = () => play.packRoot.querySelector( ".packLight" ), keep.slot = +lightEl().dataset.place' },
 				{ expect: 'lightEl().classList.contains( "lit" ) && play.slots[keep.slot] === play.lantern', say: 'the lantern in the light slot, its rim gold, lit' },
@@ -2273,7 +2346,9 @@ Module.add('boxes',function() {
 				{ do: 'press( lightEl(), "pointerdown" )' }, { run: 1.1 }, { do: 'press( lightEl(), "pointerup" )' }, { run: 0.3 },
 				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && play.lantern.lit && here() == 8', say: 'another lights it again, still in its slot' },
 				{ do: 'tapEl( lightEl() )' }, { run: 0.6 },
-				{ expect: 'play.held === play.lantern && play.lantern.lit && !play.slots[keep.slot] && here() == 8', say: 'a tap takes it into the hand, still lit, still shining (Ken, 14 Dec 2026, d4)' },
+				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && play.lastCommand.verb == "look"', say: 'a tap says what it is, and moves nothing' },
+				{ do: '( (el,h) => { let at = (type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 9, pointerType: "touch" } ); el.dispatchEvent( e ); }, a = el.getBoundingClientRect(), x = h.left+h.width/2, y = h.top+h.height/2; at( "pointerdown", a.left+a.width/2, a.top+a.height/2 ); at( "pointermove", x, y ); keep.drop = () => at( "pointerup", x, y ); } )( lightEl(), play.handEl.getBoundingClientRect() )' }, { run: 0.3 }, { do: 'keep.drop()' }, { run: 0.6 },
+				{ expect: 'play.held === play.lantern && play.lantern.lit && !play.slots[keep.slot] && here() == 8', say: 'dragged to the hand and let go there: into the hand, still lit, still shining (Ken, 14 Dec 2026, d4)' },
 				{ do: 'keep.use = play.useMode, press( play.handEl, "pointerdown" )' }, { run: 1.1 }, { do: 'press( play.handEl, "pointerup" )' }, { run: 0.2 },
 				{ expect: '!play.lantern.lit && here() == 0 && play.world.lantern === null && play.useMode === keep.use', say: 'a long hold on the hand puts it out, its light gone, Use mode as it was' },
 				{ expect: 'play.toSave().held.lit === false', say: 'the saved game keeps it out' },
@@ -2340,6 +2415,7 @@ Module.add('boxes',function() {
 	let OilAt = { FONT_SMALL: [2,7,1], FONT_LARGE: [4,7,1], FONT_DRY: [6,7,1], VENT_AMBER: [8,7,1], VENT_BLUE: [10,7,1], VENT_GREEN: [12,7,1] };
 	let OilFaces = { LEFT: [15,4,1], RIGHT: [17,4,1], FRONT: [16,3,1], BACK: [16,5,1] };	// round the pillar at 16,4
 	TestBoxes['oil-lights'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [22,12,5], light: 2, entities: [],
 		player: { at: [10,1], face: [10,6], pitch: -8 },
 		terrain: [].concat(
@@ -2383,6 +2459,7 @@ Module.add('boxes',function() {
 	// lights of range 3, 7 and 15 on the floor, far enough apart that none reaches another's; each seen
 	// as the curve has it, then with the lights' gain at its most, then with the unlit black (Renderer.unlit).
 	TestBoxes['light-falloff'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [88,9,4], light: 0, entities: [],
 		player: { at: [4,1], face: [4,4], pitch: -30 },
 		steps: [
@@ -2447,6 +2524,7 @@ Module.add('boxes',function() {
 		],
 	};
 	TestBoxes['bees'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [14,10,5], light: 1, entities: [],
 		player: { at: [7,1], face: [7,6], pitch: 8 },
 		terrain: [
@@ -2499,6 +2577,7 @@ Module.add('boxes',function() {
 	// reach, crumbles the whole column away to the hive behind, the hole's bees gone and the hive's
 	// come; a tap then takes a comb as on any hive. Shots before and after.
 	TestBoxes['bee-hole'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [9,6,5], light: 1, entities: [],
 		player: { at: [4,1], face: [4,4], pitch: 5 },
 		terrain: [
@@ -2532,9 +2611,10 @@ Module.add('boxes',function() {
 	// water one (x 7..8) for its sheen, a pitch pool two deep (x 10..13), a lantern hung over each oil;
 	// along y 8 a strip of burning naphtha and one of burning pitch, a block deep.
 	// Lamps (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's a candle or something
-	// else, always puts it out or relights it"; js/oilLights.js, Lamps; 14 Dec 2026: "turning world lights on and off
-	// is now a long press", Play.hold): candles, a font on the wall, a lantern hung and a bowl, each held out and lit again; a vent and the glowing mushrooms aren't
-	// lamps. Light 0: the lamps' own light is all there is.
+	// else, always puts it out or relights it"; js/oilLights.js, Lamps; 18 Dec 2026: "on fixture (like light source or
+	// door or stele) activates it (toggle state)", js/commands.js, tendLamp): candles, a font on the wall, a lantern hung
+	// and a bowl, each tapped out and lit again; a vent isn't a lamp, but a long press puts it out, as a fire; the glowing
+	// mushrooms are neither. Light 0: the lamps' own light is all there is.
 	TestBoxes['lamps'] = {
 		size: [12,10,5], light: 0, entities: [],
 		player: { at: [6,3], face: 0, food: 0 },
@@ -2544,26 +2624,23 @@ Module.add('boxes',function() {
 			{ from: [10,6,1], mat: OilPieces.ventAmberUp.cells[0].blocks.FRONT }, { from: [9,5,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ), window.aim = (x,y,z) => { let b = blockAt( x, y, z ), n = b.tapBox || [ 0, 1, 0, 1, 0, 1 ], m = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+(n[2]+n[3])/2-e[0], m[1]+(n[4]+n[5])/2-e[1], m[2]+(n[0]+n[1])/2-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.lightAt = (x,y,z) => play.world.levelAt( 0, ...at( x, y, z ) ), window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
-			// a plain tap passes a lamp by (Ken, 8 Dec 2026: "a regular tap just isn't the right idea"); a long hold lights or puts it out (Ken, 14 Dec 2026)
-			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
-			{ expect: 'blockAt( 10, 3, 0 ).id == OilPieces.oilBowl.cells[0].blocks.FRONT', say: 'a plain tap on the bowl: still lit' },
-			{ do: 'stand( 3, 3 ), keep.lit = lightAt( 2, 5, 0 ), aim( 2, 5, 0 ), play.hold( 0, 0 )' }, { run: 0.5 },
+			{ do: 'stand( 3, 3 ), keep.lit = lightAt( 2, 5, 0 ), aim( 2, 5, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
 			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candlesSpent.cells[0].blocks.FRONT && !blockAt( 2, 5, 0 ).light && /put out the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) < keep.lit', say: 'candles tapped: put out, spent candles, the place darker' },
-			{ do: 'play.hold( 0, 0 )' }, { run: 0.5 },
+			{ do: 'play.tap( 0, 0 )' }, { run: 0.5 },
 			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candles.cells[0].blocks.FRONT && /light the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) == keep.lit', say: 'tapped again: lit, as bright as before' },
-			{ do: 'stand( 6, 4 ), aim( 6, 6, 1 ), play.hold( 0, 0 )' },
+			{ do: 'stand( 6, 4 ), aim( 6, 6, 1 ), play.tap( 0, 0 )' },
 			{ expect: '!blockAt( 6, 6, 1 ).light && !blockAt( 6, 6, 1 ).flames && blockAt( 6, 6, 1 ).relightsTo == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'the font on the wall: out, no flame' },
-			{ do: 'play.hold( 0, 0 )' },
+			{ do: 'play.tap( 0, 0 )' },
 			{ expect: 'blockAt( 6, 6, 1 ).id == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'and lit' },
-			{ do: 'stand( 7, 3 ), aim( 8, 4, 2 ), play.hold( 0, 0 )' },
+			{ do: 'stand( 7, 3 ), aim( 8, 4, 2 ), play.tap( 0, 0 )' },
 			{ expect: '!blockAt( 8, 4, 2 ).light && !blockAt( 8, 4, 2 ).glowMask && /lantern/.test( play.noticeEl.textContent )', say: 'the lantern hung over one: out, its glass dark' },
-			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.hold( 0, 0 )' },
+			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.tap( 0, 0 )' },
 			{ expect: '!blockAt( 10, 3, 0 ).light && blockAt( 10, 3, 0 ).relightsTo == OilPieces.oilBowl.cells[0].blocks.FRONT', say: 'the bowl: out' },
 			{ do: 'stand( 10, 4 ), aim( 10, 6, 1 ), play.hold( 0, 0 )' },
 			{ expect: 'blockAt( 10, 6, 1 ).id != OilPieces.ventAmberUp.cells[0].blocks.FRONT && !blockAt( 10, 6, 1 ).fire && /Put out/.test( play.noticeEl.textContent )', say: 'a vent isn\'t a lamp, but a long hold puts it out, as a fire' },
 			{ do: 'stand( 8, 3 ), aim( 9, 5, 0 ), play.hold( 0, 0 )' },
 			{ expect: 'blockAt( 9, 5, 0 ).id == OilPieces.glowshroom.cells[0].blocks.FRONT && blockAt( 9, 5, 0 ).light', say: 'nor the glowing mushrooms' },
-			// out of reach: too far, as any use
+			// out of reach: a long press (to take it down) is too far
 			{ do: 'stand( 2, 1 )' }, { run: 0.3 },
 			{ do: 'keep.was = blockAt( 8, 4, 2 ).id, aim( 8, 4, 2 ), play.hold( 0, 0 )' }, { run: 0.3 },
 			{ expect: 'blockAt( 8, 4, 2 ).id == keep.was && /Too far/.test( play.noticeEl.textContent )', say: 'the lantern hung, from afar: too far' },
@@ -2909,8 +2986,8 @@ Module.add('boxes',function() {
 	};
 
 	// Lanterns to be found (Ken, 9 Dec 2026): in every third crate, out; a lantern hung in a room, or on a mine's
-	// or cave's wall on its bracket, taken down by a tap in reach, lit as it was (the wall's leaving its bracket);
-	// one hung out of reach passed by; in Use mode, a tap still puts one out.
+	// or cave's wall on its bracket, taken down by a long press in reach (Ken, 18 Dec 2026, c4), into the pack (the
+	// wall's leaving its bracket); one hung out of reach passed by a tap; a tap puts one out, and lights it again.
 	TestBoxes['lanterns-found'] = {
 		size: [12,10,5], light: 15,
 		player: { at: [5,2], face: 0, food: 0 },
@@ -2927,23 +3004,23 @@ Module.add('boxes',function() {
 			{ expect: 'keep.n > 0.25*300 && keep.n < 0.42*300', say: 'about a third of crates hold a lantern' },
 			{ do: 'keep.x = [ 1,2,3,4,5,6,7,8,9,10,11 ].find( x => { let [wx,wy,wz] = at( x, 1, 0 ); return play.crateLantern( { x: wx, y: wy, z: wz } ); } ), put( keep.x, 2 ), keep.c = lanterns().length, aimCell( keep.x, 1, 0, 0.4 ), play.tap( 0, 0 )' }, { run: 1.5 },
 			{ expect: 'keep.x !== undefined && lanterns().length == keep.c + 1 && lanterns().some( t => !t.lit && t !== play.slots[ play.slots.length - 1 ] )', say: 'a crate with one: the lantern, out, taken with what else it held' },
-			{ do: 'play.held = null, put( 5, 4 ), keep.c = lanterns().length, aimCell( 5, 5, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 1 },
-			{ expect: 'blockAt( 5, 5, 1 ) == "AIR" && lanterns().length == keep.c + 1 && play.held && play.held.name == "lantern" && play.held.lit && /take down the lantern/.test( play.noticeEl.textContent )', say: 'a hung lantern, tapped in reach: taken down, lit, into the hand' },
-			{ do: 'play.held = null, put( 8, 7 ), aimCell( 8, 8, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 1 },
-			{ expect: 'blockAt( 8, 8, 1 ) == OilBlocks.LANTERN_BRACKET.FRONT && play.held && play.held.name == "lantern" && play.held.lit', say: 'a lantern on a wall\'s bracket: taken, its bracket left' },
+			{ do: 'play.held = null, put( 5, 4 ), keep.c = lanterns().length, aimCell( 5, 5, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 5, 5, 1 ) == "AIR" && lanterns().length == keep.c + 1 && !play.held && /take down the lantern/.test( play.noticeEl.textContent )', say: 'a hung lantern, pressed long in reach: taken down, into the pack' },
+			{ do: 'keep.c = lanterns().length, put( 8, 7 ), aimCell( 8, 8, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 8, 8, 1 ) == OilBlocks.LANTERN_BRACKET.FRONT && lanterns().length == keep.c + 1', say: 'a lantern on a wall\'s bracket: taken, its bracket left' },
 			{ do: 'play.held = null, put( 3, 3 ), aimCell( 3, 5, 4, 0.4 ), play.tap( 0, 0 )' }, { run: 0.6 },
 			{ expect: 'blockAt( 3, 5, 4 ) == OilBlocks.OIL_LANTERN.FRONT && !play.held', say: 'one hung out of reach: the tap passes it by' },
-			{ do: 'play.held = null, play.showHand(), put( 10, 5 ), aimCell( 10, 6, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 0.3 },
-			{ expect: 'blockAt( 10, 6, 1 ) == OilBlocks.OIL_LANTERN_OUT.FRONT', say: 'a long hold puts it out (Ken, 14 Dec 2026)' },
-			{ do: 'play.tap( 0, 0 )' }, { run: 0.6 },
-			{ expect: 'blockAt( 10, 6, 1 ) == "AIR" && play.held && play.held.name == "lantern" && !play.held.lit', say: 'out, taken down out' },
+			{ do: 'play.held = null, play.showHand(), put( 10, 5 ), aimCell( 10, 6, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 10, 6, 1 ) == OilBlocks.OIL_LANTERN_OUT.FRONT', say: 'a tap puts it out (Ken, 18 Dec 2026: "on fixture (like light source ...) activates it (toggle state)")' },
+			{ do: 'keep.c = lanterns().filter( t => !t.lit ).length, play.hold( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'blockAt( 10, 6, 1 ) == "AIR" && lanterns().filter( t => !t.lit ).length == keep.c + 1', say: 'out, taken down out' },
 		],
 	};
 
 	// The lights one carries (Ken, 14 Dec 2026: "I want a 3D model of the lantern instead of the spinning variety. in addition
 	// I want to be able to pick up any wall oil lamp and use it in the lantern fashion, and any candle. turning world lights on
 	// and off is now a long press"): a small font tapped in reach gives an oil lamp, lit, its plate and arm left; the candles,
-	// three candles, their puddle left. The lamp set down lit burns at its cell's middle, its glow carrying its flames, drawn
+	// three candles, their puddle left (since 18 Dec 2026 by a long press, into the pack; a tap lights or puts out). The lamp set down lit burns at its cell's middle, its glow carrying its flames, drawn
 	// as its model, no sprite; a long hold puts it out where it lies, and lights it again. A lit lamp held in Use mode lights a
 	// font put out; an out one held to it catches. Its look (a shot): a lantern, an oil lamp and a candle lying lit.
 	TestBoxes['lights-carried'] = {
@@ -2956,21 +3033,21 @@ Module.add('boxes',function() {
 		],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aimPt = (p) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ p[0]-e[0], p[1]-e[1], p[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); aimPt( [ wx+0.5, wy+0.5, wz+h ] ); }' },
-			{ do: 'put( 3, 6 ), aimCell( 3, 8, 1, 0.3 ), play.tap( 0, 0 )' }, { run: 1 },
-			{ expect: 'blockAt( 3, 8, 1 ) == OilBlocks.FONT_SMALL_BRACKET.FRONT && play.held && play.held.name == "oil lamp" && play.held.lit && play.shining() === play.held', say: 'a small font, tapped in reach: its cup taken, an oil lamp, lit and shining in the hand; its plate and arm left on the wall' },
-			{ do: 'put( 5, 4 ), aimCell( 5, 6, 0, 0.3 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ do: 'put( 3, 6 ), aimCell( 3, 8, 1, 0.3 ), play.hold( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 3, 8, 1 ) == OilBlocks.FONT_SMALL_BRACKET.FRONT && play.carried().some( t => t.name == "oil lamp" ) && !play.held', say: 'a small font, pressed long in reach: its cup taken, an oil lamp, into the pack; its plate and arm left on the wall' },
+			{ do: 'put( 5, 4 ), aimCell( 5, 6, 0, 0.3 ), play.hold( 0, 0 )' }, { run: 1 },
 			{ expect: 'blockAt( 5, 6, 0 ) == OilBlocks.WAX_PUDDLE.FRONT', say: 'the candles taken, their puddle left' },
 
 			{ expect: 'play.carried().some( t => t.name == "candle" && t.count == 3 )', say: 'three candles, one pile' },
-			{ do: 'keep.l = play.held, play.held = null, play.showHand(), ( ([x,y,z]) => play.putDown( keep.l, [ x+0.2, y+0.7, z ] ) )( at( 5, 5, 0 ) )' }, { run: 0.3 },
+			{ do: 'keep.l = play.carried().find( t => t.name == "oil lamp" ), play.slots[ keep.l.slot ] = null, keep.l.lit = true, play.showPack(), ( ([x,y,z]) => play.putDown( keep.l, [ x+0.2, y+0.7, z ] ) )( at( 5, 5, 0 ) )' }, { run: 0.3 },
 			{ expect: 'keep.l.lit && blockAt( 5, 5, 0 ) == "OIL_LAMP_GLOW" && play.world.getBlock( ...at( 5, 5, 0 ) ).flames.length == 1 && Math.abs( keep.l.at[0] % 1 - 0.5 ) < 1e-9 && Math.abs( keep.l.at[1] % 1 - 0.5 ) < 1e-9', say: 'set down lit, it burns where it lies: its glow, with its flame, at its cell\'s middle' },
 			{ expect: 'play.drawList.length == 0', say: 'drawn as its model, not a spinning sprite' },
 			{ do: 'put( 5, 3 ), aimPt( [ keep.l.at[0], keep.l.at[1], keep.l.at[2] + 0.25 ] ), play.hold( 0, 0 )' }, { run: 0.3 },
 			{ expect: '!keep.l.lit && blockAt( 5, 5, 0 ) == "AIR" && /oil lamp is out/.test( play.noticeEl.textContent )', say: 'a long hold on it puts it out where it lies, its glow gone' },
 			{ do: 'play.hold( 0, 0 )' }, { run: 0.3 },
 			{ expect: 'keep.l.lit && blockAt( 5, 5, 0 ) == "OIL_LAMP_GLOW"', say: 'another lights it again' },
-			{ do: 'put( 7, 6 ), aimCell( 7, 8, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 0.3 },
-			{ expect: 'blockAt( 7, 8, 1 ) == OilBlocks.OIL_FONT_LARGE_OUT.FRONT', say: 'the large font on the wall, held: out' },
+			{ do: 'put( 7, 6 ), aimCell( 7, 8, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 7, 8, 1 ) == OilBlocks.OIL_FONT_LARGE_OUT.FRONT', say: 'the large font on the wall, tapped: out' },
 			{ do: 'keep.h = play.thing( "oil lamp", 1 ), keep.h.lit = true, play.held = keep.h, play.showHand(), play.setUse( true ), play.tap( 0, 0 )' }, { run: 0.3 },
 			{ expect: 'blockAt( 7, 8, 1 ) == OilBlocks.OIL_FONT_LARGE.FRONT && /light the oil font/.test( play.noticeEl.textContent )', say: 'a lit lamp held in Use mode lights it again (Ken: "touching world light sources will light them")' },
 			{ do: 'keep.h.lit = false, play.tap( 0, 0 )' }, { run: 0.3 },
@@ -3005,7 +3082,8 @@ Module.add('boxes',function() {
 			{ run: 1 },
 			{ expect: 'bear.want.doing == "Sniffing round a crate" && rat.want.doing != "Sniffing round a crate"', say: 'the bear smells the honey in the crate, and sniffs round it; the rat doesn\'t' },
 			{ do: 'play.open( ( ([x,y,z]) => ( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) } ) )( at( 15, 12, 0 ) ) )' }, { run: 1.5 },
-			{ expect: 'play.carried().some( t => t.name == "honey" ) && /honey/.test( play.noticeEl.textContent )', say: 'the crate opened: honey, not gold, into the hand' },
+			{ expect: 'play.carried().some( t => t.name == "honey" ) && /honey/.test( play.noticeEl.textContent )', say: 'the crate opened: honey, not gold, into the pack' },
+			{ do: '( t => { play.slots[ t.slot ] = null; play.held = t; play.showHand(); } )( play.carried().find( t => t.name == "honey" ) )' }, { run: 0.6 },
 			{ expect: 'play.held && play.held.name == "honey" && bear.want.doing == "Drawn to your honey" && !/honey/.test( rat.want.doing || "" )', say: 'honey in one\'s hand draws the bear (the crate gone)' },
 			{ do: 'play.held.count = 2' },
 			{ do: 'keep.h = play.held, play.held = null, play.showHand(), play.putDown( keep.h, ( ([x,y,z]) => [ x+0.5, y+0.5, z ] )( at( 6, 4, 0 ) ) )' }, { run: 0.5 },
@@ -3133,6 +3211,7 @@ Module.add('boxes',function() {
 	};
 
 	TestBoxes['oil-pools'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [16,10,5], light: 1, entities: [],
 		player: { at: [8,0], face: [8,5], pitch: -18 },
 		terrain: [
@@ -3163,15 +3242,16 @@ Module.add('boxes',function() {
 			{ expect: 'P.inFluid && render.underwater === BlockType.NAPHTHA && render.fogNow() === render.fluidFogs.naphtha && render.fogNow().far == 3', say: 'in the naphtha: swimming, its amber fog at 3 blocks (the frame just drawn set it: index.html, drawGame)' },
 			{ do: 'P.y0 = P.pos.x, P.forward = 1' }, { run: 0.5 }, { do: 'P.forward = 0' },
 			{ expect: 'P.pos.x - P.y0 > 0.5', say: 'one swims through it' },
-			// the lantern carried into each (World.floodLantern): it shines in naphtha, smothered in pitch
+			// the lantern lit in each goes out: any fluid over one's eyes puts out a flame carried (Play.douseInWater; Ken, 18 Dec
+			// 2026, u1: "expect it to go out"), naphtha as water
 			{ do: 'play.lantern.lit = true' }, { run: 0.1 },
-			{ expect: 'play.world.lantern && play.world.lantern.reach.filter( e => e > 0 ).length > 20', say: 'the lantern lit in the naphtha shines through it' },
+			{ expect: '!play.lantern.lit && !play.shining()', say: 'the lantern lit in the naphtha goes out' },
 			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.PI/2; P.pitch = 0; } )( at( 10, 3, -2 ) )' },
 			{ run: 0.3 },
 			{ shot: 'in-pitch' },
 			{ expect: 'P.inFluid && render.underwater === BlockType.PITCH && render.fogNow() === render.fluidFogs.pitch && render.fogNow().far == 1', say: 'in the pitch: its black fog at a block' },
-			{ expect: 'play.world.getBlock( ...play.lanternCell ) === BlockType.PITCH && play.world.lantern.reach.filter( e => e > 0 ).length == 1', say: 'the lantern carried down into the pitch lights only its own block: smothered' },
-			{ do: 'play.lantern.lit = false' }, { run: 0.1 },
+			{ do: 'play.lantern.lit = true' }, { run: 0.1 },
+			{ expect: '!play.lantern.lit && !play.shining()', say: 'the lantern lit in the pitch goes out too' },
 		],
 	};
 
@@ -3441,6 +3521,7 @@ Module.add('boxes',function() {
 	};
 	// The same, laid out, in Ocular: where each part sits on the screen.
 	TestBoxes['pack-look'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		size: [10,8,4], light: 15, entities: [],
 		player: { at: [4,3], face: 0, food: 0 },
 		steps: [
@@ -3861,7 +3942,7 @@ Module.add('boxes',function() {
 			{ do: 'keep.l = play.held, play.held = null, play.putDown( keep.l, at( 6, 3, 0 ).map( (v,i) => v + ( i < 2 ? 0.5 : 0 ) ) )' }, { run: 0.5 },
 			{ expect: 'keep.l.lit && blockAt( 6, 3, 0 ) == "LANTERN_GLOW"', say: 'a lit lantern put down glows where it lies' },
 			{ do: 'play.take( keep.l )' }, { run: 1 },
-			{ expect: 'blockAt( 6, 3, 0 ) == "AIR" && keep.l.lit && ( play.held === keep.l || play.slots.includes( keep.l ) )', say: 'taken up, its glow gone with it, still lit' },
+			{ expect: 'blockAt( 6, 3, 0 ) == "AIR" && play.slots.includes( keep.l ) && play.slots.indexOf( keep.l ) < play.capacity() && !keep.l.lit', say: 'taken up into the pack, its glow gone with it; the light slot holding a lantern already, it goes to a plain slot, out' },
 			{ do: '( play.held === keep.l ? ( play.held = null ) : ( play.slots[ keep.l.slot ] = null ) ), keep.l.slot = null, keep.l.lit = true, keep.free = play.slots.findIndex( (s,i) => !s && i < play.capacity() ), play.stow( keep.l, [ [ keep.free, 1 ] ] )' },
 			{ expect: 'keep.free >= 0 && play.slots[ keep.free ] === keep.l && !keep.l.lit', say: 'stowed in a plain slot, it\'s out' },
 		],
@@ -4128,6 +4209,7 @@ Module.add('boxes',function() {
 	// hand holds, the rat near and in the room; the next frame drawn gives its shot. Cancelled, nothing is sent (a box
 	// never writes Ken's notes: the server's side is tools/serve.py's, checked by hand).
 	TestBoxes['notes'] = {
+		page: true,	// it checks what's drawn or where the page lays things out: Node has neither (tools/box.js)
 		player: { at: [8,1], holding: 'gold', face: 'rat' },
 		entities: [ { name: 'rat', kind: 'giant rat', at: [8,5], mode: 'stand' } ],
 		steps: [
@@ -4185,7 +4267,7 @@ Module.add('boxes',function() {
 			{ expect: 'V( "name", { who: "player" } ).value == "you" && V( "name", { who: rat.id } ).value == "Squeak" && V( "isAlive", { who: "Squeak" } ).value === true', say: 'queries answer, by id or a named one\'s name' },
 			{ expect: 'V( "inReach", { who: "player", other: rat.id } ).value === false && V( "time", {} ).value.day == clock.day', say: 'the rat is out of reach; the time is the clock\'s' },
 			{ expect: 'V( "take", { who: "player", thing: "gold" } ).refused == "the gold is out of reach"', say: 'gold lying far off: refused, with why' },
-			{ expect: '!V( "take", { who: "player", thing: "key" } ).refused && play.carried().some( t => t.name == "key" ) && play.verbLog[ play.verbLog.length-1 ].verb == "take"', say: 'the key in reach: taken, and logged' },
+			{ expect: '!V( "take", { who: "player", thing: "key" } ).refused && play.keys == 1 && play.verbLog[ play.verbLog.length-1 ].verb == "take"', say: 'the key in reach: taken into the pack\'s keys, and logged' },
 			{ expect: 'V( "take", { who: "player", thing: "key" } ).refused == "you already carry the key"', say: 'taken again: refused' },
 			{ expect: 'V( "give", { from: "player", to: rat.id, thing: "key" } ).refused.startsWith( "vox can\'t give yet" ) && notices.some( t => t.startsWith( "vox can\'t give yet" ) )', say: 'a placeholder verb: refused aloud, on screen' },
 			{ expect: '( () => { try { V( "take", { who: "player", thing: "key", item: "key" } ); return false; } catch( e ) { return /takes no item/.test( e.message ); } } )()', say: 'an argument community\'s take hasn\'t: a loud error' },
@@ -4556,7 +4638,7 @@ Module.add('boxes',function() {
 			{ expect: 'room( "a" ).amount > 100 && !g().blasts.length', say: 'an unlit lantern in it: nothing' },
 			{ do: 'play.held.lit = true, keep.t = gameTime()' }, { run: 0.05 },
 			{ expect: 'g().blasts.length && room( "a" ).amount == 0', say: 'lit: the gas goes up' },
-			{ expect: 'GameTime.slowBy == 0.1 && GameTime.slowUntil > gameTime() && play.combat.shakeNow() > 0.15', say: 'time slowed to a tenth while it burns, the view shaking hard' },
+			{ expect: 'GameTime.slowBy == 0.1 && GameTime.slowUntil > gameTime() && play.combat.shakeNow() > 0.08', say: 'time slowed to a tenth while it burns, the view shaking hard' },	// a full blast's shake, BlastShake 0.12 (js/gas.js; Ken, 15 Dec 2026, n18: 0.3 was too much), barely faded
 			{ run: 2 },
 			{ expect: '!g().blasts.length && GameTime.slowUntil < gameTime() && GameTime.slowUntil - keep.t < 2.1', say: 'burned out: time back to its speed' },
 		],
@@ -5035,11 +5117,11 @@ Module.add('boxes',function() {
 		steps: [
 			{ until: 'bat.strike && bat.strike.form == "swoop"', max: 12 },
 			{ expect: 'entities.beforeFoe( bat, 120 )', say: 'it swoops from before one' },
-			{ do: 'aimAt( bat ), entities.tap( 0, 0 )' },
+			{ do: 'aimAt( bat ), play.tap( 0, 0 )' },
 			{ expect: '!bat.strike && /Parried|Knocked/.test( play.noticeEl.textContent )', say: 'a tap on it parries it' },
 			{ do: 'bat.nextAttack = 0, bat.calmUntil = 0' },
 			{ until: 'bat.strike && bat.strike.form == "swoop" && Math.hypot( bat.pos.x - P.pos.x, bat.pos.y - P.pos.y, bat.pos.z - P.pos.z - P.getEyeHeight() ) < 2 && bat.pos.y < 10.9', max: 20 },
-			{ do: 'aimAt( bat ), entities.tap( 0, 0 )' },
+			{ do: 'aimAt( bat ), play.tap( 0, 0 )' },
 			{ expect: 'bat.conditions.stunned > gameTime()', say: 'close, it is knocked out of the air, stunned' },
 			{ until: 'bat.body.inFluid', max: 3 },
 			{ run: 2 },

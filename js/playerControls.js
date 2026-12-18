@@ -1,12 +1,12 @@
 Module.add( 'playerControls', ()=> {
 
 	class PlayerControls extends Controls {
-		// onTap(x,y): a click on the world, at the screen's middle (the pointer is locked); onHold(x,y), the left button
-		// held a second there (js/controls.js, HoldTime; js/play.js, hold).
-		constructor(canvas,player,onTap,onHold) {
+		// onTap(x,y): a click on the world, at the screen's middle (the pointer is locked); onPress(x,y,consumed), the left
+		// button going down there: a long press beginning (js/play.js, pressWorld), its handle or null (js/controls.js).
+		constructor(canvas,player,onTap,onPress) {
 			super(canvas,player);
 			if( typeof onTap != 'function' ) throw new Error( 'PlayerControls: needs onTap, what a click on the world does (index.html)' );
-			if( typeof onHold != 'function' ) throw new Error( 'PlayerControls: needs onHold, what a long press on the world does (index.html)' );
+			if( typeof onPress != 'function' ) throw new Error( 'PlayerControls: needs onPress, what a long press on the world does (index.html)' );
 
 			this.suppressContextMenu();
 			this.addListener();
@@ -78,7 +78,7 @@ Module.add( 'playerControls', ()=> {
 			this.mouseDef.click = (target,rmb) => {
 				if( !rmb ) onTap( canvas.clientWidth/2, canvas.clientHeight/2 );
 			}
-			this.mouseDef.hold = () => onHold( canvas.clientWidth/2, canvas.clientHeight/2 );
+			this.mouseDef.press = (target,consumed) => onPress( canvas.clientWidth/2, canvas.clientHeight/2, consumed );
 
 		}
 	}

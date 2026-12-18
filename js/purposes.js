@@ -384,7 +384,9 @@ Module.add('purposes',function() {
 		'entry tunnel':		{ tags: [ 'massive' ], envelopes: [ 'carved' ], what: 'the Massive\'s way in, the way to town in its wall' },
 		'side room':		{ tags: [ 'massive' ], envelopes: [ 'carved' ], what: 'a room off the entry\'s descent' },
 		// ---- A region's (js/organizeRegion.js), and a town's mouth back to its region ----
-		'valley floor':		{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a region\'s open ground, a bank of its river' },
+		'valley floor':		{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a region\'s open ground: its trough, the valley its side valleys branch off' },
+		'side valley':		{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a smaller valley off a region\'s trough, a gate at its end' },
+		hump:				{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a mound of rock standing in a region\'s valley, a gate cut into one face' },
 		river:				{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a region\'s river, its channel brimming to its banks' },
 		'placeholder floor': { tags: [ 'region' ], envelopes: [ 'carved' ], what: 'a placeholder\'s bare floor, for a kind of area vox doesn\'t build yet, its doors round it (js/organizePlaceholder.js)' },
 		'gate mouth':		{ tags: [ 'region' ], envelopes: [ 'carved' ], what: 'a mouth cut into a cavern\'s wall, a gate to another area at its back (js/gates.js)' },

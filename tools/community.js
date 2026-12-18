@@ -45,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -76,7 +76,8 @@ console.log(`regions let onto: vox builds ${builds.join(', ')}; not yet ${lacks.
 for (const k of Object.keys(C.RegionKinds).filter(k => C.RegionKinds[k].built)) {
 	const lo = theirs.letsOntoOf[k];
 	if (!lo) { drift.push(`regionKinds: community's ${k} has no letsOnto`); continue; }
-	const gates = vox.RegionShapes[k].gates.letsOnto, leads = (w) => w == 'town' ? gates.includes('town') : !!(C.kindOf(w) && gates.includes(C.kindOf(w).areaKind));
+	// What a region's gates lead to (GateLeads, js/organizeRegion.js): its town, and each dungeon's plans.
+	const gates = Object.values(vox.GateLeads).flatMap(l => l.to.kind == 'town' ? ['town'] : l.to.kind == 'dungeon' ? l.to.plans : []), leads = (w) => w == 'town' ? gates.includes('town') : !!(C.kindOf(w) && gates.includes(C.kindOf(w).areaKind));
 	console.log(`${k} (built): its gates lead to ${lo.filter(leads).join(', ')}; not yet ${lo.filter(w => !leads(w)).join(', ')}`);
 }
 // A world place that is a region of a kind vox builds, composed from it (Community.regionSpecOf).

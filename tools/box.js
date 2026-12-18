@@ -3,16 +3,27 @@
 // be one json sequence ... in a single command"; "iteration speed in game development is
 // everything"). It prints the box's report: the log, what failed, any errors.
 //
-// A box with no shots runs here, in Node: vox's own modules, with linkedom's DOM for what the pack
-// and HUD build (no GL: nothing is drawn), in well under a second of game work. A box with a shot,
-// or with --page, runs in a real browser: it serves vox (tools/serve.sh, left running) and loads
-// /dev/index.html?box=<box>&fast=1 (the working files, not the published game: tools/serve.py) in Ocular's hidden page "vox-box" (lens/drive.js; it stays open for
-// the next run, until Ocular's idle time closes it). Shots go to /sdcard/Download/preview.png side
-// by side, and each to $TMPDIR/vox-box/<box>-<shot>.jpg.
+// A box runs here, in Node: vox's own modules, with linkedom's DOM for what the pack and HUD build (no GL:
+// nothing is drawn), in well under a second of game work. One that needs the browser (page: true), one run
+// alone with shots to take (or with --shots), or one with --page, runs in a real browser: it serves vox (tools/serve.sh, left running) and loads
+// /dev/index.html?box=<box>&fast=1 (the working files, not the published game: tools/serve.py) in Ocular's hidden page "vox-box" (through Ocular's bridge, as lens/drive.js; it stays open for
+// the next run, until Ocular's idle time closes it). The page sends its shots to vox's server (POST /shot/); they go
+// to $TMPDIR/vox-box/<box>-<shot>.jpg, and, for a box run alone, side by side, made small, to /sdcard/Download/preview.png.
 //
 //   node tools/box.js <name> [--page]   a box of TestBoxes (js/boxes.js); <name>@<n>: with its chances seeded n
+//   node tools/box.js <a>,<b>,<c>       several, vox loaded once (only what a change needs: Ken, 18 Dec 2026)
 //   node tools/box.js '<json>' [--page] a box written out (js/box.js says what it holds)
-//   node tools/box.js --all             every box, each where it runs
+//   node tools/box.js --all             every box, each where it runs: Node's in a child process while Ocular's run
+//   node tools/box.js --all --node      only the boxes that run in Node (seconds)
+//   node tools/box.js --all --pages     only the boxes that run in Ocular
+//   --shots / --no-shots                take the boxes' shots (in Ocular), or skip them (in Node); by default only
+//                                       a box run alone takes them (Ken, 18 Dec 2026, d1: in a run of many, no one
+//                                       looks at them). A box that needs the browser (page: true, js/box.js) always
+//                                       runs in Ocular, its shots taken.
+//   --workers=<n>                       Ocular's boxes on n hidden pages at once (default 3; VOX_BOX_WORKERS):
+//                                       each page is a WebView with its GL, a few hundred MB, so the phone's
+//                                       memory, not its cores, sets how many (Ken, 18 Dec 2026, n2). The
+//                                       pages past the first (vox-box-w2...) are closed when the run ends.
 //   node tools/box.js --list            the boxes' names
 //
 // Exits 0 if every box run passed, 1 if any failed or broke.
@@ -21,10 +32,10 @@ const path = require("path");
 const voxload = require("./voxload.js");
 // The box's report, by Node's console.log: vox's modules get a quiet console (loadVox).
 const print = console.log.bind(console);
-const { execFileSync } = require("child_process");
+const { execFileSync, execFile } = require("child_process");
+const execAsync = require("util").promisify(execFile);
 
 const VOX = path.join(__dirname, "..");
-const DRIVE = path.join(VOX, "..", "lens", "drive.js");
 const PORT = process.env.PORT || "8093";
 // Each worker its own hidden page, so parallel runs never drive one page together (Ken, 2 Dec 2026,
 // b1: "own page per worker"): VOX_BOX_PAGE names it (vox-box-<worker>); unset, the shared "vox-box".
@@ -34,9 +45,12 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "formations", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "depths", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "decor", "frost", "cast", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "verbContract", "tactics", "verbs", "activities", "happenings", "play", "quests", "entities", "combat", "fire", "gas", "blockIndex", "traps", "settle", "areas", "notes", "community", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "organizePlaceholder", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "formations", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "depths", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "atlas", "decor", "frost", "cast", "rift", "river", "bluLayout", "hall", "pit", "townVenues", "town", "overview", "floorPaint", "verbContract", "tactics", "verbs", "activities", "happenings", "play", "quests", "entities", "combat", "commands", "fire", "gas", "blockIndex", "traps", "settle", "areas", "notes", "community", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "organizePlaceholder", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
+const workersArg = args.find(a => a.startsWith("--workers="));
+const WORKERS = Number(workersArg ? workersArg.slice(10) : process.env.VOX_BOX_WORKERS || 3);	// 3: see the usage above
+if (!(Number.isInteger(WORKERS) && WORKERS >= 1 && WORKERS <= 6)) throw new Error(`box: --workers must be a whole number 1 to 6, not "${workersArg || process.env.VOX_BOX_WORKERS}"`);
 const forcePage = args.includes("--page");
 if (args.some(a => a.startsWith("--gen="))) throw new Error("box.js: --gen was retired with the old composition (M7, 9 Dec 2026): every box is composed (js/compose.js)");
 const arg = args.find(a => !a.startsWith("--"));
@@ -47,7 +61,12 @@ function loadVox() {
     let linkedom;
     try { linkedom = require(path.join(TOOLS, "linkedom")); }
     catch (e) { throw new Error(`box: no linkedom in ${TOOLS}: run setup.sh (it installs dev/tools/package.json there)`); }
-    const { document, window: dom } = linkedom.parseHTML('<!doctype html><html><body><div id="voxErrors"></div></body></html>');
+    const body = '<div id="voxErrors"></div>';
+    const { document, window: dom } = linkedom.parseHTML('<!doctype html><html><body>' + body + '</body></html>');
+    // Each box's Play builds its HUD into the page (#playHud, #playHand...) and finds it by id, so with --all a box
+    // left the last one's in place found the first box's hand, and its gestures reached that box's Play as well.
+    // Each box starts on a page of its own, as it would in the browser.
+    freshPage = () => { document.body.innerHTML = body; };
     // A canvas draws nothing here: the pack's sprites (js/play.js) are drawn onto one, never seen.
     const canvas = Object.getPrototypeOf(document.createElement("canvas"));
     canvas.getContext = () => ({ fillRect() {}, clearRect() {}, drawImage() {}, set fillStyle(v) {} });
@@ -66,7 +85,9 @@ function loadVox() {
 }
 
 // A box in Node: the game as index.html makes it for a box, with no renderer (nothing drawn).
+let freshPage = null;	// loadVox's: the page as it was before any box
 async function runNode(vox, spec) {
+    freshPage();
     const world = new vox.World();
     const carving = vox.TestBox.carve(world, spec);
     const player = {};
@@ -90,86 +111,152 @@ async function runNode(vox, spec) {
     catch (e) { return box.report; }	// the report says the error
 }
 
-// A box in Ocular's hidden page: the report, its shots saved.
-async function runPage(spec, raw) {
-    const drive = (...a) => execFileSync("node", [DRIVE, ...a], { encoding: "utf8", env: { ...process.env, OCULAR_PAGE: PAGE }, maxBuffer: 1 << 26 }).trim();
-    const token = fs.readFileSync(path.join(process.env.HOME, ".local/share/ocular/token"), "utf8").trim();
-    // What's asked often goes straight to Ocular's bridge: a drive.js is a node process, a second or so.
-    // A fetch the bridge drops (--all, 8 Dec 2026: "TypeError: fetch failed" a few minutes in, after
-    // lantern-compare, two runs running) says why on stderr, and is tried again, Ocular started again
-    // if it went, twice at most; a third failure throws with its cause.
-    const post = async (code, tries = 0) => {
-        try { return await fetch("http://127.0.0.1:8078/api/tool", { method: "POST", headers: { "Content-Type": "application/json", "X-Lens-Token": token }, body: JSON.stringify({ name: "browser_js", args: { code }, page: PAGE }) }); }
-        catch (e) {
-            const why = `${e.message}${e.cause ? " (" + (e.cause.code || "") + " " + (e.cause.message || e.cause) + ")" : ""}`;
-            if (tries >= 2) throw new Error(`box: Ocular's bridge (127.0.0.1:8078) for page ${PAGE}: ${why}, three times`);
-            console.error(`box: Ocular's bridge for page ${PAGE}: ${why}; trying again`);
-            await new Promise(r => setTimeout(r, 1000));
-            execFileSync("runOcular", { stdio: "ignore" });
-            return post(code, tries + 1);
-        }
-    };
+// Ocular and vox's server, started once before any page box runs (each quick if already running).
+let started = false;
+function startPages() {
+    if (started) return;
+    execFileSync("bash", [path.join(VOX, "tools", "serve.sh")], { env: { ...process.env, PORT }, stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync("runOcular", { stdio: "ignore" });
+    started = true;
+}
+
+// Ocular's bridge, asked directly (not a node lens/drive.js each time, a second or so: Ken, 18 Dec 2026, p3). A fetch
+// the bridge drops (--all, 8 Dec 2026: "TypeError: fetch failed" a few minutes in) says why on stderr and is tried again,
+// Ocular started again if it went, twice at most; a third failure throws with its cause.
+const TOKEN = () => fs.readFileSync(path.join(process.env.HOME, ".local/share/ocular/token"), "utf8").trim();
+async function bridge(method, route, body, page, tries = 0) {
+    let res;
+    try { res = await fetch("http://127.0.0.1:8078" + route, { method, headers: { "Content-Type": "application/json", "X-Lens-Token": TOKEN() }, ...(body ? { body: JSON.stringify(body) } : {}) }); }
+    catch (e) {
+        const why = `${e.message}${e.cause ? " (" + (e.cause.code || "") + " " + (e.cause.message || e.cause) + ")" : ""}`;
+        if (tries >= 2) throw new Error(`box: Ocular's bridge (127.0.0.1:8078) for page ${page}: ${why}, three times`);
+        console.error(`box: Ocular's bridge for page ${page}: ${why}; trying again`);
+        await new Promise(r => setTimeout(r, 1000));
+        await execAsync("runOcular");
+        return bridge(method, route, body, page, tries + 1);
+    }
+    const data = await res.json();
+    // A hidden page can go away under a call (Ocular, 18 Dec 2026: an open on vox-box-w2 that loaded all the same); Ocular
+    // says to call again, and the page reopens where it was. Every call here is safe twice: an open loads the box afresh.
+    if (data && data.error && /went away before the tool finished/.test(data.error) && tries < 2) {
+        console.error(`box: Ocular's page ${page} went away under ${route}; calling again`);
+        return bridge(method, route, body, page, tries + 1);
+    }
+    if (data && data.error) throw new Error(`box: Ocular's page ${page}: ${data.error}`);
+    return data;
+}
+let shotRuns = 0;	// each page run's own prefix for its shots' files (index.html, &shots=)
+const SHOTS = path.join(process.env.TMPDIR || "/tmp", "vox-shots");	// where vox's server saves them (tools/serve.py, POST /shot/)
+
+// A box in Ocular's hidden page PAGE (a worker's own, with --all: pageOf): the report, its shots saved to OUT, and
+// side by side in PREVIEW when asked (preview). Asynchronous throughout, so several workers' pages run at once.
+async function runPage(spec, raw, PAGE, preview) {
     const js = async (code) => {
-        const res = await post(code);
-        const data = await res.json();
-        if (data.error) throw new Error(`box: Ocular's page ${PAGE}: ${data.error}`);
+        const data = await bridge("POST", "/api/tool", { name: "browser_js", args: { code }, page: PAGE }, PAGE);
         return JSON.parse(data.text.replace(/^\[background page [a-z0-9-]+\]\n/, "").replace(/\n\[Downloaded since the last tool: .*\]$/, ""));
     };
-    execFileSync("bash", [path.join(VOX, "tools", "serve.sh")], { env: { ...process.env, PORT }, stdio: ["ignore", "ignore", "inherit"] });
-    execFileSync("runOcular", { stdio: "ignore" });	// starts Ocular if it isn't running; quick if it is
-    drive("console", "--clear");
-    drive("open", `http://localhost:${PORT}/dev/index.html?box=${encodeURIComponent(raw)}&fast=1`);	// drive.js waits for Ocular if it's gone
+    startPages();
+    // This page's errors are those after now (the console is the bridge's, every page's: clearing it would clear
+    // another worker's too). An entry past the last has no entries, only where the next will be.
+    const cursor = (await bridge("GET", "/api/console?since=1000000000", null, PAGE)).next;
+    const prefix = `vb${process.pid}-${++shotRuns}`;
+    await bridge("POST", "/api/tool", { name: "browser_open", args: { url: `http://localhost:${PORT}/dev/index.html?box=${encodeURIComponent(raw)}&fast=1&shots=${prefix}` }, page: PAGE }, PAGE);
     let state;
     for (let i = 0; i < 600 && !state; i++) {
         state = await js("window.boxReport ? 'done' : ( (document.getElementById('voxErrors') || {}).textContent || '' ).slice( 0, 6000 )");	// the bridge cuts answers at 20000 characters
         if (!state) await new Promise(r => setTimeout(r, 100));
     }
-    const errors = drive("console", "--level", "error").replace(/^\(nothing new.*\)$/, "");
+    const logged = await bridge("GET", `/api/console?since=${cursor}&level=error`, null, PAGE);
+    const errors = logged.entries.filter(e => e.page === PAGE).map(e => `${e.seq} ${new Date(e.at).toTimeString().slice(0, 8)} ${e.level}: ${e.text}${e.source ? ` (${e.source.replace(/^https?:\/\/[^/]+/, "")}:${e.line})` : ""}`).join("\n");
     if (state !== "done") return { box: spec.name, ok: false, log: [], failed: [], error: `no report${state ? ": " + state : " within 60 s"}${errors ? "\n" + errors : ""}`, t: 0, ms: 0 };
-    // The report in pieces, as the shots are below: the bridge cuts an answer at 20000 characters (a long box's log).
-    await js("(window.boxReportText = JSON.stringify(Object.assign({}, boxReport, { shots: Object.keys(boxReport.shots) })), 0)");
+    // The report in pieces: the bridge cuts an answer at 20000 characters (a long box's log). Its shots are files' names.
+    await js("(window.boxReportText = JSON.stringify(boxReport), 0)");
     const reportLength = await js("boxReportText.length");
     let text = "";
     for (let i = 0; i < reportLength; i += 8000) text += await js(`boxReportText.slice(${i}, ${i + 8000})`);	// 8000: its quotes come back escaped, near twice as long
     const r = JSON.parse(text);
     fs.mkdirSync(OUT, { recursive: true });
     const files = [];
-    for (const shot of r.shots) {
-        const at = `boxReport.shots[${JSON.stringify(shot)}]`;
-        const length = await js(`${at}.length`);
-        let url = "";
-        for (let i = 0; i < length; i += 18000) url += await js(`${at}.slice(${i}, ${i + 18000})`);	// answers are kept short
+    for (const [shot, sent] of Object.entries(r.shots)) {
         const file = path.join(OUT, `${spec.name}-${shot}.jpg`);
-        fs.writeFileSync(file, Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+        fs.renameSync(path.join(SHOTS, sent), file);	// a loud error if the server didn't save it (the page waited for every send)
         files.push(file);
     }
-    if (files.length) {
-        execFileSync("magick", [...files, "+append", PREVIEW]);
+    r.shots = Object.keys(r.shots);
+    // Side by side, each made small first (18 full shots took 13.5 s: Ken, 18 Dec 2026, p1), only for a box run alone.
+    if (files.length && preview) {
+        execFileSync("magick", [...files.flatMap(f => ["(", f, "-resize", "400x", ")"]), "+append", PREVIEW]);
         r.log.push(`shots: ${files.join(", ")}; side by side in ${PREVIEW}`);
     }
+    else if (files.length) r.log.push(`shots: ${files.join(", ")}`);
     if (errors) r.error = (r.error ? r.error + "\n" : "") + "page errors:\n" + errors;
     return r;
 }
+
+// Worker w's page (0-based): the first is PAGE itself, kept open between runs; the rest PAGE-w2, -w3...
+// Node's boxes in a run of many: in this many child processes at once (VOX_BOX_NODE_WORKERS; 3: each holds vox, a few
+// hundred MB, and the phone has 8 cores; 18 Dec 2026, the 176 Node boxes took 92 s in one).
+const NODE_WORKERS = Number(process.env.VOX_BOX_NODE_WORKERS || 3);
+if (!(Number.isInteger(NODE_WORKERS) && NODE_WORKERS >= 1 && NODE_WORKERS <= 8)) throw new Error(`box: VOX_BOX_NODE_WORKERS must be a whole number 1 to 8, not "${process.env.VOX_BOX_NODE_WORKERS}"`);
+const pageOf = (w) => w == 0 ? PAGE : `${PAGE}-w${w + 1}`;
 
 (async () => {
     const t0 = Date.now();
     const vox = loadVox();
     const loaded = Date.now() - t0;
     if (args.includes("--list")) { print(Object.keys(vox.TestBoxes).join("\n")); return; }
-    const raws = args.includes("--all") ? Object.keys(vox.TestBoxes) : [arg];
-    let ok = true;
-    for (const raw of raws) {
-        const t1 = Date.now();
-        const spec = vox.TestBox.spec(raw);
-        const onPage = forcePage || (spec.steps || []).some(s => s.shot);
-        const r = onPage ? await runPage(spec, raw) : await runNode(vox, spec);
-        if (raws.length == 1) print(r.log.join("\n"));
+    const all = args.includes("--all");
+    const raws = all ? Object.keys(vox.TestBoxes) : arg.trim().startsWith("{") ? [arg] : arg.split(",");
+    // Where each runs (d1): in Ocular if it needs the browser (page), is made to (--page), or takes shots; in Node
+    // otherwise, its shots skipped.
+    const shots = !args.includes("--no-shots") && (args.includes("--shots") || (!all && raws.length == 1));
+    const specs = raws.map(raw => {
+        const spec = vox.TestBox.spec(raw), shotSteps = (spec.steps || []).filter(s => s.shot).length;
+        const onPage = forcePage || !!spec.page || (shots && shotSteps > 0);
+        return { raw, spec: onPage || !shotSteps ? spec : Object.assign({}, spec, { steps: spec.steps.filter(s => !s.shot) }), onPage, skipped: onPage ? 0 : shotSteps };
+    });
+    const runs = specs.filter(b => !all || !(args.includes("--node") && b.onPage) && !(args.includes("--pages") && !b.onPage));
+    const alone = runs.length == 1 && !args.includes("--child");
+    let ok = true, n = 0, passes = 0;
+    const report = (b, r, t1) => {
+        if (b.skipped) r.log.push(`${b.skipped} shot${b.skipped > 1 ? "s" : ""} skipped in Node: run it alone, or with --shots, to take them`);
+        if (alone) print(r.log.join("\n"));
         else if (!r.ok || r.error) print(r.log.slice(-8).join("\n"));
         if (r.error) print("error: " + r.error);
         const passed = r.ok && !r.error;
         ok = ok && passed;
-        print(`box ${spec.name}: ${passed ? "passed" : "FAILED"}${r.failed.length ? " (" + r.failed.join("; ") + ")" : ""}, ${onPage ? "in Ocular" : "in Node"}, ${r.t.toFixed(1)} s of game in ${r.ms} ms; ${((Date.now() - t1) / 1000).toFixed(1)} s`);
-    }
-    print(`${((Date.now() - t0) / 1000).toFixed(1)} s in all (${(loaded / 1000).toFixed(1)} s loading vox)`);
+        n++; if (passed) passes++;
+        print(`box ${b.spec.name}: ${passed ? "passed" : "FAILED"}${r.failed.length ? " (" + r.failed.join("; ") + ")" : ""}, ${b.onPage ? "in Ocular" : "in Node"}, ${r.t.toFixed(1)} s of game in ${r.ms} ms; ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+    };
+    // Ocular's on WORKERS pages at once, each worker taking the next box as it's free; Node's meanwhile (d2), one by
+    // one (one DOM: runNode gives each a fresh page), in a child process when there are both, as a Node box's work
+    // would hold up the workers' calls here. The child prints its boxes' lines as they come, and its tally last.
+    const nodes = runs.filter(b => !b.onPage), queue = runs.filter(b => b.onPage), workers = Math.min(WORKERS, queue.length);
+    // Many Node boxes are shared round among NODE_WORKERS children (box i to child i mod their number, so slow and quick mix).
+    const children = nodes.length && (queue.length || nodes.length > 10) && !args.includes("--child") ? Math.max(1, Math.min(NODE_WORKERS, Math.ceil(nodes.length / 10))) : 0;
+    const childRun = (part) => new Promise((resolve, reject) => {
+            const c = require("child_process").spawn(process.execPath, [__filename, part.map(b => b.raw).join(","), "--no-shots", "--child"], { stdio: ["ignore", "pipe", "inherit"] });
+            let tally = null, rest = "";
+            c.stdout.on("data", (d) => {
+                const lines = (rest + d).split("\n");
+                rest = lines.pop();
+                for (const l of lines) { const m = l.match(/^(\d+) of (\d+) passed;/); if (m) tally = m; else print(l); }
+            });
+            c.on("error", reject);
+            c.on("close", (code) => {
+                if (rest) print(rest);
+                if (!tally) { reject(new Error(`box: the Node boxes' child process ended (${code}) without its tally`)); return; }
+                passes += +tally[1]; n += +tally[2]; ok = ok && code === 0;
+                resolve();
+            });
+        });
+    const child = children ? Promise.all(Array.from({ length: children }, (_, k) => childRun(nodes.filter((b, i) => i % children == k)))) : null;
+    if (!children) for (const b of nodes) { const t1 = Date.now(); report(b, await runNode(vox, b.spec), t1); }
+    await Promise.all(Array.from({ length: workers }, async (_, w) => {
+        for (let b; (b = queue.shift());) { const t1 = Date.now(); report(b, await runPage(b.spec, b.raw, pageOf(w), alone), t1); }
+    }));
+    if (child) await child;
+    for (let w = 1; w < workers; w++) await execAsync("runOcular", ["stop", pageOf(w)]);	// their memory back; the first stays (CLAUDE.md, vox-box)
+    print(`${passes} of ${n} passed; ${((Date.now() - t0) / 1000).toFixed(1)} s in all (${(loaded / 1000).toFixed(1)} s loading vox${workers > 1 ? `, ${workers} pages` : ""})`);
     process.exit(ok ? 0 : 1);
 })().catch(e => { console.error(e.stack || String(e)); process.exit(1); });

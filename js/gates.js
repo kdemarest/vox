@@ -30,6 +30,7 @@ Module.add('gates',function() {
 	let Gates = {
 		Frame: Frame,
 		MouthDepth: MouthDepth,
+		MouthHigh: MouthHigh,
 		// A mouth's look over base (a look: Palettes.resolve): lined in the gate's stone, the teleporter blue.
 		mouthLook(base) { return Object.assign( {}, base, { WALL: Frame, FLOOR: Frame, CEILING: Frame, TELEPORT: 'TELEPORTER_BLUE' } ); },
 		// The gate of gates whose teleporter holds world block x,y,z (its foot or the one over it), or null.
