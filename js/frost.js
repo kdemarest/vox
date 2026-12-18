@@ -3,9 +3,9 @@ Module.add('frost',function() {
 	// Frost (Ken, 13 Dec 2026: "on upper levels, giant icicles and frozen drips are decor. obviously ice freezes over";
 	// guidance/Core Canon.md, "What freezes"): what the cold does to an area, a step of the Finish (js/finish.js,
 	// frost), for any organizer's area. It reads only the grid and the composition's spaces, each space's warmth its
-	// own (Climate.ofSpace, js/levels.js: the area's, and the fires its purpose must have), so a house warm enough
+	// own (Climate.ofSpace, js/depths.js: the area's, and the fires its purpose must have), so a house warm enough
 	// with its hearth stays as it was. What freezes can thaw: Balgur's breath swings the warmth through the day
-	// (Breath, js/levels.js), so the step records each block that may freeze at some hour, and settles them to the
+	// (Breath, js/depths.js), so the step records each block that may freeze at some hour, and settles them to the
 	// area's own warmth (settleGrid); play settles them again to the hour as one arrives and as the winds turn
 	// (js/settle.js, Settlers.frost), from the records the carving's world keeps (Carving.toWorld: frost.cells).
 	//   freezes  each fluid frozen where the warmth is below its point (°F): to, what it becomes; top, only its top
@@ -16,7 +16,7 @@ Module.add('frost',function() {
 	//            holds its warmth, so what lies at a pool's bottom is never sealed under ice)
 	//   hangs    icicles from the rock overhead where the area's own warmth is below below (decor that lasts the
 	//            day: a night's thaw only drips them): share % of the blocks under rock with clear blocks of air
-	//            under them (a body's room, monsters to 2.8 tall: out of reach) take a frozen drip; giant % of those
+	//            under them (a body's room, entities to 2.8 tall: out of reach) take a frozen drip; giant % of those
 	//            with room for two blocks a giant icicle, its top and tip. ceilings: what is rock overhead (VOID, the
 	//            rock past the area's walls). Never in a doorway.
 	// Its blocks are the carving's materials (js/carve.js, FrostMats), each its block (js/dataBlocks.js, ICE...).

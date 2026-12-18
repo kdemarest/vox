@@ -3,11 +3,11 @@ Module.add('areas',function() {
 	// Areas (design.md, Towns and Areas; Ken, 3 Dec 2026: "now lets connect. start the player in
 	// town. from there blue (not purple) teleporters lead to dungeons, for now, one of each theme";
 	// and "the dungeons do not exist. they are made when player goes thru their teleporter. each town
-	// and dungeon gets an area uid. monsters and the player know their area").
+	// and dungeon gets an area uid. entities and the player know their area").
 	//
 	// An Area is a place one can be: a town, a dungeon or a region, with its own uid (unique while the page
 	// lives), its spec ({ kind: 'town' or 'dungeon', plan: the theme, seed }), its World and Carving,
-	// and what lives in it: its monsters, traps and magic sun, the page's own extras (flames, specks,
+	// and what lives in it: its entities, traps and magic sun, the page's own extras (flames, specks,
 	// the overview), and, while the player is elsewhere, Play's state of it (Play.areaLeave: things
 	// lying about, chests opened, doors swung...) and the renderer's draw hooks it set.
 	//
@@ -16,13 +16,13 @@ Module.add('areas',function() {
 	// area keeps ticking, then their current area ticks as expected"); every other one made is kept
 	// as well, frozen, and gone back to as it was left.
 	//
-	// How an area's code finds its own world, not the current one: its Monsters, Traps, MagicSun
-	// and each monster's Body were made with its own World and Carving and keep them (this.world,
+	// How an area's code finds its own world, not the current one: its Entities, Traps, MagicSun
+	// and each entity's Body were made with its own World and Carving and keep them (this.world,
 	// this.carving), so they never look at the current one. What they reach through Play (the
 	// things lying about, doors, portcullises: Play's AreaFields) is the current area's; for the
 	// previous area's step, Play.areaSwap trades in that area's kept state, and trades it back
-	// after. The player is in one area only: the monsters and traps compare the player's body's
-	// areaUid with their own each frame (Monsters.here), and in an area the player isn't in nothing
+	// after. The player is in one area only: the entities and traps compare the player's body's
+	// areaUid with their own each frame (Entities.here), and in an area the player isn't in nothing
 	// senses, chases, strikes, weighs or burns them, and its notices and sounds aren't shown
 	// (Play.elsewhere). Its draw hooks are put away (RenderHooks), so it isn't drawn; a block it
 	// changes dirties its own world's chunks (js/render.js, onBlockChanged), not the current's.
@@ -34,11 +34,11 @@ Module.add('areas',function() {
 	// spot (Play.townSpot); worlds aren't saved. Loading the page with no area asked for builds that
 	// area afresh from its seed (index.html), or, with none saved, a new game's HomeTown.
 
-	let HomeTown = { kind: 'town', plan: 'crypt', seed: 1, level: Levels.play };	// where a new game starts (Ken: "start the player in town"); seed 1 has a magic sun and two plazas
+	let HomeTown = { kind: 'town', plan: 'crypt', seed: 1, depth: Depths.play };	// where a new game starts (Ken: "start the player in town"); seed 1 has a magic sun and two plazas
 	let DungeonSeeds = 100000;	// a gate's dungeon's seed is under this, as index.html's random seeds are
-	// The renderer's draw hooks an area's things set (js/play.js, monsters.js, flame.js, sun.js,
+	// The renderer's draw hooks an area's things set (js/play.js, entities.js, flame.js, sun.js,
 	// specks.js, floorPaint.js): each is one slot, so each area keeps its own and puts them back.
-	let RenderHooks = [ 'drawThings', 'drawShapes', 'drawMonsters', 'drawGlows', 'drawSun', 'sun', 'drawSpecks', 'drawPaint' ];
+	let RenderHooks = [ 'drawThings', 'drawShapes', 'drawEntities', 'drawGlows', 'drawSun', 'sun', 'drawSpecks', 'drawPaint' ];
 	let lastUid = 0;
 	let PreviousEvery = 1;	// the area left last steps every this many frames (stepPrevious)
 
@@ -50,13 +50,18 @@ Module.add('areas',function() {
 	// makes a whole spec from a card's away place); it goes to the composition, which says what of it vox
 	// doesn't read yet. A town's spec.region, optional: the region it opens off, { spec, gate: the id of the
 	// region's gate to it }, made with a gate back to it (js/organizeTown.js, regionGate).
-	// spec.level: the level it stands at (js/levels.js), whose warmth its tables are updated by (js/tables.js).
+	// spec.depth: the depth it stands at (js/depths.js), whose warmth its tables are updated by (js/tables.js).
 	let checkSpec = (s) => {
-		if( !s || !AreaKinds.includes( s.kind ) || typeof s.plan != 'string' || !Number.isInteger( s.seed ) || !Number.isInteger( s.level ) || s.level < 0 ) throw new Error( 'Areas: an area is { kind: '+AreaKinds.join(' or ')+', plan, seed, level }, not '+JSON.stringify(s) );
+		if( !s || !AreaKinds.includes( s.kind ) || typeof s.plan != 'string' || !Number.isInteger( s.seed ) || !Number.isInteger( s.depth ) || s.depth < 0 ) throw new Error( 'Areas: an area is { kind: '+AreaKinds.join(' or ')+', plan, seed, depth }, not '+JSON.stringify(s) );
 		if( !CarvePalettes[s.plan] ) throw new Error( 'Areas: no theme '+s.plan+' (CarvePalettes, js/carve.js)' );
 		if( s.story !== undefined ) Community.check( s.story, 'Areas' );
+		// Its commission's, optional (an area no AI commissioned has none): its tables' updates (js/tables.js) and its cast (js/cast.js).
+		if( s.updates !== undefined && !Array.isArray( s.updates ) ) throw new Error( 'Areas: an area\'s updates are a list (js/tables.js), not '+JSON.stringify( s.updates ) );
+		if( s.cast !== undefined ) Cast.check( s.cast, 'Areas ('+s.kind+' '+s.plan+' '+s.seed+')' );
 		if( ( s.kind == 'region' ) != ( s.regionKind !== undefined ) ) throw new Error( 'Areas: a region, and only a region, has a regionKind (RegionShapes, js/organizeRegion.js): '+JSON.stringify(s) );
-		if( s.kind == 'region' && !RegionShapes[s.regionKind] ) throw new Error( 'Areas: no region of kind '+s.regionKind+' (RegionShapes, js/organizeRegion.js: '+Object.keys( RegionShapes ).join(', ')+')' );
+		if( s.kind == 'region' && !RegionShapes[s.regionKind] && !( Community.RegionKinds[s.regionKind] && Community.RegionKinds[s.regionKind].placeholder ) ) throw new Error( 'Areas: no region of kind '+s.regionKind+' built (RegionShapes, js/organizeRegion.js: '+Object.keys( RegionShapes ).join(', ')+') or stood in for (Community.RegionKinds, placeholder)' );
+		// A dungeon a placeholder stands in for (js/organizePlaceholder.js): placeholder, community's word for its kind.
+		if( s.placeholder !== undefined && ( s.kind != 'dungeon' || !Community.PlaceholderKinds[s.placeholder] ) ) throw new Error( 'Areas: only a dungeon is a placeholder, for one of Community.PlaceholderKinds ('+Object.keys( Community.PlaceholderKinds ).join(', ')+'): '+JSON.stringify(s) );
 		if( s.region !== undefined ) {
 			if( s.kind != 'town' || !s.region || typeof s.region.gate != 'string' ) throw new Error( 'Areas: only a town opens off a region, its region { spec, gate }: '+JSON.stringify(s) );
 			if( checkSpec( s.region.spec ).kind != 'region' ) throw new Error( 'Areas: a town opens off a region, not a '+s.region.spec.kind );
@@ -64,42 +69,38 @@ Module.add('areas',function() {
 		return s;
 	};
 	let storyId = (s) => s.story ? s.story.area : null;
-	let regionOf = (s) => s.region ? JSON.stringify( [ s.region.spec.kind, s.region.spec.plan, s.region.spec.seed, s.region.spec.level, s.region.spec.regionKind, storyId( s.region.spec ), s.region.gate ] ) : null;
-	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && a.level == b.level && storyId(a) == storyId(b) && a.regionKind == b.regionKind && regionOf(a) == regionOf(b);
-	// A spec saved before levels (13 Dec 2026), and those in it, at play's level, where every area stood then.
-	let leveled = (s) => {
-		if( !s || s.level !== undefined ) return s;
-		let out = Object.assign( {}, s, { level: Levels.play } );
-		if( s.region ) out.region = Object.assign( {}, s.region, { spec: leveled( s.region.spec ) } );
-		return out;
-	};
+	let regionOf = (s) => s.region ? JSON.stringify( [ s.region.spec.kind, s.region.spec.plan, s.region.spec.seed, s.region.spec.depth, s.region.spec.regionKind, storyId( s.region.spec ), s.region.gate ] ) : null;
+	let commissionOf = (s) => JSON.stringify( [ s.updates || null, s.cast || null ] );	// none: an area no AI commissioned
+	let sameSpec = (a,b) => a.kind == b.kind && a.plan == b.plan && a.seed == b.seed && a.depth == b.depth && storyId(a) == storyId(b) && a.regionKind == b.regionKind && a.placeholder == b.placeholder && regionOf(a) == regionOf(b) && commissionOf(a) == commissionOf(b);
 	// The seed of the area a gate leads to: fixed by the seed of the area it's in and the gate's id (a town's
 	// gates are named by their themes, js/town.js, gatesPlace).
 	let gateSeed = (fromSeed,id) => mixSeed( fromSeed, 'gate', id ) % DungeonSeeds;
 	// The page's address for an area, as index.html builds it (a town off a region, without its region: alone).
-	let queryOf = (s) => ( s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.districts ? '&districts='+s.districts.join(',') : '' )
-		: s.kind == 'region' ? 'frame=region&seed='+s.seed+'&plan='+s.plan+'&regionKind='+s.regionKind : 'seed='+s.seed+'&plan='+s.plan )+'&level='+s.level;
+	let queryOf = (s) => ( s.placeholder !== undefined ? 'frame=placeholder&seed='+s.seed+'&placeholder='+encodeURIComponent( s.placeholder )
+		: s.kind == 'region' && !RegionShapes[s.regionKind] ? 'frame=placeholder&seed='+s.seed+'&regionKind='+s.regionKind
+		: s.kind == 'town' ? 'frame=town&seed='+s.seed+'&plan='+s.plan : s.kind == 'massive' ? 'frame=massive&seed='+s.seed+'&plan='+s.plan+( s.districts ? '&districts='+s.districts.join(',') : '' )
+		: s.kind == 'region' ? 'frame=region&seed='+s.seed+'&plan='+s.plan+'&regionKind='+s.regionKind : 'seed='+s.seed+'&plan='+s.plan )+'&depth='+s.depth;
 
 	class Area {
 		// spec null: a page's own carving that is no town or dungeon (a Test Box, the Massive).
 		constructor(spec,world,carving) {
 			this.uid = ++lastUid;
 			this.spec = spec;
-			// Community's story names it (js/community.js, Reads), or a region's kind (RegionShapes: called).
-			this.name = !spec ? 'the page\'s own' : spec.story ? spec.story.name || spec.story.area : spec.kind == 'region' ? RegionShapes[spec.regionKind].called : spec.kind+' '+spec.plan+' '+spec.seed;
-			Object.assign( this, { world: world, carving: carving, monsters: null, traps: null, sun: null, extras: {}, state: null, hooks: null } );
+			// Community's story names it (js/community.js, Reads), or a region's kind (RegionShapes: called; or its placeholder's), or a placeholder's.
+			this.name = !spec ? 'the page\'s own' : spec.story ? spec.story.name || spec.story.area : spec.kind == 'region' ? Placeholders.regionCalled( spec.regionKind ) : spec.placeholder !== undefined ? Community.PlaceholderKinds[spec.placeholder].called+' '+spec.seed : spec.kind+' '+spec.plan+' '+spec.seed;
+			Object.assign( this, { world: world, carving: carving, entities: null, traps: null, sun: null, extras: {}, state: null, hooks: null } );
 			carving.areaUid = this.uid;
 		}
 	}
 
 	class Areas {
 		// game: { render, player, play }, the game's own, its fields kept current (world, carving,
-		// monsters, traps, area) as the areas change; host: the page's part, { monsters: whether
-		// areas have monsters (?monsters=0: none), extras(area): what the page adds to a new area
+		// entities, traps, area) as the areas change; host: the page's part, { entities: whether
+		// areas have entities (?entities=0: none), extras(area): what the page adds to a new area
 		// (flames, specks, the overview: none in Node), show(area): what it does as an area becomes
 		// current (the renderer's world, its window names) }.
 		constructor(game,host) {
-			for( let f of [ 'monsters', 'extras', 'show' ] ) if( host[f] === undefined ) throw new Error( 'Areas: the host lacks '+f );
+			for( let f of [ 'entities', 'extras', 'show' ] ) if( host[f] === undefined ) throw new Error( 'Areas: the host lacks '+f );
 			Object.assign( this, { game: game, host: host, list: [], current: null, previous: null } );
 			this.previousFrames = 0;	// frames since the start, for PreviousEvery
 			game.areas = this;
@@ -108,12 +109,12 @@ Module.add('areas',function() {
 		// The area the page built itself, as it made it (index.html, a Test Box): current.
 		adopt(spec,parts) {
 			let a = new Area( spec && checkSpec( spec ), parts.world, parts.carving );
-			Object.assign( a, { monsters: parts.monsters, traps: parts.traps, sun: parts.sun || null } );
+			Object.assign( a, { entities: parts.entities, traps: parts.traps, sun: parts.sun || null } );
 			this.list.push( a );
 			this.settle( a );	// to the hour (js/settle.js)
 			this.current = a;
 			this.stamp( a );
-			Object.assign( this.game, { world: a.world, carving: a.carving, monsters: a.monsters, traps: a.traps, area: a } );
+			Object.assign( this.game, { world: a.world, carving: a.carving, entities: a.entities, traps: a.traps, area: a } );
 			return a;
 		}
 		find(spec) {
@@ -133,15 +134,18 @@ Module.add('areas',function() {
 		// its seed rolls). A broken one is said (voxShowError) and played anyway, as the page does.
 		static carve(spec,world) {
 			let carving, story = spec.story ? { story: spec.story } : {};
+			// Its commission's updates and cast (checkSpec), carried to the composition with its story.
+			for( let f of [ 'updates', 'cast' ] ) if( spec[f] !== undefined ) story = Object.assign( {}, story, { [f]: spec[f] } );
 			let comp = null;
-			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed, level: spec.level }, story, spec.region ? { region: spec.region } : {} ), { lookAnyway: true } );	// region: optional, the one it opens off
-			else if( spec.kind == 'region' ) comp = Compose.area( Object.assign( { organizer: 'region', areaKind: spec.plan, regionKind: spec.regionKind, seed: spec.seed, level: spec.level }, story ), { lookAnyway: true } );
-			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed, level: spec.level }, story, spec.districts ? { districts: spec.districts } : {} ), { lookAnyway: true } );	// districts: optional, those asked for
+			if( spec.kind == 'town' ) comp = Compose.area( Object.assign( { organizer: 'town', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story, spec.region ? { region: spec.region } : {} ), { lookAnyway: true } );	// region: optional, the one it opens off
+			else if( spec.placeholder !== undefined || spec.kind == 'region' && !RegionShapes[spec.regionKind] ) comp = Compose.area( Object.assign( { organizer: 'placeholder', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, spec.placeholder !== undefined ? { placeholder: spec.placeholder } : { regionKind: spec.regionKind }, story ), { lookAnyway: true } );	// js/organizePlaceholder.js
+			else if( spec.kind == 'region' ) comp = Compose.area( Object.assign( { organizer: 'region', areaKind: spec.plan, regionKind: spec.regionKind, seed: spec.seed, depth: spec.depth }, story ), { lookAnyway: true } );
+			else if( spec.kind == 'massive' ) comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story, spec.districts ? { districts: spec.districts } : {} ), { lookAnyway: true } );	// districts: optional, those asked for
 			else if( !StoryPlans[spec.plan] ) throw new Error( 'Areas: no dungeon theme '+spec.plan+' (StoryPlans)' );
 			else {
 				// Composed (js/compose.js) by its plan's organizer: the blu's rooms and halls, or a mine dug
 				// (js/organizeMine.js) in the state a town's gate leads to (gateState: a working one, for now).
-				let plan = StoryPlans[spec.plan], o = Object.assign( { organizer: plan.organizer, areaKind: spec.plan, seed: spec.seed, level: spec.level }, story );
+				let plan = StoryPlans[spec.plan], o = Object.assign( { organizer: plan.organizer, areaKind: spec.plan, seed: spec.seed, depth: spec.depth }, story );
 				if( plan.organizer == 'mine' ) {
 					if( !plan.gateState ) throw new Error( 'Areas: StoryPlans.'+spec.plan+' is a mine with no gateState, the state a gate leads to (js/story.js)' );
 					o.state = spec.state || plan.gateState;	// spec.state: optional, a Test Box's or the address's ask for another
@@ -153,22 +157,22 @@ Module.add('areas',function() {
 			carving = comp.carving;
 			if( comp.storyUnread.length ) console.log( 'area '+spec.plan+' '+spec.seed+', community\'s '+spec.story.area+': '+comp.storyUnread.join('; ') );
 			if( carving.problems ) window.voxShowError( carving.problems );
-			console.log( 'area: '+spec.kind+' '+spec.plan+', seed '+spec.seed+' (this one alone: ?'+queryOf(spec)+')' );
+			console.log( 'area: '+spec.kind+' '+spec.plan+', seed '+spec.seed+' (this one alone: ?'+queryOf(spec)+( spec.updates || spec.cast ? '; its commission\'s updates and cast aren\'t in the address' : '' )+')' );
 			carving.toWorld( world, false );
 			let at = carving.worldPos( carving.spawn );
 			world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 			return carving;
 		}
-		// Each monster, the monsters, the traps and the player know their area by its uid.
+		// Each entity, the entities, the traps and the player know their area by its uid.
 		stamp(a) {
 			this.game.player.body.areaUid = a.uid;
 			a.traps.areaUid = a.uid;
-			if( !a.monsters ) return;
-			a.monsters.areaUid = a.uid;
-			for( let m of a.monsters.list ) m.areaUid = a.uid;
+			if( !a.entities ) return;
+			a.entities.areaUid = a.uid;
+			for( let m of a.entities.list ) m.areaUid = a.uid;
 		}
 		// Into area a, made or kept: the one left kept as it is (previous); a new one filled (its
-		// monsters, traps, sun, the page's extras). The player at arrive ({ at: [x,y,z] feet, yaw }),
+		// entities, traps, sun, the page's extras). The player at arrive ({ at: [x,y,z] feet, yaw }),
 		// or the area's spawn, facing its way on.
 		enter(a,arrive) {
 			let { render, play } = this.game, b = this.game.player.body;
@@ -177,15 +181,15 @@ Module.add('areas',function() {
 			from.state = play.areaLeave();
 			from.hooks = {};
 			for( let h of RenderHooks ) from.hooks[h] = render[h];
-			if( from.monsters ) from.monsters.leave( b.pos );	// before b moves: where they left from (stepPrevious steps those near it)
+			if( from.entities ) from.entities.leave( b.pos );	// before b moves: where they left from (stepPrevious steps those near it)
 			this.previous = from;	// the one before it freezes
 			this.current = a;
 			if( !a.state ) {
 				for( let h of RenderHooks ) render[h] = null;	// a new area's things set their own
 				play.areaNew( a.world, a.carving );
 				b.setWorld( a.world );
-				a.monsters = this.host.monsters ? new Monsters( render, a.world, a.carving, b, play ) : null;
-				a.traps = new Traps( a.world, b, a.monsters, play );
+				a.entities = this.host.entities ? new Entities( render, a.world, a.carving, b, play ) : null;
+				a.traps = new Traps( a.world, b, a.entities, play );
 				a.traps.placeAll( a.carving );
 				a.sun = play.sunsArrive( a.spec );	// its town's own, unless taken, and the suns put down there (js/play.js)
 				this.host.extras( a );
@@ -201,22 +205,23 @@ Module.add('areas',function() {
 			b.yaw = arrive ? arrive.yaw : a.carving.spawnYaw;
 			this.settle( a );	// to the hour, after the player stands there (js/settle.js: one in a pool that freezes is lifted)
 			this.stamp( a );
-			Object.assign( this.game, { world: a.world, carving: a.carving, monsters: a.monsters, traps: a.traps, area: a } );
+			Object.assign( this.game, { world: a.world, carving: a.carving, entities: a.entities, traps: a.traps, area: a } );
 			this.host.show( a );
+			if( a.carving.sign !== undefined ) play.notice( a.carving.sign );	// genuinely optional: only a placeholder has a sign (js/organizePlaceholder.js)
 			play.save();
 		}
 		// A step of the area left last, after the current's (index.html, stepGame; tools/box.js): its
-		// sun, portcullises and throws (Play.areaFrame), its monsters, its traps, all with Play's
+		// sun, portcullises and throws (Play.areaFrame), its entities, its traps, all with Play's
 		// fields traded for its own (Play.areaSwap) and Play.elsewhere set. Not drawn. Allocates
-		// nothing itself (what the monsters' minds allocate, they allocate in the current area too).
+		// nothing itself (what the entities' minds allocate, they allocate in the current area too).
 		// Each its own time since its last step (their dt), so a step skipped costs nothing but
 		// smoothness: PreviousEvery says how often it steps.
 		// Area a settled to the game's clock (js/settle.js): its ice frozen or thawed for the hour; the player's body and
-		// its monsters' lifted out of what freezes.
+		// its entities' lifted out of what freezes.
 		settle(a) {
-			let bodies = [ this.game.player.body ].concat( a.monsters ? a.monsters.list.map( m => m.body ) : [] );
+			let bodies = [ this.game.player.body ].concat( a.entities ? a.entities.list.map( m => m.body ) : [] );
 			let n = Settle.area( a, clock.time, bodies ), said = Object.keys( n ).filter( k => n[k] );
-			if( said.length ) console.log( 'settled '+a.name+' to '+clock.text()+': '+said.map( k => n[k]+' blocks by '+k ).join(', ') );
+			if( said.length ) console.log( 'settled '+a.name+' to '+clock.text()+': '+said.map( k => n[k]+' by '+k ).join(', ') );
 		}
 		// Each frame (index.html, stepGame; tools/box.js): the current area settled again as the clock crosses an hour
 		// a settler names (Settle.due: a comparison, nothing allocated while none is due).
@@ -234,7 +239,7 @@ Module.add('areas',function() {
 			play.elsewhere = true;
 			try {
 				play.areaFrame( gameTime() );
-				if( a.monsters ) a.monsters.frame();
+				if( a.entities ) a.entities.frame();
 				a.traps.frame();
 			}
 			finally {	// put back even if a step throws, so the error shows with the current area as it was
@@ -250,8 +255,8 @@ Module.add('areas',function() {
 			let from = this.current, play = this.game.play;
 			if( !from.spec || !from.carving.gates || !from.carving.gates.includes( gate ) ) throw new Error( 'Areas.throughGate: the gate to '+gate.what+' is none of '+from.name+'\'s gates (carving.gates)' );
 			// Whole where it's fixed: a town's gate back to its region. Else its seed fixed by this area's and the gate's,
-			// at this area's level: no gate leads up or down yet.
-			let spec = gate.to.seed !== undefined ? gate.to : Object.assign( {}, gate.to, { seed: gateSeed( from.spec.seed, gate.id ), level: from.spec.level } );
+			// at this area's depth: no gate leads up or down yet.
+			let spec = gate.to.seed !== undefined ? gate.to : Object.assign( {}, gate.to, { seed: gateSeed( from.spec.seed, gate.id ), depth: from.spec.depth } );
 			let [fx,fy,fz] = from.carving.worldPos( gate.front );
 			play.townSpot = { town: from.spec, gate: gate.id, what: gate.what, at: [ fx+0.5, fy+0.5, fz ], yaw: Math.atan2( gate.face[0], gate.face[1] ) };
 			let a = this.find( spec ) || this.make( spec ), arrive = null;
@@ -262,7 +267,7 @@ Module.add('areas',function() {
 				arrive = { at: [ px+0.5, py+0.5, pz ], yaw: Math.atan2( pair.face[0], pair.face[1] ) };
 			}
 			this.enter( a, arrive );
-			let called = spec.kind == 'dungeon' ? StoryPlans[spec.plan] && StoryPlans[spec.plan].called : gate.what;
+			let called = spec.kind == 'dungeon' && spec.placeholder === undefined ? StoryPlans[spec.plan] && StoryPlans[spec.plan].called : gate.what;
 			if( !called ) throw new Error( 'Areas.throughGate: StoryPlans.'+spec.plan+' says no called, what its gate\'s notice names it (js/story.js)' );
 			play.notice( 'Through the blue teleporter: '+called );
 		}
@@ -283,7 +288,6 @@ Module.add('areas',function() {
 		Area: Area,
 		HomeTown: HomeTown,
 		gateSeed: gateSeed,
-		leveledSpec: leveled,
 		areaQuery: queryOf,
 	};
 });

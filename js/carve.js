@@ -123,8 +123,55 @@ Module.add('carve',function() {
 	// What one swims in (Carving.steps, swim): water, and the oils.
 	let FluidOf = new Uint8Array( MatName.length );
 	for( let name of [ 'WATER' ].concat( OilFluidMats ) ) FluidOf[ Mat[name] ] = 1;
+	// What each light the carving writes is (Ken, 16 Dec 2026: "light sources should have classifications"; "gouges get a
+	// minor natural light, like a glowing mushroom ... gouges should get lights like other things get lights"), a row by
+	// material: strength, how bright (js/room.js, Light: faint, dim, lit, blaze); origin, made (oil and wax: a font, a
+	// candle, a bowl, a lantern, a pan) or natural (what grows or seeps: a glowing mushroom, a gas vent), whatever the
+	// theme's palette dresses it as (a natural room's candle is a glowing mushroom); stands, where it goes: floor, wall
+	// (beside one, a block up: wallSide turns it to face out), air (hung); out, the material it is gone out (a dilapidated
+	// dungeon's), null where it never goes out or is already; over, the material over it that goes with it (a bowl's flame),
+	// null for none; dark, true for one gone out (no light). A light is asked for by its class (Carving.light: a strength,
+	// or { strength, origin, stands }), never by its material; lightOf finds the one row lit that fits.
+	let LightKinds = {
+		CANDLE:				{ strength: 'faint', origin: 'made', stands: 'floor', out: 'CANDLE_SPENT', over: null, dark: false },
+		FONT_SMALL:			{ strength: 'dim', origin: 'made', stands: 'wall', out: 'FONT_DRY', over: null, dark: false },
+		FONT_LARGE:			{ strength: 'lit', origin: 'made', stands: 'wall', out: 'FONT_DRY', over: null, dark: false },
+		BOWL:				{ strength: 'blaze', origin: 'made', stands: 'floor', out: 'BOWL_DRY', over: 'BOWL_FLAME', dark: false },
+		LANTERN_HUNG:		{ strength: 'lit', origin: 'made', stands: 'air', out: null, over: null, dark: false },
+		PAN_HUNG:			{ strength: 'dim', origin: 'made', stands: 'air', out: null, over: null, dark: false },
+		CANDLE_SPENT:		{ strength: 'faint', origin: 'made', stands: 'floor', out: null, over: null, dark: true },
+		FONT_DRY:			{ strength: 'lit', origin: 'made', stands: 'wall', out: null, over: null, dark: true },
+		BOWL_DRY:			{ strength: 'blaze', origin: 'made', stands: 'floor', out: null, over: null, dark: true },
+		VENT_AMBER:			{ strength: 'lit', origin: 'natural', stands: 'wall', out: null, over: null, dark: false },
+		VENT_BLUE:			{ strength: 'lit', origin: 'natural', stands: 'wall', out: null, over: null, dark: false },
+		VENT_GREEN:			{ strength: 'lit', origin: 'natural', stands: 'wall', out: null, over: null, dark: false },
+		VENT_PITCH:			{ strength: 'dim', origin: 'natural', stands: 'wall', out: null, over: null, dark: false },
+		FLOOR_VENT:			{ strength: 'lit', origin: 'natural', stands: 'floor', out: null, over: null, dark: false },
+		FLOOR_VENT_BLUE:	{ strength: 'lit', origin: 'natural', stands: 'floor', out: null, over: null, dark: false },
+		FLOOR_VENT_GREEN:	{ strength: 'lit', origin: 'natural', stands: 'floor', out: null, over: null, dark: false },
+		MUSHROOM:			{ strength: 'faint', origin: 'natural', stands: 'floor', out: null, over: null, dark: false },	// a glowing cluster (GLOW_CLUSTER)
+	};
+	let LightStrengths = [ 'faint', 'dim', 'lit', 'blaze' ], LightOrigins = [ 'made', 'natural' ], LightStands = [ 'floor', 'wall', 'air' ];
+	for( let name in LightKinds ) {
+		let k = LightKinds[name], where = 'Carve: LightKinds.'+name;
+		if( Mat[name] === undefined ) throw new Error( where+' is no material (Mat)' );
+		for( let f of [ 'strength', 'origin', 'stands', 'out', 'over', 'dark' ] ) if( k[f] === undefined ) throw new Error( where+' has no '+f );
+		if( !LightStrengths.includes( k.strength ) || !LightOrigins.includes( k.origin ) || !LightStands.includes( k.stands ) ) throw new Error( where+': strength '+k.strength+', origin '+k.origin+', stands '+k.stands+' (strengths '+LightStrengths+'; origins '+LightOrigins+'; stands '+LightStands+')' );
+		for( let f of [ 'out', 'over' ] ) if( k[f] !== null && Mat[ k[f] ] === undefined ) throw new Error( where+'\'s '+f+' '+k[f]+' is no material' );
+	}
+	// The one light lit of a class (a strength's name or number, js/room.js Light; or { strength, origin, stands }, each
+	// optional but strength; a strength alone is a made one on a floor or wall, as the rooms and halls light): its material's
+	// name. None, or more than one, is a loud error: the class names one.
+	let lightOf = (cls) => {
+		let c = typeof cls == 'object' ? cls : { strength: cls, origin: 'made' };
+		let strength = typeof c.strength == 'number' ? LightStrengths[ c.strength-1 ] : c.strength;
+		if( !LightStrengths.includes( strength ) ) throw new Error( 'Carve.lightOf: no strength '+c.strength+' ('+LightStrengths+')' );
+		let fits = Object.keys( LightKinds ).filter( n => { let k = LightKinds[n]; return !k.dark && k.strength == strength && ( !c.origin || k.origin == c.origin ) && ( c.stands ? k.stands == c.stands : k.stands != 'air' ); } );
+		if( fits.length != 1 ) throw new Error( 'Carve.lightOf: '+( fits.length ? fits.length+' lights ('+fits+')' : 'no light' )+' of the class '+JSON.stringify( c )+' (LightKinds, js/carve.js): a class names one' );
+		return fits[0];
+	};
 	let WallLightOf = new Uint8Array( MatName.length );
-	for( let name of [ 'FONT_SMALL', 'FONT_LARGE', 'FONT_DRY', 'VENT_AMBER', 'VENT_BLUE', 'VENT_GREEN', 'VENT_PITCH' ] ) WallLightOf[ Mat[name] ] = 1;
+	for( let name in LightKinds ) if( LightKinds[name].stands == 'wall' ) WallLightOf[ Mat[name] ] = 1;
 	let RungWay = MatName.map( name => RungMats.includes( name ) ? RungSides[ name.slice( name.indexOf('_')+1 ) ] : null );	// by material: the compass step into its wall, or null
 	let TapReach = 2.5, EyeHeight = 1.7;	// as js/play.js's Reach and js/body.js's standing eye
 	// Units of rock round the layout's open units, every side: room for the river to run outside
@@ -139,7 +186,7 @@ Module.add('carve',function() {
 	// body does (js/body.js: a fluid is no wall).
 	// A locked door is open to the walk check (check, steps): the story puts its key before it, and
 	// in play a key opens it (js/play.js, Play.unlock). So is a plain door: one can always open it
-	// (Play.swingOpen), and monsters do (js/monsters.js, move). Doors go in after everything that could
+	// (Play.swingOpen), and entities do (js/entities.js, move). Doors go in after everything that could
 	// mistake one for air (lockDoors, after the dressing).
 	// A table by material, looked up: the walk check and the seals ask it millions of times.
 	let OpenOf = new Uint8Array( MatName.length );
@@ -183,14 +230,25 @@ Module.add('carve',function() {
 	// Before the way to town's (cutTownDoor), cut after the decor and the lights: open air itself, not a
 	// light, a ladder or moulding that is open to the walk but hangs on the wall it would cut, or such a prop.
 	let HomeClearsOnly = (m) => m == Mat.OPEN || HomeClears[m] === 1;
-	// Each light strength (js/room.js, Light) as a material, and whether it hangs on the wall a
-	// block above the floor or stands on the floor.
-	let LightMat = [ null,
-		{ mat: Mat.CANDLE,  hangs: false },	// faint
-		{ mat: Mat.FONT_SMALL,  hangs: true },	// dim
-		{ mat: Mat.FONT_LARGE,   hangs: true },	// lit
-		{ mat: Mat.BOWL, hangs: false },	// blaze
-	];
+	// The lights laid that the lighting pass may take away (js/finish.js, the step 'light spacing'; Ken, 16 Dec 2026:
+	// "what if we did a lighting post pass, and simply removed any light that was within two blocks of another light"),
+	// by material: rank, which outlasts which (LightKinds' strength for the rooms' and halls' own, so the focus and the
+	// way on outlast a plain corner's candle; a lantern hung overhead with the focus's bowls, Ken's n12: "If we just narrow
+	// down to the overhead and the alcove light, then we have dim light"); leaves, the material left in its place; over (optional: nothing), the
+	// material over it that goes with it, and what that leaves (a bowl's flame); near (optional: the theme's spacing),
+	// the spacing it's kept by in place of the theme's (the focus's two bowls, the dais's front corners, two blocks
+	// apart where it's three wide, stay a pair). The classical niche's candle is
+	// classical.js's (ClassicalThins). Each is a row of LightKinds. A light not here is never taken and never counts: what grows or seeps
+	// (glowing moss and mushrooms, vents), the gates, burning oil, a workshop's fire.
+	let ThinLights = {
+		BOWL:			{ rank: 4, leaves: 'OPEN', over: { mat: 'BOWL_FLAME', leaves: 'OPEN' }, near: 1 },
+		FONT_LARGE:		{ rank: 3, leaves: 'OPEN' },
+		FONT_SMALL:		{ rank: 2, leaves: 'OPEN' },
+		LANTERN_HUNG:	{ rank: 4, leaves: 'OPEN' },
+		PAN_HUNG:		{ rank: 1, leaves: 'OPEN' },
+		CANDLE:			{ rank: 1, leaves: 'OPEN' },
+	};
+	for( let name in ThinLights ) if( !LightKinds[name] ) throw new Error( 'Carve: ThinLights.'+name+' is no light (LightKinds)' );
 
 	// Each theme's blocks (js/dataBlocks.js) for each part the carving writes (Mat), as rules (Ken,
 	// 30 Nov 2026: "a general rule, and then exceptions below"). Each rule says where it applies and
@@ -203,14 +261,16 @@ Module.add('carve',function() {
 	//     natural: true for natural rooms (cave-like: a natural shape or purpose, js/room.js), false
 	//       for worked ones; halls are neither, and a rule naming natural never matches one;
 	//     purpose: a room purpose or a list of them (js/story.js, StoryPlans purposes);
-	//     dilapidated: true or false (StoryPlans.dilapidated).
+	//     dilapidated: true or false (StoryPlans.dilapidated);
+	//     settled: true where people live in what no one built (a town in its cavern), false elsewhere; a place that
+	//       doesn't say isn't settled (only a town's looks say so).
 	//   block: one block's name, or { name: weight } adding up to 100, picked per block by its
 	//     position, so the same seed always looks the same. A mix is variants of one material
 	//     (Ken, 30 Nov 2026): bricks with some mossy ones, never dirt among stone, which reads as
 	//     noise; different materials come from different rules.
 	// things: the theme's lights, water and the like over CommonThings, which rules may still change.
 	let StructureParts = [ 'FLOOR', 'WALL', 'CEILING', 'STEP', 'COLUMN', 'CAPITAL', 'DAIS', 'BALCONY', 'ARCH' ];
-	let RuleKeys = [ 'part', 'place', 'natural', 'purpose', 'dilapidated', 'block' ];
+	let RuleKeys = [ 'part', 'place', 'natural', 'settled', 'purpose', 'dilapidated', 'block' ];
 	// A natural amber vent: mostly 45 degrees up out of its wall, some pale (hotter), some straight out.
 	let VentAmber = { VENT_AMBER_UP: 60, VENT_PALE_UP: 25, VENT_AMBER_OUT: 15 };
 	// A cave's small wall lights: its vents, and a quarter of them a lantern on a bracket, hung by someone come
@@ -289,6 +349,14 @@ Module.add('carve',function() {
 		WINDOW:		'GLASS',
 		LIFT_CALL:	'LIFT_CALL',
 	};
+	// Where people settled what no one built (a town in its cavern: Ken, 17 Dec 2026: "sentients wouldn't leave live fire
+	// vents. they would use oil lamps"; "the town is in fact built inside a cave, there just needs to be a modifier for how
+	// the humans would have modified that area"): every made light is the common oil one, over the natural rock's vents
+	// and glowing mushrooms; the last rules of every palette (Palettes.resolve).
+	let SettledLights = Object.keys( LightKinds ).filter( k => LightKinds[k].origin == 'made' ).map( k => {
+		if( CommonThings[k] === undefined ) throw new Error( 'Carve: SettledLights: CommonThings has no '+k+', a made light (LightKinds)' );
+		return { settled: true, part: k, block: CommonThings[k] };
+	} );
 	for( let name of MouldingMats ) CommonThings[name] = name;	// the moulding's blocks, each its material's name
 	for( let name of RungMats ) CommonThings[name] = name;		// and the ladders' and vines'
 	for( let name of PortcullisMats ) CommonThings[name] = name;	// and a portcullis's
@@ -305,6 +373,7 @@ Module.add('carve',function() {
 		// Tombs: oak doors, and iron gates before the dead.
 		crypt: {
 			classical: true,	// its worked rooms and halls take the classical dress (js/classical.js)
+			formations: { rooms: null, cavern: { flowstone: 20, popcorn: 12, bacon: 4, stalactites: 6, rimstone: 4 } },	// worked rooms have none; its caverns are natural (Ken, 13 Dec 2026: "the giant cave around a town or a massive is natural")
 			doorMix: { plain: 60, portcullis: 40 },
 			things: {},
 			blocks: [
@@ -333,6 +402,7 @@ Module.add('carve',function() {
 		// Wet brick, slime, lanterns, foul water.
 		sewer: {
 			classical: false,
+			formations: { rooms: null, cavern: { flowstone: 20, popcorn: 12, bacon: 4, stalactites: 6, rimstone: 4 } },	// worked rooms have none; its caverns are natural (Ken, 13 Dec 2026: "the giant cave around a town or a massive is natural")
 			doorFrequency: 0.4, doorMix: { plain: 30, portcullis: 70 },	// mostly grates, as across a culvert
 			things: { WATER: 'SEWER_WATER', RUNNER: 'PLANK' },
 			blocks: [
@@ -354,6 +424,7 @@ Module.add('carve',function() {
 		// Pale dressed stone, green with algae near the water; green lamps.
 		cistern: {
 			classical: true,
+			formations: { rooms: null, cavern: { flowstone: 20, popcorn: 12, bacon: 4, stalactites: 6, rimstone: 4 } },	// worked rooms have none; its caverns are natural (Ken, 13 Dec 2026: "the giant cave around a town or a massive is natural")
 			doorFrequency: 0.6, doorMix: { plain: 50, portcullis: 50 },	// works kept shut: sluice gates and keepers' doors
 			things: { FONT_SMALL: 'GAS_LAMP_GREEN', FONT_LARGE: 'GAS_LAMP_GREEN', BOWL: 'OIL_BOWL_GREEN', LANTERN_HUNG: 'GAS_LANTERN_GREEN', WATER: 'CISTERN_WATER' },	// gas lamps fed from the marsh gas (Valheim's green fires at a swamp crypt)
 			blocks: [
@@ -377,6 +448,7 @@ Module.add('carve',function() {
 		// Rough rock and earth floors; timber props for arches; glowing mushrooms for candles.
 		cave: {
 			classical: false,
+			formations: { rooms: { flowstone: 30, popcorn: 20, bacon: 6, stalactites: 10, rimstone: 6 }, cavern: { flowstone: 30, popcorn: 20, bacon: 6, stalactites: 10, rimstone: 6 } },	// its natural rooms' and caverns' formations, % of each's sites (js/formations.js; Ken, 13 Dec 2026)
 			doorFrequency: 0.3, doorMix: { plain: 100, portcullis: 0 },	// few, and only goblins' plank doors: no ironwork
 			things: { CANDLE: 'GLOWSHROOM', FONT_SMALL: VentOrLantern, FONT_LARGE: VentAmber, FONT_DRY: 'VENT_DRY', BOWL: 'FLOOR_VENT_AMBER', RUNNER: 'DIRT' },	// natural: vents, not fonts; now and then a lantern someone hung
 			blocks: [
@@ -405,6 +477,7 @@ Module.add('carve',function() {
 		// the mines are js/organizeMine.js's).
 		deephall: {
 			classical: false,
+			formations: { rooms: null, cavern: { flowstone: 20, popcorn: 12, bacon: 4, stalactites: 6, rimstone: 4 } },	// worked rooms have none; its caverns are natural (Ken, 13 Dec 2026: "the giant cave around a town or a massive is natural")
 			doorMix: { plain: 85, portcullis: 15 },	// plank doors under the timber lintels, now and then a gate
 			things: { FONT_SMALL: 'OIL_LANTERN_WALL', FONT_LARGE: 'OIL_LANTERN_WALL', RUNNER: 'PLANK' },	// lanterns on brackets
 			blocks: [
@@ -429,6 +502,7 @@ Module.add('carve',function() {
 		// its band, vein or seam.
 		mines: {
 			classical: false,
+			formations: { rooms: null, cavern: { flowstone: 20, popcorn: 12, bacon: 4, stalactites: 6, rimstone: 4 } },	// worked rooms have none; its caverns are natural (Ken, 13 Dec 2026: "the giant cave around a town or a massive is natural")
 			doorMix: { plain: 100 },	// a storage compartment's door, the mines' only doors
 			things: { FONT_SMALL: 'OIL_LANTERN_WALL', FONT_LARGE: 'OIL_LANTERN_WALL', RUNNER: 'PLANK' },
 			blocks: [
@@ -855,10 +929,12 @@ Module.add('carve',function() {
 		resolve(palette,areaKind,place,dilapidated) {
 			let out = Object.assign( {}, CommonThings, palette.things );
 			if( typeof dilapidated != 'boolean' ) throw new Error( 'Palettes.resolve: dilapidated is '+dilapidated+', not true or false (CarvePalettes.'+areaKind+', '+JSON.stringify(place)+')' );
+			if( place.settled !== undefined && typeof place.settled != 'boolean' ) throw new Error( 'Palettes.resolve: settled is '+place.settled+', not true or false (CarvePalettes.'+areaKind+', '+JSON.stringify(place)+')' );
 			let one = (want,have) => want === undefined || [].concat(want).includes(have);
-			for( let r of palette.blocks ) {
+			for( let r of palette.blocks.concat( SettledLights ) ) {
 				if( !one( r.place, place.place ) || !one( r.purpose, place.purpose ) ) continue;
 				if( r.natural !== undefined && (place.place != 'room' || r.natural != place.natural) ) continue;
+				if( r.settled !== undefined && r.settled != !!place.settled ) continue;	// unsaid: not settled (above)
 				if( r.dilapidated !== undefined && r.dilapidated != dilapidated ) continue;
 				for( let m of r.part ? [].concat(r.part) : StructureParts ) out[m] = r.block;
 			}
@@ -1263,7 +1339,7 @@ Module.add('carve',function() {
 		// whether the room is natural (h6); its role, the difficulty of the room it leads to (its niches'
 		// sleepers), and the spaces of rooms and other halls near it, which nothing of it widens into.
 		// The hall's line then becomes the piece's, each block with its rise and turn, which the
-		// waypoints, the monsters' patrols, the river and the locked doors read. Its dressing is the
+		// waypoints, the entities' patrols, the river and the locked doors read. Its dressing is the
 		// piece's (hall.dress).
 		buildHallPiece(hall) {
 			if( typeof Hall === 'undefined' ) throw new Error( 'Carving: a dungeon\'s halls are pieces, and js/hall.js isn\'t loaded (load it after js/carve.js and js/dress.js)' );
@@ -1588,27 +1664,29 @@ Module.add('carve',function() {
 			}
 		}
 
-		// A light of a strength (js/room.js, Light) in the block column at x,y whose feet are at
-		// feet: on the floor, or hung on the wall a block up. False if that block isn't open air.
-		// g: the grid it goes in, the dungeon's (a hall's light) or a room's own (RoomPiece).
-		light(g,x,y,feet,strength,out) {
-			let kind = LightMat[strength];
-			if( !kind ) throw new Error( 'Carving: no light of strength '+strength );
-			let z = kind.hangs ? feet+1 : feet;
+		// A light of a class (lightOf: a strength, js/room.js Light, for the rooms' and halls' made ones; or { strength,
+		// origin, stands }) in the block column at x,y whose feet are at feet: on the floor, or hung on the wall a block up
+		// (LightKinds, stands). False if that block isn't open air. g: the grid it goes in, the dungeon's (a hall's light)
+		// or a room's own (RoomPiece). out: gone out (a dilapidated dungeon): its row's out (a font gone dry, a bowl with
+		// no fire, candles burnt down).
+		light(g,x,y,feet,cls,out) {
+			let name = lightOf( cls ), kind = LightKinds[name], hangs = kind.stands == 'wall';
+			if( kind.stands == 'air' ) throw new Error( 'Carving.light: the '+name+' hangs in the air, not on a floor or a wall: lay it where it hangs' );
+			let z = hangs ? feet+1 : feet;
 			if( g.get(x,y,z) != Mat.OPEN ) return false;
-			if( !kind.hangs && FluidOf[ g.get(x,y,z-1) ] ) return false;	// a candle doesn't stand on water, nor oil
+			if( !hangs && FluidOf[ g.get(x,y,z-1) ] ) return false;	// a candle doesn't stand on water, nor oil
 			if( out ) {
-				// Gone out (a dilapidated dungeon): a font gone dry, a bowl with no fire, candles burnt down.
-				g.set( x, y, z, kind.mat == Mat.BOWL ? Mat.BOWL_DRY : kind.hangs ? Mat.FONT_DRY : Mat.CANDLE_SPENT );
+				if( !kind.out ) throw new Error( 'Carving.light: the '+name+' never goes out (LightKinds, out)' );
+				g.set( x, y, z, Mat[ kind.out ] );
 				this.lightsOut += 1;
 				return true;
 			}
-			g.set( x, y, z, kind.mat );
-			if( kind.mat == Mat.BOWL ) {
-				if( g.get(x,y,z+1) != Mat.OPEN ) throw new Error( 'Carving: no open air over the bowl at ('+bk(x,y,z)+') for its flame' );
-				g.set( x, y, z+1, Mat.BOWL_FLAME );
+			g.set( x, y, z, Mat[name] );
+			if( kind.over ) {
+				if( g.get(x,y,z+1) != Mat.OPEN ) throw new Error( 'Carving: no open air over the '+name+' at ('+bk(x,y,z)+') for its '+kind.over );
+				g.set( x, y, z+1, Mat[ kind.over ] );
 			}
-			this.lights[strength] += 1;
+			this.lights[ LightStrengths.indexOf( kind.strength ) + 1 ] += 1;
 			return true;
 		}
 
@@ -1732,14 +1810,14 @@ Module.add('carve',function() {
 			}
 		}
 
-		// Where the dressing's markers are, in the grid: monsters, sleepers, traps and loot, for the
+		// Where the dressing's markers are, in the grid: entities, sleepers, traps and loot, for the
 		// overview to label (nothing in the game acts on them yet).
 		markers() {
 			let out = [];
 			for( let id in this.layout.rooms ) {
 				let room = this.layout.rooms[id], columns = this.columns[id];
 				let at = (bx,by,up) => { let c = columns[ck(bx,by)]; return [ c.x+0.5, c.y+0.5, c.feet+up ]; };
-				for( let m of room.dress.monsters ) out.push( { kind: m.boss ? 'boss' : 'monster', text: m.kind, at: at(m.bx,m.by,1.5), floor: room.feet } );
+				for( let m of room.dress.entities ) out.push( { kind: m.boss ? 'boss' : 'entity', text: m.kind, at: at(m.bx,m.by,1.5), floor: room.feet } );
 				for( let l of room.dress.loot ) out.push( { kind: 'loot', text: l.name, at: at(l.bx,l.by,1.2), floor: room.feet } );
 			}
 			for( let { blocks, niche } of this.niches ) {
@@ -1805,9 +1883,9 @@ Module.add('carve',function() {
 		// A portcullis's bars run across the way through: into the room along x, its bars run along y
 		// (PORTCULLIS_Y). A plain door has no way to face; it swings open against the lip on the side
 		// it finds (js/play.js, Play.swingOpen).
-		// Monsters: no hall is kept open for a room's monsters (Ken, 3 Dec 2026, j1: "Just build the
+		// Entities: no hall is kept open for a room's entities (Ken, 3 Dec 2026, j1: "Just build the
 		// rooms. Whether the denizens of a room can open its door does not seem important."), so a
-		// beast (js/monsters.js, Senses: hands) may start behind a shut door.
+		// beast (js/entities.js, Senses: hands) may start behind a shut door.
 		// this.hung: { plain, portcullis, doorways: worked doorways, skipped: { why: count },
 		// at: [[x,y,feet,kind]] }.
 		// doorways: the doorway connectors' sites (js/compose.js; design.md, Kits, K3), in their order, each
@@ -1897,18 +1975,19 @@ Module.add('carve',function() {
 		// to the spawn (steps). The origin is calm (js/traps.js, Traps.calm; tr1), so no trap is near it.
 		// If no wall fits, it throws. this.townDoor: { room, at: its foot block, blocks, facing }.
 		// entry: the entry space's record (js/compose.js; its sites: columns, doorMids), whatever organized it.
+		// Cut before the spawn (Ken, 14 Dec 2026): one starts before it (spawnIn), so it keeps only off the doors, unless its
+		// organizer set a spawn of its own, which it keeps off too.
 		cutTownDoor(entry) {
 			let g = this.grid;
-			if( !this.spawn ) throw new Error( 'Carving: no spawn to keep the way to town off (spawnIn runs before cutTownDoor)' );
-			let id = entry.id, [sx,sy,sz] = this.spawn;
+			let id = entry.id, own = this.spawn || null, [sx,sy] = own || [ null, null ];
 			let doorMat = new Uint8Array( MatName.length );	// 1: a door's block, looked up
 			for( let name of [ 'DOOR', 'KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH' ].concat( PortcullisMats ) ) doorMat[ Mat[name] ] = 1;
 			let mid = siteOf( entry, 'doorMids' )();
 			if( !mid.length ) throw new Error( 'Carving: the entry '+id+' has no doorway (its sites\' doorMids)' );
 			let best = this.wallRecess( id, siteOf( entry, 'columns' )(), {
-				far: (x,y) => Math.min( Math.abs(x-sx) + Math.abs(y-sy), ...mid.map( ([u,v]) => Math.abs(x-u) + Math.abs(y-v) ) ),
+				far: (x,y) => Math.min( own ? Math.abs(x-sx) + Math.abs(y-sy) : Infinity, ...mid.map( ([u,v]) => Math.abs(x-u) + Math.abs(y-v) ) ),
 				keep: (x,y,z,wx,wy) => {
-					if( x == sx && y == sy ) return false;	// the spawn's own column (beside it is far enough: far prefers more)
+					if( own && x == sx && y == sy ) return false;	// an organizer's own spawn's column (beside it is far enough: far prefers more)
 					for( let dx=-2 ; dx<=2 ; ++dx ) for( let dy=-2 ; dy<=2 ; ++dy ) for( let dz=-1 ; dz<=2 ; ++dz ) {
 						if( !g.has( wx+dx, wy+dy, z+dz ) ) continue;
 						let i = g.index( wx+dx, wy+dy, z+dz );
@@ -1918,9 +1997,10 @@ Module.add('carve',function() {
 				},
 				clears: HomeClearsOnly,
 			} );
-			if( !best ) throw new Error( 'Carving: no flat stretch of wall in the entry '+id+' for the blue teleporter to town (cutTownDoor), clear of its doors and the spawn' );
+			if( !best ) throw new Error( 'Carving: no flat stretch of wall in the entry '+id+' for the blue teleporter to town (cutTownDoor), clear of its doors'+( own ? ' and the spawn' : '' ) );
 			this.townDoor = this.cutRecess( id, best, Mat.TELEPORT_TOWN );
-			this.waypoints.push( { at: this.townDoor.at, what: 'the way to town, '+id+'\'s blue teleporter' } );
+			this.townDoor.front = [ best.front[0], best.front[1], best.z ];
+			if( own ) this.waypoints.push( { at: this.townDoor.at, what: 'the way to town, '+id+'\'s blue teleporter' } );	// else spawnIn adds it
 		}
 
 		// A faux doorway's place in room id's wall (homeDoor, cutTownDoor): a block wide and two high, as a
@@ -2072,11 +2152,27 @@ Module.add('carve',function() {
 		// teleporter (homeDoor; design.md, The way home).
 		// entry: the entry space's record (its sites: standIn, facing), whatever organized it; more, the
 		// waypoints its organizer adds (the blu's: bluWaypoints).
+		// With the way to town cut (cutTownDoor; Ken, 14 Dec 2026), one starts just before it, as if come through it, facing
+		// the entry's doorway the way on (its doorMids', the one nearest the entry's facing); an area with no way to town
+		// (its organizer skips it, saying why) starts at the entry's stand-in, facing the way on.
 		spawnIn(entry,more) {
-			this.spawn = siteOf( entry, 'standIn' )();
-			let f = siteOf( entry, 'facing' )();
-			this.spawnYaw = Math.atan2( f.x, f.y );
+			let f = siteOf( entry, 'facing' )(), t = this.townDoor;
+			if( t ) {
+				this.spawn = t.front.slice();
+				let [sx,sy] = this.spawn, mids = siteOf( entry, 'doorMids' )(), best = null;
+				if( !mids.length ) throw new Error( 'Carving: the entry '+entry.id+' has no doorway to face (its sites\' doorMids)' );
+				for( let [u,v] of mids ) {
+					let dx = u-sx, dy = v-sy, d = Math.hypot( dx, dy ) || 1, along = ( dx*f.x + dy*f.y )/d;
+					if( !best || along > best.along ) best = { along: along, dx: dx, dy: dy };
+				}
+				this.spawnYaw = Math.atan2( best.dx, best.dy );
+			}
+			else {
+				this.spawn = siteOf( entry, 'standIn' )();
+				this.spawnYaw = Math.atan2( f.x, f.y );
+			}
 			this.waypoints = [ { at: this.spawn, what: entry.id } ];
+			if( t ) this.waypoints.push( { at: t.at, what: 'the way to town, '+entry.id+'\'s blue teleporter' } );
 			this.waypoints.push( ...more() );
 		}
 		// The waypoints only the blu's rooms and halls have (the blu organizer's waypoints), after the spawn's.
@@ -2545,7 +2641,7 @@ Module.add('carve',function() {
 			try { this.keyItems(); }
 			catch( e ) { if( !problems.includes( e.message ) ) problems.push( e.message ); }	// its tools stand in a room (standIn), said once
 			walk = walk || this.walkAll();
-			this.walked = walk;	// kept: the monsters' map of where one can go (js/monsters.js, Nav)
+			this.walked = walk;	// kept: the entities' map of where one can go (js/entities.js, Nav)
 			let reached = walk.reached;
 			if( reached.outside ) problems.push( 'walking steps out of the grid '+reached.outside+' times' );
 			for( let w of this.waypoints ) {
@@ -2597,7 +2693,7 @@ Module.add('carve',function() {
 			let meta = '\n  '+( this.rift ? this.rift.text() : 'chasm: none' )+'\n  '+( this.river ? this.river.text() : 'river: none' )+( this.leftOut ? '\n  '+this.leftOut : '' );
 			if( this.problems ) return this.problems+meta;
 			let g = this.grid, c = this.checked;
-			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorVents ? ', '+this.floorVents+' vents at squeezes' : '')+(this.lightsCutAway ? ', '+this.lightsCutAway+' gone with their walls' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
+			return 'blocks: '+g.sx+'×'+g.sy+'×'+g.sz+', '+c.open+' open, '+this.sealed+' sealing them, lights '+this.lights.map( (n,i) => n ? n+' '+LightName[i] : '' ).filter( t => t ).join(', ')+(this.lightsOut ? ', '+this.lightsOut+' gone out' : '')+(this.floorVents ? ', '+this.floorVents+' vents at squeezes' : '')+(this.lightsCutAway ? ', '+this.lightsCutAway+' gone with their walls' : '')+(this.lightsThinned && this.lightsThinned.length ? ', '+this.lightsThinned.length+' taken by the lighting pass' : '')+(this.posts+this.postsLeft ? ', timber sets\' posts '+this.posts+' in the walls'+(this.postsLeft ? ', '+this.postsLeft+' left out where the wall was a space or built' : '') : '')+', '+this.niches.length+' niches'+(this.unlit.length ? ' ('+this.unlit.length+' with no place: '+this.unlit.slice(0,3).join('; ')+(this.unlit.length>3?'; …':'')+')' : '')+', '+this.ms+' ms\n'+
 				'  '+Traps.text( this.trapSites )+'\n'+
 				'  '+this.oilText()+'\n'+
 				'  '+Decor.text( this.decor )+'\n'+
@@ -2714,6 +2810,27 @@ Module.add('carve',function() {
 				if( !WallLightOf[mat[i]] ) continue;
 				let [x,y,z] = g.coords(i);
 				if( !this.wallSide(x,y,z) ) { mat[i] = Mat.OPEN; ++gone; }
+			}
+			return gone;
+		}
+		// Each light on a cavern's own rock (WallLightOf: one standing on a wall, LightKinds; own, its cavern sites' own:
+		// js/finish.js, SiteNames' cavern) in box [x0,y0,z0,x1,y1,z1) more than upTo blocks over the ground under it
+		// (the first solid block down its column: the floor at its wall's foot) goes (Volume.wallLightsUpTo; Ken, 16 Dec
+		// 2026: "it is more beautiful when there is not a bunch of lights up high"). A light on a building's or a room's
+		// wall stands in the cavern too, but its wall isn't the cavern's rock: it stays. How many went.
+		dropHighWallLights(box,own,upTo,id) {
+			if( typeof own != 'function' ) throw new Error( 'Carving.dropHighWallLights: '+id+'\'s own is '+own+', not (x,y,z) => true where the cavern\'s own (Cavern.groundSites)' );
+			if( !( Number.isInteger( upTo ) && upTo >= 0 ) ) throw new Error( 'Carving.dropHighWallLights: '+id+'\'s upTo is '+upTo+', not a whole number of blocks, 0 or more' );
+			let g = this.grid, mat = g.mat, [ x0, y0, z0, x1, y1, z1 ] = box, gone = 0;
+			for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0 ; z<z1 ; ++z ) {
+				if( !g.has(x,y,z) ) continue;	// the volume's box may reach past the grid: nothing is laid there
+				let i = g.index(x,y,z);
+				if( !WallLightOf[mat[i]] ) continue;
+				if( !Compass.some( C => g.has( x+C.x, y+C.y, z ) && WallTier[ g.get( x+C.x, y+C.y, z ) ] == 1 && own( x+C.x, y+C.y, z ) ) ) continue;
+				let f = z-1;
+				while( g.has(x,y,f) && isOpen( g.get(x,y,f) ) ) --f;
+				if( !g.has(x,y,f) ) throw new Error( 'Carving.dropHighWallLights: the '+MatName[mat[i]]+' at ('+bk(x,y,z)+') in '+id+' has open air under it to the grid\'s floor: no ground at its wall\'s foot' );
+				if( z-f-1 > upTo ) { mat[i] = Mat.OPEN; ++gone; }
 			}
 			return gone;
 		}
@@ -2912,6 +3029,68 @@ Module.add('carve',function() {
 			}
 			// Each gas chamber's columns, grid x,y and feet and top z (inclusive), and its seep, in its floor's middle.
 			this.gasPockets = this.chambers.filter( k => k.kind == 'gas' ).map( (k,n) => ({ id: 'gas chamber '+n, cols: k.cells.map( ([u,v]) => [ u, v, k.feet, k.top ] ), seep: [ k.cells[ k.cells.length >> 1 ][0], k.cells[ k.cells.length >> 1 ][1], k.feet ] }) );
+		}
+		// Gouges in a cavern's walls (Gouges, js/cavern.js; Ken, 16 Dec 2026: "town caverns now get four gouges in their walls
+		// suitable for roosts ... all have vines running up to them"): spec, the cavern volume's row; cavern, its sites (SiteNames'
+		// cavern: own, columns); r, the area's roll for them. Each a box dug level into the cavern's own rock (WALL, or VOID
+		// hollowed), from a ground column beside the wall: its mouth along the wall, wide, its depth into it, deep, tall high, its
+		// floor over blocks above that column's ground, with rock round it a block thick (VOID there made WALL; none of it open)
+		// but its mouth, which opens on the cavern's air across its whole width; a vine (VINE_*) up the wall under its mouth's
+		// middle from the ground to its lip, where one steps off into it. Columns are tried in the roll's order, the highest
+		// floor that fits first; one apart blocks or more from another's middle; its light (spec.light, a class: Carving.light)
+		// on the floor in its back corner. Fewer than n found is a loud error.
+		// [{ id, at: [x,y,feet] (its floor's middle, a block in), feet, face (the Compass step into the rock), cells: [[x,y]],
+		// size: [ wide, deep, tall ], vine: [x,y,lo,hi] }], grid blocks.
+		gouge(spec,cavern,r,id) {
+			for( let f of [ 'n', 'deep', 'wide', 'tall', 'over', 'apart', 'light' ] ) if( spec[f] === undefined ) throw new Error( 'Carving.gouge: '+id+'\'s gouges have no '+f+' (Gouges, js/cavern.js)' );
+			if( !( spec.wide[1] > spec.deep[0] ) ) throw new Error( 'Carving.gouge: '+id+'\'s gouges are never wider than deep (wide '+spec.wide+', deep '+spec.deep+')' );
+			let g = this.grid, mat = g.mat, own = cavern.own, roll = ([lo,hi]) => r.intRange( lo, hi+1 );
+			let rock = (x,y,z) => g.has(x,y,z) && ( g.get(x,y,z) == Mat.WALL || g.get(x,y,z) == Mat.VOID ) && own( x, y, z ) && !this.frames[ g.index(x,y,z) ];
+			let air = (x,y,z) => g.has(x,y,z) && g.get(x,y,z) == Mat.OPEN && !this.frames[ g.index(x,y,z) ];
+			let cols = cavern.columns.slice();
+			for( let i=cols.length-1 ; i>0 ; --i ) { let j = r.intRange( 0, i+1 ), t = cols[i]; cols[i] = cols[j]; cols[j] = t; }
+			let out = [];
+			// The gouge at col, its mouth facing back along d, its floor at f, w wide and dd deep; its cells, or null where it doesn't fit.
+			let fits = (col,d,f,w,dd,h) => {
+				let px = -d.y, py = d.x, lo = -(w>>1), cells = [];
+				let at = (a,b) => [ col.x + px*a + d.x*b, col.y + py*a + d.y*b ];
+				for( let a=lo ; a<lo+w ; ++a ) {
+					let [ox,oy] = at( a, 0 );
+					for( let z=f ; z<f+h ; ++z ) if( !air( ox, oy, z ) ) return null;	// its mouth open on the cavern
+					for( let b=1 ; b<=dd ; ++b ) cells.push( at( a, b ) );
+				}
+				for( let a=lo-1 ; a<=lo+w ; ++a ) for( let b=1 ; b<=dd+1 ; ++b ) for( let z=f-1 ; z<=f+h ; ++z ) if( !rock( ...at( a, b ), z ) ) return null;	// rock all round
+				for( let z=col.feet ; z<f+h ; ++z ) if( !air( col.x, col.y, z ) ) return null;	// the vine's column, ground to mouth
+				for( let z=col.feet ; z<f ; ++z ) if( !rock( ...at( 0, 1 ), z ) ) return null;	// the wall it climbs
+				return cells;
+			};
+			for( let col of cols ) {
+				if( out.length == spec.n ) break;
+				let d0 = r.intRange( 0, 4 );
+				for( let k=0 ; k<4 && out.length < spec.n ; ++k ) {
+					let d = Compass[ ( d0 + k ) & 3 ];
+					if( !rock( col.x+d.x, col.y+d.y, col.feet ) ) continue;
+					if( out.some( o => Math.max( Math.abs( o.at[0]-col.x ), Math.abs( o.at[1]-col.y ) ) < spec.apart ) ) break;
+					let dd = roll( spec.deep ), w = Math.max( dd+1, roll( spec.wide ) );
+					if( w > spec.wide[1] ) { w = spec.wide[1]; dd = Math.min( dd, w-1 ); }
+					let cells = null, f = 0;
+					for( let over=spec.over[1] ; over>=spec.over[0] && !cells ; --over ) { f = col.feet + over; cells = fits( col, d, f, w, dd, spec.tall ); }
+					if( !cells ) continue;
+					let px = -d.y, py = d.x, lo = -(w>>1);
+					for( let a=lo-1 ; a<=lo+w ; ++a ) for( let b=1 ; b<=dd+1 ; ++b ) for( let z=f-1 ; z<=f+spec.tall ; ++z ) {
+						let x = col.x + px*a + d.x*b, y = col.y + py*a + d.y*b;
+						if( g.get( x, y, z ) == Mat.VOID ) g.set( x, y, z, Mat.WALL );
+					}
+					for( let [x,y] of cells ) for( let z=f ; z<f+spec.tall ; ++z ) { let j = g.index(x,y,z); mat[j] = Mat.OPEN; g.floor[j] = f; g.cut[j] = f+spec.tall; }
+					// Its light (spec.light: a class), on the floor in a back corner, off the middle where a roost is (js/entities.js, happen).
+					if( spec.light ) { let [lx,ly] = cells[ dd-1 ]; if( !this.light( g, lx, ly, f, spec.light ) ) throw new Error( 'Carving.gouge: '+id+'\'s gouge at ('+bk(lx,ly,f)+') has no room for its light' ); }
+					let side = Object.keys( RungSides ).find( s => RungSides[s].x == d.x && RungSides[s].y == d.y );
+					for( let z=col.feet ; z<f ; ++z ) g.set( col.x, col.y, z, Mat[ 'VINE_'+side ] );
+					out.push( { id: id+' gouge '+out.length, at: [ col.x+d.x, col.y+d.y, f ], feet: f, face: { x: d.x, y: d.y }, cells: cells, size: [ w, dd, spec.tall ], vine: [ col.x, col.y, col.feet, f-1 ] } );
+				}
+			}
+			if( out.length < spec.n ) throw new Error( 'Carving.gouge: '+id+' has room in its walls for '+out.length+' gouges, not the '+spec.n+' it asks (Gouges, js/cavern.js): a mouth '+spec.wide[0]+' wide open on the cavern, '+spec.over[0]+' or more over the ground, rock round it, '+spec.apart+' apart' );
+			return out;
 		}
 		// A gate (Ken, 10 Dec 2026: "the civilized mine has a gated (probably portcullis) entrance with a
 		// foreman standing beside it. chat with the foreman before entering"; StoryPlans' gate: true): a
@@ -3360,7 +3539,7 @@ Module.add('carve',function() {
 	return {
 		Mat: Mat,
 		// What the chasm's cut shares (js/rift.js).
-		CarveParts: { Mat: Mat, MatName: MatName, OilMats: OilMats, OilFluidMats: OilFluidMats, FluidOf: FluidOf, WallLightOf: WallLightOf, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece, RoomPiece: RoomPiece, CutChance: { chasm: ChasmChance, river: RiverChance }, Breath: Breath },
+		CarveParts: { Mat: Mat, MatName: MatName, OilMats: OilMats, OilFluidMats: OilFluidMats, FluidOf: FluidOf, WallLightOf: WallLightOf, ThinLights: ThinLights, LightKinds: LightKinds, lightOf: lightOf, isOpen: isOpen, hash100: hash100, bk: bk, ck: ck, Compass: Compass, Piece: Piece, RoomPiece: RoomPiece, CutChance: { chasm: ChasmChance, river: RiverChance }, Breath: Breath },
 		CarvePalettes: CarvePalettes,
 		Palettes: Palettes,
 		BlockGrid: BlockGrid,

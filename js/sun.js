@@ -30,9 +30,9 @@ Module.add('sun',function() {
 	//
 	// It lights what isn't a block too (Ken, 3 Dec 2026, s3): the bone-meal dust in its own shader
 	// (js/floorPaint.js: SunLightSource, by the face it lies on), and the things lying about and the
-	// monsters, whose light is worked out for each as it is drawn (js/play.js, ThingDraw;
-	// js/monsters.js, MonsterDraw), from sunOn: the sun's light on a thing at a place, as on a face
-	// turned to it (a thing or a monster is seen from all round; its stand-in boxes' shades do the
+	// entities, whose light is worked out for each as it is drawn (js/play.js, ThingDraw;
+	// js/entities.js, EntityDraw), from sunOn: the sun's light on a thing at a place, as on a face
+	// turned to it (a thing or an entity is seen from all round; its stand-in boxes' shades do the
 	// rest). A sqrt for each, nothing allocated.
 	//
 	//   new MagicSun( render, world, play, { x, y, low, high, hours, model, since, home, place } )
@@ -111,7 +111,7 @@ Module.add('sun',function() {
 		let facing = d > 1e-6 ? SunWrap + ( 1-SunWrap )*Math.max( 0, ( nx*dx + ny*dy + nz*dz )/d ) : 1;
 		return s.strength * facing / ( 1 + d*d/( SunReach*SunReach ) );
 	};
-	// The light sun s adds to a thing or a monster at x,y,z: as on a face turned to it (sunLightAt's
+	// The light sun s adds to a thing or an entity at x,y,z: as on a face turned to it (sunLightAt's
 	// facing 1), seen from all round. One channel: times SunColor for each.
 	let sunTowardAt = (s,x,y,z) => {
 		if( !s.strength ) return 0;
@@ -279,7 +279,7 @@ Module.add('sun',function() {
 		lightAt(x,y,z,nx,ny,nz) {
 			return sunLightAt( this, x, y, z, nx, ny, nz );
 		}
-		// The light it adds to a thing or a monster at x,y,z (sunTowardAt).
+		// The light it adds to a thing or an entity at x,y,z (sunTowardAt).
 		towardAt(x,y,z) {
 			return sunTowardAt( this, x, y, z );
 		}

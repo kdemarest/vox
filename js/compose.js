@@ -73,12 +73,22 @@ Module.add('compose',function() {
 		// from its floor (Carving.flood: FloodTops; the Finish's flood step, design.md, Kits, K5). beyond, the
 		// area's own volume's alone: what the world holds where the area built nothing (Carving.toWorld),
 		// 'rock' (dug into, since every plain block digs: Ken, 11 Dec 2026), bedrock at the grid's edge, or
-		// 'air' (a Test Box's: its blocks are as said).
+		// 'air' (a Test Box's: its blocks are as said). sites, genuinely optional (only a cavern's has them so far): its
+		// own ground's and rock's, as SiteNames' cavern (js/finish.js; Ken, 13 Dec 2026: "the giant cave around a town or a
+		// massive is natural"), functions read when asked. gouges, genuinely optional (a town's cavern's so far): a row of Gouges
+		// (js/cavern.js), dug in its walls by the Finish's gouges step. wallLightsUpTo, genuinely optional (most volumes keep every
+		// light they're given): a whole number of blocks; a light on its own rock (a cavern's wall) more than that over the ground
+		// under it goes, by the Finish's high wall lights step (Carving.dropHighWallLights; Ken, 16 Dec 2026: "it is more beautiful
+		// when there is not a bunch of lights up high"). Only a volume with sites says it: its own is what tells its rock.
 		constructor(o) {
 			need( o, [ 'id', 'kind', 'box', 'parent', 'cuts', 'literal', 'wallLights' ], 'Volume '+o.id );
 			if( o.parent === null ? !Beyonds.includes( o.beyond ) : o.beyond !== undefined ) throw new Error( 'Volume '+o.id+': beyond is '+o.beyond+'; the area\'s own volume (parent null) says '+Beyonds.join(' or ')+', and only it' );
 			if( o.wallLights != 'drop' && o.wallLights != 'hang' ) throw new Error( 'Volume '+o.id+': wallLights is '+o.wallLights+', not drop or hang' );
 			if( typeof o.literal != 'boolean' ) throw new Error( 'Volume '+o.id+': literal is '+o.literal+', not true or false' );
+			if( o.wallLightsUpTo !== undefined ) {	// genuinely optional, as above
+				if( !( Number.isInteger( o.wallLightsUpTo ) && o.wallLightsUpTo >= 0 ) ) throw new Error( 'Volume '+o.id+': wallLightsUpTo is '+o.wallLightsUpTo+', not a whole number of blocks, 0 or more' );
+				if( !o.sites ) throw new Error( 'Volume '+o.id+': wallLightsUpTo is '+o.wallLightsUpTo+', but it gives no sites, whose own tells its rock (SiteNames\' cavern, js/finish.js)' );
+			}
 			for( let k in o.cuts ) {
 				if( k == 'why' ) continue;
 				if( !CutWays[k] ) throw new Error( 'Volume '+o.id+': cuts.'+k+' is no cut (CutKinds: '+CutKinds.join(', ')+')' );
@@ -146,16 +156,17 @@ Module.add('compose',function() {
 		// spec: { organizer: a name in Organizers, areaKind (crypt, sewer...; the box's: its own), seed,
 		// and the organizer's own: storyPlan (blu, pit: a StoryPlans entry changed, as ?dilapidated=1 and
 		// ?traps= and the tools' configurations change it; StoryPlans[areaKind] if left out), box (box: its
-		// TestBox spec); story, optional: the area's story from community's card (js/community.js); level, the
-		// level it stands at (js/levels.js: 0 the mountain tops, play's 7), whose warmth its tables are updated by;
-		// updates, optional, its commission's (js/tables.js); source, optional, a commission's ask for a hot place
+		// TestBox spec); story, optional: the area's story from community's card (js/community.js); depth, the
+		// depth it stands at (js/depths.js: 0 the mountain tops, play's 7), whose warmth its tables are updated by;
+		// updates and cast, optional, its commission's (js/tables.js, js/cast.js); source, optional, a commission's ask for a hot place
 		// or the moon's cold (Climate.ofArea) }.
 		constructor(spec) {
 			if( !spec || !Organizers[spec.organizer] ) throw new Error( 'Composition: organizer '+( spec && spec.organizer )+' is not one of '+Object.keys(Organizers).join(', ')+' (Organizers, js/organizers.js)' );
-			if( spec.level === undefined ) throw new Error( 'Composition: '+spec.organizer+' '+spec.areaKind+' '+spec.seed+' has no level (js/levels.js: 0 the mountain tops, '+Levels.play+' where play starts): every area stands at one' );
+			if( spec.depth === undefined ) throw new Error( 'Composition: '+spec.organizer+' '+spec.areaKind+' '+spec.seed+' has no depth (js/depths.js: 0 the mountain tops, '+Depths.play+' where play starts): every area stands at one' );
 			this.spec = spec;
 			// Its tables, updated by its conditions and its commission (js/tables.js): what all that builds it reads.
 			this.tables = Tables.forArea( spec );
+			if( spec.cast !== undefined ) Cast.check( spec.cast, 'Composition ('+spec.organizer+' '+spec.areaKind+' '+spec.seed+')' );	// optional: placed by the Finish (js/cast.js)
 			// What of community's story vox doesn't read yet (Community.unread), kept and printed (text). The
 			// story is genuinely optional: no card has sent the player to most areas.
 			this.storyUnread = spec.story === undefined ? [] : Community.unread( Community.check( spec.story, 'Composition ('+spec.organizer+')' ) );
@@ -168,7 +179,7 @@ Module.add('compose',function() {
 			this.carving = null;	// the blocks: the organizer's (organize)
 			// How the walk is held to (the Finish's walk step): 'check', walked from the spawn and held to
 			// the walk check (Carving.check: every waypoint reached, every Notable in a tap, sealed); or
-			// 'walk', walked only, for the monsters' Nav (a Test Box's terrain is itself what's tested).
+			// 'walk', walked only, for the entities' Nav (a Test Box's terrain is itself what's tested).
 			this.walk = null;
 			// What the organizer found wrong as it organized (the town's lanes: Town.reach2d), held to as the
 			// walk check is (the Finish's walk step); and the title the problems go under (brokenTitle: 'Town seed

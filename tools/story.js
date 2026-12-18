@@ -9,9 +9,9 @@
 // Exits 1 if any story fails its check.
 
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js']);
+const vox = voxload(['utilities.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js']);
 // A story carries its area's tables (js/tables.js), which it doesn't read: these stand at play's level.
-const tablesOf = (seed) => vox.Tables.forArea({ organizer: 'story', areaKind: planName, seed, level: vox.Levels.play });
+const tablesOf = (seed) => vox.Tables.forArea({ organizer: 'story', areaKind: planName, seed, depth: vox.Depths.play });
 
 const args = process.argv.slice(2);
 let planName = 'crypt';

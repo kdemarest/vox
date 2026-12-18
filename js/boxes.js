@@ -4,46 +4,46 @@ Module.add('boxes',function() {
 	// node tools/box.js <name>. Each tests one thing, and says what it expects.
 
 	let TestBoxes = {
-		// Each kind calm, then hostile, in a dim box: red must show on a dark monster (Ken, 2 Dec 2026:
+		// Each kind calm, then hostile, in a dim box: red must show on a dark entity (Ken, 2 Dec 2026:
 		// "i can not see ghouls turn a color because they are so dark colored").
 		colors: {
 			light: 3,
 			player: { at: [8,1], face: [8,7] },
-			monsters: [
-				{ name: 'ghoul', kind: 'ghoul', at: [7,7], activity: 'stand' },
-				{ name: 'rat', kind: 'giant rat', at: [8,7], activity: 'stand' },
-				{ name: 'skeleton', kind: 'skeleton', at: [9,7], activity: 'stand' },
+			entities: [
+				{ name: 'ghoul', kind: 'ghoul', at: [7,7], mode: 'stand' },
+				{ name: 'rat', kind: 'giant rat', at: [8,7], mode: 'stand' },
+				{ name: 'skeleton', kind: 'skeleton', at: [9,7], mode: 'stand' },
 			],
 			steps: [
 				{ shot: 'calm' },
-				{ do: 'monsters.list.forEach( m => m.angry = { at: null, calm: 99 } )' },
+				{ do: 'entities.list.forEach( m => m.angry = { at: null, calm: 99 } )' },
 				{ run: 0.1 },
 				{ shot: 'hostile' },
 			],
 		},
-		// The small kinds draw low (Ken, 2 Dec 2026, m3: small monsters draw low): each in a row in
+		// The small kinds draw low (Ken, 2 Dec 2026, m3: small entities draw low): each in a row in
 		// the mouth of a gap a block high, under its ceiling, which every one fits under; turned
 		// three quarters to one, then hostile (red).
 		'small-row': {
 			player: { at: [7,1], face: [7,12], pitch: -5 },
 			terrain: [ { from: [2,12,1], to: [12,15,1], mat: 'FLOOR' } ],	// cobble, to show against the brick wall
-			monsters: [
-				{ name: 'rat', kind: 'giant rat', at: [4,12,0], activity: 'stand' },
-				{ name: 'bat', kind: 'giant bat', at: [5,12,0], activity: 'stand' },
-				{ name: 'swarm', kind: 'rat swarm', at: [6,12,0], activity: 'stand' },
-				{ name: 'spider', kind: 'cave spider', at: [7,12,0], activity: 'stand' },
-				{ name: 'slug', kind: 'giant slug', at: [8,12,0], activity: 'stand' },
-				{ name: 'snake', kind: 'water snake', at: [9,12,0], activity: 'stand' },
-				{ name: 'ooze', kind: 'sewer ooze', at: [10,12,0], activity: 'stand', hang: false },
+			entities: [
+				{ name: 'rat', kind: 'giant rat', at: [4,12,0], mode: 'stand' },
+				{ name: 'bat', kind: 'giant bat', at: [5,12,0], mode: 'stand' },
+				{ name: 'swarm', kind: 'rat swarm', at: [6,12,0], mode: 'stand' },
+				{ name: 'spider', kind: 'cave spider', at: [7,12,0], mode: 'stand' },
+				{ name: 'slug', kind: 'giant slug', at: [8,12,0], mode: 'stand' },
+				{ name: 'snake', kind: 'water snake', at: [9,12,0], mode: 'stand' },
+				{ name: 'ooze', kind: 'sewer ooze', at: [10,12,0], mode: 'stand', hang: false },
 			],
 			steps: [
-				{ expect: 'monsters.list.every( m => monsters.drawnTop( m.kind ) <= 0.8 )', say: 'every small kind draws under its crawling body\'s 0.8, so under a block' },
-				{ expect: '( g => monsters.list.every( m => monsters.carving.solid( Math.floor(m.pos.x)+g.x0, Math.floor(m.pos.y)+g.y0, Math.floor(m.pos.z)+1+g.z0 ) && !monsters.carving.solid( Math.floor(m.pos.x)+g.x0, Math.floor(m.pos.y)+g.y0, Math.floor(m.pos.z)+g.z0 ) ) )( monsters.carving.grid )', say: 'each stands in a gap a block high: open where it is, its ceiling a block over its feet' },
-				{ do: 'monsters.list.forEach( m => m.body.yaw = Math.PI*0.8 )' },
+				{ expect: 'entities.list.every( m => entities.drawnTop( m.kind ) <= 0.8 )', say: 'every small kind draws under its crawling body\'s 0.8, so under a block' },
+				{ expect: '( g => entities.list.every( m => entities.carving.solid( Math.floor(m.pos.x)+g.x0, Math.floor(m.pos.y)+g.y0, Math.floor(m.pos.z)+1+g.z0 ) && !entities.carving.solid( Math.floor(m.pos.x)+g.x0, Math.floor(m.pos.y)+g.y0, Math.floor(m.pos.z)+g.z0 ) ) )( entities.carving.grid )', say: 'each stands in a gap a block high: open where it is, its ceiling a block over its feet' },
+				{ do: 'entities.list.forEach( m => m.body.yaw = Math.PI*0.8 )' },
 				{ shot: 'calm' },
-				{ do: 'monsters.list.forEach( m => m.angry = { at: null, calm: 99 } )' },
+				{ do: 'entities.list.forEach( m => m.angry = { at: null, calm: 99 } )' },
 				{ run: 0.1 },
-				{ do: 'monsters.list.forEach( m => m.body.yaw = Math.PI*0.8 )' },
+				{ do: 'entities.list.forEach( m => m.body.yaw = Math.PI*0.8 )' },
 				{ shot: 'hostile' },
 			],
 		},
@@ -53,24 +53,24 @@ Module.add('boxes',function() {
 		// climb, tall for pathing, and not hostile, standing a while.
 		'folk-row': {
 			player: { at: [8,2], face: [8,7] },
-			monsters: [
-				{ name: 'elf', kind: 'elf', at: [6,7], activity: 'stand', set: { homeYaw: Math.PI } },
-				{ name: 'man', kind: 'man', at: [8,7], activity: 'stand', set: { homeYaw: Math.PI } },
-				{ name: 'dwarf', kind: 'dwarf', at: [10,7], activity: 'stand', set: { homeYaw: Math.PI } },
+			entities: [
+				{ name: 'elf', kind: 'elf', at: [6,7], mode: 'stand', set: { homeYaw: Math.PI } },
+				{ name: 'man', kind: 'man', at: [8,7], mode: 'stand', set: { homeYaw: Math.PI } },
+				{ name: 'dwarf', kind: 'dwarf', at: [10,7], mode: 'stand', set: { homeYaw: Math.PI } },
 			],
-			watch: [ 'monsters.drawnTop(\'elf\')', 'monsters.drawnTop(\'man\')*man.stature', 'monsters.drawnTop(\'dwarf\')' ],
+			watch: [ 'entities.drawnTop(\'elf\')', 'entities.drawnTop(\'man\')*man.stature', 'entities.drawnTop(\'dwarf\')' ],
 			steps: [
-				{ expect: 'Math.abs( monsters.drawnTop(\'elf\') - 1.95 ) < 0.005 && Math.abs( monsters.drawnTop(\'man\') - 1.5 ) < 0.005 && Math.abs( monsters.drawnTop(\'dwarf\') - 1.2 ) < 0.005', say: 'elves draw 1.95 tall, men 1.5 on average, dwarves 1.2' },
-				{ expect: 'Math.abs( monsters.drawnTop(\'man\')*man.stature - 1.5 ) <= 0.075 && elf.stature == 1 && dwarf.stature == 1', say: 'this man is within a twentieth of 1.5; elves and dwarves are all their kind\'s height' },
-				{ expect: 'monsters.list.every( m => Senses[m.kind].mind === true && Senses[m.kind].hands === true && m.nav.climbs && m.nav.size == \'tall\' && !Senses[m.kind].hostile )', say: 'each has a mind and hands, climbs, is tall for pathing, and isn\'t hostile' },
+				{ expect: 'Math.abs( entities.drawnTop(\'elf\') - 1.95 ) < 0.005 && Math.abs( entities.drawnTop(\'man\') - 1.5 ) < 0.005 && Math.abs( entities.drawnTop(\'dwarf\') - 1.2 ) < 0.005', say: 'elves draw 1.95 tall, men 1.5 on average, dwarves 1.2' },
+				{ expect: 'Math.abs( entities.drawnTop(\'man\')*man.stature - 1.5 ) <= 0.075 && elf.stature == 1 && dwarf.stature == 1', say: 'this man is within a twentieth of 1.5; elves and dwarves are all their kind\'s height' },
+				{ expect: 'entities.list.every( m => Senses[m.kind].mind === true && Senses[m.kind].hands === true && m.nav.climbs && m.nav.size == \'tall\' && !Senses[m.kind].hostile )', say: 'each has a mind and hands, climbs, is tall for pathing, and isn\'t hostile' },
 				{ run: 3 },
-				{ expect: 'monsters.list.every( m => !m.angry && !m.panic && !m.warned && !m.strike )', say: 'standing a while, none angers, warns or strikes at one' },
+				{ expect: 'entities.list.every( m => !m.angry && !m.panic && !m.warned && !m.strike )', say: 'standing a while, none angers, warns or strikes at one' },
 			],
 		},
 		// A rat keeps 4 from one, drawn to the food in one's hand but wandering (Ken, 1 Dec 2026).
 		'rat-keep': {
 			player: { at: [8,2], holding: 'food' },
-			monsters: [ { name: 'rat', kind: 'giant rat', distance: 8 } ],
+			entities: [ { name: 'rat', kind: 'giant rat', distance: 8 } ],
 			watch: [ 'dist(rat)', 'rat.want.doing' ],
 			steps: [
 				{ run: 15 },
@@ -82,7 +82,7 @@ Module.add('boxes',function() {
 		// personal boundary and will walk right up to you").
 		'ghoul-flesh': {
 			player: { at: [8,2], holding: 'dead flesh' },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', distance: 9 } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', distance: 9 } ],
 			watch: [ 'dist(ghoul)', 'ghoul.want.doing' ],
 			steps: [
 				{ until: 'dist(ghoul) < 1.5', max: 20 },
@@ -92,7 +92,7 @@ Module.add('boxes',function() {
 		// A risen skeleton rattles within 3.5, angers within 2, calms 5 off (Ken, 1 Dec 2026).
 		'skeleton-anger': {
 			player: { at: [8,2] },
-			monsters: [ { name: 'skeleton', kind: 'skeleton', distance: 3, activity: 'stand' } ],
+			entities: [ { name: 'skeleton', kind: 'skeleton', distance: 3, mode: 'stand' } ],
 			watch: [ 'dist(skeleton)', 'skeleton.warned', '!!skeleton.angry' ],
 			steps: [
 				{ run: 0.5 },
@@ -112,7 +112,7 @@ Module.add('boxes',function() {
 				{ from: [2,10,0], mat: 'WALL' },
 			],
 			player: { at: [11,10], holding: 'dead flesh' },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,3] } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,3] } ],
 			watch: [ 'dist(ghoul)', 'up(ghoul)', 'ghoul.want.doing' ],
 			steps: [
 				{ until: 'dist(ghoul) < 1.5 && up(ghoul) == 2', max: 30 },
@@ -125,9 +125,9 @@ Module.add('boxes',function() {
 		// Combat (Ken, 7 Dec 2026; design.md, "Combat"). The bare hand in Use mode punches for 1; a club
 		// strikes for 1.2, no oftener than every 0.625 s; the third blow kills a 3 HP kobold, its boxes flying.
 		'combat-club': {
-			monsterSpeed: 0.01,	// all but still, so what moves it is the blow
+			entitySpeed: 0.01,	// all but still, so what moves it is the blow
 			player: { at: [8,5], holding: 'club' },
-			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'kob', kind: 'kobold miner', at: [8,7], mode: 'stand' } ],
 			watch: [ 'kob.hp', 'kob.pos.y', 'play.combat.bits.length' ],
 			steps: [
 				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
@@ -154,7 +154,7 @@ Module.add('boxes',function() {
 		// A rat struck dead leaves food (Ken: "let the rat continue to turn into food"); a war hammer, 1.5.
 		'combat-rat-food': {
 			player: { at: [8,5], holding: 'war hammer' },
-			monsters: [ { name: 'rat', kind: 'giant rat', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'rat', kind: 'giant rat', at: [8,7], mode: 'stand' } ],
 			steps: [
 				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
 				{ do: 'play.setUse(true), aimAt(rat), play.tap( 0, 0 )' },
@@ -168,7 +168,7 @@ Module.add('boxes',function() {
 		// Townsfolk take no harm (Ken, d2), but are knocked back.
 		'combat-folk': {
 			player: { at: [8,5], holding: 'club' },
-			monsters: [ { name: 'man', kind: 'man', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'man', kind: 'man', at: [8,7], mode: 'stand' } ],
 			steps: [
 				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
 				{ do: 'play.setUse(true), aimAt(man), play.tap( 0, 0 )' },
@@ -180,7 +180,7 @@ Module.add('boxes',function() {
 		// A goblin's swing lands (no block): the player hops back about a block, and the view shakes more.
 		'combat-goblin-swings': {
 			player: { at: [8,5] },
-			monsters: [ { name: 'gob', kind: 'goblin', at: [8,9] } ],
+			entities: [ { name: 'gob', kind: 'goblin', at: [8,9] } ],
 			watch: [ 'gob.pos.y', 'P.pos.y', 'gob.strike && gob.strike.phase' ],
 			steps: [
 				{ until: 'gob.strike', max: 15 },
@@ -193,9 +193,9 @@ Module.add('boxes',function() {
 		// An ooze isn't knocked back, and touching one trembles the view (Ken: "as long as that is happening
 		// you suffer camera shake").
 		'combat-ooze': {
-			monsterSpeed: 0.01,	// all but still: what moves it is the blow
+			entitySpeed: 0.01,	// all but still: what moves it is the blow
 			player: { at: [8,5], holding: 'club' },
-			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,7], activity: 'stand', hang: false } ],
+			entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,7], mode: 'stand', hang: false } ],
 			steps: [
 				{ run: 0.2 },	// on its feet (a strike from the air is a jump's)
 				{ do: 'keep.y0 = ooze.pos.y, play.setUse(true), aimAt(ooze), play.tap( 0, 0 )' },
@@ -206,12 +206,12 @@ Module.add('boxes',function() {
 				{ expect: 'play.combat.shakeNow() > 0', say: 'its touch shakes the view' },
 			],
 		},
-		// A fall of 5 blocks drops one to a crawl; a monster's fall of 5 costs it a point.
+		// A fall of 5 blocks drops one to a crawl; an entity's fall of 5 costs it a point.
 		'combat-falls': {
 			size: [16,16,8],
 			terrain: [ { from: [0,0,0], to: [15,7,5], mat: 'WALL' } ],
 			player: { at: [8,4] },
-			monsters: [ { name: 'kob', kind: 'kobold miner', at: [3,4], activity: 'stand' } ],
+			entities: [ { name: 'kob', kind: 'kobold miner', at: [3,4], mode: 'stand' } ],
 			steps: [
 				{ do: 'P.pos.y += 4, kob.pos.y += 4' },
 				{ until: 'P.onGround && P.pos.z < 7.5', max: 4 },
@@ -224,15 +224,15 @@ Module.add('boxes',function() {
 		// shivers; unblocked, its dart bites, and one is knocked back.
 		'combat-chomp': {
 			player: { at: [8,5], holding: 'club' },
-			monsters: [ { name: 'slug', kind: 'giant slug', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'slug', kind: 'giant slug', at: [8,7], mode: 'stand' } ],
 			watch: [ 'slug.strike && slug.strike.form+" "+slug.strike.phase', 'dist(slug)', 'slug.want && slug.want.doing' ],
 			every: 0.5,
 			steps: [
 				{ run: 0.2 },
 				{ do: 'play.setUse(true), aimAt(slug), play.tap( 0, 0 )' },
 				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "shiver"', max: 15 },
-				{ do: 'aimAt(slug), monsters.tap( 0, 0 )' },
-				{ expect: '!slug.strike && monsters.under( slug, "staggered", gameTime() )', say: 'a tap while it shivers blocks it' },
+				{ do: 'aimAt(slug), entities.tap( 0, 0 )' },
+				{ expect: '!slug.strike && entities.under( slug, "staggered", gameTime() )', say: 'a tap while it shivers blocks it' },
 				{ until: 'slug.strike && slug.strike.form == "chomp" && slug.strike.phase == "dart"', max: 15 },
 				{ until: 'play.combat.shakeNow() > 0.05', max: 1 },
 			],
@@ -241,7 +241,7 @@ Module.add('boxes',function() {
 		// down to a crawl (Ken: "if a charge hits you, and the monster is larger than small").
 		'combat-charge': {
 			player: { at: [8,3], holding: 'club' },
-			monsters: [ { name: 'bear', kind: 'cave bear', at: [8,5], activity: 'stand' } ],
+			entities: [ { name: 'bear', kind: 'cave bear', at: [8,5], mode: 'stand' } ],
 			watch: [ 'bear.strike && bear.strike.form+" "+bear.strike.phase', 'dist(bear)', 'bear.want && bear.want.doing' ],
 			every: 0.5,
 			steps: [
@@ -251,12 +251,12 @@ Module.add('boxes',function() {
 				{ until: 'P.crawl', max: 5 },
 			],
 		},
-		// A jump at a monster, meeting it in the air, pushes it back two blocks (its kind's share), and
+		// A jump at an entity, meeting it in the air, pushes it back two blocks (its kind's share), and
 		// one's own motion along the ground stops (Ken).
 		'combat-jump-bump': {
-			monsterSpeed: 0.01,
+			entitySpeed: 0.01,
 			player: { at: [8,4] },
-			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,6], activity: 'stand' } ],
+			entities: [ { name: 'kob', kind: 'kobold miner', at: [8,6], mode: 'stand' } ],
 			watch: [ 'kob.pos.y', 'P.pos.y', 'P.halt' ],
 			every: 0.1,
 			steps: [
@@ -271,9 +271,9 @@ Module.add('boxes',function() {
 		},
 		// A strike from a jump: 1.5 times the damage, two blocks of shove, and 0.3 s more before the next.
 		'combat-jump-strike': {
-			monsterSpeed: 0.01,
+			entitySpeed: 0.01,
 			player: { at: [8,5], holding: 'war hammer' },
-			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'kob', kind: 'kobold miner', at: [8,7], mode: 'stand' } ],
 			steps: [
 				{ run: 0.2 },
 				{ do: 'keep.y0 = kob.pos.y, P.jump = true' },
@@ -287,9 +287,9 @@ Module.add('boxes',function() {
 		},
 		// Crawling, one strikes half as fast (Ken).
 		'combat-crawl-strike': {
-			monsterSpeed: 0.01,
+			entitySpeed: 0.01,
 			player: { at: [8,5], holding: 'club' },
-			monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,7], activity: 'stand' } ],
+			entities: [ { name: 'kob', kind: 'kobold miner', at: [8,7], mode: 'stand' } ],
 			steps: [
 				{ run: 0.2 },
 				{ do: 'P.crawl = true, play.setUse(true), aimAt(kob), play.tap( 0, 0 )' },
@@ -297,45 +297,45 @@ Module.add('boxes',function() {
 			],
 		},
 		// A cave spider climbs a wall four blocks up and waits; one below within four blocks, it leaps.
-		// The flags of Ken's 8 Dec 2026 list, on the monsters (Senses): up its wall, a spider struck
+		// The flags of Ken's 8 Dec 2026 list, on the entities (Senses): up its wall, a spider struck
 		// anywhere falls off it (perch struckOff); a bat is stunned by a blow anywhere (stunnedAnywhere);
 		// ghouls and skeletons can't be stunned (unstunned); the ooze climbs any wall (climbs 'any': its
 		// Nav has holds up every wall's face), and a rock thrown into it sticks there (engulfs).
-		'monster-flags': {
+		'entity-flags': {
 			size: [16,16,7],
 			player: { at: [8,2] },
 			terrain: [ { from: [0,12,0], to: [15,15,6], mat: 'WALL' } ],
-			monsters: [ { name: 'sp', kind: 'cave spider', at: [8,10] }, { name: 'ooze', kind: 'sewer ooze', at: [3,8], activity: 'stand', hang: false }, { name: 'bat', kind: 'giant bat', at: [13,4], activity: 'stand' } ],
+			entities: [ { name: 'sp', kind: 'cave spider', at: [8,10] }, { name: 'ooze', kind: 'sewer ooze', at: [3,8], mode: 'stand', hang: false }, { name: 'bat', kind: 'giant bat', at: [13,4], mode: 'stand' } ],
 			steps: [
-				{ expect: '!monsters.afflict( { kind: "ghoul", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "skeleton", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "skeleton warrior", conditions: {} }, "stunned" )', say: 'ghouls and skeletons can\'t be stunned' },
+				{ expect: '!entities.afflict( { kind: "ghoul", conditions: {} }, "stunned" ) && !entities.afflict( { kind: "skeleton", conditions: {} }, "stunned" ) && !entities.afflict( { kind: "skeleton warrior", conditions: {} }, "stunned" )', say: 'ghouls and skeletons can\'t be stunned' },
 				{ expect: 'ooze.nav.climbs === "any" && ooze.body.perks.climbAny && Array.from( ooze.nav.wallSide ).filter( k => k >= 0 ).length > 20', say: 'the ooze\'s routes hold to any wall: many holds up the walls\' faces' },
 				{ until: 'sp.perch && sp.perch.phase == "wait"', max: 20 },
-				{ do: 'monsters.struck( sp, 0.01, 0, [ sp.pos.x, sp.pos.y, sp.pos.z + 0.1 ] )' }, { run: 0.1 },
+				{ do: 'entities.struck( sp, 0.01, 0, [ sp.pos.x, sp.pos.y, sp.pos.z + 0.1 ], entities.you )' }, { run: 0.1 },
 				{ expect: '!sp.perch', say: 'a blow anywhere on the spider, up its wall, knocks it off' },
 				{ do: 'keep.rocks0 = ooze.stuck.filter( t => t.name == "rock" ).length' },
 				{ do: 'play.held = play.thing( "rock", 2 ), play.setUse( true ), keep.aim = (m,dz) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m.pos.x-e[0], m.pos.y-e[1], m.pos.z+dz-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, P.pos.x = ooze.pos.x, P.pos.y = ooze.pos.y - 3, keep.aim( ooze, 0.2 ), play.tap( 0, 0 )' }, { run: 1.5 },
 				{ expect: 'ooze.hp == 3 && ooze.stuck.filter( t => t.name == "rock" ).length == keep.rocks0 + 1 && play.stuck.includes( ooze.stuck[ ooze.stuck.length-1 ] )', say: 'a rock thrown into the ooze sticks in it, harming it not' },
 			],
 		},
-		// What a monster carries stuck in it, and how long it's stopped (Ken, 8 Dec 2026): half the oozes are
+		// What an entity carries stuck in it, and how long it's stopped (Ken, 8 Dec 2026): half the oozes are
 		// made with a rock, gold, or rarely a tool stuck in their top half ("on their top half, not bottom");
 		// killed, all of it falls where it died, lying about ("not fly to pack"); struck up a wall, an ooze lets
 		// go half the time ("oozes also drop from the wall half the time when hit"); a bear's stun lasts half
 		// as long ("bear stun lasts half as long").
-		'monsters-carry': {
+		'entities-carry': {
 			size: [16,16,4],
 			player: { at: [8,2] },
-			monsters: [0,1,2,3,4,5,6,7,8,9,10,11].map( i => ( { name: 'oz'+i, kind: 'sewer ooze', at: [ 2 + (i%6)*2, 8 + Math.floor(i/6)*3 ], activity: 'stand', hang: false } ) ).concat( [ { name: 'bear', kind: 'cave bear', at: [14,4], activity: 'stand' } ] ),
+			entities: [0,1,2,3,4,5,6,7,8,9,10,11].map( i => ( { name: 'oz'+i, kind: 'sewer ooze', at: [ 2 + (i%6)*2, 8 + Math.floor(i/6)*3 ], mode: 'stand', hang: false } ) ).concat( [ { name: 'bear', kind: 'cave bear', at: [14,4], mode: 'stand' } ] ),
 			steps: [
-				{ do: 'keep.oz = monsters.list.filter( m => m.kind == "sewer ooze" ), keep.with = keep.oz.filter( m => m.stuck.length )' },
+				{ do: 'keep.oz = entities.list.filter( m => m.kind == "sewer ooze" ), keep.with = keep.oz.filter( m => m.stuck.length )' },
 				{ expect: 'keep.with.length >= 3 && keep.with.length <= 9 && keep.oz.every( m => m.stuck.length <= 1 )', say: 'about half are made with something stuck in them, one thing each' },
 				{ expect: 'keep.with.every( m => { let s = m.stuck[0].stuck; return s.in.local[2] >= 0.12 - 1e-9 && play.stuck.includes( m.stuck[0] ) && [ "rock", "gold", "wrench", "pickaxe", "hammer", "crowbar" ].includes( m.stuck[0].name ); } )', say: 'a rock, gold or a tool, in its top half (the blob is 0.24 high)' },
-				{ do: 'keep.m = keep.with[0], keep.t = keep.m.stuck[0], keep.pack = play.slots.filter( x => x ).length, monsters.burned( keep.m, 100, 0, 0, [ keep.m.pos.x, keep.m.pos.y, keep.m.pos.z ] )' }, { run: 1 },
+				{ do: 'keep.m = keep.with[0], keep.t = keep.m.stuck[0], keep.pack = play.slots.filter( x => x ).length, entities.burned( keep.m, 100, 0, 0, [ keep.m.pos.x, keep.m.pos.y, keep.m.pos.z ] )' }, { run: 1 },
 				{ expect: 'keep.m.dead && !play.stuck.includes( keep.t ) && play.things.includes( keep.t ) && !keep.t.flight && Math.hypot( keep.t.at[0] - keep.m.pos.x, keep.t.at[1] - keep.m.pos.y ) < 0.6 && play.slots.filter( x => x ).length == keep.pack', say: 'killed, what was stuck in it falls where it died, lying about, not into the pack' },
-				{ do: '( () => { keep.w = keep.oz.find( m => !m.dead ); keep.w.body.climb = { x: 1, y: 0 }; keep.n = 0; while( keep.w.body.climb && keep.n < 30 ) { monsters.struck( keep.w, 1, 0, [ keep.w.pos.x, keep.w.pos.y, keep.w.pos.z+0.1 ] ); ++keep.n; } } )()' },
+				{ do: '( () => { keep.w = keep.oz.find( m => !m.dead ); keep.w.body.climb = { x: 1, y: 0 }; keep.n = 0; while( keep.w.body.climb && keep.n < 30 ) { entities.struck( keep.w, 1, 0, [ keep.w.pos.x, keep.w.pos.y, keep.w.pos.z+0.1 ], entities.you ); ++keep.n; } } )()' },
 				{ expect: '!keep.w.body.climb && keep.n < 30', say: 'up a wall, struck, it lets go (half the time)' },
-				{ do: 'monsters.afflict( bear, "stunned" ), keep.t0 = gameTime()' },
-				{ until: '!monsters.under( bear, "stunned", gameTime() )', max: 3 },
+				{ do: 'entities.afflict( bear, "stunned" ), keep.t0 = gameTime()' },
+				{ until: '!entities.under( bear, "stunned", gameTime() )', max: 3 },
 				{ expect: 'Math.abs( gameTime() - keep.t0 - 1 ) < 0.1', say: 'the bear comes to in a second, half the 2 s of a stun' },
 			],
 		},
@@ -344,7 +344,7 @@ Module.add('boxes',function() {
 			size: [16,16,6],
 			player: { at: [2,2], food: 0 },
 			terrain: [ { from: [6,9,0], to: [10,13,2], mat: 'WALL' } ],
-			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,6], activity: 'stand', hang: false } ],
+			entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,6], mode: 'stand', hang: false } ],
 			watch: [ 'ooze.pos.x.toFixed(2)+","+ooze.pos.y.toFixed(2)+","+ooze.pos.z.toFixed(2)', 'ooze.want && ooze.want.doing', 'ooze.body.climb' ],
 			every: 1,
 			steps: [
@@ -353,11 +353,54 @@ Module.add('boxes',function() {
 				{ expect: 'up( ooze ) >= 3', say: 'it climbs the sheer wall onto the top, to the food' },
 			],
 		},
+		// Two arms (Ken, 15 Dec 2026, n19: "monsters only seem to have one arm ... give them a second arm, and for undead
+		// that grip you both arms need to act appropriately"), and the frog's own body: a skeleton, the frog and a ghoul,
+		// calm, both arms hanging; then the skeleton swinging, its other arm hanging, and the ghoul coming to grab, both
+		// arms out and waving out of step; then the ghoul holding, both straight out.
+		'two-arms': {
+			light: 12, entitySpeed: 0.01,
+			player: { at: [8,1], face: [8,6], pitch: -8 },
+			entities: [
+				{ name: 'skel', kind: 'skeleton', at: [7,5], mode: 'stand' },
+				{ name: 'frog', kind: 'giant frog', at: [8,6], mode: 'stand' },
+				{ name: 'ghoul', kind: 'ghoul', at: [9,5], mode: 'stand' },
+			],
+			steps: [
+				{ do: 'entities.list.forEach( m => m.body.yaw = Math.PI )' },
+				{ run: 0.1 },
+				{ shot: 'calm' },
+				{ expect: '[ skel, ghoul ].every( m => [ false, true ].every( l => entities.armWay( m, gameTime(), l )[2] < -0.9 ) )', say: 'calm, both arms hang' },
+				{ do: 'skel.strike = { form: "swing", phase: "sweep", t0: gameTime() - 0.5 }, ghoul.angry = { at: null, calm: 99 }, ghoul.seenAt = [ P.pos.x, P.pos.y, P.pos.z ]' },
+				{ expect: '( (r,l) => r[0] != 0 && l[2] < -0.9 )( entities.armWay( skel, gameTime(), false ), entities.armWay( skel, gameTime(), true ) )', say: 'the skeleton swings with one arm, the other hanging' },
+				{ expect: '( (r,l) => r[1] > 0.8 && l[1] > 0.8 && Math.abs( r[2] - l[2] ) > 0.05 )( entities.armWay( ghoul, gameTime(), false ), entities.armWay( ghoul, gameTime(), true ) )', say: 'the ghoul comes to grab, both arms out, waving out of step' },
+				{ shot: 'acting' },
+				{ do: 'ghoul.strike = { form: "grab", phase: "hold", t0: gameTime() }' },
+				{ expect: '[ false, true ].every( l => entities.armWay( ghoul, gameTime(), l )[1] == 1 )', say: 'holding, both its arms straight out' },
+				{ do: 'ghoul.body.yaw = Math.PI*0.7, skel.strike = null' },
+				{ shot: 'holding' },	// turned three quarters from one, so both arms show
+			],
+		},
+		// A giant frog (a beast: it fights once struck) leaps at one and is drawn through it (found 15 Dec 2026, the game's
+		// error "a giant frog's swing in a phase its arm has no place for (leap)", when it was drawn upright, with an arm; a
+		// blow with no arms now leaves any at rest: Entities' armNow, Attacks' arms; and the frog has its own body).
+		'frog-leap': {
+			size: [12,12,4], light: 12,
+			player: { at: [6,4], face: [6,6], holding: 'club' },
+			entities: [ { name: 'frog', kind: 'giant frog', at: [6,6], mode: 'stand' } ],
+			steps: [
+				{ run: 0.2 },
+				{ do: 'play.setUse(true), aimAt(frog), play.tap( 0, 0 )' },
+				{ until: 'frog.strike && frog.strike.phase == "leap"', max: 15 },
+				{ do: 'play.setUse(false), aimAt(frog)' },
+				{ shot: 'leap' },	// drawn: the shot draws the frame, its arm with it (a box in the page draws only for a shot)
+				{ expect: 'frog.strike && frog.strike.leap', say: 'struck, it leaps at one, and is drawn leaping' },
+			],
+		},
 		'combat-spider-perch': {
 			size: [16,16,7],
 			player: { at: [8,2] },
 			terrain: [ { from: [0,12,0], to: [15,15,6], mat: 'WALL' } ],
-			monsters: [ { name: 'sp', kind: 'cave spider', at: [8,10] } ],
+			entities: [ { name: 'sp', kind: 'cave spider', at: [8,10] } ],
 			watch: [ 'sp.pos.x.toFixed(2)+","+sp.pos.y.toFixed(2)+","+sp.pos.z.toFixed(2)', 'sp.perch && sp.perch.phase', 'sp.strike && sp.strike.phase', 'sp.want && sp.want.doing' ],
 			every: 0.5,
 			steps: [
@@ -373,7 +416,7 @@ Module.add('boxes',function() {
 		'combat-rack': {
 			player: { at: [8,6] },
 			terrain: [ { from: [8,8,0], to: [8,8,1], mat: 'RACK' } ],
-			monsters: [],
+			entities: [],
 			steps: [
 				{ run: 0.2 },
 				{ do: 'keep.at = [ Math.floor( P.pos.x ), Math.floor( P.pos.y ) + 2, Math.floor( P.pos.z + 0.01 ) ], keep.g = play.carving.grid' },
@@ -390,7 +433,7 @@ Module.add('boxes',function() {
 		// or less over one's feet, it drops the moment one is under it, "Squelch!", and lands on one.
 		'ooze-ceiling-near': {
 			player: { at: [8,4] },
-			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], mode: 'stand' } ],
 			watch: [ 'ooze.pos.z', '!!ooze.hang' ],
 			steps: [
 				{ do: 'keep.at = [ ooze.pos.x, ooze.pos.y, ooze.pos.z ]' },
@@ -412,7 +455,7 @@ Module.add('boxes',function() {
 		'ooze-ceiling-high': {
 			size: [16,16,9],
 			player: { at: [8,3] },
-			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], mode: 'stand' } ],
 			steps: [
 				{ expect: 'ooze.hang && up(ooze) == 9', say: 'on the ceiling, 9 up' },
 				{ do: 'P.yaw = Math.PI, P.pitch = 0' },
@@ -432,12 +475,12 @@ Module.add('boxes',function() {
 		// does within a few blows, unharmed by any.
 		'ooze-ceiling-struck': {
 			player: { at: [8,8], holding: 'club' },
-			monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], activity: 'stand' } ],
+			entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,10], mode: 'stand' } ],
 			steps: [
 				{ run: 0.2 },
 				{ do: 'P.pos.y = ooze.pos.y - 1.2, play.setUse(true), aimAt(ooze), play.tap( 0, 0 ), keep.blows = 1' },
 				{ expect: 'ooze.hp == 3 && ooze.bobbleAt > 0', say: 'struck, unharmed, its top bobbling' },
-				{ do: '( () => { while( ooze.hang && keep.blows < 20 ) { monsters.struck( ooze, 1, 0, [ ooze.pos.x, ooze.pos.y, ooze.pos.z ] ); keep.blows += 1; } } )()' },
+				{ do: '( () => { while( ooze.hang && keep.blows < 20 ) { entities.struck( ooze, 1, 0, [ ooze.pos.x, ooze.pos.y, ooze.pos.z ], entities.you ); keep.blows += 1; } } )()' },
 				{ expect: 'ooze.hp == 3 && !ooze.hang && keep.blows < 20', say: 'struck again till it drops, it drops within 20 blows (half of them, on the whole), still unharmed' },
 			],
 		},
@@ -447,13 +490,13 @@ Module.add('boxes',function() {
 				{ from: [9,9,0], to: [9,15,3], mat: 'WALL' },
 			],
 			player: { at: [8,6] },
-			monsters: [ { name: 'rat', kind: 'giant rat', at: [8,13], activity: 'stand' } ],
-			watch: [ 'rat.pos.y', 'P.pos.y', 'monsters.cornered(rat)', '!!rat.panic', 'rat.want.doing' ],
+			entities: [ { name: 'rat', kind: 'giant rat', at: [8,13], mode: 'stand' } ],
+			watch: [ 'rat.pos.y', 'P.pos.y', 'entities.cornered(rat)', '!!rat.panic', 'rat.want.doing' ],
 			steps: [
 				{ run: 1 },
 				{ expect: '!rat.panic', say: 'far off, the rat is calm' },
 				{ do: 'P.pos.y = rat.pos.y - 2.5' },	// in the dead end, short of the rat (drawn to food, it has come out a way)
-				{ until: 'monsters.cornered(rat)', max: 5 },
+				{ until: 'entities.cornered(rat)', max: 5 },
 				{ expect: 'rat.pos.y > P.pos.y', say: 'it never slipped past' },
 				{ do: 'P.pos.y = rat.pos.y - 1.2' },
 				{ run: 0.5 },
@@ -468,10 +511,10 @@ Module.add('boxes',function() {
 				{ from: [9,8,0], to: [15,8,3], mat: 'WALL' },
 			],
 			player: { at: [7,7] },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,14] } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,14] } ],
 			things: [ { item: 'dead flesh', at: [8,2] } ],
 			watch: [ 'ghoul.pos.y', 'ghoul.want.doing' ],
-			steps: [ { until: 'ghoul.eating', max: 30 } ],
+			steps: [ { until: 'ghoul.doing && ghoul.doing.thing', max: 30 } ],
 		},
 		// Sizes (Ken, 2 Dec 2026, w11: "rats are Small, so only one block is fine for them. skeletons
 		// and ghouls are two tall"): a wall across the box, its only way through a gap a block high;
@@ -484,35 +527,35 @@ Module.add('boxes',function() {
 				{ from: [9,8,0], to: [15,8,0], mat: 'WALL' },
 			],
 			player: { at: [1,14], face: [8,9] },
-			monsters: [
+			entities: [
 				{ name: 'rat', kind: 'giant rat', at: [10,12] },
 				{ name: 'ghoul', kind: 'ghoul', at: [6,12] },
 			],
 			things: [ { item: 'food', at: [8,4] }, { item: 'dead flesh', at: [7,4] } ],
 			watch: [ 'rat.pos.y', 'rat.body.crawl', 'ghoul.pos.y', 'rat.want.doing', 'ghoul.want.doing' ],
 			steps: [
-				{ until: 'rat.eating', max: 30 },
+				{ until: 'rat.doing && rat.doing.thing', max: 30 },
 				{ expect: 'rat.pos.y < 9', say: 'the rat crawled through the gap to the food' },
 				{ run: 10 },
-				{ expect: 'ghoul.pos.y > 10 && !ghoul.eating', say: 'the ghoul, two tall, stays on its side' },
+				{ expect: 'ghoul.pos.y > 10 && !ghoul.doing', say: 'the ghoul, two tall, stays on its side' },
 			],
 		},
 		// Climbers (Ken, 3 Dec 2026, c10: "a goblin or kobold should. a rat should not"; Senses,
 		// climbs): a ledge 3 high from box x 9 on, its only way up a ladder on its face at box 8,6;
 		// food on top, which the rat smells from the floor, and one up there with none. A goblin
 		// only sees food, and loses sight of it under the ledge; this one is calm, and remembers
-		// it (Ken, 3 Dec 2026, m12: monsters remember food they've seen until they reach it), so
+		// it (Ken, 3 Dec 2026, m12: entities remember food they've seen until they reach it), so
 		// at the ladder's foot, the food out of sight, it goes on to where it saw it. It takes hold
 		// of the ladder, climbs it, steps off at the top, and eats the food; the rat never takes
 		// hold of anything, and stays on the floor.
-		'monster-climb': {
+		'entity-climb': {
 			size: [16,16,6],
 			terrain: [
 				{ from: [9,0,0], to: [15,15,2], mat: 'WALL' },
 				{ from: [8,6,0], to: [8,6,2], mat: 'LADDER_RIGHT' },
 			],
 			player: { at: [12,10], face: [1,10], food: 0 },
-			monsters: [
+			entities: [
 				{ name: 'goblin', kind: 'goblin', at: [1,10] },
 				{ name: 'rat', kind: 'giant rat', at: [2,13] },
 			],
@@ -520,11 +563,11 @@ Module.add('boxes',function() {
 			watch: [ 'up(goblin)', '!!goblin.body.climb', 'goblin.want.doing', '!!( goblin.foodMem && !goblin.foodMem.sensed )', 'up(rat)', 'rat.want.doing' ],
 			steps: [
 				{ expect: 'goblin.nav.climbs && !rat.nav.climbs && goblin.nav.hang.some( h => h ) && !rat.nav.hang.some( h => h )', say: 'the goblin\'s map has holds on the ladder; the rat\'s has none' },
-				{ until: '( play.goblinHeld = play.goblinHeld || !!goblin.body.climb, play.ratHeld = play.ratHeld || !!rat.body.climb, play.goblinRecalled = play.goblinRecalled || !!( goblin.foodMem && !goblin.foodMem.sensed && up(goblin) == 0 ), play.goblinAngry = play.goblinAngry || !!goblin.angry, goblin.eating )', max: 30 },
+				{ until: '( play.goblinHeld = play.goblinHeld || !!goblin.body.climb, play.ratHeld = play.ratHeld || !!rat.body.climb, play.goblinRecalled = play.goblinRecalled || !!( goblin.foodMem && !goblin.foodMem.sensed && up(goblin) == 0 ), play.goblinAngry = play.goblinAngry || !!goblin.angry, goblin.doing && goblin.doing.thing )', max: 30 },
 				{ expect: '!play.goblinAngry && play.goblinRecalled', say: 'the calm goblin lost sight of the food on the floor, and went on to where it saw it' },
 				{ expect: 'play.goblinHeld && up(goblin) == 3 && !goblin.foodMem', say: 'the goblin climbed the ladder, 3 up, to the food, and forgot it once there' },
 				{ run: 5 },
-				{ expect: '!play.ratHeld && !rat.body.climb && up(rat) == 0 && !rat.eating', say: 'the rat never took hold, and stayed on the floor' },
+				{ expect: '!play.ratHeld && !rat.body.climb && up(rat) == 0 && !rat.doing', say: 'the rat never took hold, and stayed on the floor' },
 			],
 		},
 		// Two ghouls patrolling a hall a block wide, each the other way: they must get past each other.
@@ -534,9 +577,9 @@ Module.add('boxes',function() {
 				{ from: [9,0,0], to: [9,12,3], mat: 'WALL' },
 			],
 			player: { at: [3,14], face: 0 },
-			monsters: [
-				{ name: 'a', kind: 'ghoul', at: [8,1], activity: 'patrol', route: [ [8,1], [8,11] ] },
-				{ name: 'b', kind: 'ghoul', at: [8,11], activity: 'patrol', route: [ [8,11], [8,1] ] },
+			entities: [
+				{ name: 'a', kind: 'ghoul', at: [8,1], mode: 'patrol', route: [ [8,1], [8,11] ] },
+				{ name: 'b', kind: 'ghoul', at: [8,11], mode: 'patrol', route: [ [8,11], [8,1] ] },
 			],
 			watch: [ 'a.pos.y', 'b.pos.y' ],
 			steps: [ { until: 'a.pos.y > 11 && b.pos.y < 4', max: 40 } ],
@@ -546,7 +589,7 @@ Module.add('boxes',function() {
 		'ghoul-skull': {
 			terrain: [ { from: [8,4,0], mat: 'SKULL' } ],
 			player: { at: [8,3] },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,8], activity: 'stand' } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,8], mode: 'stand' } ],
 			watch: [ 'ghoul.warned', '!!ghoul.angry' ],
 			steps: [
 				{ run: 1 },
@@ -562,14 +605,14 @@ Module.add('boxes',function() {
 		'skeleton-niche': {
 			terrain: [ { from: [0,8,0], to: [15,8,3], mat: 'WALL' } ],
 			player: { at: [8,5] },
-			monsters: [],
+			entities: [],
 			things: [ { niche: [ [7,8,1], [8,8,1], [9,8,1] ] } ],
-			watch: [ 'monsters.list.length' ],
+			watch: [ 'entities.list.length' ],
 			steps: [
 				{ do: 'Random.Play = { get randomFloat() { return 0; } }' },	// it rises for sure
 				{ run: 0.2 },
-				{ expect: 'monsters.list.some( m => m.kind == "skeleton" )', say: 'the niche\'s dead rise' },
-				{ expect: '( s => Math.floor(s.pos.y) == 8 && s.pos.x > 8 && s.pos.x < 11 && up(s) == 0 )( monsters.list[0] )', say: 'on the floor before the niche' },
+				{ expect: 'entities.list.some( m => m.kind == "skeleton" )', say: 'the niche\'s dead rise' },
+				{ expect: '( s => Math.floor(s.pos.y) == 8 && s.pos.x > 8 && s.pos.x < 11 && up(s) == 0 )( entities.list[0] )', say: 'on the floor before the niche' },
 				{ expect: '[8,9,10].every( x => play.world.getBlock( x, 9, 6 ) === BlockType.AIR )', say: 'the bones and skull are gone' },
 			],
 		},
@@ -580,7 +623,7 @@ Module.add('boxes',function() {
 		keys: {
 			terrain: [ [3,4], [8,4], [13,4], [8,10] ].map( ([x,y]) => ( { from: [x,y,0], to: [x,y,1], mat: 'DOOR' } ) ),
 			player: { at: [8,1], holding: 'key' },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: '[ [4,5], [9,5], [14,5], [9,11] ].every( ([x,y]) => play.world.getBlock( x, y, 5 ).door && play.world.getBlock( x, y, 6 ).door )', say: 'four locked doors' },
 				{ do: 'play.held.count = 2, play.keys = 1' },
@@ -610,7 +653,7 @@ Module.add('boxes',function() {
 				{ from: [8,8,1], mat: 'PLAIN_DOOR' },
 			],
 			player: { at: [8,5], face: [8,12], food: 0 },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [13,14], activity: 'stand' } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [13,14], mode: 'stand' } ],
 			steps: [
 				{ expect: 'play.world.getBlock( 9, 9, 5 ) === BlockType.PLAIN_DOOR_LATCH && play.world.getBlock( 9, 9, 6 ) === BlockType.PLAIN_DOOR && !play.world.getBlock( 9, 9, 5 ).passable', say: 'a plain door, two high, shut and solid' },
 				{ expect: 'play.carving.reach( play.carving.spawn ).seen[ play.carving.grid.index( 9, 13, 5 ) ] == 1', say: 'the walk check goes through it' },
@@ -642,7 +685,7 @@ Module.add('boxes',function() {
 				{ until: 'ghoul.pos.y < 8.5', max: 5 },
 				{ until: '!play.world.getBlock( 9, 9, 5 ).swung', max: 3 },
 				{ expect: 'play.world.getBlock( 9, 9, 5 ) === BlockType.PLAIN_DOOR_LATCH && play.world.getBlock( 9, 9, 6 ) === BlockType.PLAIN_DOOR && ghoul.pos.y < 8.5', say: 'through it, the ghoul shuts it behind it' },
-				{ until: 'ghoul.eating', max: 10 },
+				{ until: 'ghoul.doing && ghoul.doing.thing', max: 10 },
 				{ do: 'play.putDown( play.thing( "food", 3 ), [ 12.5, 6.5, 5 ] )' },
 				{ run: 4 },
 				{ expect: 'rat.pos.y > 10 && !play.world.getBlock( 9, 9, 5 ).swung', say: 'the rat can\'t follow' },
@@ -662,7 +705,7 @@ Module.add('boxes',function() {
 				{ from: [8,8,1], mat: 'PORTCULLIS_X' },
 			],
 			player: { at: [8,5], face: [8,12], food: 0 },
-			monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [13,14], activity: 'stand' } ],
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [13,14], mode: 'stand' } ],
 			steps: [
 				{ expect: 'play.world.getBlock( 9, 9, 5 ) === BlockType.PORTCULLIS_TEETH_X && play.world.getBlock( 9, 9, 6 ) === BlockType.PORTCULLIS_X && !play.world.getBlock( 9, 9, 5 ).passable && !play.world.getBlock( 9, 9, 6 ).passable', say: 'a portcullis, two high, shut and solid' },
 				{ expect: 'play.carving.reach( play.carving.spawn ).seen[ play.carving.grid.index( 9, 13, 5 ) ] == 1', say: 'the walk check goes through it' },
@@ -700,7 +743,7 @@ Module.add('boxes',function() {
 				{ until: 'ghoul.pos.y < 8.5', max: 5 },
 				{ until: 'play.world.getBlock( 9, 9, 5 ) === BlockType.PORTCULLIS_TEETH_X', max: 4 },
 				{ expect: 'play.world.getBlock( 9, 9, 6 ) === BlockType.PORTCULLIS_X && ghoul.pos.y < 8.5', say: 'through it, the ghoul drops it behind it' },
-				{ until: 'ghoul.eating', max: 10 },
+				{ until: 'ghoul.doing && ghoul.doing.thing', max: 10 },
 				{ do: 'play.putDown( play.thing( "food", 3 ), [ 12.5, 6.5, 5 ] )' },
 				{ run: 4 },
 				{ expect: 'rat.pos.y > 10 && play.world.getBlock( 9, 9, 5 ) === BlockType.PORTCULLIS_TEETH_X', say: 'the rat can\'t follow' },
@@ -715,7 +758,7 @@ Module.add('boxes',function() {
 		// (flown) to see the flight land.
 		pickup: {
 			player: { at: [8,1], holding: 'gold', food: 10 },
-			monsters: [],
+			entities: [],
 			things: [
 				{ item: 'gold', at: [8,3], count: 5 },
 				{ item: 'food', at: [7,3], count: 3 },
@@ -760,7 +803,7 @@ Module.add('boxes',function() {
 		// and the hand both lie up and left.
 		drag: {
 			player: { at: [8,1] },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'play.slots[0] = play.thing( "dead flesh", 1, null, 0 ), play.menu.show("main"), play.flown = [], play.fly = (sprite,from,to,k,done) => { play.flown.push( from ); done(); }, play.ev = (el,type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 3, pointerType: "touch" } ); el.dispatchEvent( e ); }' },
 				{ do: 'play.slotEl = play.packRoot.querySelector( \'[data-place="0"]\' ), play.ev( play.slotEl, "pointerdown", 100, 200 ), play.ev( play.slotEl, "pointermove", 104, 203 )' },
@@ -792,7 +835,7 @@ Module.add('boxes',function() {
 		// full, the bone meal stays where it lies. The urn is at world block 9,3,5.
 		'urn-piles': {
 			player: { at: [8,1] },
-			monsters: [],
+			entities: [],
 			things: [
 				{ urn: [8,2] },
 				{ item: 'bone meal', at: [6,3], count: 2 },
@@ -839,7 +882,7 @@ Module.add('boxes',function() {
 		// (world block 9,3,5) is made to hold 5 bone meal (Containers), as none yet holds more than 1.
 		partial: {
 			player: { at: [8,1], holding: 'torch', food: 98 },
-			monsters: [],
+			entities: [],
 			things: [
 				{ urn: [8,2] },
 				{ item: 'bone meal', at: [6,3], count: 5 },
@@ -877,7 +920,7 @@ Module.add('boxes',function() {
 		// so the hand's box is the 24 px round 0,0 (HandDropMargin) and nothing is the menu.
 		'pack-drag': {
 			player: { at: [8,1], face: 0, food: 10, gold: 7 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'play.slots[0] = play.thing( "bone meal", 5, null, 0 ), play.slots[1] = play.thing( "dead flesh", 2, null, 1 ), play.menu.show("main"), play.ev = (place,type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 7, pointerType: "touch" } ); play.packRoot.querySelector( \'[data-place="\'+place+\'"]\' ).dispatchEvent( e ); }' },
 				{ do: '( l => play.throwLanding = () => l.slice() )( [ P.pos.x, P.pos.y + 6, P.pos.z ] ), play.landingSize = () => 30' },
@@ -936,6 +979,25 @@ Module.add('boxes',function() {
 				{ do: 'delete play.ev, delete play.thrown, delete play.throwLanding, delete play.landingSize, play.menu.close()' },
 			],
 		},
+		// The pack's squares are kept while what's in them changes (Ken, 16 Dec 2026, d2: rebuilding the whole pack on every
+		// change broke a finger's hold, n17): a change with a finger down on a square leaves that square and its gesture, which
+		// still takes what's there when let go; the page is drawn anew only when its places change (a bag flying in, packShape).
+		'pack-kept': {
+			player: { at: [8,1], face: 0, food: 10 },
+			entities: [],
+			steps: [
+				{ do: 'play.slots[0] = play.thing( "dead flesh", 2, null, 0 ), play.slots[1] = play.thing( "bone meal", 3, null, 1 ), play.menu.show("main"), play.sq = (place) => play.packRoot.querySelector( \'[data-place="\'+place+\'"]\' ), play.ev = (place,type,x,y) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: x, clientY: y, pointerId: 7, pointerType: "touch" } ); play.sq( place ).dispatchEvent( e ); }, keep.root = play.packRoot, keep.a = play.sq(0), keep.food = play.sq("food")' },
+				{ do: 'play.ev( 0, "pointerdown", 100, 200 ), play.slots[1].count = 5, play.food = 6, play.showPack()' },
+				{ expect: 'play.packRoot === keep.root && play.sq(0) === keep.a && play.sq("food") === keep.food', say: 'with a finger down, a change to the pack keeps every square' },
+				{ expect: 'play.sq(1).textContent == "5" && keep.food.textContent == "6"', say: 'each shows what it holds now' },
+				{ do: 'play.ev( 0, "pointerup", 100, 200 )' },
+				{ expect: 'play.held && play.held.name == "dead flesh" && play.slots[0].count == 1', say: 'and the finger let go is still its tap: one dead flesh to the hand' },
+				{ expect: 'keep.a.classList.contains( "inHand" ) == false && play.sq("food").classList.contains( "inHand" ) == false', say: 'no green rim but where what\'s held belongs (it came from a pile still there)' },
+				{ do: 'play.landing[ BagSlots[0] ] = 1, play.showPack()' },
+				{ expect: 'play.packRoot !== keep.root && play.sq( BagSlots[0] )', say: 'a bag flying in gives the page a new place: it is drawn anew' },
+				{ do: 'delete play.landing[ BagSlots[0] ], delete play.ev, delete play.sq, play.menu.close()' },
+			],
+		},
 		// A new dungeon fills the stomach but not the pack's food (Ken, 2 Dec 2026, h2: "a new dungeon
 		// should fill the players belly, but not pack"; then: "you always start a dungeon with a full
 		// belly and ten food"). A box never loads the saved game, so the saved game is handed to
@@ -943,7 +1005,7 @@ Module.add('boxes',function() {
 		// saved (a box's start, too) is a brand-new game: ten food, fed.
 		'new-dungeon': {
 			player: { at: [8,1], food: 10 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'play.stomach = 1, play.fromSave( { food: 12, gold: 3, keys: 1, stomach: 1, held: null, slots: [], ills: {} } )' },
 				{ expect: 'play.stomach == 5 && play.food == 10 && play.gold == 3 && play.keys == 1', say: 'a dungeon loaded from the saved game: the stomach full, ten food, the rest as saved' },
@@ -954,7 +1016,7 @@ Module.add('boxes',function() {
 		// The town's gates (Ken, 3 Dec 2026: "start the player in town. from there blue (not purple)
 		// teleporters lead to dungeons"; js/areas.js): in the home town (crypt 1), five gates round the
 		// main plaza; walking into the crypt's, one arrives at a crypt's spawn, made then, its seed the
-		// gate's; the town kept, the player and the monsters knowing their area. In the crypt's entry room,
+		// gate's; the town kept, the player and the entities knowing their area. In the crypt's entry room,
 		// the blue teleporter in its wall (js/carve.js, cutTownDoor; Ken, 3 Dec 2026: "each dungeon's entry
 		// room has such a teleporter set into its wall, returning player to that spot in town"): walking
 		// into it (Play.toTown) puts one back before the crypt gate, facing out; through it again, the same
@@ -969,7 +1031,7 @@ Module.add('boxes',function() {
 		// and steps off onto its way in.
 		'maze': {
 			area: { kind: 'massive', plan: 'crypt', seed: 2, districts: [ 'maze', 'puzzle', 'water' ] },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: 'play.carving.problems === null && play.carving.spaces.length == 1 && play.carving.spaces[0].kind == "maze" && play.carving.waypoints.some( w => w.what == "the maze\'s heart" )', say: 'the maze built beside the hub, and the walk check passed: its way in and its heart walked to from the spawn' },
 				{ expect: '( s => s.box[2] - s.ladder.foot[2] + 1 == 6 )( play.carving.spaces[0] )', say: 'its floor\'s feet six blocks over its ground\'s, the hub\'s height' },
@@ -994,7 +1056,7 @@ Module.add('boxes',function() {
 		// spawn); the shot from over the hub's side, the shrine before one.
 		'open-rooms': {
 			area: { kind: 'massive', plan: 'crypt', seed: 3, districts: [ 'room:shrine', 'room:library', 'room:reservoir' ] },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: 'play.carving.problems === null && [ "the shrine", "the library", "the reservoir" ].every( n => play.carving.waypoints.some( w => w.what == n ) )', say: 'the three rooms stood open round the hub, and the walk check passed: each walked to from the spawn' },
 				{ do: '( (c,t) => { let R = t.rect, [ox,oy] = t.out, cx = R.x + R.w/2, cy = R.y + R.h/2, back = ( ox ? R.w : R.h )/2 + 9, [x,y,z] = c.worldPos( [ Math.floor( cx - ox*back ), Math.floor( cy - oy*back ), t.feet + 5 ] ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( ox, oy ); P.pitch = -0.45; } )( play.carving, play.carving.blueprint.districts[ "room:shrine" ] )' },
@@ -1003,7 +1065,7 @@ Module.add('boxes',function() {
 		},
 		'town-gate': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: 'areas.current.spec.kind == "town" && areas.list.length == 1 && play.carving.town.gates.map( g => g.plan ).join() == "crypt,sewer,cistern,cave,mines,deephall"', say: 'in the town, alone: no dungeon made yet; its six gates, one of each theme' },
 				{ expect: 'play.carving.town.gates.every( g => play.world.getBlock( ...play.carving.worldPos( g.at ) ) === BlockType.TELEPORTER_BLUE )', say: 'each gate a blue teleporter' },
@@ -1013,7 +1075,7 @@ Module.add('boxes',function() {
 				{ do: 'P.forward = 0' },
 				{ expect: 'areas.current.spec.plan == "crypt" && areas.current.spec.seed == gateSeed( 1, "crypt" ) && areas.list.length == 2', say: 'through the crypt gate: a crypt, made now, its seed fixed by the town and the theme' },
 				{ expect: '( s => Math.hypot( P.pos.x - s[0] - 0.5, P.pos.y - s[1] - 0.5 ) < 0.6 )( play.carving.worldPos( play.carving.spawn ) )', say: 'arrived at the crypt\'s spawn' },
-				{ expect: 'areas.previous === areas.list[0] && areas.previous.world !== play.world && P.areaUid == areas.current.uid && monsters.list.length > 0 && monsters.list.every( m => m.areaUid == areas.current.uid )', say: 'the town kept, its own world; the player and the crypt\'s monsters know the crypt\'s area' },
+				{ expect: 'areas.previous === areas.list[0] && areas.previous.world !== play.world && P.areaUid == areas.current.uid && entities.list.length > 0 && entities.list.every( m => m.areaUid == areas.current.uid )', say: 'the town kept, its own world; the player and the crypt\'s entities know the crypt\'s area' },
 				{ expect: 'play.townSpot.gate == "crypt" && play.townSpot.town.seed == 1', say: 'the spot before the crypt gate kept' },
 				{ expect: 'play.render.drawThings && play.render.drawShapes && play.things.some( t => t.name == "key" )', say: 'the crypt\'s things lying about drawn: its key on its plinth (Play.hookRender; Ken, 9 Dec 2026: "keys no longer appear on their plinths")' },
 				{ run: 1 },
@@ -1041,7 +1103,7 @@ Module.add('boxes',function() {
 		// back in the valley before the town's gate, facing out of it.
 		'region': {
 			area: { kind: 'region', plan: 'cave', regionKind: 'subterraneanValley', seed: 1 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'keep.walkIn = (g) => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; }, keep.t = play.carving.gates.find( g => g.to.kind == "town" ), keep.d = play.carving.gates.find( g => g.to.kind == "dungeon" && g.plan == "cave" )' },
 				{ expect: 'areas.current.spec.kind == "region" && play.carving.gates.length >= 5 && keep.t && keep.d && play.carving.gates.every( g => [ 0, 1 ].every( dz => play.world.getBlock( ...( ([x,y,z]) => [ x, y, z+dz ] )( play.carving.worldPos( g.at ) ) ) === BlockType.TELEPORTER_BLUE ) )', say: 'in the valley: five gates or more, each a blue teleporter two high, one to a town and one to a cave' },
@@ -1078,10 +1140,11 @@ Module.add('boxes',function() {
 		// is kept in the save.
 		'quest-fetch': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
-			monsters: [],
+			entities: [],
 			steps: [
-				{ expect: '( f => f.length == 8 && f.every( m => Senses[m.kind].folk && m.person.job != "child" ) )( monsters.list.filter( m => m.person ) )', say: 'eight of the town\'s grown-ups stand about, each its household\'s folk' },
-				{ do: 'keep.f = monsters.list.filter( m => m.person ), keep.g = keep.f[0], P.pos.x = keep.g.pos.x - 2, P.pos.y = keep.g.pos.y, P.pos.z = keep.g.pos.z, play.setUse(false), aimAt(keep.g), play.tap( 0, 0 )' },
+				{ expect: '( f => f.length == 8 && f.every( m => Senses[m.kind].folk && m.person.job != "child" ) )( entities.list.filter( m => m.person ) )', say: 'eight of the town\'s grown-ups are out, each its household\'s folk' },
+				// (they keep their routines, js/activities.js, so one is brought beside the player, in the open where one comes in)
+				{ do: 'keep.f = entities.list.filter( m => m.person ), keep.g = keep.f[0], Object.assign( keep.g.body.pos, { x: P.pos.x + 2, y: P.pos.y, z: P.pos.z } ), play.setUse(false), aimAt(keep.g), play.tap( 0, 0 )' },
 				{ expect: 'play.quests.quest && /Fetch me/.test( play.quests.line ) && play.quests.panelEl.style.display == "block"', say: 'a plain tap on one in reach: they give a quest, "Fetch me ..."' },
 				{ do: 'keep.g = keep.f.find( m => m.person.h == play.quests.quest.giver[0] && m.person.p == play.quests.quest.giver[1] ), keep.o = keep.f.find( m => m !== keep.g ), play.quests.choose( "I\'ll go" ), Object.assign( play.quests.quest, { thing: "honey", count: 3, gate: "crypt" } ), keep.gold = play.gold' },
 				{ run: 0.1 },
@@ -1119,32 +1182,32 @@ Module.add('boxes',function() {
 		// their current area ticks as expected"; js/areas.js, stepPrevious). In the home town, before
 		// the crypt gate, food lies two blocks before one, within a rat's keep (4), so the rat won't
 		// come for it. Through the gate, the town goes on unseen: the rat goes to the food and eats it
-		// up (two minutes, shortened here). Before going back, the crypt's monsters are angered and set right beside
+		// up (two minutes, shortened here). Before going back, the crypt's entities are angered and set right beside
 		// one, and strike; back in town, none of them sees, strikes or hurts one, nor pushes one about.
-		// The town has no monsters of its own yet: the box adds the rat (areas.list[0].monsters.list[0]).
+		// The town has no entities of its own yet: the box adds the rat (areas.list[0].entities.list[0]).
 		'area-tick': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
-			monsters: [],
+			entities: [],
 			steps: [
-				{ do: '( (g,c) => { let f = g.face, at = (k) => [ g.front[0]+f[0]*k, g.front[1]+f[1]*k, g.front[2] ]; let [x,y,z] = c.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( f[0], f[1] ); let rat = monsters.add( "giant rat", at(8), "wander" ); let [fx,fy,fz] = c.worldPos( at(2) ); rat.boxFood = play.thing( "food", 1, [ fx+0.5, fy+0.5, fz ] ); play.things.push( rat.boxFood ); } )( play.carving.town.gates[0], play.carving )' },
+				{ do: '( (g,c) => { let f = g.face, at = (k) => [ g.front[0]+f[0]*k, g.front[1]+f[1]*k, g.front[2] ]; let [x,y,z] = c.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( f[0], f[1] ); let rat = entities.add( "giant rat", at(8), "wander" ); let [fx,fy,fz] = c.worldPos( at(2) ); rat.boxFood = play.thing( "food", 1, [ fx+0.5, fy+0.5, fz ] ); play.things.push( rat.boxFood ); rat.boxStart = [ rat.pos.x, rat.pos.y, rat.pos.z ]; } )( play.carving.town.gates[0], play.carving )' },
 				{ run: 3 },
-				{ expect: '( r => !r.eating && play.things.includes( r.boxFood ) && Math.hypot( r.pos.x - P.pos.x, r.pos.y - P.pos.y ) > 3 )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'in town: the food lies within the rat\'s keep of one, so it doesn\'t come for it' },
-				{ do: '( r => { r.boxMark = [ r.pos.x, r.pos.y ]; } )( areas.list[0].monsters.list.find( m => m.boxFood ) ), P.yaw += Math.PI, P.forward = 1' },
+				{ expect: '( r => !r.doing && play.things.includes( r.boxFood ) && Math.hypot( r.pos.x - P.pos.x, r.pos.y - P.pos.y ) > 3 )( areas.list[0].entities.list.find( m => m.boxFood ) )', say: 'in town: the food lies within the rat\'s keep of one, so it doesn\'t come for it' },
+				{ do: '( r => { Object.assign( r.body.pos, { x: r.boxStart[0], y: r.boxStart[1], z: r.boxStart[2] } ); r.boxMark = [ r.pos.x, r.pos.y ]; } )( areas.list[0].entities.list.find( m => m.boxFood ) ), P.yaw += Math.PI, P.forward = 1' },	// back where it was put, six from the food (its wander may have brought it near)
 				{ until: 'areas.current.spec.kind == "dungeon"', max: 5 },
 				{ do: 'P.forward = 0' },
-				{ expect: 'areas.previous === areas.list[0] && P.areaUid == areas.list[1].uid && areas.list[0].monsters.list.find( m => m.boxFood ).areaUid == areas.list[0].uid && !play.things.includes( areas.list[0].monsters.list.find( m => m.boxFood ).boxFood )', say: 'in the crypt: the town is the area left last, the rat its own; the town\'s food isn\'t among the crypt\'s things' },
+				{ expect: 'areas.previous === areas.list[0] && P.areaUid == areas.list[1].uid && areas.list[0].entities.list.find( m => m.boxFood ).areaUid == areas.list[0].uid && !play.things.includes( areas.list[0].entities.list.find( m => m.boxFood ).boxFood )', say: 'in the crypt: the town is the area left last, the rat its own; the town\'s food isn\'t among the crypt\'s things' },
 				{ run: 5 },
-				{ expect: '( r => r.eating && r.eating.thing === r.boxFood && Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'meanwhile in town, unseen: the rat went to the food and is eating it' },
-				{ do: 'areas.list[0].monsters.list.find( m => m.boxFood ).eating.until -= 118' },	// its two minutes of eating (EatTime), shortened for the box
+				{ expect: '( r => r.doing && r.doing.thing === r.boxFood && Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 )( areas.list[0].entities.list.find( m => m.boxFood ) )', say: 'meanwhile in town, unseen: the rat went to the food and is eating it' },
+				{ do: 'areas.list[0].entities.list.find( m => m.boxFood ).doing.until -= 118' },	// its two minutes of eating (EatTime), shortened for the box
 				{ run: 1 },
-				{ expect: '( r => !r.eating && !areas.list[0].state.things.includes( r.boxFood ) )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'its meal over, it has eaten it up: gone from the town\'s things, not the crypt\'s' },
-				{ do: 'monsters.list.forEach( m => { m.body.pos.x = P.pos.x; m.body.pos.y = P.pos.y; m.body.pos.z = P.pos.z; m.angry = { at: null, calm: 1e9 }; } )' },
-				{ until: 'monsters.list.some( m => m.strike )', max: 3 },
+				{ expect: '( r => !r.doing && !areas.list[0].state.things.includes( r.boxFood ) )( areas.list[0].entities.list.find( m => m.boxFood ) )', say: 'its meal over, it has eaten it up: gone from the town\'s things, not the crypt\'s' },
+				{ do: 'entities.list.forEach( m => { m.body.pos.x = P.pos.x; m.body.pos.y = P.pos.y; m.body.pos.z = P.pos.z; m.angry = { at: null, calm: 1e9 }; } )' },
+				{ until: 'entities.list.some( m => m.strike )', max: 3 },
 				{ do: 'play.boxHits = 0, ( n => { play.notice = (t) => { if( /Struck|Bitten/.test( t ) ) ++play.boxHits; n( t ); }; } )( play.notice ), play.toTown()' },
-				{ expect: 'areas.previous === areas.list[1] && areas.list[1].monsters.list.every( m => !m.strike )', say: 'back in town: the crypt is the area left last, and every blow at one there ended as one left' },
-				{ expect: '( r => Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 && !play.things.includes( r.boxFood ) )( areas.list[0].monsters.list.find( m => m.boxFood ) )', say: 'the town as it went on: the rat elsewhere, the food gone' },
+				{ expect: 'areas.previous === areas.list[1] && areas.list[1].entities.list.every( m => !m.strike )', say: 'back in town: the crypt is the area left last, and every blow at one there ended as one left' },
+				{ expect: '( r => Math.hypot( r.pos.x - r.boxMark[0], r.pos.y - r.boxMark[1] ) > 1 && !play.things.includes( r.boxFood ) )( areas.list[0].entities.list.find( m => m.boxFood ) )', say: 'the town as it went on: the rat elsewhere, the food gone' },
 				{ run: 5 },
-				{ expect: 'play.boxHits == 0 && areas.list[1].monsters.list.every( m => !m.strike && !m.seeing ) && Math.hypot( P.pos.x - play.townSpot.at[0], P.pos.y - play.townSpot.at[1] ) < 0.01', say: 'the crypt\'s monsters, angry where one stood in the crypt, don\'t see, strike or push one in town' },
+				{ expect: 'play.boxHits == 0 && areas.list[1].entities.list.every( m => !m.strike && !m.seeing ) && Math.hypot( P.pos.x - play.townSpot.at[0], P.pos.y - play.townSpot.at[1] ) < 0.01', say: 'the crypt\'s entities, angry where one stood in the crypt, don\'t see, strike or push one in town' },
 			],
 		},
 		// The game's clock and a town's magic sun (Ken, 3 Dec 2026, t37: "Let's start making days and
@@ -1152,7 +1215,7 @@ Module.add('boxes',function() {
 		// sun over its middle, on a new town's schedule (CouncilSunHours: night 22:00 to 06:00, s2). The
 		// clock set to midnight, dawn (06:30), noon and dusk (21:30): the sun's height and the light it
 		// adds to the floor under it and in the far corner at each; and to a skeleton standing 4 off
-		// and gold lying 3 off (s3: the light each is drawn in, Monsters.lightOf, Play's drawList),
+		// and gold lying 3 off (s3: the light each is drawn in, Entities.lightOf, Play's drawList),
 		// none at midnight. A game hour is a minute of play; the day turns over at midnight; the clock
 		// goes into the saved game and comes back out; the HUD shows it. Last, its council decides on
 		// a longer night (covered at 20:00), and the sun keeps the new hours.
@@ -1162,7 +1225,7 @@ Module.add('boxes',function() {
 			player: { at: [3,3] },
 			sun: [12,12],
 			clock: { day: 1, hour: 0 },
-			monsters: [ { name: 'skeleton', kind: 'skeleton', at: [12,16], activity: 'stand' } ],
+			entities: [ { name: 'skeleton', kind: 'skeleton', at: [12,16], mode: 'stand' } ],
 			things: [ { item: 'gold', at: [12,9] } ],
 			steps: [
 				{ run: 0.5 },
@@ -1170,7 +1233,7 @@ Module.add('boxes',function() {
 				{ expect: 'sun.hours.rise == 6 && sun.hours.up == 7 && sun.hours.lower == 21 && sun.hours.down == 22', say: 'a new town\'s schedule: uncovered 06:00, up 07:00, lowered 21:00, covered 22:00: 8 hours of night' },
 				{ expect: 'sun.model == \'town sun\' && sun.scale == 1', say: 'the town sun (80% of the most a sun gives), its light at the top 1' },
 				{ expect: 'sun.height == 0 && sun.open == 0 && sun.z == sun.low && sun.strength == 0 && sunOn(12,12) == 0 && sunOn(0,0) == 0', say: 'midnight: the sun on the floor, covered, its light none' },
-				{ do: 'play.boxDark = [ monsters.lightOf( skeleton )[0], play.drawList[0].light[0] ]' },
+				{ do: 'play.boxDark = [ entities.lightOf( skeleton )[0], play.drawList[0].light[0] ]' },
 				{ expect: 'sun.towardAt( skeleton.pos.x, skeleton.pos.y, skeleton.pos.z ) == 0 && play.boxDark[0] < 0.3 && play.boxDark[1] < 0.3', say: 'midnight: the skeleton and the gold in the dark, the sun adding nothing' },
 				{ do: 'clock.set( 1, 5.5 )' },
 				{ run: 0.1 },
@@ -1183,7 +1246,7 @@ Module.add('boxes',function() {
 				{ run: 0.1 },
 				{ expect: 'sun.height == 1 && sun.z == sun.high && sun.strength == 1', say: 'noon: at the ceiling, its light full' },
 				{ expect: 'sunOn(12,12) > 0.9 && sunOn(0,0) > 0.5 && sunOn(0,0) < 0.6', say: 'noon: its light 0.94 on the floor under it, 0.55 in the far corner' },
-				{ expect: 'monsters.lightOf( skeleton )[0] - play.boxDark[0] > 0.85 && monsters.lightOf( skeleton )[2] < monsters.lightOf( skeleton )[0] && play.drawList[0].light[0] - play.boxDark[1] > 0.85', say: 'noon: the sun lights the skeleton and the gold too, over 0.85 more than at midnight, warm (less blue)' },
+				{ expect: 'entities.lightOf( skeleton )[0] - play.boxDark[0] > 0.85 && entities.lightOf( skeleton )[2] < entities.lightOf( skeleton )[0] && play.drawList[0].light[0] - play.boxDark[1] > 0.85', say: 'noon: the sun lights the skeleton and the gold too, over 0.85 more than at midnight, warm (less blue)' },
 				{ expect: 'play.timeEl.textContent == clock.text() && clock.text() == \'Day 1, 12:00\'', say: 'the HUD shows the time: Day 1, 12:00' },
 				{ run: 60 },
 				{ expect: 'Math.abs( clock.hours - 12.5 ) < 0.01 && sun.height == 1', say: 'a minute of play is half a game hour (a day in 48 minutes): 12:30, the sun still up' },
@@ -1217,7 +1280,7 @@ Module.add('boxes',function() {
 			sun: [6,8],
 			clock: { day: 1, hour: 12 },
 			terrain: [ { from: [14,0,3], to: [19,15,9], mat: 'WALL' } ],
-			monsters: [],
+			entities: [],
 			steps: [
 				{ run: 0.2 },
 				{ expect: 'sun.model == \'town sun\' && sun.height == 1 && sun.strength == 1 && sun.z - P.pos.z > 7', say: 'noon: the town sun hoisted, its light full, over 7 above one' },
@@ -1256,7 +1319,7 @@ Module.add('boxes',function() {
 				{ from: [7,10,0], to: [7,10,3], mat: 'VINE_RIGHT' },
 			],
 			player: { at: [6,4], face: [8,4] },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: 'play.world.getBlock( 8, 5, 5 ) === BlockType.LADDER_RIGHT && play.world.getBlock( 8, 11, 8 ) === BlockType.VINE_RIGHT && play.world.getBlock( 8, 5, 5 ).passable', say: 'a ladder and a vine on the ledge\'s face, passable' },
 				{ expect: 'play.carving.reach( play.carving.spawn ).seen[ play.carving.grid.index( 9, 5, 9 ) ] == 1', say: 'the walk check reaches the ledge\'s top, 4 up, by the ladder' },
@@ -1300,7 +1363,7 @@ Module.add('boxes',function() {
 				{ from: [8,4,1], mat: 'CLIMB_GLOW' },
 			],
 			player: { at: [8,2], holding: 'bone meal' },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ expect: 'play.world.getBlock( 9, 5, 6 ) === BlockType.CLIMBING_MOSS && play.world.getBlock( 8, 5, 6 ) === BlockType.CLIMBING_STONE', say: 'a climbing-stone wall, glowing moss in it' },
 				{ do: 'play.useHeld( null )' },
@@ -1356,7 +1419,7 @@ Module.add('boxes',function() {
 		// Use mode, or out of bone meal, none is.
 		'floor-draw': {
 			player: { at: [8,2], holding: 'bone meal' },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'play.held.count = 5, play.setUse( true ), play.aim = (x,y,z=5) => { let o = [ 9.5, 3.5, 6.6 ], d = [ x-o[0], y-o[1], z-o[2] ], l = Math.hypot( ...d ); return [ o, d.map( v => v/l ) ]; }, play.ix = (x,y) => play.paint.key( x, y, 4, 4 ), play.wall = (x,z) => play.paint.key( x, 0, z, 2 )' },
 				{ expect: 'play.paint.pressRay( ...play.aim( 9.5, 5.5 ) )', say: 'pressed on the floor in Use mode with bone meal, the touch is the pen\'s' },
@@ -1431,7 +1494,7 @@ Module.add('boxes',function() {
 		// use mode to look and move"); out of Use mode (as a tap on the hand leaves it), it does both.
 		'floor-arrow': {
 			player: { at: [8,1], face: [8,7], pitch: -40, holding: 'bone meal' },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'play.held.count = 20, play.setUse( true )' },
 				{ shot: 'before' },
@@ -1461,7 +1524,7 @@ Module.add('boxes',function() {
 		// once without a GL error.
 		footstep: {
 			player: { at: [8,8], face: 0, pitch: -90 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ run: 0.3 },
 				{ do: 'play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ 0, 0, -1 ] ], play.fly = (sprite,from,to,k,done) => done(), play.debugName = () => {}, play.bx = Math.floor( P.pos.x ), play.by = Math.floor( P.pos.y ), play.go = (deg,mid=true) => { if( mid ) { P.pos.x = play.bx + 0.5; P.pos.y = play.by + 0.5; } P.yaw = deg*Math.PI/180; play.tap( 0, 0 ); }, play.at = (x,y) => Math.abs( P.pos.x - play.bx - x ) < 0.002 && Math.abs( P.pos.y - play.by - y ) < 0.002 && P.onGround && Math.floor( P.pos.x ) == play.bx && Math.floor( P.pos.y ) == play.by' },
@@ -1497,9 +1560,9 @@ Module.add('boxes',function() {
 		// fire and just burn"). The flame is drawn (js/flame.js); its light is GOUT_LIGHT.
 		'fire-gout': {
 			player: { at: [8,2], face: [8,8] },
-			monsters: [
-				{ name: 'rat', kind: 'giant rat', at: [3,12], activity: 'stand' },
-				{ name: 'ghoul', kind: 'ghoul', at: [13,12], activity: 'stand' },
+			entities: [
+				{ name: 'rat', kind: 'giant rat', at: [3,12], mode: 'stand' },
+				{ name: 'ghoul', kind: 'ghoul', at: [13,12], mode: 'stand' },
 			],
 			things: [ { trap: 'fire gout', at: [8,8] } ],
 			watch: [ 'traps.list[0].pressed', 'traps.list[0].flaming', 'P.burns', 'traps.recoils', 'ghoul.body.burns' ],
@@ -1560,7 +1623,7 @@ Module.add('boxes',function() {
 			size: [16,16,6],
 			terrain: [ { from: [6,4,0], to: [6,15,5], mat: 'WALL' }, { from: [10,4,0], to: [10,15,5], mat: 'WALL' } ],
 			player: { at: [8,3], food: 0 },
-			monsters: [],
+			entities: [],
 			things: [ { trap: 'wall spear', at: [8,10], wall: [2,0] } ],
 			steps: [
 				{ do: 'window.onButton = (name,n) => play.putDown( play.thing( name, n ), [ traps.list[0].x+0.5, traps.list[0].y+0.5, traps.list[0].z+1 ] )' },
@@ -1579,7 +1642,7 @@ Module.add('boxes',function() {
 			size: [16,16,6],
 			terrain: [ { from: [6,4,0], to: [6,15,5], mat: 'WALL' }, { from: [10,4,0], to: [10,15,5], mat: 'WALL' } ],
 			player: { at: [8,8], face: 0, food: 0 },
-			monsters: [],
+			entities: [],
 			things: [ { trap: 'wall spear', at: [8,10], wall: [2,0] } ],
 			steps: [
 				{ do: 'keep.food = play.thing( "food", 2 ), play.putDown( keep.food, [ traps.list[0].x+0.5, traps.list[0].y+0.5, traps.list[0].z+1 ] )' }, { run: 0.6 },
@@ -1601,7 +1664,7 @@ Module.add('boxes',function() {
 		// into, it burns and doesn't throw; leapt over, it burns for the time one's in its flame.
 		'gout-on': {
 			player: { at: [8,4], face: 0, food: 0 },
-			monsters: [],
+			entities: [],
 			things: [ { trap: 'fire gout', at: [8,8] } ],
 			steps: [
 				{ run: 0.2 },
@@ -1623,7 +1686,7 @@ Module.add('boxes',function() {
 		// left it; then set on the middle plate, that one alone flames.
 		'gout-patch': {
 			player: { at: [8,3], face: 0, food: 0 },
-			monsters: [],
+			entities: [],
 			things: [ { trap: 'fire gout', at: [8,8], around: 1 } ],
 			watch: [ 'traps.list[0].flames', 'P.burns' ],
 			steps: [
@@ -1662,9 +1725,9 @@ Module.add('boxes',function() {
 		'fireball-shooter': {
 			terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' } ],
 			player: { at: [8,4], face: 0 },
-			monsters: [
-				{ name: 'ghoul', kind: 'ghoul', at: [2,9], activity: 'stand' },
-				{ name: 'rat', kind: 'giant rat', at: [14,9], activity: 'stand' },
+			entities: [
+				{ name: 'ghoul', kind: 'ghoul', at: [2,9], mode: 'stand' },
+				{ name: 'rat', kind: 'giant rat', at: [14,9], mode: 'stand' },
 			],
 			things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' } ],
 			watch: [ 'traps.list[0].awake', 'traps.list[0].shots', 'traps.list[0].hits', 'P.burns', 'ghoul.body.burns', 'rat.body.burns' ],
@@ -1761,9 +1824,9 @@ Module.add('boxes',function() {
 				{ from: [7,7,0], to: [7,8,1], mat: 'WALL' },	// the pillar, a high point a block short of the spears
 			],
 			player: { at: [8,1], face: 0, food: 0 },	// far enough off that the rat doesn't shy
-			monsters: [
-				{ name: 'rat', kind: 'giant rat', at: [8,10], activity: 'stand' },
-				{ name: 'ghoul', kind: 'ghoul', at: [3,7], activity: 'stand' },
+			entities: [
+				{ name: 'rat', kind: 'giant rat', at: [8,10], mode: 'stand' },
+				{ name: 'ghoul', kind: 'ghoul', at: [3,7], mode: 'stand' },
 			],
 			things: [ { trap: 'wall spear', at: [8,10], wall: [2,0] } ],
 			watch: [ 'traps.list[0].down', 'traps.list[0].out', 'P.stabs', 'P.speared', 'rat.body.stabs', 'ghoul.body.stabs' ],
@@ -1879,7 +1942,7 @@ Module.add('boxes',function() {
 		// A ghost's incorporeal movement (Ken, 3 Dec 2026: "they pass through closed doors ... primarily
 		// wood objects are ignored. stone moves them 1/2 speed. water is forbidden to them, and coasting
 		// over water reduces movement 25% ... prefer when peaceful to be at your eye height. when angry
-		// they prefer to be up one block"; js/monsters.js, incorporeal). A wall across y 8 (world 9),
+		// they prefer to be up one block"; js/entities.js, incorporeal). A wall across y 8 (world 9),
 		// a shut plain door in it at x 3 and, on its far side, a crate; thick stone at x 6..10, y 7..9
 		// (world y 8..11); a pool two deep at x 11..15, y 2..5 (world 12..16, 3..7, its top z 6). Its
 		// eyes kept where they show (m14: "It is important for the ghost eyes to be visible anyway, so
@@ -1904,7 +1967,7 @@ Module.add('boxes',function() {
 			],
 			things: [ { crate: [3,5] } ],
 			player: { at: [7,2] },
-			monsters: [ { name: 'ghost', kind: 'ghost', at: [3,12], activity: 'stand' } ],
+			entities: [ { name: 'ghost', kind: 'ghost', at: [3,12], mode: 'stand' } ],
 			steps: [
 				{ do: 'play.world.setBlock( 1, 14, 5, BlockType.PLANK ), play.world.setBlock( 1, 14, 6, BlockType.PLANK ), play.world.setBlock( 3, 14, 5, BlockType.PLANK ), play.world.setBlock( 3, 14, 6, BlockType.PLANK )' },
 				{ run: 1 },
@@ -1977,19 +2040,19 @@ Module.add('boxes',function() {
 				{ expect: 'Math.floor( ghost.pos.z + 1.5 ) == 7 && ghost.ghost.meets == 0 && play.world.getBlock( 3, 14, 6 ) === BlockType.PLANK', say: 'in the plank wall, likewise: its eyes over the planks' },
 			],
 		},
-		// A tap names what it fell on, one only: a monster, before a thing lying about, before the block
-		// (js/play.js, tapName; Ken, 3 Dec 2026: "monsters, before items, before the block in priority
+		// A tap names what it fell on, one only: an entity, before a thing lying about, before the block
+		// (js/play.js, tapName; Ken, 3 Dec 2026: "entities, before items, before the block in priority
 		// order we only show one"); and a tap still takes what it falls on.
 		'tap-name': {
 			things: [ { item: 'food', at: [9,8], count: 3 } ],
 			player: { at: [3,8] },
-			monsters: [ { name: 'rat', kind: 'giant rat', at: [7,8], activity: 'stand' } ],
+			entities: [ { name: 'rat', kind: 'giant rat', at: [7,8], mode: 'stand' } ],
 			steps: [
 				{ do: 'play.debugName = () => {}, play.fly = (sprite,from,to,k,done) => done(), play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], m = play.middle( play.things[0], gameTime() ), d = [ m[0]-e[0], m[1]-e[1], m[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }' },
 				{ do: 'play.nameAt( 0, 0 )' },
-				{ expect: 'play.tapped == "giant rat"', say: 'the rat in front of the food: the rat is named, not the food or the floor' },
+				{ expect: 'play.tapped == "giant rat, wild"', say: 'the rat in front of the food: the rat is named, not the food or the floor' },
 				{ do: 'rat.name = "Squeaky", play.nameAt( 0, 0 )' },
-				{ expect: 'play.tapped == "Squeaky the giant rat"', say: 'one with a name of its own: its name and its kind' },
+				{ expect: 'play.tapped == "Squeaky the giant rat, wild"', say: 'one with a name of its own: its name and its kind' },
 				{ do: 'rat.body.pos.y += 5, play.nameAt( 0, 0 )' },
 				{ expect: 'play.tapped == "food ×3"', say: 'the rat out of the way: the food, and how many' },
 				{ do: 'play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ 0, 0, -1 ] ], play.nameAt( 0, 0 )' },
@@ -2003,7 +2066,7 @@ Module.add('boxes',function() {
 		// nothing between (Sights.seen), and stays there.
 		'sights': {
 			area: { kind: 'town', plan: 'crypt', seed: 1 },
-			monsters: [],
+			entities: [],
 			steps: [
 				{ do: 'window.sightsList = Sights.of( play.carving, play ), window.sightsMiss = sightsList.map( s => ( Sights.go( play, s ) ? Sights.seen( play, s ) : "nowhere to stand" ) && s.what+": "+( Sights.seen( play, s ) || "nowhere to stand" ) ).filter( w => w ), sightsMiss.length && play.notice( sightsMiss.join( "; " ) )' },
 				{ expect: 'sightsList.length >= 10 && [ "gates", "market", "inn", "park", "saltworks" ].every( w => sightsList.some( s => s.what.includes( w ) ) )', say: 'the town\'s sights: its gates, market, inn, park, saltworks and more' },
@@ -2023,7 +2086,7 @@ Module.add('boxes',function() {
 		// each laid out facing the player, in two rows, and a third of some turned the other ways: shots
 		// of them from afar and near; then a wade into the fountain's basin, whose water is only seen (collide false), not met.
 		'town-pieces': {
-			size: [20,32,6], light: 13, monsters: [],
+			size: [20,32,6], light: 13, entities: [],
 			player: { at: [10,1], face: [10,12], pitch: -14 },
 			terrain: [].concat( ...[
 				[ 'anvil', 2, 9 ], [ 'workbench', 4, 9 ], [ 'writingDesk', 6, 9 ], [ 'jewelersBench', 8, 9 ],
@@ -2087,7 +2150,7 @@ Module.add('boxes',function() {
 		// coffers under a slab. Shots near each; then the player steps up the crepidoma's two steps, over
 		// the balustrade (low, so it never closes a way), and through the pediment's doorway.
 		'classical': {
-			size: [20,26,6], light: 13, monsters: [],
+			size: [20,26,6], light: 13, entities: [],
 			player: { at: [10,1], face: [10,12], pitch: -14 },
 			terrain: [].concat(
 				[
@@ -2171,7 +2234,7 @@ Module.add('boxes',function() {
 		// a torch set behind one and taken away before those chunks' turn leaves them as they were,
 		// dropped from the queue unredrawn. Out, its light goes; its slot in the pack puts it out.
 		lantern: {
-			size: [12,40,4], light: 0, monsters: [], lantern: true,
+			size: [12,40,4], light: 0, entities: [], lantern: true,
 			player: { at: [6,2], face: [6,39] },
 			terrain: [].concat( ...[ 4, 9, 14, 19, 24, 29, 34 ].map( y => [ { from: [1,y,0], to: [1,y,3], mat: 'WALL' }, { from: [10,y,0], to: [10,y,3], mat: 'WALL' } ] ) ),
 			steps: [
@@ -2198,20 +2261,21 @@ Module.add('boxes',function() {
 				{ expect: 'render.chunkStats.skippedAll > skipped', say: 'the chunks behind one a torch lit for a moment were dropped from the queue unredrawn, back as they were' },
 				{ expect: 'render.world.renderQueue.every( c => c.queued ) && render.chunks.every( c => !c.dirty || c.queued )', say: 'every chunk still to redraw is in the queue, and every one in it knows it' },
 				// The light slot (Ken, 7 Dec 2026: "a regular inventory slot that only light giving objects can
-				// occupy. Therefore it is holdable in hand"): a tap on the light slot puts it out, and lights it
-				// again, where it is (Ken, 8 Dec 2026: "tapping a lantern in the light slot toggles its litstate,
-				// but only a swipe moves it to hand"); a swipe (takeFromPack) takes it into the hand, still lit;
-				// a tap on its slot then puts it out; stowed, it goes back to the light slot.
-				{ do: 'play.menu.show( "main" ), window.tapEl = (el) => { for( let type of [ "pointerdown", "pointerup" ] ) { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: 5, clientY: 5, pointerId: 9, pointerType: "touch" } ); el.dispatchEvent( e ); } }, window.lightEl = () => play.packRoot.querySelector( ".packLight" ), keep.slot = +lightEl().dataset.place' },
+				// occupy. Therefore it is holdable in hand"): a long hold on the light slot puts it out, and lights it
+				// again, where it is (Ken, 14 Dec 2026: "the same long press works inside your inventory"); a tap
+				// takes it into the hand, still lit (d4); a long hold on the hand then puts it out ("if a light source
+				// is in my hand and I long press it the same thing happens"); stowed, it goes back to the light slot.
+				{ do: 'play.menu.show( "main" ), window.press = (el,type) => { let e = new document.defaultView.Event( type ); Object.assign( e, { clientX: 5, clientY: 5, pointerId: 9, pointerType: "touch" } ); ( type == "pointerup" && el === play.handEl ? document.defaultView : el ).dispatchEvent( e ); }, window.tapEl = (el) => { press( el, "pointerdown" ); press( el, "pointerup" ); }, window.lightEl = () => play.packRoot.querySelector( ".packLight" ), keep.slot = +lightEl().dataset.place' },
 				{ expect: 'lightEl().classList.contains( "lit" ) && play.slots[keep.slot] === play.lantern', say: 'the lantern in the light slot, its rim gold, lit' },
-				{ do: 'tapEl( lightEl() )' }, { run: 0.3 },
-				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && !play.lantern.lit && here() == 0', say: 'a tap on the light slot puts it out, there: it stays in its slot' },
-				{ do: 'tapEl( lightEl() )' }, { run: 0.3 },
+				{ do: 'keep.sq = lightEl(), press( lightEl(), "pointerdown" )' }, { run: 1.1 }, { do: 'press( lightEl(), "pointerup" )' }, { run: 0.3 },
+				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && !play.lantern.lit && here() == 0', say: 'a long hold on the light slot puts it out, there: it stays in its slot' },
+				{ expect: 'lightEl() === keep.sq && !keep.sq.classList.contains( "lit" )', say: 'its square, under the finger, is kept, shown out: letting go is the hold\'s (n17)' },
+				{ do: 'press( lightEl(), "pointerdown" )' }, { run: 1.1 }, { do: 'press( lightEl(), "pointerup" )' }, { run: 0.3 },
 				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held && play.lantern.lit && here() == 8', say: 'another lights it again, still in its slot' },
-				{ do: 'play.takeFromPack( keep.slot, lightEl() )' }, { run: 0.6 },
-				{ expect: 'play.held === play.lantern && play.lantern.lit && !play.slots[keep.slot] && here() == 8', say: 'a swipe takes it into the hand, still lit, still shining' },
-				{ do: 'tapEl( lightEl() )' }, { run: 0.2 },
-				{ expect: '!play.lantern.lit && here() == 0 && play.world.lantern === null', say: 'a tap on its slot again puts it out, its light gone' },
+				{ do: 'tapEl( lightEl() )' }, { run: 0.6 },
+				{ expect: 'play.held === play.lantern && play.lantern.lit && !play.slots[keep.slot] && here() == 8', say: 'a tap takes it into the hand, still lit, still shining (Ken, 14 Dec 2026, d4)' },
+				{ do: 'keep.use = play.useMode, press( play.handEl, "pointerdown" )' }, { run: 1.1 }, { do: 'press( play.handEl, "pointerup" )' }, { run: 0.2 },
+				{ expect: '!play.lantern.lit && here() == 0 && play.world.lantern === null && play.useMode === keep.use', say: 'a long hold on the hand puts it out, its light gone, Use mode as it was' },
 				{ expect: 'play.toSave().held.lit === false', say: 'the saved game keeps it out' },
 				{ do: 'play.toPack()' }, { run: 0.6 },
 				{ expect: 'play.slots[keep.slot] === play.lantern && !play.held', say: 'stowed, it goes back to the light slot' },
@@ -2224,7 +2288,7 @@ Module.add('boxes',function() {
 		// smooth), lit only by the lantern; each view shot both ways, then compared pixel by pixel
 		// (tools/box.js leaves the shots; magick compares them).
 		'lantern-compare': {
-			area: { kind: 'dungeon', plan: 'crypt', seed: 4 }, monsters: [], lantern: true,
+			area: { kind: 'dungeon', plan: 'crypt', seed: 4 }, entities: [], lantern: true,
 			steps: [
 				{ do: 'window.view = (x,y,z,yaw,pitch) => { P.pos = new Vector( x+0.5, y+0.5, z ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = yaw*Math.PI/180; P.pitch = pitch*Math.PI/180; }, window.baked = (on) => { play.lanternBaked = on; }' },
 				{ run: 0.3 },
@@ -2246,7 +2310,7 @@ Module.add('boxes',function() {
 	// The classical pieces (box classical) lit by the lantern alone, the shader's and the baked
 	// (design.md, B7 and B8): the faces of parts, tapered and flat, and whole blocks' smooth light.
 	TestBoxes['lantern-pieces'] = {
-		size: TestBoxes.classical.size, light: 0, monsters: [], lantern: true,
+		size: TestBoxes.classical.size, light: 0, entities: [], lantern: true,
 		player: { at: [10,2], face: [10,12], pitch: -10 },
 		terrain: TestBoxes.classical.terrain,
 		steps: [
@@ -2276,7 +2340,7 @@ Module.add('boxes',function() {
 	let OilAt = { FONT_SMALL: [2,7,1], FONT_LARGE: [4,7,1], FONT_DRY: [6,7,1], VENT_AMBER: [8,7,1], VENT_BLUE: [10,7,1], VENT_GREEN: [12,7,1] };
 	let OilFaces = { LEFT: [15,4,1], RIGHT: [17,4,1], FRONT: [16,3,1], BACK: [16,5,1] };	// round the pillar at 16,4
 	TestBoxes['oil-lights'] = {
-		size: [22,12,5], light: 2, monsters: [],
+		size: [22,12,5], light: 2, entities: [],
 		player: { at: [10,1], face: [10,6], pitch: -8 },
 		terrain: [].concat(
 			[ { from: [1,8,0], to: [20,8,4], mat: 'WALL' }, { from: [16,4,0], to: [16,4,4], mat: 'WALL' } ],
@@ -2319,7 +2383,7 @@ Module.add('boxes',function() {
 	// lights of range 3, 7 and 15 on the floor, far enough apart that none reaches another's; each seen
 	// as the curve has it, then with the lights' gain at its most, then with the unlit black (Renderer.unlit).
 	TestBoxes['light-falloff'] = {
-		size: [88,9,4], light: 0, monsters: [],
+		size: [88,9,4], light: 0, entities: [],
 		player: { at: [4,1], face: [4,4], pitch: -30 },
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.look = (x,y,pitch) => { let [wx,wy] = at( x, y, 0 ); P.pos.x = wx+0.5; P.pos.y = wy+0.5; P.yaw = 0; P.pitch = pitch*Math.PI/180; }' },
@@ -2367,7 +2431,7 @@ Module.add('boxes',function() {
 	// minutes, 4 at most): never tapped, a tap takes 4; then none, saying when; 20 minutes of the game's
 	// clock later, one; long after, 4 again, no more.
 	TestBoxes['kept-honey'] = {
-		size: [8,8,4], light: 15, monsters: [],
+		size: [8,8,4], light: 15, entities: [],
 		player: { at: [4,2], face: [4,5] },
 		terrain: [ { from: [4,4,0], mat: KeptHive.cells[0].blocks.FRONT }, { from: [4,4,1], mat: KeptHive.cells[1].blocks.FRONT } ],
 		steps: [
@@ -2383,7 +2447,7 @@ Module.add('boxes',function() {
 		],
 	};
 	TestBoxes['bees'] = {
-		size: [14,10,5], light: 1, monsters: [],
+		size: [14,10,5], light: 1, entities: [],
 		player: { at: [7,1], face: [7,6], pitch: 8 },
 		terrain: [
 			{ from: [4,6,4], mat: HiveB( 'hiveHang' ) },
@@ -2435,7 +2499,7 @@ Module.add('boxes',function() {
 	// reach, crumbles the whole column away to the hive behind, the hole's bees gone and the hive's
 	// come; a tap then takes a comb as on any hive. Shots before and after.
 	TestBoxes['bee-hole'] = {
-		size: [9,6,5], light: 1, monsters: [],
+		size: [9,6,5], light: 1, entities: [],
 		player: { at: [4,1], face: [4,4], pitch: 5 },
 		terrain: [
 			{ from: [0,5,0], to: [8,5,4], mat: 'WALL' },
@@ -2468,11 +2532,11 @@ Module.add('boxes',function() {
 	// water one (x 7..8) for its sheen, a pitch pool two deep (x 10..13), a lantern hung over each oil;
 	// along y 8 a strip of burning naphtha and one of burning pitch, a block deep.
 	// Lamps (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's a candle or something
-	// else, always puts it out or relights it"; js/oilLights.js, Lamps): candles, a font on the wall, a
-	// lantern hung and a bowl, each tapped out and lit again; a vent and the glowing mushrooms aren't
+	// else, always puts it out or relights it"; js/oilLights.js, Lamps; 14 Dec 2026: "turning world lights on and off
+	// is now a long press", Play.hold): candles, a font on the wall, a lantern hung and a bowl, each held out and lit again; a vent and the glowing mushrooms aren't
 	// lamps. Light 0: the lamps' own light is all there is.
 	TestBoxes['lamps'] = {
-		size: [12,10,5], light: 0, monsters: [],
+		size: [12,10,5], light: 0, entities: [],
 		player: { at: [6,3], face: 0, food: 0 },
 		terrain: [ { from: [1,7,0], to: [10,7,4], mat: 'WALL' },
 			{ from: [2,5,0], mat: OilPieces.candles.cells[0].blocks.FRONT }, { from: [6,6,1], mat: OilPieces.oilFontSmall.cells[0].blocks.FRONT },
@@ -2480,42 +2544,42 @@ Module.add('boxes',function() {
 			{ from: [10,6,1], mat: OilPieces.ventAmberUp.cells[0].blocks.FRONT }, { from: [9,5,0], mat: OilPieces.glowshroom.cells[0].blocks.FRONT } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ), window.aim = (x,y,z) => { let b = blockAt( x, y, z ), n = b.tapBox || [ 0, 1, 0, 1, 0, 1 ], m = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+(n[2]+n[3])/2-e[0], m[1]+(n[4]+n[5])/2-e[1], m[2]+(n[0]+n[1])/2-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.lightAt = (x,y,z) => play.world.levelAt( 0, ...at( x, y, z ) ), window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
-			// a plain tap passes a lamp by (Ken, 8 Dec 2026: "a regular tap just isn't the right idea")
-			{ do: 'stand( 3, 3 ), keep.lit = lightAt( 2, 5, 0 ), aim( 2, 5, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
-			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candles.cells[0].blocks.FRONT', say: 'a plain tap on the candles: still lit' },
-			{ do: 'stand( 3, 3 ), play.setUse( true ), aim( 2, 5, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
+			// a plain tap passes a lamp by (Ken, 8 Dec 2026: "a regular tap just isn't the right idea"); a long hold lights or puts it out (Ken, 14 Dec 2026)
+			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.tap( 0, 0 )' }, { run: 0.5 },
+			{ expect: 'blockAt( 10, 3, 0 ).id == OilPieces.oilBowl.cells[0].blocks.FRONT', say: 'a plain tap on the bowl: still lit' },
+			{ do: 'stand( 3, 3 ), keep.lit = lightAt( 2, 5, 0 ), aim( 2, 5, 0 ), play.hold( 0, 0 )' }, { run: 0.5 },
 			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candlesSpent.cells[0].blocks.FRONT && !blockAt( 2, 5, 0 ).light && /put out the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) < keep.lit', say: 'candles tapped: put out, spent candles, the place darker' },
-			{ do: 'play.tap( 0, 0 )' }, { run: 0.5 },
+			{ do: 'play.hold( 0, 0 )' }, { run: 0.5 },
 			{ expect: 'blockAt( 2, 5, 0 ).id == OilPieces.candles.cells[0].blocks.FRONT && /light the candles/.test( play.noticeEl.textContent ) && lightAt( 2, 5, 0 ) == keep.lit', say: 'tapped again: lit, as bright as before' },
-			{ do: 'stand( 6, 4 ), aim( 6, 6, 1 ), play.tap( 0, 0 )' },
+			{ do: 'stand( 6, 4 ), aim( 6, 6, 1 ), play.hold( 0, 0 )' },
 			{ expect: '!blockAt( 6, 6, 1 ).light && !blockAt( 6, 6, 1 ).flames && blockAt( 6, 6, 1 ).relightsTo == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'the font on the wall: out, no flame' },
-			{ do: 'play.tap( 0, 0 )' },
+			{ do: 'play.hold( 0, 0 )' },
 			{ expect: 'blockAt( 6, 6, 1 ).id == OilPieces.oilFontSmall.cells[0].blocks.FRONT', say: 'and lit' },
-			{ do: 'stand( 7, 3 ), aim( 8, 4, 2 ), play.tap( 0, 0 )' },
+			{ do: 'stand( 7, 3 ), aim( 8, 4, 2 ), play.hold( 0, 0 )' },
 			{ expect: '!blockAt( 8, 4, 2 ).light && !blockAt( 8, 4, 2 ).glowMask && /lantern/.test( play.noticeEl.textContent )', say: 'the lantern hung over one: out, its glass dark' },
-			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.tap( 0, 0 )' },
+			{ do: 'stand( 10, 1 ), aim( 10, 3, 0 ), play.hold( 0, 0 )' },
 			{ expect: '!blockAt( 10, 3, 0 ).light && blockAt( 10, 3, 0 ).relightsTo == OilPieces.oilBowl.cells[0].blocks.FRONT', say: 'the bowl: out' },
-			{ do: 'stand( 10, 4 ), aim( 10, 6, 1 ), play.tap( 0, 0 )' },
-			{ expect: 'blockAt( 10, 6, 1 ).id != OilPieces.ventAmberUp.cells[0].blocks.FRONT && !blockAt( 10, 6, 1 ).fire && /Put out/.test( play.noticeEl.textContent )', say: 'a vent isn\'t a lamp, but the hand puts it out, as a fire' },
-			{ do: 'stand( 8, 3 ), aim( 9, 5, 0 ), play.tap( 0, 0 )' },
+			{ do: 'stand( 10, 4 ), aim( 10, 6, 1 ), play.hold( 0, 0 )' },
+			{ expect: 'blockAt( 10, 6, 1 ).id != OilPieces.ventAmberUp.cells[0].blocks.FRONT && !blockAt( 10, 6, 1 ).fire && /Put out/.test( play.noticeEl.textContent )', say: 'a vent isn\'t a lamp, but a long hold puts it out, as a fire' },
+			{ do: 'stand( 8, 3 ), aim( 9, 5, 0 ), play.hold( 0, 0 )' },
 			{ expect: 'blockAt( 9, 5, 0 ).id == OilPieces.glowshroom.cells[0].blocks.FRONT && blockAt( 9, 5, 0 ).light', say: 'nor the glowing mushrooms' },
 			// out of reach: too far, as any use
 			{ do: 'stand( 2, 1 )' }, { run: 0.3 },
-			{ do: 'keep.was = blockAt( 8, 4, 2 ).id, aim( 8, 4, 2 ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ do: 'keep.was = blockAt( 8, 4, 2 ).id, aim( 8, 4, 2 ), play.hold( 0, 0 )' }, { run: 0.3 },
 			{ expect: 'blockAt( 8, 4, 2 ).id == keep.was && /Too far/.test( play.noticeEl.textContent )', say: 'the lantern hung, from afar: too far' },
 		],
 	};
 
 	// Oil thrown (Ken, 8 Dec 2026): a flask of naphtha or pitch on an open fire bursts out in a gout, from the
 	// fire's middle toward where it met it (a candle, the bowl, lava; never the lantern, behind its glass);
-	// on a monster it soaks it, harming nothing, and soaked, touching a flame, it burns 6 s for 2 points.
+	// on an entity it soaks it, harming nothing, and soaked, touching a flame, it burns 6 s for 2 points.
 	TestBoxes['oil'] = {
-		size: [16,12,5], monsterSpeed: 0.01,
+		size: [16,12,5], entitySpeed: 0.01,
 		player: { at: [3,2], face: 0, food: 0 },
 		terrain: [ { from: [1,9,0], to: [14,9,4], mat: 'WALL' },
 			{ from: [3,6,0], mat: OilPieces.candles.cells[0].blocks.FRONT }, { from: [8,6,0], mat: OilPieces.oilBowl.cells[0].blocks.FRONT },
 			{ from: [12,6,2], mat: OilPieces.oilLantern.cells[0].blocks.FRONT } ],
-		monsters: [ { name: 'r1', kind: 'giant rat', at: [6,7], activity: 'stand' }, { name: 'r2', kind: 'giant rat', at: [9,3], activity: 'stand' } ],
+		entities: [ { name: 'r1', kind: 'giant rat', at: [6,7], mode: 'stand' }, { name: 'r2', kind: 'giant rat', at: [9,3], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ), window.aim = (x,y,z) => { let b = blockAt( x, y, z ), n = b.tapBox || [ 0, 1, 0, 1, 0, 1 ], m = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+(n[2]+n[3])/2-e[0], m[1]+(n[4]+n[5])/2-e[1], m[2]+(n[0]+n[1])/2-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.stand = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, keep.gouts = 0, ( g0 => { play.fire.gout = (w,a,d) => { keep.gouts += 1; keep.way = d; return g0( w, a, d ); }; } )( play.fire.gout.bind( play.fire ) )' },
 			{ do: 'stand( 3, 2 ), play.held = play.thing( "flask of naphtha", 3 ), play.setUse( true ), aim( 3, 6, 0 ), play.tap( 0, 0 )' }, { run: 0.1 },
@@ -2524,13 +2588,13 @@ Module.add('boxes',function() {
 			{ expect: 'keep.gouts == 1 && keep.way[1] < -0.5 && /bursts into flame/.test( play.noticeEl.textContent ) && !play.things.some( t => t.name == "flask of naphtha" ) && blockAt( 3, 6, 0 ).light', say: 'a gout out of the candles, back toward where it met them, the flask gone, the candles still lit' },
 			{ do: 'keep.hp = r1.hp, play.fire.gout( play.world, ( c => [ c[0]+0.5, c[1]+0.5, c[2]+0.3 ] )( at( 4, 7, 0 ) ), [ 1, 0, 0 ] )' }, { run: 0.6 },
 			{ expect: 'r1.hp == keep.hp - 0.5 && !play.fire.goutsLive', say: 'a gout passing through a rat burns it once, as burning oil does; half a second, and it\'s gone' },
-			{ do: 'stand( 9, 1 ), play.held = play.thing( "flask of pitch", 2 ), keep.hp2 = r2.hp, keep.col = monsters.boxesOf( r2 )[0].color[0], aimAt( r2 ), play.tap( 0, 0 )' }, { run: 0.8 },
+			{ do: 'stand( 9, 1 ), play.held = play.thing( "flask of pitch", 2 ), keep.hp2 = r2.hp, keep.col = entities.boxesOf( r2 )[0].color[0], aimAt( r2 ), play.tap( 0, 0 )' }, { run: 0.8 },
 			{ expect: 'r2.conditions.oiled !== undefined && r2.hp == keep.hp2 && play.held.count == 1 && /soaking it/.test( play.noticeEl.textContent )', say: 'pitch on a rat: it\'s soaked, unharmed' },
-			{ expect: '( u => { delete r2.conditions.oiled; let c = monsters.boxesOf( r2 )[0].color[0]; r2.conditions.oiled = u; return monsters.boxesOf( r2 )[0].color[0] < 0.6 * c; } )( r2.conditions.oiled )', say: 'and drawn darker' },
+			{ expect: '( u => { delete r2.conditions.oiled; let c = entities.boxesOf( r2 )[0].color[0]; r2.conditions.oiled = u; return entities.boxesOf( r2 )[0].color[0] < 0.6 * c; } )( r2.conditions.oiled )', say: 'and drawn darker' },
 			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) )' }, { run: 0.2 },
-			{ expect: 'r2.conditions.burning !== undefined && r2.conditions.oiled === undefined && monsters.aflame.includes( r2 ) && /catches fire/.test( play.noticeEl.textContent )', say: 'soaked, at the bowl\'s flame: it catches' },
+			{ expect: 'r2.conditions.burning !== undefined && r2.conditions.oiled === undefined && entities.aflame.includes( r2 ) && /catches fire/.test( play.noticeEl.textContent )', say: 'soaked, at the bowl\'s flame: it catches' },
 			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 10, 3, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 6.3 },
-			{ expect: 'Math.abs( r2.hp - ( keep.hp2 - 2 ) ) < 1e-9 && monsters.aflameNow( gameTime() ).length == 0', say: 'six seconds burning: two points, then out' },
+			{ expect: 'Math.abs( r2.hp - ( keep.hp2 - 2 ) ) < 1e-9 && entities.aflameNow( gameTime() ).length == 0', say: 'six seconds burning: two points, then out' },
 			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 1 },
 			{ expect: 'r2.conditions.burning === undefined || gameTime() > r2.conditions.burning', say: 'unsoaked, a flame doesn\'t light it again' },
 			// The lantern: its flame behind glass. Thrown at by hand (a drag), the flask lands whole.
@@ -2550,7 +2614,7 @@ Module.add('boxes',function() {
 	// crypt 3's wall beside the spawn, struck its strikes with a pickaxe, is gone; past it, rock (the
 	// area's beyond: js/compose.js, Volume), not air; the grid's edge bedrock, never dug.
 	TestBoxes['dig-dungeon'] = {
-		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, monsters: [],
+		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, entities: [],
 		steps: [
 			{ run: 0.3 },
 			{ do: 'window.W = ( () => { let w = play.world, p = P.pos; for( let r=1 ; r<8 ; ++r ) for( let [dx,dy] of [ [1,0], [-1,0], [0,1], [0,-1] ] ) { let x = Math.floor( p.x ) + dx*r, y = Math.floor( p.y ) + dy*r, z = Math.floor( p.z ) + 1, b = w.getBlock( x, y, z ); if( !b.passable ) return b.digs && b.digs.tools.pickaxe ? { x: x, y: y, z: z, block: b, n: [ -dx, -dy, 0 ], past: [ x+dx, y+dy, z ] } : null; } return null; } )()' },
@@ -2562,19 +2626,19 @@ Module.add('boxes',function() {
 		],
 	};
 	TestBoxes['flasks-found'] = {
-		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, monsters: [],
+		area: { kind: 'dungeon', plan: 'crypt', seed: 3 }, entities: [],
 		steps: [
 			{ do: 'keep.shelf = play.things.filter( t => ( t.name == "empty flask" || t.name == "lantern" ) && play.world.getBlock( ...t.at.map( Math.floor ) ).rests ), keep.table = play.things.filter( t => t.name == "empty flask" && t.pose && t.pose.flat ), play.notice( "shelves "+keep.shelf.length+", tables "+keep.table.length+", bookcases "+Object.values( play.carving.layout.rooms ).reduce( (n,r) => n + r.dress.props.filter( p => p.name == "BOOKSHELF" ).length, 0 ) )' },
 			{ expect: 'keep.shelf.length > 0 && keep.shelf.every( t => Math.abs( t.at[2] - Math.floor( t.at[2] ) - 8.5/16 ) < 1e-6 )', say: 'flasks and lanterns on bookcases, each on its upper shelf' },
 		],
 	};
 
-	// The gout and a monster burning, as they show (shots), in Ocular.
+	// The gout and an entity burning, as they show (shots), in Ocular.
 	TestBoxes['oil-look'] = {
-		size: [12,12,5], monsterSpeed: 0.01, light: 4,
+		size: [12,12,5], entitySpeed: 0.01, light: 4,
 		player: { at: [6,2], face: 0, food: 0, pitch: -10 },
 		terrain: [ { from: [1,9,0], to: [10,9,4], mat: 'WALL' }, { from: [6,7,0], mat: OilPieces.oilBowl.cells[0].blocks.FRONT } ],
-		monsters: [ { name: 'rat', kind: 'giant rat', at: [3,6], activity: 'stand' } ],
+		entities: [ { name: 'rat', kind: 'giant rat', at: [3,6], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), keep.burst = null, ( g0 => { play.fire.gout = (w,a,d) => { keep.burst = gameTime(); return g0( w, a, d ); }; } )( play.fire.gout.bind( play.fire ) )' },
 			{ do: '( m => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m[0]+0.5-e[0], m[1]+0.3-e[1], m[2]+0.7-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; } )( at( 6, 7, 0 ) ), play.held = play.thing( "flask of naphtha", 1 ), play.throwAt( 0, 0 )' },
@@ -2583,7 +2647,7 @@ Module.add('boxes',function() {
 			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+3.5, y+0.5, z ); P.yaw = -Math.PI/2; } )( at( 6, 6, 0 ) ), play.held = play.thing( "flask of naphtha", 1 ), play.throwAt( 0, 0 ), keep.burst = null' },
 			{ until: 'keep.burst', max: 3 }, { run: 0.15 },
 			{ shot: 'gout-side' },
-			{ do: 'rat.hp = 10, monsters.afflict( rat, "oiled" ), monsters.ignite( rat ), P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y )' }, { run: 1 },
+			{ do: 'rat.hp = 10, entities.afflict( rat, "oiled" ), entities.ignite( rat ), P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y )' }, { run: 1 },
 			{ shot: 'burning' },
 		],
 	};
@@ -2592,9 +2656,9 @@ Module.add('boxes',function() {
 	// point each half second, no knock back, little cubes rising off it; on a rat, nothing, the salt kept.
 	// And gold found is salt half the time (SaltForGold): here, always (salt: 100), a crate's and bones'.
 	TestBoxes['salt'] = {
-		monsterSpeed: 0.01, salt: 100,
+		entitySpeed: 0.01, salt: 100,
 		player: { at: [8,5], food: 0 },
-		monsters: [ { name: 'slug', kind: 'giant slug', at: [8,7], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [5,7], activity: 'stand' } ],
+		entities: [ { name: 'slug', kind: 'giant slug', at: [8,7], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [5,7], mode: 'stand' } ],
 		things: [ { crate: [12,5] } ],
 		steps: [
 			{ run: 0.2 },
@@ -2622,23 +2686,23 @@ Module.add('boxes',function() {
 	// your life force"); short of anyone, a patch of salt on the floor, which bars a slug's way; a line of salt
 	// drawn across a gap in a wall bars it too, and so does salt lying in it. A kobold, with hands; a goblin has none.
 	TestBoxes['salt-throw'] = {
-		size: [18,12,4], monsterSpeed: 0.01, light: 15,
+		size: [18,12,4], entitySpeed: 0.01, light: 15,
 		player: { at: [6,2], face: 0, food: 0 },
 		terrain: [ { from: [0,6,0], to: [17,6,3], mat: 'WALL' }, { from: [14,6,0], to: [14,6,1], mat: 'OPEN' } ],
-		monsters: [ { name: 'gob', kind: 'kobold miner', at: [6,5], activity: 'stand' }, { name: 'skel', kind: 'skeleton', at: [3,4], activity: 'stand' }, { name: 'slug', kind: 'giant slug', at: [14,9], activity: 'stand' } ],
+		entities: [ { name: 'gob', kind: 'kobold miner', at: [6,5], mode: 'stand' }, { name: 'skel', kind: 'skeleton', at: [3,4], mode: 'stand' }, { name: 'slug', kind: 'giant slug', at: [14,9], mode: 'stand' } ],
 		steps: [
-			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.aimAt3 = (q) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ q[0]-e[0], q[1]-e[1], q[2]-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.path = () => { let g = play.carving.grid, n = slug.nav, w = at( 14, 3, 0 ); return n.path( n.near( slug.pos.x+g.x0, slug.pos.y+g.y0, slug.pos.z+g.z0 ), n.near( w[0]+0.5+g.x0, w[1]+0.5+g.y0, w[2]+g.z0 ), monsters.inTheWay( slug ) ); }' },
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.aimAt3 = (q) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ q[0]-e[0], q[1]-e[1], q[2]-e[2] ], l = Math.hypot( ...d ); return [ e, d.map( v => v/l ) ]; }; }, window.path = () => { let g = play.carving.grid, n = slug.nav, w = at( 14, 3, 0 ); return n.path( n.near( slug.pos.x+g.x0, slug.pos.y+g.y0, slug.pos.z+g.z0 ), n.near( w[0]+0.5+g.x0, w[1]+0.5+g.y0, w[2]+g.z0 ), entities.inTheWay( slug ) ); }' },
 			{ run: 0.3 },
 			{ expect: '!!path()', say: 'the slug has a way through the gap in the wall' },
-			{ do: 'play.held = play.thing( "salt", 6 ), play.setUse( true ), aimAt3( monsters.headAt( gob ) ), play.tap( 0, 0 )' }, { run: 0.6 },
-			{ expect: 'monsters.under( gob, "blinded", gameTime() ) && monsters.stopped( gob, gameTime() ) && play.held.count == 5 && /in the kobold miner\'s eyes/.test( play.noticeEl.textContent )', say: 'salt thrown at a kobold\'s head: in its eyes, blinded, holding them, one salt spent' },
+			{ do: 'play.held = play.thing( "salt", 6 ), play.setUse( true ), aimAt3( entities.headAt( gob ) ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: 'entities.under( gob, "blinded", gameTime() ) && entities.stopped( gob, gameTime() ) && play.held.count == 5 && /in the kobold miner\'s eyes/.test( play.noticeEl.textContent )', say: 'salt thrown at a kobold\'s head: in its eyes, blinded, holding them, one salt spent' },
 			{ run: 0.4 },
 			{ expect: '!gob.seeing', say: 'blinded, it doesn\'t see one before it in the light' },
 			{ run: 2 },
-			{ expect: '!monsters.stopped( gob, gameTime() ) && monsters.under( gob, "blinded", gameTime() ) && !gob.seeing', say: 'two seconds: its hands down, still blind' },
+			{ expect: '!entities.stopped( gob, gameTime() ) && entities.under( gob, "blinded", gameTime() ) && !gob.seeing', say: 'two seconds: its hands down, still blind' },
 			{ run: 2.6 },
-			{ expect: '!monsters.under( gob, "blinded", gameTime() ) && gob.seeing', say: 'five seconds: it sees again' },
-			{ do: 'aimAt3( monsters.headAt( skel ) ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ expect: '!entities.under( gob, "blinded", gameTime() ) && gob.seeing', say: 'five seconds: it sees again' },
+			{ do: 'aimAt3( entities.headAt( skel ) ), play.tap( 0, 0 )' }, { run: 0.6 },
 			{ expect: 'skel.conditions.blinded === undefined && play.held.count == 4 && /does nothing to the skeleton/.test( play.noticeEl.textContent )', say: 'at a skeleton\'s head: nothing (it has only eye sockets)' },
 			{ do: 'keep.floor = at( 9, 2, 0 ), aimAt3( [ keep.floor[0]+0.5, keep.floor[1]+0.5, keep.floor[2] ] ), play.setUse( false ), play.throwAt( 0, 0 )' }, { run: 1.5 },
 			{ expect: 'play.held.count == 3 && play.saltPaint.bars( ...keep.floor ) && play.saltPaint.at( keep.floor[0]+0.5, keep.floor[1]+0.5, keep.floor[2]-1 ) > 0.9 && !play.things.some( t => t.name == "salt" ) && /scatters/.test( play.noticeEl.textContent )', say: 'thrown by hand at the floor: a patch of salt where it came down, the cell barred, nothing left lying' },
@@ -2654,7 +2718,7 @@ Module.add('boxes',function() {
 			{ do: 'play.saltPaint.remove( play.saltPaint.masks.get( play.saltPaint.key( keep.gap[0], keep.gap[1], keep.gap[2]-1, 4 ) ) )' }, { run: 0.3 },
 			{ expect: '!play.saltPaint.bars( ...keep.gap ) && !!path()', say: 'swept away (its dust gone), the way is open again' },
 			{ do: 'play.putDown( play.thing( "salt", 1 ), [ keep.gap[0]+0.5, keep.gap[1]+0.5, keep.gap[2] ] )' }, { run: 0.3 },
-			{ expect: 'monsters.salty( ...keep.gap )', say: 'salt lying in the gap bars it' }, { expect: '!path()', say: 'the slug has no way through' },
+			{ expect: 'entities.salty( ...keep.gap )', say: 'salt lying in the gap bars it' }, { expect: '!path()', say: 'the slug has no way through' },
 		],
 	};
 
@@ -2668,35 +2732,35 @@ Module.add('boxes',function() {
 		size: [20,14,5], light: 1,	// dark, so the goblin and the kobold, hostile, don't see one from afar
 		player: { at: [10,13], face: 0, food: 0 },
 		terrain: [ { from: [2,9,-1], to: [4,11,-1], mat: 'WATER' }, { from: [15,9,-3], to: [16,10,-1], mat: 'WATER' } ],
-		monsters: [ { name: 'rat', kind: 'giant rat', at: [3,6], activity: 'stand' }, { name: 'cult', kind: 'cultist', at: [7,7], activity: 'stand' },
-			{ name: 'gob', kind: 'goblin', at: [19,1], activity: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [11,1], activity: 'stand' },
-			{ name: 'skel', kind: 'skeleton', at: [8,2], activity: 'stand' }, { name: 'spider', kind: 'cave spider', at: [1,1], activity: 'stand' },
-			{ name: 'slug', kind: 'giant slug', at: [12,6], activity: 'stand' } ],
+		entities: [ { name: 'rat', kind: 'giant rat', at: [3,6], mode: 'stand' }, { name: 'cult', kind: 'cultist', at: [7,7], mode: 'stand' },
+			{ name: 'gob', kind: 'goblin', at: [19,1], mode: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [11,1], mode: 'stand' },
+			{ name: 'skel', kind: 'skeleton', at: [8,2], mode: 'stand' }, { name: 'spider', kind: 'cave spider', at: [1,1], mode: 'stand' },
+			{ name: 'slug', kind: 'giant slug', at: [12,6], mode: 'stand' } ],
 		steps: [
-			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (m,x,y,z) => { let [wx,wy,wz] = at( x, y, z ); m.body.pos = new Vector( wx+0.5, wy+0.5, wz ); m.body.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), monsters.afflict( rat, "oiled" ), monsters.ignite( rat )' },
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (m,x,y,z) => { let [wx,wy,wz] = at( x, y, z ); m.body.pos = new Vector( wx+0.5, wy+0.5, wz ); m.body.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), entities.afflict( rat, "oiled" ), entities.ignite( rat )' },
 			{ expect: 'rat.wet && rat.wet.why == "fire" && rat.wet.phase == "to"', say: 'a rat alight, a pool in reach: it makes for the water' },
-			{ until: '!monsters.under( rat, "burning", now() )', max: 5 },
-			{ expect: 'rat.body.inFluid && rat.wet && rat.wet.phase == "out" && monsters.aflameNow( now() ).indexOf( rat ) < 0', say: 'under the water, long before its six seconds: put out, and getting out' },
+			{ until: '!entities.under( rat, "burning", now() )', max: 5 },
+			{ expect: 'rat.body.inFluid && rat.wet && rat.wet.phase == "out" && entities.aflameNow( now() ).indexOf( rat ) < 0', say: 'under the water, long before its six seconds: put out, and getting out' },
 			{ until: '!rat.wet', max: 8 },
 			{ expect: '!rat.body.inFluid && rat.hp > 0', say: 'out of the water, on the floor again' },
-			{ do: 'monsters.afflict( cult, "oiled" ), keep.t0 = now()' }, { run: 0.5 },
+			{ do: 'entities.afflict( cult, "oiled" ), keep.t0 = now()' }, { run: 0.5 },
 			{ expect: 'cult.wet && cult.wet.why == "oil"', say: 'a cultist oiled goes to wash it off' },
 			{ until: 'cult.conditions.oiled === undefined', max: 14 },
 			{ expect: 'now() - keep.t0 >= 4 && cult.wet && cult.wet.phase == "out" && cult.body.crawl', say: 'the oil washed off, four seconds under, crawling in the shallow pool' },
 			{ until: '!cult.wet', max: 8 },
 			{ expect: '!cult.body.inFluid && !cult.body.crawl', say: 'out, and standing again' },
-			{ do: 'monsters.afflict( gob, "oiled" )' }, { run: 1 },
+			{ do: 'entities.afflict( gob, "oiled" )' }, { run: 1 },
 			{ expect: '!gob.wet', say: 'a goblin oiled doesn\'t bother washing' },
-			{ do: 'monsters.ignite( gob )' }, { run: 0.5 },
-			{ expect: '!gob.wet && gob.want.doing == "Coming for you, alight" && Math.abs( gob.body.pace - 1.3*MonsterSpeed.scale ) < 1e-9', say: 'lit, no water within reach: it comes for one, faster' },
-			{ do: 'monsters.burnOut( gob ), gob.angry = null, gob.seenAt = null, gob.body.pos = new Vector( gob.home[0]+0.5, gob.home[1]+0.5, gob.home[2] ), keep.khp = kob.hp, monsters.afflict( kob, "oiled" ), monsters.ignite( kob )' },
-			{ expect: '!kob.wet && monsters.under( kob, "rolling", now() ) && monsters.stopped( kob, now() )', say: 'a kobold lit with no water within reach: it drops and rolls, stopped' },
+			{ do: 'entities.ignite( gob )' }, { run: 0.5 },
+			{ expect: '!gob.wet && gob.want.doing == "Coming for you, alight" && Math.abs( gob.body.pace - 1.3*EntitySpeed.scale ) < 1e-9', say: 'lit, no water within reach: it comes for one, faster' },
+			{ do: 'entities.burnOut( gob ), gob.angry = null, gob.seenAt = null, gob.body.pos = new Vector( gob.home[0]+0.5, gob.home[1]+0.5, gob.home[2] ), keep.khp = kob.hp, entities.afflict( kob, "oiled" ), entities.ignite( kob )' },
+			{ expect: '!kob.wet && entities.under( kob, "rolling", now() ) && entities.stopped( kob, now() )', say: 'a kobold lit with no water within reach: it drops and rolls, stopped' },
 			{ run: 6.5 },
-			{ expect: 'Math.abs( kob.hp - ( keep.khp - 1 ) ) < 1e-9 && !monsters.under( kob, "rolling", now() ) && !monsters.under( kob, "burning", now() )', say: 'six seconds rolling: half the burning\'s harm, a point, then up' },
-			{ do: 'monsters.afflict( skel, "oiled" ), monsters.ignite( skel )' }, { run: 0.5 },
-			{ expect: '!skel.wet && !monsters.under( skel, "rolling", now() ) && skel.want.doing != "Running about, alight"', say: 'a skeleton alight just burns' },
+			{ expect: 'Math.abs( kob.hp - ( keep.khp - 1 ) ) < 1e-9 && !entities.under( kob, "rolling", now() ) && !entities.under( kob, "burning", now() )', say: 'six seconds rolling: half the burning\'s harm, a point, then up' },
+			{ do: 'entities.afflict( skel, "oiled" ), entities.ignite( skel )' }, { run: 0.5 },
+			{ expect: '!skel.wet && !entities.under( skel, "rolling", now() ) && skel.want.doing != "Running about, alight"', say: 'a skeleton alight just burns' },
 			{ do: 'play.held = play.thing( "flask of water", 1 ), play.setUse( true ), P.pos = new Vector( skel.pos.x, skel.pos.y + 3, skel.pos.z ), aimAt( skel ), play.tap( 0, 0 )' }, { run: 0.8 },
-			{ expect: '!monsters.under( skel, "burning", now() ) && /putting it out/.test( play.noticeEl.textContent )', say: 'a flask of water thrown on it: put out' },
+			{ expect: '!entities.under( skel, "burning", now() ) && /putting it out/.test( play.noticeEl.textContent )', say: 'a flask of water thrown on it: put out' },
 			// The deep pit: three deep, its sides the floor's rock. The spider sinks, and can't get out.
 			{ do: 'put( spider, 15, 9, -3 ), spider.air = 2, keep.bubbles = 0' }, { run: 0.5 },
 			{ expect: 'spider.body.inFluid && spider.wet && spider.wet.phase == "out" && !spider.body.atSurface', say: 'a spider in the deep pit: under, trying to get out' },
@@ -2704,13 +2768,13 @@ Module.add('boxes',function() {
 			{ expect: 'play.combat.bits.some( q => q.top !== undefined )', say: 'its breath running out, bubbles rise' },
 			{ until: 'spider.dead', max: 6 },
 			{ expect: '/drowned/.test( play.noticeEl.textContent )', say: 'with none left, it drowns' },
-			{ do: 'monsters.afflict( slug, "salted" ), put( slug, 16, 10, -3 ), slug.air = 15' }, { run: 0.3 },
+			{ do: 'entities.afflict( slug, "salted" ), put( slug, 16, 10, -3 ), slug.air = 15' }, { run: 0.3 },
 			{ expect: 'slug.conditions.salted === undefined', say: 'a salted slug in water: the salt washed off' },
-			{ do: 'keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, keep.air = slug.air, monsters.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ] )' },
+			{ do: 'keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, keep.air = slug.air, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you )' },
 			{ expect: 'Math.abs( slug.air - 5 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == Math.round( keep.air - 5 )', say: 'struck under water: its breath down to 5 s, a bubble for each second lost' },
-			{ do: 'slug.air = 3, keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, monsters.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ] )' },
+			{ do: 'slug.air = 3, keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you )' },
 			{ expect: 'Math.abs( slug.air - 2 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == 1', say: 'with less than 5, it loses one, one bubble' },
-			{ do: 'slug.air = 10, keep.n = 0, keep.was = monsters.bubbles, monsters.bubbles = (m,n) => { if( m === slug ) keep.n += n; keep.was.call( monsters, m, n ); }' }, { run: 3.5 },
+			{ do: 'slug.air = 10, keep.n = 0, keep.was = entities.bubbles, entities.bubbles = (m,n) => { if( m === slug ) keep.n += n; keep.was.call( entities, m, n ); }' }, { run: 3.5 },
 			{ expect: 'keep.n == 3 && Math.abs( slug.air - 6.5 ) < 0.1', say: 'under water, a bubble for each second of breath let go: three in 3.5 s' },
 			{ do: 'slug.air = 0.5, keep.n = 0' }, { run: 2 },
 			{ expect: 'keep.n == 1 && slug.air == 0', say: 'its last breath a last bubble; none left, none rise' },
@@ -2738,7 +2802,7 @@ Module.add('boxes',function() {
 			{ from: [2,10,-1], to: [10,10,-1], mat: 'WATER' }, { from: [3,10,0], to: [10,10,0], mat: 'WALL' },	// a dead end eight in
 			{ from: [1,0,-1], to: [11,0,-1], mat: 'WATER' }, { from: [2,0,0], to: [11,0,0], mat: 'WALL' },		// a dead end ten in
 		],
-		monsters: [],
+		entities: [],
 		steps: [
 			{ do: 'window.cell = (x,y,z) => play.carving.grid.index( ...play.carving.boxCell( [ x, y, z ], "cell" ) ), window.walked = play.carving.reach( play.carving.spawn ).seen, window.put = (x,y,z) => { let [wx,wy,wz] = play.carving.worldPos( play.carving.boxCell( [ x, y, z ], "put" ) ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); P.setFit( P.fitAt( P.pos.x, P.pos.y, P.pos.z ) ); }' },
 			{ expect: 'walked[ cell( 20, 1, 0 ) ] == 1 && walked[ cell( 20, 7, 0 ) ] == 0', say: 'the walk check swims ten blocks under the wall on a breath, not twenty' },
@@ -2764,27 +2828,27 @@ Module.add('boxes',function() {
 		size: [8,8,3], light: 10,
 		player: { at: [3,6], face: [3,3], food: 0, pitch: -65 },
 		terrain: [ { from: [1,1,-3], to: [5,5,-1], mat: 'WATER' }, { from: [3,3,-4], mat: 'AIR_VENT' } ],
-		monsters: [],
+		entities: [],
 		steps: [ { run: 1.2 }, { shot: 'vent' } ],
 	};
 
 	// The look of it (shots), in Ocular: a cultist blinded, its eyes X's, its hand over them; a kobold rolling;
 	// a rat under the water, a bubble rising.
 	TestBoxes['fire-water-look'] = {
-		size: [12,10,4], monsterSpeed: 0.01, light: 15, lantern: true,
+		size: [12,10,4], entitySpeed: 0.01, light: 15, lantern: true,
 		player: { at: [6,2], face: 0, food: 0, pitch: -5 },
 		terrain: [ { from: [8,6,-2], to: [10,8,-1], mat: 'WATER' } ],
-		monsters: [ { name: 'cult', kind: 'cultist', at: [6,4], activity: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [3,5], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,8], activity: 'stand' } ],
+		entities: [ { name: 'cult', kind: 'cultist', at: [6,4], mode: 'stand' }, { name: 'kob', kind: 'kobold miner', at: [3,5], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,8], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), rat.body.pos = new Vector( ...( ([x,y,z]) => [ x+0.5, y+0.5, z ] )( at( 9, 7, -2 ) ) )' },
 			{ run: 0.3 },
-			{ do: 'cult.body.yaw = Math.atan2( P.pos.x - cult.pos.x, P.pos.y - cult.pos.y ), monsters.afflict( cult, "blinded" ), monsters.afflict( cult, "clutching" ), P.pos.y = cult.pos.y - 1.4, P.yaw = 0, P.pitch = 0' },
+			{ do: 'cult.body.yaw = Math.atan2( P.pos.x - cult.pos.x, P.pos.y - cult.pos.y ), entities.afflict( cult, "blinded" ), entities.afflict( cult, "clutching" ), P.pos.y = cult.pos.y - 1.4, P.yaw = 0, P.pitch = 0' },
 			{ run: 0.3 },
 			{ shot: 'blind' },
-			{ do: 'P.pos.y = cult.pos.y - 3.2, P.yaw = -0.35, P.pitch = -0.3, monsters.afflict( kob, "rolling", 6 )' },
+			{ do: 'P.pos.y = cult.pos.y - 3.2, P.yaw = -0.35, P.pitch = -0.3, entities.afflict( kob, "rolling", 6 )' },
 			{ run: 0.4 },
 			{ shot: 'roll' },
-			{ do: 'P.pitch = -0.6, P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y ), monsters.bubbles( rat, 6 )' }, { run: 0.5 },
+			{ do: 'P.pitch = -0.6, P.yaw = Math.atan2( rat.pos.x - P.pos.x, rat.pos.y - P.pos.y ), entities.bubbles( rat, 6 )' }, { run: 0.5 },
 			{ shot: 'bubbles' },
 		],
 	};
@@ -2796,7 +2860,7 @@ Module.add('boxes',function() {
 	// soaked; touching fire, catches and burns 2 hp over 6 s; under water, the fire's out at once, the oil off in 4 s.
 	// A floor's crack sprays all round, a block and a half.
 	TestBoxes['vent-spray'] = {
-		size: [16,12,5], light: 15, monsterSpeed: 0.01,
+		size: [16,12,5], light: 15, entitySpeed: 0.01,
 		player: { at: [8,2], face: 0, food: 0 },
 		terrain: [
 			{ from: [0,10,0], to: [15,10,4], mat: 'WALL' },
@@ -2804,10 +2868,10 @@ Module.add('boxes',function() {
 			{ from: [3,2,0], mat: OilBlocks.FLOOR_VENT_AMBER.FRONT },
 			{ from: [12,1,-3], to: [14,3,-1], mat: 'WATER' },
 		],
-		monsters: [ { name: 'rat', kind: 'giant rat', at: [4,7], activity: 'stand' }, { name: 'far', kind: 'giant rat', at: [4,4], activity: 'stand' },
-			{ name: 'side', kind: 'giant rat', at: [1,8], activity: 'stand' }, { name: 'by', kind: 'giant rat', at: [4,2], activity: 'stand' }, { name: 'off', kind: 'giant rat', at: [6,2], activity: 'stand' } ],
+		entities: [ { name: 'rat', kind: 'giant rat', at: [4,7], mode: 'stand' }, { name: 'far', kind: 'giant rat', at: [4,4], mode: 'stand' },
+			{ name: 'side', kind: 'giant rat', at: [1,8], mode: 'stand' }, { name: 'by', kind: 'giant rat', at: [4,2], mode: 'stand' }, { name: 'off', kind: 'giant rat', at: [6,2], mode: 'stand' } ],
 		steps: [
-			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), window.oiled = (m) => monsters.under( m, "oiled", now() ), window.drops = () => play.combatNow().bits.filter( q => q.splat ).length' },
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), window.oiled = (m) => entities.under( m, "oiled", now() ), window.drops = () => play.combatNow().bits.filter( q => q.splat ).length' },
 			{ do: 'play.fire.douse( ...at( 4, 9, 0 ) )' }, { run: 0.5 },
 			{ expect: 'play.fires.sprays.size == 1 && drops() > 5', say: 'a naphtha vent put out: its oil sprays, drops flying' },
 			{ expect: 'oiled( rat ) && !oiled( far ) && !oiled( side )', say: 'a rat two blocks before it soaked; one four off, and one off to its side, not' },
@@ -2835,7 +2899,7 @@ Module.add('boxes',function() {
 	TestBoxes['vent-spray-look'] = {
 		size: [10,10,5], light: 15, lantern: true,
 		player: { at: [2,3], face: [5,8], pitch: -10 },
-		monsters: [],
+		entities: [],
 		terrain: [ { from: [0,9,0], to: [9,9,4], mat: 'WALL' }, { from: [5,8,0], mat: OilBlocks.VENT_AMBER_UP.FRONT }, { from: [7,8,0], mat: OilBlocks.VENT_PITCH.FRONT } ],
 		steps: [
 			{ do: '( ([x,y,z]) => play.fire.douse( x, y, z ) )( play.carving.worldPos( play.carving.boxCell( [ 5, 8, 0 ], "at" ) ) ), ( ([x,y,z]) => play.fire.douse( x, y, z ) )( play.carving.worldPos( play.carving.boxCell( [ 7, 8, 0 ], "at" ) ) )' },
@@ -2856,7 +2920,7 @@ Module.add('boxes',function() {
 			{ from: [5,5,1], mat: OilBlocks.OIL_LANTERN.FRONT }, { from: [8,8,1], mat: OilBlocks.OIL_LANTERN_WALL.FRONT },
 			{ from: [3,5,4], mat: OilBlocks.OIL_LANTERN.FRONT }, { from: [10,6,1], mat: OilBlocks.OIL_LANTERN.FRONT },
 		],
-		monsters: [],
+		entities: [],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.lanterns = () => play.carried().filter( t => t.name == "lantern" )' },
 			{ do: 'keep.n = ( ([wx,wy,wz]) => Array.from( { length: 300 }, (_,x) => play.crateLantern( { x: wx+x, y: wy+(x%7), z: wz } ) ).filter( t => t ).length )( at( 1, 1, 0 ) )' },
@@ -2869,16 +2933,57 @@ Module.add('boxes',function() {
 			{ expect: 'blockAt( 8, 8, 1 ) == OilBlocks.LANTERN_BRACKET.FRONT && play.held && play.held.name == "lantern" && play.held.lit', say: 'a lantern on a wall\'s bracket: taken, its bracket left' },
 			{ do: 'play.held = null, put( 3, 3 ), aimCell( 3, 5, 4, 0.4 ), play.tap( 0, 0 )' }, { run: 0.6 },
 			{ expect: 'blockAt( 3, 5, 4 ) == OilBlocks.OIL_LANTERN.FRONT && !play.held', say: 'one hung out of reach: the tap passes it by' },
-			{ do: 'play.held = null, play.showHand(), put( 10, 5 ), play.setUse( true ), aimCell( 10, 6, 1, 0.4 ), play.tap( 0, 0 )' }, { run: 0.3 },
-			{ expect: 'blockAt( 10, 6, 1 ) == OilBlocks.OIL_LANTERN_OUT.FRONT', say: 'in Use mode, the bare hand puts it out, as before' },
-			{ do: 'play.setUse( false ), play.tap( 0, 0 )' }, { run: 0.6 },
+			{ do: 'play.held = null, play.showHand(), put( 10, 5 ), aimCell( 10, 6, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 10, 6, 1 ) == OilBlocks.OIL_LANTERN_OUT.FRONT', say: 'a long hold puts it out (Ken, 14 Dec 2026)' },
+			{ do: 'play.tap( 0, 0 )' }, { run: 0.6 },
 			{ expect: 'blockAt( 10, 6, 1 ) == "AIR" && play.held && play.held.name == "lantern" && !play.held.lit', say: 'out, taken down out' },
+		],
+	};
+
+	// The lights one carries (Ken, 14 Dec 2026: "I want a 3D model of the lantern instead of the spinning variety. in addition
+	// I want to be able to pick up any wall oil lamp and use it in the lantern fashion, and any candle. turning world lights on
+	// and off is now a long press"): a small font tapped in reach gives an oil lamp, lit, its plate and arm left; the candles,
+	// three candles, their puddle left. The lamp set down lit burns at its cell's middle, its glow carrying its flames, drawn
+	// as its model, no sprite; a long hold puts it out where it lies, and lights it again. A lit lamp held in Use mode lights a
+	// font put out; an out one held to it catches. Its look (a shot): a lantern, an oil lamp and a candle lying lit.
+	TestBoxes['lights-carried'] = {
+		size: [12,10,5], light: 2, entities: [],
+		player: { at: [5,2], face: 0, food: 0 },
+		terrain: [
+			{ from: [0,9,0], to: [11,9,4], mat: 'WALL' },
+			{ from: [3,8,1], mat: OilBlocks.OIL_FONT_SMALL.FRONT }, { from: [7,8,1], mat: OilBlocks.OIL_FONT_LARGE.FRONT },
+			{ from: [5,6,0], mat: OilBlocks.CANDLES.FRONT },
+		],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.aimPt = (p) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ p[0]-e[0], p[1]-e[1], p[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); aimPt( [ wx+0.5, wy+0.5, wz+h ] ); }' },
+			{ do: 'put( 3, 6 ), aimCell( 3, 8, 1, 0.3 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 3, 8, 1 ) == OilBlocks.FONT_SMALL_BRACKET.FRONT && play.held && play.held.name == "oil lamp" && play.held.lit && play.shining() === play.held', say: 'a small font, tapped in reach: its cup taken, an oil lamp, lit and shining in the hand; its plate and arm left on the wall' },
+			{ do: 'put( 5, 4 ), aimCell( 5, 6, 0, 0.3 ), play.tap( 0, 0 )' }, { run: 1 },
+			{ expect: 'blockAt( 5, 6, 0 ) == OilBlocks.WAX_PUDDLE.FRONT', say: 'the candles taken, their puddle left' },
+
+			{ expect: 'play.carried().some( t => t.name == "candle" && t.count == 3 )', say: 'three candles, one pile' },
+			{ do: 'keep.l = play.held, play.held = null, play.showHand(), ( ([x,y,z]) => play.putDown( keep.l, [ x+0.2, y+0.7, z ] ) )( at( 5, 5, 0 ) )' }, { run: 0.3 },
+			{ expect: 'keep.l.lit && blockAt( 5, 5, 0 ) == "OIL_LAMP_GLOW" && play.world.getBlock( ...at( 5, 5, 0 ) ).flames.length == 1 && Math.abs( keep.l.at[0] % 1 - 0.5 ) < 1e-9 && Math.abs( keep.l.at[1] % 1 - 0.5 ) < 1e-9', say: 'set down lit, it burns where it lies: its glow, with its flame, at its cell\'s middle' },
+			{ expect: 'play.drawList.length == 0', say: 'drawn as its model, not a spinning sprite' },
+			{ do: 'put( 5, 3 ), aimPt( [ keep.l.at[0], keep.l.at[1], keep.l.at[2] + 0.25 ] ), play.hold( 0, 0 )' }, { run: 0.3 },
+			{ expect: '!keep.l.lit && blockAt( 5, 5, 0 ) == "AIR" && /oil lamp is out/.test( play.noticeEl.textContent )', say: 'a long hold on it puts it out where it lies, its glow gone' },
+			{ do: 'play.hold( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'keep.l.lit && blockAt( 5, 5, 0 ) == "OIL_LAMP_GLOW"', say: 'another lights it again' },
+			{ do: 'put( 7, 6 ), aimCell( 7, 8, 1, 0.4 ), play.hold( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 7, 8, 1 ) == OilBlocks.OIL_FONT_LARGE_OUT.FRONT', say: 'the large font on the wall, held: out' },
+			{ do: 'keep.h = play.thing( "oil lamp", 1 ), keep.h.lit = true, play.held = keep.h, play.showHand(), play.setUse( true ), play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'blockAt( 7, 8, 1 ) == OilBlocks.OIL_FONT_LARGE.FRONT && /light the oil font/.test( play.noticeEl.textContent )', say: 'a lit lamp held in Use mode lights it again (Ken: "touching world light sources will light them")' },
+			{ do: 'keep.h.lit = false, play.tap( 0, 0 )' }, { run: 0.3 },
+			{ expect: 'keep.h.lit && /catches light/.test( play.noticeEl.textContent )', say: 'an out lamp held to a lit one catches light' },
+			{ do: 'play.setUse( false ), play.held = null, play.showHand(), ( ([x,y,z]) => { let a = play.thing( "lantern", 1 ), c = play.thing( "candle", 1 ); a.lit = true; c.lit = true; play.putDown( a, [ x+1.4, y+0.5, z ] ); play.putDown( c, [ x-0.5, y+0.5, z ] ); P.pos = new Vector( x+0.5, y-2.2, z ); P.yaw = 0; P.pitch = -0.5; } )( at( 5, 5, 0 ) )' },
+			{ run: 0.5 },
+			{ shot: 'lying' },
 		],
 	};
 
 	// Its look (a shot): a town's lantern lying lit by a doorway.
 	TestBoxes['town-lantern-look'] = {
-		area: { kind: 'town', plan: 'crypt', seed: 1 }, monsters: [],
+		area: { kind: 'town', plan: 'crypt', seed: 1 }, entities: [],
 		steps: [
 			{ do: '( t => { P.pos = new Vector( t.at[0] - 2.2, t.at[1] - 2.2, t.at[2] ); P.yaw = Math.atan2( t.at[0] - P.pos.x, t.at[1] - P.pos.y ); P.pitch = -0.35; } )( play.things.find( t => t.name == "lantern" ) )' },
 			{ run: 0.5 },
@@ -2893,10 +2998,10 @@ Module.add('boxes',function() {
 		size: [18,14,4], light: 15,
 		player: { at: [2,2], face: 0, food: 0 },
 		things: [ { crate: [15,12], honey: true } ],
-		monsters: [ { name: 'bear', kind: 'cave bear', at: [9,9], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [3,12], activity: 'stand' } ],
+		entities: [ { name: 'bear', kind: 'cave bear', at: [9,9], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [3,12], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) )' },
-			{ expect: 'monsters.crates.length == 1 && monsters.crates[0].holds == "honey"', say: 'a crate of honey, which a monster may smell' },
+			{ expect: 'entities.crates.length == 1 && entities.crates[0].holds == "honey"', say: 'a crate of honey, which an entity may smell' },
 			{ run: 1 },
 			{ expect: 'bear.want.doing == "Sniffing round a crate" && rat.want.doing != "Sniffing round a crate"', say: 'the bear smells the honey in the crate, and sniffs round it; the rat doesn\'t' },
 			{ do: 'play.open( ( ([x,y,z]) => ( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) } ) )( at( 15, 12, 0 ) ) )' }, { run: 1.5 },
@@ -2905,9 +3010,9 @@ Module.add('boxes',function() {
 			{ do: 'play.held.count = 2' },
 			{ do: 'keep.h = play.held, play.held = null, play.showHand(), play.putDown( keep.h, ( ([x,y,z]) => [ x+0.5, y+0.5, z ] )( at( 6, 4, 0 ) ) )' }, { run: 0.5 },
 			{ expect: 'bear.want.doing == "Going for the honey" && rat.want.doing != "Going for the honey"', say: 'dropped on the floor: the bear goes for it, the rat doesn\'t' },
-			{ until: 'bear.eating && bear.eating.thing === keep.h', max: 15 }, { run: 0.3 },
+			{ until: 'bear.doing && bear.doing.thing === keep.h', max: 15 }, { run: 0.3 },
 			{ expect: 'bear.want.doing == "Eating the honey"', say: 'and eats it' },
-			{ do: 'bear.eating.until = gameTime()' }, { run: 0.3 },
+			{ do: 'bear.doing.until = gameTime()' }, { run: 0.3 },
 			{ expect: '!play.things.includes( keep.h )', say: 'eaten, it\'s gone' },
 		],
 	};
@@ -2921,7 +3026,7 @@ Module.add('boxes',function() {
 	// little, the ringing as long as the blast was strong and near. Again, standing in it: burned. A lantern carried
 	// in it doesn't set it off (its flame is behind glass). A leak outside any room fills a box round it (12 across).
 	TestBoxes['gas'] = {
-		size: [24,10,5], light: 15, monsterSpeed: 0.01,
+		size: [24,10,5], light: 15, entitySpeed: 0.01,
 		rooms: [ { id: 'a', from: [0,0], to: [13,9] }, { id: 'b', from: [15,0], to: [23,7] } ],	// y 8 and 9 past the wall, in no room
 		player: { at: [4,2], face: 0, food: 0, holding: 'wrench' },
 		terrain: [
@@ -2930,7 +3035,7 @@ Module.add('boxes',function() {
 			{ from: [8,6,0], mat: 'WALL' },
 			{ from: [10,4,1], mat: 'CRATE' }, { from: [14,0,0], to: [14,9,4], mat: 'WALL' }, { from: [14,5,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [14,5,1], mat: 'PLAIN_DOOR' },
 		],
-		monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,6], activity: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,6], activity: 'stand' }, { name: 'far', kind: 'giant rat', at: [22,5], activity: 'stand' } ],
+		entities: [ { name: 'kob', kind: 'kobold miner', at: [8,6], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [6,6], mode: 'stand' }, { name: 'far', kind: 'giant rat', at: [22,5], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.gasAt = (x,y,z) => play.gas.at( ...at( x, y, z ) ), window.g = () => play.gas.now(), window.now = () => gameTime(), window.room = (id) => play.gas.room( g(), id ), window.fill = (z) => { let v = room( "a" ), from = at( 0, 0, z )[2]; v.amount = 0; for( let k=from ; k<=v.z1 ; ++k ) v.amount += v.layer[ k - v.z0 ]; v.settle(); }, window.aimCell = (x,y,z,h) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }' },
 			{ do: 'play.setUse( true ), aimCell( 4, 4, 3, 0.5 ), play.tap( 0, 0 )' }, { run: 1 },
@@ -2949,25 +3054,24 @@ Module.add('boxes',function() {
 			{ expect: 'g().leaks.size == 1', say: 'a green vent put out leaks its gas' },
 			{ do: 'play.fire.light( ...at( 12, 9, 0 ) )' },
 			{ expect: 'g().leaks.size == 0', say: 'lit again, it stops' },
-			{ do: 'play.fire.douse( ...at( 12, 9, 0 ) ), g().leaks.clear(), fill( 0 ), play.held = play.thing( "lantern", 1 ), play.held.lit = true, P.pos.z += 1' }, { run: 1 },
-			{ expect: 'room( "a" ).amount > 100 && !g().blasts.length', say: 'a lantern carried in it, its flame behind glass, doesn\'t set it off (d2)' },
+			{ do: 'play.fire.douse( ...at( 12, 9, 0 ) ), g().leaks.clear()' },	// a lit lantern in it: gas-lantern
 			// Gas from z 1 up, the kobold's head in it (it stands on a block), the rat's and the crawling player's under it.
-			{ do: 'fill( 1 ), P.crawl = true, ( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; } )( at( 6, 4, 0 ) ), monsters.afflict( kob, "oiled" ), kob.hp = keep.khp = 20, keep.rhp = rat.hp, keep.hp = play.hp, play.world.setBlock( ...at( 4, 4, 3 ), BlockType[ OilBlocks.GAS_PIPE.FRONT ] ), play.gas.placed( ...at( 4, 4, 3 ) ), play.fire.light( ...at( 12, 9, 0 ) ), play.fire.douse( ...at( 12, 9, 0 ) ), keep.leaks = g().leaks.size, play.world.setBlock( ...at( 2, 2, 1 ), BlockType[ OilBlocks.CANDLES.FRONT ] )' },
+			{ do: 'fill( 1 ), P.crawl = true, ( ([x,y,z]) => { P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; } )( at( 6, 4, 0 ) ), entities.afflict( kob, "oiled" ), kob.hp = keep.khp = 20, keep.rhp = rat.hp, keep.hp = play.hp, play.world.setBlock( ...at( 4, 4, 3 ), BlockType[ OilBlocks.GAS_PIPE.FRONT ] ), play.gas.placed( ...at( 4, 4, 3 ) ), play.fire.light( ...at( 12, 9, 0 ) ), play.fire.douse( ...at( 12, 9, 0 ) ), keep.leaks = g().leaks.size, play.world.setBlock( ...at( 2, 2, 1 ), BlockType[ OilBlocks.CANDLES.FRONT ] )' },
 			{ run: 1.2 },
 			{ expect: 'room( "a" ).amount < 1 && blockAt( 10, 4, 1 ) != "CRATE"', say: 'a candle in it: it goes up, all of it (but a wisp the vent and pipe leaked before it reached them), and the crate in it breaks' },
-			{ expect: 'kob.hp < keep.khp && monsters.under( kob, "burning", now() )', say: 'the kobold, its head in it, burned, and soaked in oil, alight' },
+			{ expect: 'kob.hp < keep.khp && entities.under( kob, "burning", now() )', say: 'the kobold, its head in it, burned, and soaked in oil, alight' },
 			{ expect: 'rat.hp == keep.rhp && ( s => s > 4 && s < 20 )( rat.conditions.deafened - now() )', say: 'the rat, under it, unhurt, deaf a while' },
-			{ expect: '( s => s >= 1 && s < 3 )( far.conditions.deafened - now() ) && !monsters.under( far, "stunned", now() )', say: 'the rat past the door, 8 blocks from it, deaf a second or two, not stunned' },
+			{ expect: '( s => s >= 1 && s < 3 )( far.conditions.deafened - now() ) && !entities.under( far, "stunned", now() )', say: 'the rat past the door, 8 blocks from it, deaf a second or two, not stunned' },
 			{ expect: 'kob.conditions.deafened - now() > rat.conditions.deafened - now()', say: 'the kobold, in it, deaf longer than the rat under it' },
 			{ expect: 'play.hp == keep.hp && ( s => s > 4 && s < 20 )( play.deafUntil - now() )', say: 'the player crawling under it: unhurt, ears ringing (its *Ringing* above: in Node animations end at once, so the word is gone)' },
 			{ do: 'keep.n = play.soundEl.children.length, play.sound( "Squeak" )' },
 			{ expect: 'play.soundEl.children.length == keep.n', say: 'no other sound comes through' },
 			{ expect: 'keep.leaks == 2 && g().leaks.size == 0 && blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_LIT.FRONT && blockAt( 12, 9, 0 ) == OilBlocks.VENT_GREEN_UP.FRONT', say: 'the blast lit what leaked (Ken: "the blast lights whatever is leaking"): the open pipe burns, the vent burns again' },
-			{ do: 'play.held = null, play.setUse( true ), aimCell( 4, 4, 3, 0.4 ), play.tap( 0, 0 )' },
-			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE.FRONT && g().leaks.size == 1 && /hisses out/.test( play.noticeEl.textContent )', say: 'the burning pipe put out by hand: it leaks again' },
-			{ do: 'play.tap( 0, 0 )' },
-			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_LIT.FRONT && g().leaks.size == 0', say: 'lit by hand: it burns, leaking none' },
-			{ do: 'play.held = play.thing( "wrench", 1 ), play.tap( 0, 0 )' },
+			{ do: 'play.held = null, aimCell( 4, 4, 3, 0.4 ), play.hold( 0, 0 )' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE.FRONT && g().leaks.size == 1 && /hisses out/.test( play.noticeEl.textContent )', say: 'the burning pipe put out by a long hold: it leaks again' },
+			{ do: 'play.hold( 0, 0 )' },
+			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_LIT.FRONT && g().leaks.size == 0', say: 'lit by a long hold: it burns, leaking none' },
+			{ do: 'play.held = play.thing( "wrench", 1 ), play.setUse( true ), play.tap( 0, 0 )' },
 			{ expect: 'blockAt( 4, 4, 3 ) == OilBlocks.GAS_PIPE_SHUT.FRONT && g().leaks.size == 0', say: 'the wrench shuts the burning pipe' },
 			{ do: 'P.crawl = false, play.deafUntil = 0, fill( 1 ), keep.hp = play.hp' },
 			{ run: 1.2 },
@@ -2980,11 +3084,11 @@ Module.add('boxes',function() {
 	// Its look (shots): gas down from a room's ceiling, its green underside seen from below; from in it, the haze;
 	// and a box of gas (a leak in no room) seen from outside, its six faces.
 	TestBoxes['gas-look'] = {
-		size: [16,10,5], light: 12, monsterSpeed: 0.01,
+		size: [16,10,5], light: 12, entitySpeed: 0.01,
 		rooms: [ { id: 'a', from: [0,0], to: [7,9] } ],
 		terrain: [ { from: [8,0,0], to: [8,9,4], mat: 'WALL' } ],
 		player: { at: [2,2], face: [6,8], pitch: 10 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), ( v => { v.amount = v.layer[ v.layer.length-1 ]*2.5; v.settle(); } )( play.gas.room( play.gas.now(), "a" ) )' },
 			{ run: 0.1 },
@@ -3001,7 +3105,7 @@ Module.add('boxes',function() {
 	// chasm's floor, no open flame in it; seen from above, as high over it as there's room (no test that there's
 	// room to stand out of the gas: Ken, 12 Dec 2026, "I just needed to see the phenomenon of a gas zone").
 	TestBoxes['gas-zone'] = {
-		area: { kind: 'dungeon', plan: 'sewer', seed: 4 }, monsters: [], lantern: true,
+		area: { kind: 'dungeon', plan: 'sewer', seed: 4 }, entities: [], lantern: false,	// lit, it would set the zones off (js/fire.js, flamesTouch)
 		steps: [
 			{ expect: 'play.carving.rift', say: 'the dungeon has a chasm' },
 			{ expect: '( z => z && z.amount == z.cap && z.steady )( play.gas.now().volumes.find( v => v.kind == "box" && v.steady ) )', say: 'its zone: a box, full, kept full by its seep' },
@@ -3017,9 +3121,9 @@ Module.add('boxes',function() {
 
 	// Salt's fizz as it shows (shots), in Ocular: a slug salted, a second on.
 	TestBoxes['salt-look'] = {
-		monsterSpeed: 0.01, light: 15, lantern: true,
+		entitySpeed: 0.01, light: 15, lantern: true,
 		player: { at: [8,4], food: 0, face: 'slug', pitch: -25 },
-		monsters: [ { name: 'slug', kind: 'giant slug', at: [8,6], activity: 'stand' } ],
+		entities: [ { name: 'slug', kind: 'giant slug', at: [8,6], mode: 'stand' } ],
 		steps: [
 			{ run: 0.2 },
 			{ do: 'play.held = play.thing( "salt", 3 ), play.setUse( true ), slug.hp = 10, aimAt( slug ), play.tap( 0, 0 )' },
@@ -3029,7 +3133,7 @@ Module.add('boxes',function() {
 	};
 
 	TestBoxes['oil-pools'] = {
-		size: [16,10,5], light: 1, monsters: [],
+		size: [16,10,5], light: 1, entities: [],
 		player: { at: [8,0], face: [8,5], pitch: -18 },
 		terrain: [
 			{ from: [2,2,-2], to: [5,6,-1], mat: 'NAPHTHA' },
@@ -3073,15 +3177,15 @@ Module.add('boxes',function() {
 
 	// Fire (Ken, 7 Dec 2026; js/fire.js; design.md, "Fire"): against a wall (y 8), a blue vent (4,7) and
 	// a cold one (12,7); on the floor, an amber vent (8,4); a naphtha pool (x 2..5, y 1..2) a block
-	// deep, cold. One walks into the floor vent: burned, hopped away. The bare hand in Use mode puts
-	// each out, and lights nothing; the lantern held in Use mode, out, lights nothing but catches
+	// deep, cold. One walks into the floor vent: burned, hopped away. A long hold puts each out, or lights
+	// it (Ken, 14 Dec 2026, d3); the bare hand's tap in Use mode does nothing to it; the lantern held in Use mode, out, lights nothing but catches
 	// light from a fire; lit, it lights the blue one blue again, the cold one amber, and the pool. Oil
 	// under oil, no air over it, won't light. The pool's fire spreads till all of it burns; one block
 	// put out, it catches again. A kobold set in the vent is burned, and its routes go round a vent.
 	TestBoxes['fire'] = {
-		size: [16,10,5], light: 2, monsterSpeed: 0.01,
+		size: [16,10,5], light: 2, entitySpeed: 0.01,
 		player: { at: [8,1], face: [8,5] },
-		monsters: [ { name: 'kob', kind: 'kobold miner', at: [11,4], activity: 'stand' } ],
+		entities: [ { name: 'kob', kind: 'kobold miner', at: [11,4], mode: 'stand' } ],
 		terrain: [
 			{ from: [1,8,0], to: [14,8,4], mat: 'WALL' },
 			{ from: [4,7,0], mat: OilBlocks.VENT_BLUE_UP.FRONT }, { from: [12,7,0], mat: OilBlocks.VENT_DRY.FRONT },
@@ -3091,7 +3195,7 @@ Module.add('boxes',function() {
 		],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y,dx,dy) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5+dx, wy+0.5+dy, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
-			{ do: 'window.aimCell = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+0.6-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.tapCell = (x,y,z) => { aimCell( x, y, z ); play.tap( 0, 0 ); }, window.burning = () => { let n = 0; for( let x=2 ; x<=5 ; ++x ) for( let y=1 ; y<=2 ; ++y ) n += blockAt( x, y, -1 ) == \'NAPHTHA_BURNING\'; return n; }' },
+			{ do: 'window.aimCell = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+0.6-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.tapCell = (x,y,z) => { aimCell( x, y, z ); play.tap( 0, 0 ); }, window.holdCell = (x,y,z) => { aimCell( x, y, z ); play.hold( 0, 0 ); }, window.burning = () => { let n = 0; for( let x=2 ; x<=5 ; ++x ) for( let y=1 ; y<=2 ; ++y ) n += blockAt( x, y, -1 ) == \'NAPHTHA_BURNING\'; return n; }' },
 			// the lantern, out of its slot, held or not (hold)
 			{ do: 'keep.lan = play.lantern, play.slots[ play.slots.indexOf( keep.lan ) ] = null, window.hold = (on) => { play.held = on ? keep.lan : null; play.setUse( true ); }' },
 			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_AMBER.FRONT && play.fires.active.size == 0 && keep.lan && !keep.lan.lit', say: 'the vents laid; nothing that spreads burns yet; the lantern out (a box\'s is)' },
@@ -3101,41 +3205,44 @@ Module.add('boxes',function() {
 			{ run: 0.6 },
 			{ expect: 'P.pos.y - keep.y0 > 0.2 && P.onGround', say: 'hopped away from it, about 0.3 blocks' },
 			// put out, and lit
-			{ do: 'put( 8, 2, 0, 0 ), hold( false ), tapCell( 8, 4, 0 )' },
-			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && play.noticeEl.textContent == \'Put out\'', say: 'the bare hand in Use mode puts the floor vent out' },
+			{ do: 'put( 8, 2, 0, 0 ), hold( false ), holdCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && play.noticeEl.textContent == \'Put out\'', say: 'a long hold puts the floor vent out' },
 			{ do: 'tapCell( 8, 4, 0 )' },
-			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && /hand can only put out/.test( play.noticeEl.textContent )', say: 'the bare hand lights nothing' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT', say: 'the bare hand\'s tap in Use mode lights nothing' },
+			{ do: 'holdCell( 8, 4, 0 )' },
+			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_AMBER.FRONT && play.noticeEl.textContent == \'Alight\'', say: 'a long hold lights it again with nothing in hand (Ken, 14 Dec 2026, d2: it waves past that), amber as it was' },
+			{ do: 'holdCell( 8, 4, 0 )' },
 			{ do: 'hold( true ), tapCell( 8, 4, 0 )' },
 			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_DRY.FRONT && /lantern is out/.test( play.noticeEl.textContent )', say: 'the lantern held out, it won\'t light' },
 			{ do: 'put( 4, 5, 0, 0 ), tapCell( 4, 7, 0 )' },
 			{ expect: 'keep.lan.lit && blockAt( 4, 7, 0 ) == OilBlocks.VENT_BLUE_UP.FRONT && /catches light/.test( play.noticeEl.textContent )', say: 'held to the blue vent\'s fire, the lantern catches light' },
 			{ do: 'put( 8, 2, 0, 0 ), tapCell( 8, 4, 0 )' },
 			{ expect: 'blockAt( 8, 4, 0 ) == OilBlocks.FLOOR_VENT_AMBER.FRONT', say: 'the lantern lit, it lights the floor vent again, amber as it was' },
-			{ do: 'put( 4, 5, 0, 0 ), hold( false ), tapCell( 4, 7, 0 )' },
+			{ do: 'put( 4, 5, 0, 0 ), hold( false ), holdCell( 4, 7, 0 )' },
 			{ expect: 'blockAt( 4, 7, 0 ) == OilBlocks.VENT_DRY.FRONT', say: 'the blue wall vent put out' },
 			{ do: 'hold( true ), tapCell( 4, 7, 0 )' },
 			{ expect: 'blockAt( 4, 7, 0 ) == OilBlocks.VENT_BLUE_UP.FRONT', say: 'and lit blue again' },
 			{ do: 'put( 12, 5, 0, 0 ), tapCell( 12, 7, 0 )' },
 			{ expect: 'blockAt( 12, 7, 0 ) == OilBlocks.VENT_AMBER_UP.FRONT', say: 'a vent found cold lights amber' },
-			{ do: 'hold( false ), tapCell( 12, 7, 0 ), hold( true ), tapCell( 12, 7, 0 )' },
+			{ do: 'hold( false ), holdCell( 12, 7, 0 ), hold( true ), tapCell( 12, 7, 0 )' },
 			{ expect: 'blockAt( 12, 7, 0 ) == OilBlocks.VENT_AMBER_UP.FRONT', say: 'put out and lit again, amber still' },
-			// a monster
+			// an entity
 			{ do: '( ([x,y,z]) => { kob.pos.x = x+0.5; kob.pos.y = y+0.8; kob.pos.z = z; } )( at( 8, 4, 0 ) ), keep.ky = kob.pos.y' }, { run: 0.05 },
 			{ expect: 'Math.abs( kob.hp - 2.5 ) < 1e-6', say: 'a kobold in the vent is burned for 0.5' },
 			{ run: 0.6 },
 			{ expect: 'kob.pos.y - keep.ky > 0.15 && !kob.angry', say: 'hopped away from it, and angry at no one' },
-			{ do: 'window.route = (avoid) => { let g = play.carving.grid, nav = kob.nav, w = (x,y) => { let [a,b,c] = at( x, y, 0 ); return nav.near( a+g.x0+0.5, b+g.y0+0.5, c+g.z0 ); }; let p = nav.path( w( 8, 6 ), w( 8, 2 ), avoid ? monsters.inTheWay( kob ) : null ); return p.map( q => { let [x,y,z] = nav.coords(q); return [ x-g.x0, y-g.y0, z-g.z0 ]; } ); }, window.through = (path) => { let v = at( 8, 4, 0 ); return path.some( c => c[0] == v[0] && c[1] == v[1] && c[2] == v[2] ); }' },
-			{ expect: 'through( route( false ) ) && !through( route( true ) )', say: 'the straight route goes through the vent; the monster\'s own goes round it (FireBurden)' },
+			{ do: 'window.route = (avoid) => { let g = play.carving.grid, nav = kob.nav, w = (x,y) => { let [a,b,c] = at( x, y, 0 ); return nav.near( a+g.x0+0.5, b+g.y0+0.5, c+g.z0 ); }; let p = nav.path( w( 8, 6 ), w( 8, 2 ), avoid ? entities.inTheWay( kob ) : null ); return p.map( q => { let [x,y,z] = nav.coords(q); return [ x-g.x0, y-g.y0, z-g.z0 ]; } ); }, window.through = (path) => { let v = at( 8, 4, 0 ); return path.some( c => c[0] == v[0] && c[1] == v[1] && c[2] == v[2] ); }' },
+			{ expect: 'through( route( false ) ) && !through( route( true ) )', say: 'the straight route goes through the vent; the entity\'s own goes round it (FireBurden)' },
 			// the oil
 			{ expect: '!play.fire.light( ...at( 14, 2, -2 ) ) && blockAt( 14, 2, -2 ) == \'NAPHTHA\'', say: 'oil with oil over it, no air, won\'t light' },
 			{ do: 'put( 3, 4, 0, 0 ), tapCell( 3, 2, -1 )' },
 			{ expect: 'blockAt( 3, 2, -1 ) == \'NAPHTHA_BURNING\' && play.fires.active.size == 1', say: 'the lantern lights the pool where tapped' },
-			{ do: 'hold( false ), tapCell( 3, 2, -1 )' },
-			{ expect: 'blockAt( 3, 2, -1 ) == \'NAPHTHA\' && play.fires.active.size == 0', say: 'the bare hand puts it out' },
+			{ do: 'hold( false ), holdCell( 3, 2, -1 )' },
+			{ expect: 'blockAt( 3, 2, -1 ) == \'NAPHTHA\' && play.fires.active.size == 0', say: 'a long hold puts it out' },
 			{ do: 'hold( true ), tapCell( 3, 2, -1 )' },
 			{ run: 400 },
 			{ expect: 'burning() == 8 && play.fires.active.size == 0', say: 'the fire spread, 3% a second, till the whole pool burns; nothing left to catch, it rolls no more' },
-			{ do: 'hold( false ), tapCell( 4, 2, -1 )' },
+			{ do: 'hold( false ), holdCell( 4, 2, -1 )' },
 			{ expect: 'burning() == 7 && play.fires.active.size >= 2', say: 'a block put out: the fires beside it may spread to it again' },
 			{ run: 400 },
 			{ expect: 'burning() == 8', say: 'and it catches again' },
@@ -3156,11 +3263,11 @@ Module.add('boxes',function() {
 	// in it falling to the floor ("not into the pack"); a blow or a throw finds what's hidden in a wall
 	// ("striking the wall with any tool, or basically for any damage like a rock or thrown spear, also
 	// reveals whatever is hidden inside"); a spear in a rack; a rock or a spear breaks apart on a wall or
-	// a head half the time, on the rest of a monster a tenth (breakRoll set for each).
+	// a head half the time, on the rest of an entity a tenth (breakRoll set for each).
 	TestBoxes['furniture'] = {
 		size: [16,14,4], light: 15,
 		player: { at: [6,5], face: [6,9], food: 0 },
-		monsters: [ { name: 'rat', kind: 'giant rat', at: [12,3], activity: 'stand' } ],
+		entities: [ { name: 'rat', kind: 'giant rat', at: [12,3], mode: 'stand' } ],
 		terrain: [
 			{ from: [0,10,0], to: [15,10,3], mat: 'WALL' },
 			{ from: [4,9,0], to: [4,9,1], mat: 'BOOKSHELF' }, { from: [6,9,0], to: [6,9,1], mat: 'BOOKSHELF_EMPTY' }, { from: [8,9,0], to: [8,9,1], mat: 'BOOKSHELF' },
@@ -3205,7 +3312,7 @@ Module.add('boxes',function() {
 			{ do: 'play.breakRoll = () => 0, keep.bits = play.combat.bits.length, keep.rocks = lying( "rock" ).length, put( 3, 6 ), play.held = play.thing( "rock", 1 ), play.setUse( true ), aimCell( 3, 10, 1, 0.5 ), play.tap( 0, 0 )' }, { run: 2 },
 			{ expect: 'lying( "rock" ).length == keep.rocks && play.combat.bits.length > keep.bits && /The rock breaks apart/.test( play.noticeEl.textContent )', say: 'a rock against the wall, broken apart, its bits lying' },
 			{ do: 'play.breakRoll = () => 30' },
-			{ expect: 'play.breaks( "spear", true ) && !play.breaks( "spear", false ) && play.breaks( "rock", true ) && !play.breaks( "rock", false )', say: 'a head or a wall breaks it half the time, the rest of a monster a tenth' },
+			{ expect: 'play.breaks( "spear", true ) && !play.breaks( "spear", false ) && play.breaks( "rock", true ) && !play.breaks( "rock", false )', say: 'a head or a wall breaks it half the time, the rest of an entity a tenth' },
 			{ do: 'rat.hp = 50, put( 12, 7 ), play.held = play.thing( "spear", 1 ), play.setUse( true ), aimAt( rat ), play.tap( 0, 0 )' }, { run: 1 },
 			{ expect: 'rat.stuck.some( t => t.name == "spear" )', say: 'a spear into the rat\'s body, at 30: it sticks' },
 			{ do: 'play.breakRoll = () => 5, keep.n = rat.stuck.length, play.held = play.thing( "spear", 1 ), play.setUse( true ), aimAt( rat ), play.tap( 0, 0 )' }, { run: 1 },
@@ -3222,7 +3329,7 @@ Module.add('boxes',function() {
 	// dropped on their shelves drawn smaller to fit; the key's plinth shaped as the obelisk's base; salt
 	// lying flat on a table; a spear standing in a rack.
 	TestBoxes['furniture-look'] = {
-		size: [12,10,4], light: 15, monsters: [],
+		size: [12,10,4], light: 15, entities: [],
 		player: { at: [5,4], face: 0, pitch: -12 },
 		terrain: [
 			{ from: [0,8,0], to: [11,8,3], mat: 'WALL' },
@@ -3251,7 +3358,7 @@ Module.add('boxes',function() {
 	// requiring a skilled trade to use requires ten planks. all such objects, when destroyed, yield the same
 	// plank count required to build them"). A low place (a roof one block up) at x 11..15.
 	TestBoxes['build'] = {
-		size: [16,12,4], light: 15, monsters: [],
+		size: [16,12,4], light: 15, entities: [],
 		player: { at: [6,3], face: 0, food: 0, holding: 'hammer' },
 		terrain: [ { from: [11,0,1], to: [15,11,3], mat: 'WALL' } ],
 		steps: [
@@ -3297,7 +3404,7 @@ Module.add('boxes',function() {
 	};
 	// The build grid as it shows (shots), in Ocular: some can be built, some lacking planks, some with no room.
 	TestBoxes['build-look'] = {
-		size: [12,10,4], light: 15, monsters: [],
+		size: [12,10,4], light: 15, entities: [],
 		player: { at: [5,4], face: 0, food: 0, holding: 'hammer' },
 		terrain: [ { from: [0,6,1], to: [11,9,3], mat: 'WALL' } ],
 		steps: [
@@ -3314,7 +3421,7 @@ Module.add('boxes',function() {
 	// one not carried; under them the ordinary slots, four tall; under the pack, Look at, Places to see,
 	// Debug. The bags have their own places (BagSlots) and take no ordinary slot.
 	TestBoxes['pack-bags'] = {
-		size: [10,8,4], light: 15, monsters: [],
+		size: [10,8,4], light: 15, entities: [],
 		player: { at: [4,3], face: 0, food: 0 },
 		steps: [
 			{ do: 'window.pack = () => Array.from( play.packRoot.querySelector( ".packCounts" ).children ).map( el => el.dataset.place ), window.bags = () => Array.from( play.packRoot.querySelectorAll( ".packBag" ) ).map( el => play.slots[ +el.dataset.place ].name ), window.ordinary = () => play.packRoot.querySelectorAll( ".packSlots > div" ).length, play.menu.show( "main" )' },
@@ -3334,7 +3441,7 @@ Module.add('boxes',function() {
 	};
 	// The same, laid out, in Ocular: where each part sits on the screen.
 	TestBoxes['pack-look'] = {
-		size: [10,8,4], light: 15, monsters: [],
+		size: [10,8,4], light: 15, entities: [],
 		player: { at: [4,3], face: 0, food: 0 },
 		steps: [
 			{ do: 'play.slots[0] = play.thing( "rock", 3, null, 0 ), play.held = play.thing( "backpack", 1 ), play.toPack(), play.menu.show( "main" )' }, { run: 1 },
@@ -3350,7 +3457,7 @@ Module.add('boxes',function() {
 	};
 
 	TestBoxes['breaking'] = {
-		size: [16,14,4], light: 15, monsters: [],
+		size: [16,14,4], light: 15, entities: [],
 		player: { at: [8,2], face: [8,5], holding: 'club', food: 0 },
 		terrain: [
 			{ from: [0,10,0], to: [15,10,3], mat: 'WALL' },
@@ -3411,9 +3518,9 @@ Module.add('boxes',function() {
 	// kobold hurts it for 1; two at a crate six off break it; one thrown at a shooter's nozzle, and
 	// one onto a gout's plate, plug them; a tap on the plate takes its rock back.
 	TestBoxes['rocks'] = {
-		size: [16,14,4], light: 15, monsterSpeed: 0.01,
+		size: [16,14,4], light: 15, entitySpeed: 0.01,
 		player: { at: [12,3], face: [12,8], holding: 'pickaxe' },
-		monsters: [ { name: 'kob', kind: 'kobold miner', at: [6,7], activity: 'stand' } ],
+		entities: [ { name: 'kob', kind: 'kobold miner', at: [6,7], mode: 'stand' } ],
 		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [11,13,0], to: [13,13,3], mat: 'CLIMB' }, { from: [10,9,0], mat: 'CRATE' } ],
 		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,8] } ],
 		steps: [
@@ -3463,7 +3570,7 @@ Module.add('boxes',function() {
 	// taken apart with a tap: gone from the traps, every block it made back as it was, its yield in
 	// the pack. A tap on a plain wall says what a wrench is for.
 	TestBoxes['wrench'] = {
-		size: [16,14,4], light: 15, monsters: [],
+		size: [16,14,4], light: 15, entities: [],
 		player: { at: [8,3], face: [8,8], holding: 'wrench' },
 		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [10,6,0], to: [10,12,3], mat: 'WALL' }, { from: [14,6,0], to: [14,12,3], mat: 'WALL' } ],
 		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,8] }, { trap: 'wall spear', at: [12,11], wall: [0,2] } ],
@@ -3496,7 +3603,7 @@ Module.add('boxes',function() {
 	TestBoxes['bulky'] = {
 		size: [16,16,4], light: 15,
 		player: { at: [8,10], face: [8,13], holding: 'wrench' },
-		monsters: [ { name: 'gob', kind: 'goblin', at: [14,3], activity: 'stand' } ],
+		entities: [ { name: 'gob', kind: 'goblin', at: [14,3], mode: 'stand' } ],
 		terrain: [
 			{ from: [0,13,0], to: [15,13,3], mat: 'WALL' }, { from: [8,13,0], mat: 'PLAIN_DOOR_LATCH' }, { from: [8,13,1], mat: 'PLAIN_DOOR' },
 			{ from: [3,10,0], mat: 'CHEST' },
@@ -3507,7 +3614,7 @@ Module.add('boxes',function() {
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
-			{ do: 'keep.sounds = [], keep.snd = play.sound.bind( play ), play.sound = (w) => { keep.sounds.push( w ); keep.snd( w ); }, window.blowFrom = (m) => monsters.hitPlayer( m, Math.atan2( P.pos.x - m.pos.x, P.pos.y - m.pos.y ) )' },
+			{ do: 'keep.sounds = [], keep.snd = play.sound.bind( play ), play.sound = (w) => { keep.sounds.push( w ); keep.snd( w ); }, window.blowFrom = (m) => entities.hit( m, Math.atan2( P.pos.x - m.pos.x, P.pos.y - m.pos.y ) )' },
 			// the door
 			{ do: 'hit( 8, 13, 0, 0.8 )' }, { run: 0.6 },
 			{ expect: 'blockAt( 8, 13, 0 ) == "PLAIN_DOOR_LATCH" && play.held.name == "wrench"', say: 'shut, the door\'s hinges are out of the wrench\'s reach (Ken: "wrench only works on open doors")' },
@@ -3517,12 +3624,12 @@ Module.add('boxes',function() {
 			// held to the left (Ken: "if it comes from zero degrees, straight ahead, the shield would not actually catch it.
 			// but if I rotate look to the right appropriately, then the shield would catch it")
 			{ do: 'keep.hp = play.hp, gob.pos.x = P.pos.x, gob.pos.y = P.pos.y + 1.5, gob.body.lastUpdate = null, P.yaw = 0, blowFrom( gob )' },
-			{ expect: 'play.hp == keep.hp - 1 && !keep.sounds.includes( "Thud" ) && !play.shieldHit', say: 'a blow from straight ahead misses the door, held to the left: one hp gone (Ken: "all monsters now do one damage on hit")' },
+			{ expect: 'play.hp == keep.hp - 1 && !keep.sounds.includes( "Thud" ) && !play.shieldHit', say: 'a blow from straight ahead misses the door, held to the left: one hp gone (Ken: "all entities now do one damage on hit")' },
 			{ do: 'keep.hp = play.hp, P.yaw = 50*Math.PI/180, P.velocity = new Vector( 0, 0, 0 ), blowFrom( gob )' },
 			{ expect: 'play.hp == keep.hp && keep.sounds.includes( "Thud" ) && play.shieldHit.size == 2', say: 'turned 50° right, the door meets it: Thud!, no harm; it shivers, as big as the blow' },
 			{ do: 'P.yaw = -60*Math.PI/180, P.velocity = new Vector( 0, 0, 0 ), blowFrom( gob )' },
 			{ expect: 'play.hp == keep.hp - 1', say: 'turned left, it lands' },
-			{ do: 'monsters.list = monsters.list.filter( m => m !== gob ), put( 8, 10 ), P.yaw = 0, play.toPack()' }, { run: 0.3 },
+			{ do: 'entities.list = entities.list.filter( m => m !== gob ), put( 8, 10 ), P.yaw = 0, play.toPack()' }, { run: 0.3 },
 			{ expect: '!play.held && play.things.some( t => t.name == "door" ) && !play.slots.some( t => t && t.name == "door" )', say: 'the pack won\'t take the door: it\'s set down ahead' },
 			{ do: 'play.take( play.things.find( t => t.name == "door" ), gameTime() )' }, { run: 0.6 },
 			{ expect: 'play.held && play.held.name == "door"', say: 'taken up again, into the hand' },
@@ -3585,7 +3692,7 @@ Module.add('boxes',function() {
 	// How they look (Ken, 8 Dec 2026): a chest opened, its lid swung back; a door held, see-through,
 	// before one; a spear lodged in a wall at the angle it flew; the jammed portcullis's brass wedge.
 	TestBoxes['bulky-look'] = {
-		size: [12,12,4], light: 15, monsters: [],
+		size: [12,12,4], light: 15, entities: [],
 		player: { at: [6,4], face: [6,9] },
 		terrain: [
 			{ from: [0,9,0], to: [11,9,3], mat: 'WALL' }, { from: [4,7,0], mat: 'CHEST' }, { from: [8,7,0], mat: 'CHEST' },
@@ -3614,7 +3721,7 @@ Module.add('boxes',function() {
 	// a shooter in an alcove shoots straight out of its hole, not at one ("when in an alcove/niche, it
 	// always shoots straight ahead from its hole, not at the player").
 	TestBoxes['shield-fire'] = {
-		size: [16,16,4], light: 15, monsters: [],
+		size: [16,16,4], light: 15, entities: [],
 		terrain: [ { from: [0,13,0], to: [15,13,3], mat: 'WALL' } ],
 		player: { at: [8,6], face: 0 },
 		things: [ { trap: 'fireball shooter', at: [8,13,1], face: [0,-1], aims: 'target' }, { trap: 'fire gout', at: [3,4] } ],
@@ -3638,7 +3745,7 @@ Module.add('boxes',function() {
 	};
 
 	// The wrench on a portcullis (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis.
-	// monsters capable of manipulating doors can not move a jammed portcullis"): the portcullis box's
+	// entities capable of manipulating doors can not move a jammed portcullis"): the portcullis box's
 	// doorway; jammed shut, a ghoul smelling dead flesh this side can't lift it, nor can one; freed,
 	// the ghoul lifts it and comes through. And the sewer ooze (Ken: "oozes go right through any closed
 	// portcullis"), beyond it, smelling food this side, seeps through it shut and jammed.
@@ -3649,7 +3756,7 @@ Module.add('boxes',function() {
 			{ from: [8,8,1], mat: 'PORTCULLIS_X' },
 		],
 		player: { at: [8,5], face: [8,12], holding: 'wrench', food: 0 },
-		monsters: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], activity: 'stand' }, { name: 'ooze', kind: 'sewer ooze', at: [3,11], activity: 'stand', hang: false } ],
+		entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,14], mode: 'stand' }, { name: 'ooze', kind: 'sewer ooze', at: [3,11], mode: 'stand', hang: false } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
@@ -3686,7 +3793,7 @@ Module.add('boxes',function() {
 			{ from: [8,8,1], mat: 'PORTCULLIS_X' },
 		],
 		player: { at: [2,2], food: 0 },
-		monsters: [ { name: 'ooze', kind: 'sewer ooze', at: [8,11], activity: 'stand', hang: false }, { name: 'rat', kind: 'giant rat', at: [12,11], activity: 'stand' } ],
+		entities: [ { name: 'ooze', kind: 'sewer ooze', at: [8,11], mode: 'stand', hang: false }, { name: 'rat', kind: 'giant rat', at: [12,11], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
@@ -3700,32 +3807,32 @@ Module.add('boxes',function() {
 	// Thrown (Ken, 7 Dec 2026: "spear trap yields five throwable spears, like rocks but they just look
 	// different, and does no damage to skeletons ... spears that hit stick in their target at the point
 	// of impact and do no knockback. rocks that hit also do no knockback, but an hit on the 'head' ...
-	// stuns eligible monsters for two seconds"): a spear at a cultist sticks in it, goes where it
+	// stuns eligible entities for two seconds"): a spear at a cultist sticks in it, goes where it
 	// goes, and falls when it dies; one at a skeleton glances off unharmed; a rock at another's head
 	// hurts it for 1, unmoved, and stuns it two seconds.
 	TestBoxes['thrown'] = {
-		size: [16,14,4], light: 15, monsterSpeed: 0.01,
+		size: [16,14,4], light: 15, entitySpeed: 0.01,
 		player: { at: [8,2], face: [8,8] },
-		monsters: [ { name: 'cult', kind: 'cultist', at: [5,8], activity: 'stand' }, { name: 'sk', kind: 'skeleton', at: [11,8], activity: 'stand' }, { name: 'cult2', kind: 'cultist', at: [8,9], activity: 'stand' } ],
+		entities: [ { name: 'cult', kind: 'cultist', at: [5,8], mode: 'stand' }, { name: 'sk', kind: 'skeleton', at: [11,8], mode: 'stand' }, { name: 'cult2', kind: 'cultist', at: [8,9], mode: 'stand' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
-			{ do: 'play.held = play.thing( "spear", 5 ), keep.hp = cult.hp, keep.sk = sk.hp, keep.knocks = 0, keep.knock = monsters.knock, monsters.knock = function(...a) { keep.knocks += 1; return keep.knock.apply( this, a ); }' }, { run: 0.1 },
+			{ do: 'play.held = play.thing( "spear", 5 ), keep.hp = cult.hp, keep.sk = sk.hp, keep.knocks = 0, keep.knock = entities.knock, entities.knock = function(...a) { keep.knocks += 1; return keep.knock.apply( this, a ); }' }, { run: 0.1 },
 			{ do: 'aimAt( cult ), play.tap( 0, 0 )' }, { run: 1.5 },
 			{ expect: 'cult.hp == keep.hp - 1 && play.held.count == 4', say: 'a spear hurts the cultist for 1' },
 			{ expect: 'play.stuck.some( t => t.name == "spear" && t.stuck.in && t.stuck.in.m === cult ) && !play.things.some( t => t.name == "spear" )', say: 'and sticks in it' },
 			{ expect: 'keep.knocks == 0 && !cult.conditions.stunned', say: 'no knock back, no stun' },
 			{ do: 'keep.c0 = play.stuck.find( t => t.stuck.in ).stuck.c[0], keep.x0 = cult.pos.x, cult.pos.x += 1' }, { run: 0.1 },
 			{ expect: 'Math.abs( play.stuck.find( t => t.stuck.in ).stuck.c[0] - keep.c0 - ( cult.pos.x - keep.x0 ) ) < 0.1 && cult.pos.x - keep.x0 > 0.9', say: 'it goes where the cultist goes' },
-			{ do: 'monsters.struck( cult, 10, 0, [ cult.pos.x, cult.pos.y, cult.pos.z + 1 ] )' }, { run: 1 },
+			{ do: 'entities.struck( cult, 10, 0, [ cult.pos.x, cult.pos.y, cult.pos.z + 1 ], entities.you )' }, { run: 1 },
 			{ expect: 'cult.dead && !play.stuck.some( t => t.stuck.in ) && play.things.some( t => t.name == "spear" && !t.flight )', say: 'dead, the spear falls where it was' },
 			{ do: 'aimAt( sk ), play.tap( 0, 0 )' }, { run: 1.5 },
 			{ expect: 'sk.hp == keep.sk && play.things.filter( t => t.name == "spear" && !t.flight ).length == 2 && !play.stuck.some( t => t.stuck.in )', say: 'one at the skeleton passes through it as if it weren\'t there, unharmed, onto the floor beyond (Hurled, passes)' },
-			{ do: 'play.held = play.thing( "rock", 3 ), keep.hp2 = cult2.hp, aimPoint( monsters.headAt( cult2 ) ), play.tap( 0, 0 )' }, { run: 1.2 },
-			{ expect: 'cult2.hp == keep.hp2 - 1 && monsters.under( cult2, "stunned", gameTime() ) && keep.knocks == 0', say: 'a rock on the head hurts it for 1, stuns it, knocks it not back' },
+			{ do: 'play.held = play.thing( "rock", 3 ), keep.hp2 = cult2.hp, aimPoint( entities.headAt( cult2 ) ), play.tap( 0, 0 )' }, { run: 1.2 },
+			{ expect: 'cult2.hp == keep.hp2 - 1 && entities.under( cult2, "stunned", gameTime() ) && keep.knocks == 0', say: 'a rock on the head hurts it for 1, stuns it, knocks it not back' },
 			{ run: 1.5 },
-			{ expect: '!monsters.under( cult2, "stunned", gameTime() )', say: 'two seconds later it comes to' },
-			{ expect: '!monsters.afflict( { kind: "ghost", conditions: {} }, "stunned" ) && !monsters.afflict( { kind: "sewer ooze", conditions: {} }, "stunned" )', say: 'a ghost can\'t be stunned, nor an ooze, which has no head' },
+			{ expect: '!entities.under( cult2, "stunned", gameTime() )', say: 'two seconds later it comes to' },
+			{ expect: '!entities.afflict( { kind: "ghost", conditions: {} }, "stunned" ) && !entities.afflict( { kind: "sewer ooze", conditions: {} }, "stunned" )', say: 'a ghost can\'t be stunned, nor an ooze, which has no head' },
 		],
 	};
 
@@ -3735,7 +3842,7 @@ Module.add('boxes',function() {
 	// can not be lit"): pools of naphtha, pitch and water a block deep; a flask filled from each,
 	// the block gone. A lit lantern put down glows where it lies; stowed in a plain slot, it's out.
 	TestBoxes['vials'] = {
-		size: [16,12,4], light: 15, monsters: [],
+		size: [16,12,4], light: 15, entities: [],
 		player: { at: [8,2], face: [8,6] },
 		terrain: [
 			{ from: [3,6,-1], to: [4,7,-1], mat: 'NAPHTHA' }, { from: [7,6,-1], to: [8,7,-1], mat: 'PITCH' }, { from: [11,6,-1], to: [12,7,-1], mat: 'WATER' },
@@ -3766,9 +3873,9 @@ Module.add('boxes',function() {
 	// one deep; a hostile kobold watching. In the two deep, hidden, unseen, the world dimmed four;
 	// out, seen; in the one deep standing, seen; crawling, hidden.
 	TestBoxes['pitch-hide'] = {
-		size: [16,12,4], light: 15, monsterSpeed: 0.01,
+		size: [16,12,4], light: 15, entitySpeed: 0.01,
 		player: { at: [8,2], face: [8,9] },
-		monsters: [ { name: 'kob', kind: 'kobold miner', at: [8,9], activity: 'stand' } ],
+		entities: [ { name: 'kob', kind: 'kobold miner', at: [8,9], mode: 'stand' } ],
 		terrain: [ { from: [7,4,-2], to: [9,5,-1], mat: 'PITCH' }, { from: [3,4,-1], to: [4,5,-1], mat: 'PITCH' } ],
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.blockAt = (x,y,z) => play.world.getBlock( ...at( x, y, z ) ).id, window.put = (x,y) => { let [wx,wy,wz] = at( x, y, 0 ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }' },
@@ -3791,7 +3898,7 @@ Module.add('boxes',function() {
 	TestBoxes['bat-flies'] = {
 		size: [16,16,4], light: 15,
 		player: { at: [2,2], face: [8,8] },
-		monsters: [ { name: 'bat', kind: 'giant bat', at: [8,8], activity: 'wander' } ],
+		entities: [ { name: 'bat', kind: 'giant bat', at: [8,8], mode: 'wander' } ],
 		watch: [ 'bat.lift', 'bat.mem.until' ],
 		steps: [
 			{ expect: 'bat.lift == 0', say: 'it starts on the floor' },
@@ -3804,7 +3911,7 @@ Module.add('boxes',function() {
 			{ do: 'keep.still = 0, keep.last = [ bat.pos.x, bat.pos.y ]' },
 			{ run: 6 },
 			{ expect: '!bat.mem.until || bat.mem.until <= gameTime()', say: 'it never pauses between spots (Pauses: null)' },
-			{ do: 'monsters.afflict( bat, "stunned" )' }, { run: 0.6 },
+			{ do: 'entities.afflict( bat, "stunned" )' }, { run: 0.6 },
 			{ expect: 'bat.lift == 0', say: 'stunned, it falls from the air' },
 		],
 	};
@@ -3814,7 +3921,7 @@ Module.add('boxes',function() {
 	// ... an appropriate bone mix"); a portcullis jammed by the wrench, its wedge; six rocks, each its
 	// own two cubes by its id (Varies); a spear, a flask of naphtha, the flasks (Ken, 8 Dec 2026: "merge flasks and vials into glass flask only").
 	TestBoxes['looks-new'] = {
-		size: [14,12,4], light: 15, monsters: [],
+		size: [14,12,4], light: 15, entities: [],
 		player: { at: [6,1], face: [6,7], pitch: -32, food: 0 },
 		terrain: [ { from: [0,8,0], to: [13,8,3], mat: 'WALL' }, { from: [9,8,0], mat: 'PORTCULLIS_TEETH_X' }, { from: [9,8,1], mat: 'PORTCULLIS_X' }, { from: [3,6,0], mat: 'BARREL' } ],
 		things: [ { niche: [ [4,8,1], [5,8,1], [6,8,1] ] } ],
@@ -3840,10 +3947,10 @@ Module.add('boxes',function() {
 	// Then the other states, their dwellers made and running.
 	TestBoxes['mine-gate'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 0.5 },
-			{ do: 'window.Gw = play.carving.worldPos( play.carving.gate.blocks[1] ), window.F = monsters.list.find( m => m.mine == "foreman" )' },
+			{ do: 'window.Gw = play.carving.worldPos( play.carving.gate.blocks[1] ), window.F = entities.list.find( m => m.mine == "foreman" )' },
 			{ expect: 'play.carving.mine.state == "working" && F && play.world.getBlock( ...Gw ).portcullis && !play.world.getBlock( ...Gw ).swung', say: 'a working mine: its foreman, and its gate shut' },
 			{ expect: 'play.mineGateHeld( { x: Gw[0], y: Gw[1], z: Gw[2] } )', say: 'the gate held before talking' },
 			{ do: 'play.mineTalk( { m: F, t: 1 } )' },
@@ -3853,18 +3960,18 @@ Module.add('boxes',function() {
 			{ expect: '!play.world.getBlock( ...Gw ).portcullis || play.world.getBlock( ...Gw ).swung', say: 'raised: the foreman\'s choice' },
 			{ do: 'play.mineTalk( { m: F, t: 1 } )' },
 			{ expect: 'play.quests.line === null && play.noticeEl.textContent.includes( "Gate\'s up" )', say: 'talked to again, he says so in passing: nothing to answer' },
-			{ do: '( m => { P.pos.x = m.pos.x+1; P.pos.y = m.pos.y; P.pos.z = m.pos.z; } )( monsters.list.find( m => m.mine == "miners" ) )' },
+			{ do: '( m => { P.pos.x = m.pos.x+1; P.pos.y = m.pos.y; P.pos.z = m.pos.z; } )( entities.list.find( m => m.mine == "miners" ) )' },
 			{ run: 1 },
-			{ expect: 'monsters.list.some( m => m.mine == "miners" && m.barked !== undefined )', say: 'a miner near barks' },
+			{ expect: 'entities.list.some( m => m.mine == "miners" && m.barked !== undefined )', say: 'a miner near barks' },
 		],
 	};
 	// Its wildcatters men and dwarves, hostile by being wildcatters (Ken, 11 Dec 2026).
 	TestBoxes['mine-unsanctioned'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: 'unsanctioned' },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 5 },
-			{ expect: '( w => w.length > 3 && w.every( m => /^(man|dwarf)$/.test( m.kind ) && m.hostile ) )( monsters.list.filter( m => m.mine == "wildcatters" ) )', say: 'its wildcatters men and dwarves, hostile' },
+			{ expect: '( w => w.length > 3 && w.every( m => /^(man|dwarf)$/.test( m.kind ) && m.faction == "raiders" ) )( entities.list.filter( m => m.mine == "wildcatters" ) )', say: 'its wildcatters men and dwarves, hostile' },
 			{ expect: '!play.carving.gate', say: 'no gate' },
 		],
 	};
@@ -3873,11 +3980,11 @@ Module.add('boxes',function() {
 	// bottom level full to its tunnels' tops: its dwellers swimmers, some in the water, running.
 	TestBoxes['mine-flooded'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: 'abandoned' },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 5 },
 			{ expect: '( lv => lv.flood == "whole" && lv.waterTop > lv.base )( play.carving.mine.levels[ play.carving.mine.levels.length-1 ] )', say: 'its bottom level flooded whole' },
-			{ expect: '( w => w.length > 0 && w.some( m => play.world.getBlock( Math.floor( m.pos.x ), Math.floor( m.pos.y ), Math.floor( m.pos.z ) + 1 ).isFluid ) )( monsters.list.filter( m => m.mine == "drowned" ) )', say: 'its dwellers the drowned, some under water' },
+			{ expect: '( w => w.length > 0 && w.some( m => play.world.getBlock( Math.floor( m.pos.x ), Math.floor( m.pos.y ), Math.floor( m.pos.z ) + 1 ).isFluid ) )( entities.list.filter( m => m.mine == "drowned" ) )', say: 'its dwellers the drowned, some under water' },
 		],
 	};
 	// Digging in a mine (Ken, 10 Dec 2026: "the walls need to be mineable with pickaxe, and dirt diggable with
@@ -3887,7 +3994,7 @@ Module.add('boxes',function() {
 	// (js/dataBlocks.js, DigKinds): bedrock never, salt 2 strikes, ore and rock 3, dirt anywhere.
 	TestBoxes['mine-dig'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 0.3 },
 			{ do: 'window.salt = ( () => { let c = play.carving, g = c.grid; for( let x=0 ; x<g.sx ; ++x ) for( let y=0 ; y<g.sy ; ++y ) for( let z=0 ; z<g.sz ; ++z ) { let [X,Y,Z] = c.worldPos( [ x+g.x0, y+g.y0, z+g.z0 ] ); if( play.world.getBlock(X,Y,Z).id.startsWith( "ROCK_SALT" ) ) return { x: X, y: Y, z: Z, block: play.world.getBlock(X,Y,Z), n: [0,0,1] }; } } )()' },
@@ -3907,7 +4014,7 @@ Module.add('boxes',function() {
 	// sets it off.
 	TestBoxes['mine-gas'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 2 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 0.5 },
 			{ do: 'window.G = play.gas.now(), window.V = G.volumes.find( v => v.id == "gas chamber 0" ), play.fly = (sprite,from,to,k,done) => done()' },
@@ -3927,7 +4034,7 @@ Module.add('boxes',function() {
 	// down to 8 salt.
 	TestBoxes['town-saltworks'] = {
 		area: { kind: 'town', plan: 'crypt', seed: 1 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 0.3 },
 			{ do: 'window.S = play.carving.town.pieces.find( s => s.what == "salt pan" ), window.at = S && play.carving.worldPos( S.cells[0] ), window.pan = at && { x: at[0], y: at[1], z: at[2], block: play.world.getBlock( ...at ) }, play.fly = (sprite,from,to,k,done) => done()' },
@@ -3949,7 +4056,7 @@ Module.add('boxes',function() {
 	// button pressed: it comes back up.
 	TestBoxes['mine-lift'] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 5 },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 0.3 },
 			{ do: 'window.L = play.carving.liftNow, window.dev = 0, ( u => { P.update = () => { u(); if( L.to !== null ) dev = Math.max( dev, Math.abs( P.pos.z - L.z ) ); }; } )( P.update.bind( P ) )' },
@@ -3973,17 +4080,17 @@ Module.add('boxes',function() {
 	};
 	for( let state of [ 'kobold', 'abandoned', 'ancient' ] ) TestBoxes['mine-'+state] = {
 		area: { kind: 'dungeon', plan: 'mines', seed: 7, state: state },
-		monsters: [],
+		entities: [],
 		steps: [
 			{ run: 5 },
-			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.gate && monsters.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
+			{ expect: 'play.carving.mine.state == "'+state+'" && !play.carving.gate && entities.list.length > 3', say: 'a '+state+' mine, ungated, its dwellers about' },
 		],
 	};
 
 	// The cold (js/frost.js; Ken, 13 Dec 2026): a cave at level 4, -30 °F, its shallows frozen over, giant icicles
 	// and frozen drips hung from its rock. Shot standing on the ice by a giant icicle, the lantern lit.
 	TestBoxes['frost'] = {
-		area: { kind: 'dungeon', plan: 'cave', seed: 3, level: 4 }, monsters: [], lantern: true,
+		area: { kind: 'dungeon', plan: 'cave', seed: 3, depth: 4 }, entities: [], lantern: true,
 		steps: [
 			{ do: 'window.frostView = () => { let c = play.carving, g = c.grid, M = CarveParts.Mat, best = null, ice = c.frost.cells.filter( k => play.world.getBlock( ...k.at ) === k.frozen ); g.forEach( (x,y,z,m) => { if( m != M.ICICLE_TOP ) return; let w = c.worldPos( [ x, y, z ] ); for( let k of ice ) { let d = Math.hypot( k.at[0]-w[0], k.at[1]-w[1] ); if( d > 3 && d < 8 && w[2] - k.at[2] < 7 && ( !best || d < best.d ) && seen( [ k.at[0]+0.5, k.at[1]+0.5, k.at[2]+2.1 ], [ w[0]+0.5, w[1]+0.5, w[2]-0.5 ] ) ) best = { d: d, ice: k.at, ic: w }; } } ); return best; }, window.seen = (a,b) => { let n = Math.ceil( Math.hypot( b[0]-a[0], b[1]-a[1], b[2]-a[2] )*4 ); for( let t=1 ; t<n ; ++t ) { let p = a.map( (v,j) => Math.floor( v + ( b[j]-v )*t/n ) ), bl = play.world.getBlock( ...p ); if( !bl.transparent && !bl.passable ) return false; } return true; }, window.frostAt = frostView()' },
 			{ expect: 'frostAt !== null', say: 'a giant icicle hangs in sight of the ice, within 8 blocks' },
@@ -3999,7 +4106,7 @@ Module.add('boxes',function() {
 	// shallows frozen at noon; the Squall's +10 °F at night (21:00) thaws them; the Zephyr's -10 °F at dawn (05:00)
 	// freezes them again. Settled as the clock crosses each wind's hour, not before.
 	TestBoxes['frost-day'] = {
-		area: { kind: 'dungeon', plan: 'sewer', seed: 1, level: 6 }, monsters: [], clock: { day: 1, hour: 12 },
+		area: { kind: 'dungeon', plan: 'sewer', seed: 1, depth: 6 }, entities: [], clock: { day: 1, hour: 12 },
 		steps: [
 			{ do: 'window.frozen = () => play.carving.frost.cells.filter( k => play.world.getBlock( ...k.at ) === k.frozen ).length, window.cells = play.carving.frost.cells.length' },
 			{ run: 0.2 },
@@ -4012,6 +4119,1065 @@ Module.add('boxes',function() {
 			{ expect: 'frozen() == cells', say: 'the Zephyr at dawn, 20 °F: frozen again' },
 			{ do: 'clock.set( 2, 10 )' }, { run: 0.2 },
 			{ expect: 'frozen() == cells', say: 'the still day, 30 °F: still frozen' },
+		],
+	};
+
+	// Notes (js/notes.js; Ken, 13 Dec 2026: a Notes button, bottom left, "saved with some context including the dungeon
+	// the location what I was looking at, probably what I was carrying and what monsters were in the room"). The button
+	// is there; tapped, the box opens with what the game is at: what the screen's middle looks at (the rat), what the
+	// hand holds, the rat near and in the room; the next frame drawn gives its shot. Cancelled, nothing is sent (a box
+	// never writes Ken's notes: the server's side is tools/serve.py's, checked by hand).
+	TestBoxes['notes'] = {
+		player: { at: [8,1], holding: 'gold', face: 'rat' },
+		entities: [ { name: 'rat', kind: 'giant rat', at: [8,5], mode: 'stand' } ],
+		steps: [
+			{ expect: '!!document.getElementById( "notesButton" ) && getComputedStyle( document.getElementById( "notesButton" ) ).left == "12px"', say: 'the Notes button, at the bottom left' },
+			{ run: 0.1 },	// a frame drawn: the camera the look's ray is cast from
+			{ do: 'notes.open(), keep.c = notes.pending.context' },
+			{ expect: 'document.getElementById( "notesPanel" ).classList.contains( "show" ) && keep.c.lookingAt.entity == "giant rat" && keep.c.carrying.hand.name == "gold"', say: 'opened: it looks at the rat, holding gold' },
+			{ expect: 'keep.c.entitiesNear.length == 1 && keep.c.entitiesNear[0].kind == "giant rat" && keep.c.entitiesNear[0].sameRoom && keep.c.where.room && keep.c.gameTime', say: 'the rat near, in the room; where, and when' },
+			{ shot: 'open' },	// a frame drawn (a box's run steps draw none)
+			{ expect: 'notes.pending.shot && notes.pending.shot.startsWith( "data:image/jpeg;base64," ) && notes.pending.shot.length > 5000', say: 'the next frame\'s shot taken' },
+			{ do: 'notes.close()' },
+			{ expect: '!notes.pending && !document.getElementById( "notesPanel" ).classList.contains( "show" )', say: 'cancelled: closed, nothing sent' },
+		],
+	};
+
+	// The placeholders (js/organizePlaceholder.js; Ken, 13 Dec 2026: "a 20x30 flat plane with a bunch of doors going
+	// off of it"): the surface valley, a kind of region vox doesn't build, stood in for by a floor with a door to each
+	// kind of area community says it lets onto; its sign says so on arriving. Through its door to a tomb, another
+	// kind vox doesn't build: the tomb's placeholder, its one door its way back; through that, back in the valley
+	// before the tomb's door. Through its door to the town: a town off it, with a gate back named for it.
+	TestBoxes['placeholder'] = {
+		area: { kind: 'region', plan: 'cave', regionKind: 'surfaceValley', seed: 1 },
+		entities: [],
+		steps: [
+			{ do: 'window.notices = [], ( n => { play.notice = (t) => { notices.push( t ); n( t ); }; } )( play.notice ), keep.walkIn = (g) => { let [x,y,z] = play.carving.worldPos( g.front ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.atan2( -g.face[0], -g.face[1] ); P.forward = 1; }, keep.tomb = play.carving.gates.find( g => g.to.placeholder == "tomb" ), keep.town = play.carving.gates.find( g => g.to.kind == "town" )' },
+			{ expect: 'play.carving.gates.length == Community.RegionKinds.surfaceValley.placeholder.letsOnto.length && keep.tomb && keep.town && play.carving.gates.every( g => play.world.getBlock( ...play.carving.worldPos( g.at ) ) === BlockType.TELEPORTER_BLUE )', say: 'a door to each kind of area the surface valley lets onto, each a blue teleporter' },
+			{ expect: 'play.carving.sign.startsWith( "a placeholder for the surface valley" )', say: 'its sign says what it stands in for' },
+			{ do: 'P.pitch = -0.15' }, { run: 0.3 }, { shot: 'valley' },
+			{ do: 'keep.walkIn( keep.tomb )' },
+			{ until: 'areas.current.spec.placeholder == "tomb"', max: 5 },
+			{ do: 'P.forward = 0' },
+			{ expect: 'notices.some( t => t.startsWith( "a placeholder for a tomb" ) ) && !play.carving.gates && areas.current.spec.seed == gateSeed( 1, keep.tomb.id )', say: 'through its door to a tomb: the tomb\'s placeholder, its sign shown' },
+			{ run: 0.3 }, { shot: 'tomb' },
+			{ do: '( (c) => { let g = c.layout.rooms["gate way back"].standAt, [x,y,z] = c.worldPos( g ); P.pos.x = x+0.5; P.pos.y = y+0.5; P.pos.z = z; P.yaw = Math.PI; P.forward = 1; } )( play.carving )' },
+			{ until: 'areas.current.spec.kind == "region"', max: 5 },
+			{ do: 'P.forward = 0' },
+			{ expect: 'areas.current === areas.list[0] && play.townSpot.gate == keep.tomb.id', say: 'the tomb\'s one door: back in the valley, before the tomb\'s door' },
+			{ do: 'keep.walkIn( keep.town )' },
+			{ until: 'areas.current.spec.kind == "town"', max: 5 },
+			{ do: 'P.forward = 0, keep.r = play.carving.gates.find( g => g.id == "region" )' },
+			{ expect: 'keep.r && keep.r.what == "the surface valley" && areas.current.spec.region.gate == keep.town.id', say: 'through its door to the town: a town off it, its gate back named for it' },
+		],
+	};
+
+	// The verbs (js/verbs.js; Ken, 13 Dec 2026: vox's verbs adhere to community's): by ids, as community's talk
+	// will call them. Queries answer; take picks up a key lying in reach and logs it; one out of reach, or
+	// already carried, is refused with why; a placeholder verb is refused aloud, on screen; a verb's arguments
+	// are community's, and a wrong one is a loud error. A tap's take goes through the same log (Play.act).
+	TestBoxes['verbs'] = {
+		player: { at: [8,1], face: [8,6] },
+		entities: [ { name: 'rat', kind: 'giant rat', at: [8,8], mode: 'stand', set: { name: 'Squeak' } } ],
+		things: [ { item: 'key', at: [8,2] }, { item: 'gold', at: [3,12], count: 2 } ],
+		steps: [
+			{ do: 'window.V = (name,args) => Verbs.call( play, name, args ), window.notices = [], ( n => { play.notice = (t) => { notices.push( t ); n( t ); }; } )( play.notice )' },
+			{ expect: 'V( "name", { who: "player" } ).value == "you" && V( "name", { who: rat.id } ).value == "Squeak" && V( "isAlive", { who: "Squeak" } ).value === true', say: 'queries answer, by id or a named one\'s name' },
+			{ expect: 'V( "inReach", { who: "player", other: rat.id } ).value === false && V( "time", {} ).value.day == clock.day', say: 'the rat is out of reach; the time is the clock\'s' },
+			{ expect: 'V( "take", { who: "player", thing: "gold" } ).refused == "the gold is out of reach"', say: 'gold lying far off: refused, with why' },
+			{ expect: '!V( "take", { who: "player", thing: "key" } ).refused && play.carried().some( t => t.name == "key" ) && play.verbLog[ play.verbLog.length-1 ].verb == "take"', say: 'the key in reach: taken, and logged' },
+			{ expect: 'V( "take", { who: "player", thing: "key" } ).refused == "you already carry the key"', say: 'taken again: refused' },
+			{ expect: 'V( "give", { from: "player", to: rat.id, thing: "key" } ).refused.startsWith( "vox can\'t give yet" ) && notices.some( t => t.startsWith( "vox can\'t give yet" ) )', say: 'a placeholder verb: refused aloud, on screen' },
+			{ expect: '( () => { try { V( "take", { who: "player", thing: "key", item: "key" } ); return false; } catch( e ) { return /takes no item/.test( e.message ); } } )()', say: 'an argument community\'s take hasn\'t: a loud error' },
+			{ do: 'play.verbLog.length = 0, play.act( "jump", () => false ), play.act( "jump", () => true )' },
+			{ expect: 'play.verbLog.length == 1 && play.verbLog[0].verb == "jump"', say: 'a control that did nothing isn\'t logged; one that did is' },
+			{ expect: '( () => { try { play.act( "give", () => true ); return false; } catch( e ) { return /can\'t do yet/.test( e.message ); } } )()', say: 'a control may not run a verb vox can\'t do' },
+		],
+	};
+		// The cast (js/cast.js; Ken, 13 Dec 2026): a commission names who stands where, by a filter over the area's spaces.
+	// A crypt's climax holds Grisk the skeleton warrior, guarding; a town's shop holds Old Mera, a dwarf. Each stands
+	// in the space its filter picked, on a floor one walks to, named where it's tapped.
+	TestBoxes['cast'] = {
+		area: { kind: 'dungeon', plan: 'crypt', seed: 1, depth: 7, cast: [ { name: 'Grisk', kind: 'skeleton warrior', at: { role: 'climax' } } ] },
+		entities: [],
+		steps: [
+			{ do: 'window.grisk = entities.list.find( m => m.name == "Grisk" )' },
+			{ expect: 'grisk && grisk.kind == "skeleton warrior" && grisk.mode == "guard"', say: 'Grisk the skeleton warrior stands guard' },
+			{ expect: 'play.carving.cast.length == 1 && play.carving.cast[0].space == play.carving.layout.story.beats.find( b => b.role == "climax" ).id', say: 'in the crypt\'s climax, as the filter asked' },
+			{ run: 0.5 },
+			{ expect: '!grisk.dead && Math.hypot( grisk.pos.x - P.pos.x, grisk.pos.y - P.pos.y ) > 6', say: 'standing, well away from where one comes in' },
+		],
+	};
+	TestBoxes['cast-town'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1, depth: 7, cast: [ { name: 'Old Mera', kind: 'dwarf', at: { tags: 'shop' }, mode: 'stand' } ] },
+		entities: [],
+		steps: [
+			{ do: 'window.mera = entities.list.find( m => m.name == "Old Mera" ), window.meraAt = play.carving.cast[0]' },
+			{ expect: 'mera && mera.kind == "dwarf" && mera.mode == "stand"', say: 'Old Mera the dwarf stands' },
+			{ expect: 'Purposes.of( meraAt.purpose ).tags.includes( "shop" )', say: 'in a shop of the town, as the filter asked' },
+			{ expect: '( ([x,y,z]) => Math.hypot( mera.pos.x - x - 0.5, mera.pos.y - y - 0.5 ) < 1 )( play.carving.worldPos( meraAt.at ) )', say: 'standing where it was placed' },
+		],
+	};
+
+	// Activities (js/activities.js; Ken, 13 Dec 2026, S3): the town's folk keep community's routines by the hour. At
+	// 10:00 on day 1, those out of sight stand where their routine puts them, doing its activity, bouncing with its word
+	// over them; at 23:00 most are asleep at home. A folk sent with goTo goes; one following the player keeps up;
+	// resume takes them back to their day. The player's bare hand on a fixture that affords an activity does it.
+	TestBoxes['activities'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1, depth: 7 },
+		clock: { day: 1, hour: 10 },
+		entities: [],
+		steps: [
+			{ run: 0.1 },	// a frame, which settles the area to the box's clock (js/areas.js, settleFrame), as a game's first does
+			{ do: 'window.V = (name,args) => Verbs.call( play, name, args ), window.folk = entities.list.filter( m => m.mode == "routine" ), window.far = folk.filter( m => dist( m ) > 25 ), window.planned = (m) => Activity.at( entities.personOf( m ), clock.day, clock.hour ).pkg.do, window.start = { x: P.pos.x, y: P.pos.y, z: P.pos.z }, window.atSpot = (m) => m.mem.spot && Math.hypot( m.pos.x - m.mem.spot.at[0], m.pos.y - m.mem.spot.at[1] ) < 0.7' },
+			{ expect: 'folk.length == 8 && folk.every( m => m.person && entities.personOf( m ).job == m.person.job )', say: 'the town\'s eight folk out are each a person of the town, keeping a routine' },
+			{ expect: 'far.length >= 3 && far.every( m => m.doing && m.doing.activity.id == planned( m ) && atSpot( m ) )', say: 'out of sight at 10:00, each is where its routine has it, doing that hour\'s activity' },
+			{ expect: 'far.filter( m => planned( m ) == "work" ).length >= 1', say: 'some are at work' },
+			{ do: 'window.view = (m) => { for( let k=0 ; k<16 ; ++k ) { let a = k*Math.PI/8, x = m.pos.x + Math.sin( a )*3, y = m.pos.y + Math.cos( a )*3, g = play.carving.grid; if( m.nav.placeAt( Math.floor( x )+g.x0, Math.floor( y )+g.y0, Math.floor( m.pos.z )+g.z0 ) >= 0 && entities.clear( x, y, m.pos.z + 1.6, m.pos.x, m.pos.y, m.pos.z + 2 ) ) return [ x, y ]; } return null; }, window.w = far.find( m => m.doing && view( m ) ), window.at = view( w ), Object.assign( P.pos, { x: at[0], y: at[1], z: w.pos.z } ), P.yaw = Math.atan2( w.pos.x - P.pos.x, w.pos.y - P.pos.y )' },
+			{ run: 0.4 },
+			{ shot: 'activity' },
+			{ expect: '!play.render.canvas || [ ...document.querySelectorAll( ".activityWord" ) ].some( el => el.style.display == "block" && el.textContent == w.doing.activity.word )', say: 'in a page: the word floats over one at it (in Node, nothing is drawn)' },
+			{ expect: 'w.doing && Activity.bob( w.doing.activity, 0.25 ) > 0.1', say: 'and it bounces as it does it' },
+			{ do: 'Object.assign( P.pos, start ), clock.set( 1, 23 ), areas.settle( areas.current ), entities.list = entities.list.filter( m => m.kind != "night hawk" )' },	// the home town's night hawks out (town-hawk-hunts): not what this is about
+			{ expect: 'far.filter( m => m.doing.activity.id == "sleep" ).length >= Math.ceil( far.length/2 ) && far.every( m => m.doing.activity.id == planned( m ) && atSpot( m ) )', say: 'at 23:00, settled again: most asleep, each where its routine has it' },
+			{ expect: 'far.filter( m => m.doing.activity.id == "sleep" ).every( m => ( d => ( ([x,y]) => x >= d.x-1 && x <= d.x+d.w && y >= d.y-1 && y <= d.y+d.h )( [ m.pos.x + play.carving.grid.x0, m.pos.y + play.carving.grid.y0 ] ) )( entities.personOf( m ).home ) )', say: 'the sleepers sleep at home' },
+			{ expect: 'far.filter( m => m.doing.activity.id == "sleep" ).some( m => entities.fixturesIn( entities.personOf( m ).home ).some( f => f.affords.includes( "sleep" ) && Math.hypot( f.at[0]+0.5 - m.pos.x, f.at[1]+0.5 - m.pos.y ) < 1.6 ) )', say: 'some of them by a bed' },
+			{ expect: 'far.filter( m => m.doing.activity.id == "sleep" ).every( m => m.doing.activity.pose == "lie" && m.doing.by == "routine" ) && far.some( m => m.doing.on )', say: 'the sleepers lie down, those at a bed on it (Activities\' pose lie, m.doing.on)' },
+			{ expect: 'V( "doing", { who: far[0].id } ).value.activity == far[0].doing.activity.id && V( "doing", { who: far[0].id } ).value.mode == "routine"', say: 'doing answers the activity and the mode' },
+			{ do: 'window.f = far[0], Object.assign( f.body.pos, { x: P.pos.x + 2, y: P.pos.y, z: P.pos.z } ), window.followed = V( "follow", { who: f.id, leader: "player" } )' },
+			{ expect: '!followed.refused && f.mode == "follow" && !f.doing', say: 'follow: it stops its activity and follows' },
+			{ expect: 'V( "follow", { who: f.id, leader: "player" } ).refused == "who already follows them"', say: 'asked again: refused' },
+			{ do: 'window.mp = play.carving.town.mainPlaza, window.mpAt = ( ([x,y,z]) => [ x, y, z ] )( play.carving.worldPos( [ mp.x + Math.floor( mp.w/2 ), mp.y + Math.floor( mp.h/2 ), mp.feet ] ) ), Object.assign( P.pos, { x: mpAt[0]+0.5, y: mpAt[1]+0.5, z: mpAt[2] } ), Object.assign( f.body.pos, { x: mpAt[0]+0.5 - 6, y: mpAt[1]+0.5, z: mpAt[2] } )' },
+			{ run: 5 },
+
+			{ expect: 'dist( f ) < 3.5', say: 'left six blocks behind across the main plaza, it caught up' },
+			{ expect: '!V( "resume", { who: f.id } ).refused && f.mode == "routine" && V( "resume", { who: f.id } ).refused == "who is already following their routine"', say: 'resume: back to its day' },
+			{ expect: 'V( "goTo", { who: "player", to: f.id } ).refused.startsWith( "who is the player" ) && V( "goTo", { who: f.id, to: f.id } ).refused == "to is who"', say: 'goTo refuses as community\'s does' },
+			{ do: 'window.goal = [ Math.floor( P.pos.x ), Math.floor( P.pos.y ) - 3, Math.floor( P.pos.z ) ], V( "goTo", { who: f.id, to: goal } )' },
+			{ run: 6 },
+			{ expect: 'f.mode == "goTo" && Math.hypot( f.pos.x - goal[0] - 0.5, f.pos.y - goal[1] - 0.5 ) < 1.2', say: 'goTo a block: it went there and stays' },
+			{ do: 'V( "resume", { who: f.id } ), window.fx = play.carving.town.districts.map( d => ( { d: d, f: entities.fixturesIn( d ).find( x => Activity.forPlayer( play.world.getBlock( ...x.at ) ).length ) } ) ).find( o => o.f ), window.act = Activity.forPlayer( play.world.getBlock( ...fx.f.at ) )[0], window.spot = entities.activitySpot( f, fx.d, act, Random.Play ), Object.assign( P.pos, { x: spot.at[0], y: spot.at[1], z: spot.at[2] } ), play.setUse( true ), play.held = null, aimAt( { pos: { x: spot.face[0], y: spot.face[1], z: spot.face[2] + 0.1 }, hang: true } ), play.tap( 0, 0 )' },
+			{ expect: 'play.performing && play.performing.activity.at && Activity.forPlayer( play.world.getBlock( ...play.performing.at ) ).includes( play.performing.activity ) && play.verbLog[ play.verbLog.length-1 ].verb == "perform"', say: 'the player\'s bare hand on a fixture: an activity it affords, begun' },
+			{ expect: 'V( "doing", { who: "player" } ).value.activity == play.performing.activity.id', say: 'doing answers it for the player too' },
+			{ run: 6.5 },
+			{ expect: '!play.performing', say: 'done when its seconds are up' },
+		],
+	};
+
+	// The cave's stalagmites and the bench (Ken, 13 Dec 2026: these "could use a lot of work"; the stalagmite "more than
+	// one in the box"): a cluster turned each of its four ways along a wall, and benches in a row with their backs to it,
+	// one turned out from a pillar. A showcase: it checks only that each stands as laid.
+	TestBoxes['cave-props'] = {
+		size: [14,10,5], light: 13, entities: [],
+		player: { at: [5,2], face: [5,7], pitch: -14 },
+		terrain: [].concat(
+			[ { from: [1,8,0], to: [12,8,4], mat: 'WALL' }, { from: [11,4,0], to: [11,4,4], mat: 'WALL' } ],
+			[ 'FRONT', 'LEFT', 'RIGHT', 'BACK' ].flatMap( (side,i) => CavePieces.stalagmites.cells.map( c => ( { from: [ 3+i, 7, c.at[2] ], mat: c.blocks[side] } ) ) ),
+			[ 9, 10, 11 ].map( x => ( { from: [ x, 7, 0 ], mat: 'BENCH' } ) ),
+			[ { from: [ 10, 4, 0 ], mat: 'BENCH' }, { from: [ 11, 3, 0 ], mat: 'BENCH' } ],	// each turned with its back to its wall (Carving.wallSide)
+		),
+		steps: [
+			{ do: 'window.blockAt = (x,y,z) => play.world.getBlock( ...play.carving.worldPos( play.carving.boxCell( [ x, y, z ], "at" ) ) ).id' },
+			{ expect: 'blockAt( 3, 7, 0 ) == CavePieces.stalagmites.cells[0].blocks.FRONT && blockAt( 3, 7, 1 ) == CavePieces.stalagmites.cells[1].blocks.FRONT && blockAt( 9, 7, 0 ) == "BENCH_FRONT" && blockAt( 11, 3, 0 ) == "BENCH_FRONT" && blockAt( 10, 4, 0 ) != "BENCH_FRONT"', say: 'the stalagmites, two blocks high, and the benches stand as laid, backs to their walls' },
+			{ expect: 'BlockType.BENCH_FRONT.affords.includes( "sit" ) && Props.stalagmites.tall == 2', say: 'a bench is sat at; the stalagmites are a prop two blocks tall' },
+			{ shot: 'stalagmites' },
+			{ do: 'P.pos.x += 5, P.pos.y += 1.5, P.yaw = 0.5' },
+			{ run: 0.1 },
+			{ shot: 'benches' },
+		],
+	};
+
+	// The caves' formations (js/formations.js; Ken, 13 Dec 2026): a cave of seed 1, and a look at one of each formation
+	// from a floor in its room it can be seen from. A showcase: it checks only that each was laid, passable.
+	let formationsBox = (area,kinds) => ( {
+		area: area,
+		entities: [],
+		steps: [
+			{ do: 'window.c = play.carving, window.byKind = (k) => c.formations.placed.filter( p => p.kind == k ), window.lookAt = (p) => { let [x,y,z] = p.at[0], g = c.grid, room = c.kit.rooms.find( r => r.id == p.room ), cav = c.kit.caverns.find( v => v.id == p.room ), cols = room ? Object.values( room.columns ) : cav.columns, best = null; for( let col of cols ) { d = Math.hypot( col.x - x, col.y - y ); let far = z > col.feet+1; if( d < ( far ? 4 : 2.5 ) || d > ( far ? 8 : 5 ) || c.solid( col.x, col.y, col.feet ) || c.solid( col.x, col.y, col.feet+1 ) ) continue; let [ex,ey,ez] = c.worldPos( [ col.x, col.y, col.feet ] ), [tx,ty,tz] = c.worldPos( [ x, y, z ] ); if( !entities.clear( ex+0.5, ey+0.5, ez+1.6, tx+0.5, ty+0.5, tz+0.5 ) ) continue; if( !best || d < best.d ) best = { d, at: [ ex+0.5, ey+0.5, ez ], t: [ tx+0.5, ty+0.5, tz+0.5 ] }; } if( !best ) return false; Object.assign( P.pos, { x: best.at[0], y: best.at[1], z: best.at[2] } ); P.yaw = Math.atan2( best.t[0] - best.at[0], best.t[1] - best.at[1] ); P.pitch = Math.atan2( best.t[2] - best.at[2] - 1.6, best.d ); return true; }' },
+			{ expect: JSON.stringify( kinds )+'.every( k => byKind( k ).length > 0 )', say: 'each formation is in the area: '+kinds.join(', ') },
+			{ expect: 'c.formations.placed.every( p => p.at.every( ([x,y,z]) => PieceOpenNames.includes( CarveParts.MatName[ c.grid.get( x, y, z ) ] ) ) )', say: 'every one passable, open to the walk' },
+		].concat( kinds.flatMap( k => [
+			{ do: 'window.seen = byKind( "'+k+'" ).some( p => lookAt( p ) )' },
+			{ run: 0.2 },
+			{ shot: k },
+		] ) ),
+	} );
+	// The lighting pass (js/finish.js, 'light spacing'; Ken, 16 Dec 2026: "a lighting post pass, and simply removed any light
+	// that was within two blocks of another light"), in the cistern of notes n12–n15: lights were taken, none of those laid is
+	// left within the spacing of another (but a bowl's pair, by its near), each gave way to one still there, and R0's
+	// overhead lantern is kept. Its hall H0, dark before (n15), has a light, on the wall across from the spur branching off it.
+	TestBoxes['light-spacing'] = {
+		area: { kind: 'dungeon', plan: 'cistern', seed: 98697, depth: 7 },
+		entities: [],
+		steps: [
+			{ do: 'window.lit = ( c => { let { Mat, MatName, ThinLights } = CarveParts, g = c.grid, rows = {}; for( let n in ThinLights ) rows[ Mat[n] ] = ThinLights[n]; for( let n in ClassicalThins ) rows[ Mat[n] ] = ClassicalThins[n]; let out = []; for( let i=0 ; i<g.mat.length ; ++i ) if( rows[ g.mat[i] ] ) out.push( { at: g.coords(i), name: MatName[ g.mat[i] ], row: rows[ g.mat[i] ] } ); return out; } )( play.carving )' },
+			{ expect: 'play.carving.lightsThinned.length >= 20', say: 'the pass took lights away (65 when made, at spacing 3)' },
+			{ expect: '( (sp) => lit.every( (a,k) => lit.every( (b,j) => j <= k || Math.max( ...a.at.map( (v,n) => Math.abs( v - b.at[n] ) ) ) > Math.min( a.row.near === undefined ? sp : a.row.near, b.row.near === undefined ? sp : b.row.near ) ) ) )( play.carving.lighting.spacing )', say: 'no two lights laid are left within the spacing of each other' },
+			{ expect: 'play.carving.lightsThinned.every( t => lit.some( l => l.at.join() == t.by.join() ) )', say: 'each light taken gave way to one still there' },
+			{ expect: '( r => lit.some( l => l.name == "LANTERN_HUNG" && Object.values( play.carving.columns.R0 ).some( col => col.x == l.at[0] && col.y == l.at[1] ) ) )()', say: 'R0 keeps its overhead lantern' },
+			{ expect: '( h => h.dress.lights.length == 1 && h.branches.length == 1 && h.dress.lights[0].side == ( h.branches[0].side + 2 ) % 4 )( play.carving.hallPieces.H0 )', say: 'H0 has one light, on the wall across from the spur that branches off it' },
+		],
+	};
+	TestBoxes['cave-formations'] = formationsBox( { kind: 'dungeon', plan: 'cave', seed: 1, depth: 7 }, [ 'flowstone', 'popcorn', 'bacon', 'stalactites', 'rimstone' ] );
+	// The caverns round a Massive, a region and a town grow them too (Ken, 13 Dec 2026, d2: "the giant cave around a town
+	// or a massive is natural"): on the cavern's own rock (SiteNames' cavern), a town's sparse (its folk knock them down).
+	TestBoxes['massive-formations'] = formationsBox( { kind: 'massive', plan: 'cave', seed: 3 }, [ 'flowstone', 'popcorn', 'bacon', 'stalactites' ] );
+	TestBoxes['region-formations'] = formationsBox( { kind: 'region', plan: 'cave', regionKind: 'subterraneanValley', seed: 1 }, [ 'flowstone', 'popcorn', 'bacon', 'stalactites', 'rimstone' ] );
+	// A town's cavern's gouges (Ken, 16 Dec 2026: "town caverns now get four gouges in their walls suitable for roosts, 3-6
+	// blocks deep and 3-8 wide always more wide than deep. all have vines running up to them"; Gouges, js/cavern.js): four,
+	// each sized so, a vine from the ground to its lip, rock round it, a glowing mushroom at its back ("so they are dramatic
+	// and visible from below"); the walk check reached each up its vine (it throws if not).
+	TestBoxes['town-gouges'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1 },
+		entities: [],
+		steps: [
+			{ expect: 'play.carving.gouges.length == 4 && play.carving.gouges.every( o => o.size[1] >= 3 && o.size[1] <= 6 && o.size[0] >= 3 && o.size[0] <= 8 && o.size[0] > o.size[1] )', say: 'four gouges, 3 to 6 deep, 3 to 8 wide, wider than deep' },
+			{ expect: '( g => play.carving.gouges.every( o => { let [x,y,lo,hi] = o.vine; for( let z=lo ; z<=hi ; ++z ) if( !/^VINE_/.test( CarveParts.MatName[ g.get( x, y, z ) ] ) ) return false; return hi - lo >= 3 && CarveParts.isOpen( g.get( o.at[0], o.at[1], o.feet ) ) && !CarveParts.isOpen( g.get( o.at[0], o.at[1], o.feet-1 ) ); } ) )( play.carving.grid )', say: 'each has a vine from the ground to its lip, and a floor to stand on' },
+			{ expect: 'play.carving.gouges.every( o => { let [x,y] = o.cells[ o.size[1]-1 ], [wx,wy,wz] = play.carving.worldPos( [ x, y, o.feet ] ); return play.world.getBlock( wx, wy, wz ).light; } )', say: 'each has a faint natural light at its back (LightKinds: a glowing mushroom)' },
+			// (seen from 7 out, looking up into its mouth: the one a night hawk roosts in by day, js/happenings.js; and again at
+			// night, the sun down, its light alone)
+			{ do: 'keep.o = ( h => play.carving.gouges.find( o => h.some( m => m.roost && Math.abs( m.roost.at[2] - play.carving.worldPos( [ 0, 0, o.feet ] )[2] ) < 0.01 && o.cells.some( ([x,y]) => { let [a,b] = play.carving.worldPos( [ x, y, 0 ] ); return Math.floor( m.roost.at[0] ) == a && Math.floor( m.roost.at[1] ) == b; } ) ) ) || play.carving.gouges[0] )( entities.list.filter( m => m.kind == "night hawk" ) )' },
+			{ run: 2 },
+			{ do: '( o => { let [x,y,z] = play.carving.worldPos( [ o.vine[0], o.vine[1], o.vine[2] ] ), [mx,my,mz] = play.carving.worldPos( o.at ); P.pos.x = x + 0.5 - o.face.x*7; P.pos.y = y + 0.5 - o.face.y*7; P.pos.z = z; P.velocity.x = P.velocity.y = P.velocity.z = 0; P.yaw = Math.atan2( o.face.x, o.face.y ); P.pitch = Math.atan2( mz + 1.2 - z - P.getEyeHeight(), 8 ); P.angles[0] = P.pitch; P.angles[1] = P.yaw; } )( keep.o )' },
+			{ run: 0.3 },
+			{ shot: 'gouge' },
+			{ do: 'clock.set( 1, 23.5 )' }, { run: 0.3 },
+			{ shot: 'gouge at night' },
+		],
+	};
+	// A cavern's wall lights kept low (Volume.wallLightsUpTo; the Finish's high wall lights step; Ken, 16 Dec 2026: "remove all
+	// the wall lighting on town cave walls and massive cave walls, higher than about 8 blocks. it is more beautiful when there is
+	// not a bunch of lights up high"): its volume says how high, and no light on its own rock is higher over the ground under it;
+	// some are still there, low. dropped: whether its organizer laid any higher, to be taken (Massive seed 3's walls' fonts did).
+	let cavernLightsBox = (area,dropped) => ( {
+		area: area,
+		entities: [],
+		steps: [
+			{ do: 'keep.v = play.carving.kit.comp.volumes.find( v => v.id == "cavern" ), keep.own = play.carving.kit.caverns.find( k => k.id == "cavern" ).own, keep.lights = ( c => { let g = c.grid, out = []; for( let i=0 ; i<g.mat.length ; ++i ) { if( !CarveParts.WallLightOf[ g.mat[i] ] ) continue; let [x,y,z] = g.coords(i); if( ![ [1,0], [-1,0], [0,1], [0,-1] ].some( ([dx,dy]) => g.has( x+dx, y+dy, z ) && !CarveParts.isOpen( g.get( x+dx, y+dy, z ) ) && keep.own( x+dx, y+dy, z ) ) ) continue; let f = z-1; while( CarveParts.isOpen( g.get( x, y, f ) ) ) --f; out.push( { at: [x,y,z], over: z-f-1 } ); } return out; } )( play.carving )' },
+			{ expect: 'keep.v.wallLightsUpTo == 8', say: 'its cavern keeps its wall lights to 8 blocks over the ground (Volume.wallLightsUpTo)' },
+			{ expect: 'keep.lights.every( l => l.over <= keep.v.wallLightsUpTo )', say: 'no light on the cavern\'s walls is higher over the ground under it' },
+			{ expect: 'keep.lights.length > 0', say: 'its walls are still lit low' },
+			{ expect: dropped ? 'play.carving.highWallLightsDropped > 0' : 'play.carving.highWallLightsDropped >= 0', say: dropped ? 'those laid higher were taken' : 'the step ran' },
+		],
+	} );
+	TestBoxes['town-cavern-lights'] = cavernLightsBox( { kind: 'town', plan: 'crypt', seed: 1 }, false );
+	TestBoxes['massive-cavern-lights'] = cavernLightsBox( { kind: 'massive', plan: 'crypt', seed: 3 }, true );
+	// The home town's night hawks (crypt 1) (Ken, 16 Dec 2026: "just one town has night hawks"; js/happenings.js): a flock over its
+	// cavern, out at night, circling at its height (Entities.flightMapOf); by day each flies to its own roost (a gouge in the
+	// cavern's wall, a roof) by its gate, and sits still; one hit hunts, the rest sit on (d4); at night they're out again,
+	// round a new middle.
+	TestBoxes['town-night-hawks'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1 },
+		entities: [],
+		steps: [
+			{ do: 'keep.f = entities.list.find( m => m.kind == "night hawk" ).flock, keep.h = keep.f.members, keep.h.forEach( m => m.hungryAt = Infinity ), clock.set( 1, 23 ), P.pos.x = keep.f.mid[0], P.pos.y = keep.f.mid[1], P.velocity.x = P.velocity.y = 0' },	// all fed: their flight, not their hunt (town-hawk-hunts)
+			{ expect: 'keep.h.length >= 4 && keep.h.every( m => m.roost ) && new Set( keep.h.map( m => m.roost ) ).size == keep.h.length', say: 'a flock of night hawks, each its own roost' },
+			{ expect: 'keep.h.every( m => m.roost.gate[2] == keep.f.high && entities.traceAir( m.roost.front, m.roost.gate ).clear && entities.traceAir( m.roost.at, m.roost.front ).clear )', say: 'each roost reached from the flock\'s height by a clear line, its gate to its front to it' },
+			{ run: 3 },
+			{ expect: 'keep.h.every( m => m.level == "high" && Math.abs( m.pos.z - keep.f.high ) < 1 )', say: 'at night they circle at the flock\'s height over the town' },
+			{ expect: 'keep.f.high >= keep.f.map.base + 6', say: 'six or more over the ground' },
+			{ do: 'clock.set( 2, 9 )' },
+			{ run: 1 },
+			{ expect: 'keep.h.filter( m => Math.hypot( m.pos.x-P.pos.x, m.pos.y-P.pos.y, m.pos.z-P.pos.z ) < 48 ).some( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) > 2 )', say: 'by day, those near fly off to their roosts' },
+			{ until: 'keep.h.every( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 )', max: 40 },
+			{ expect: 'true', say: 'and each sits on its own' },
+			{ run: 2 },
+			{ expect: 'keep.h.every( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 && !m.angry )', say: 'still there, none hunting' },
+			{ do: 'keep.o = keep.h.reduce( (a,m) => Math.hypot( m.pos.x-P.pos.x, m.pos.y-P.pos.y ) < Math.hypot( a.pos.x-P.pos.x, a.pos.y-P.pos.y ) ? m : a ), entities.struck( keep.o, 0.01, 0, [ keep.o.pos.x, keep.o.pos.y, keep.o.pos.z + 0.2 ], entities.you ), entities.angerOf( keep.o, gameTime(), entities.you ), keep.o.angry.calm = 1e3' },	// (calm: as if one stood near it, not over the plaza)
+			{ run: 1 },
+			{ expect: 'keep.o.angry && keep.o.seenAt && keep.h.filter( m => m !== keep.o ).every( m => !m.angry && Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 )', say: 'hit, one hunts; the rest sit on' },
+			{ do: 'keep.n = keep.h.find( m => m !== keep.o ), P.pos.x = keep.n.roost.front[0], P.pos.y = keep.n.roost.front[1], clock.set( 2, 23 )' },
+			{ run: 0.5 },
+			{ expect: 'keep.n.level == "front" || ( keep.n.flight && keep.n.flight.then == "front" )', say: 'night again: one near leaves its roost the way it came' },
+			{ until: 'keep.h.every( m => m.angry || m.sweep || ( m.level == "high" && Math.abs( m.pos.z - keep.f.high ) < 1 ) )', max: 40 },
+			{ expect: 'true', say: 'and all are up circling (but one hunting, or sent down)' },
+		],
+	};
+	// The night hawks hunt the pen's chickens (Ken, 16 Dec 2026, d5; P4: hunting, feeding, retiring, fear shared by every kind:
+	// js/entities.js, preyKnown, flockStep, disable, Natures sated): the home town's pen keeps chickens; at night a hungry hawk
+	// is sent down over them, takes one (down, not dead), feeds beside it, then retires to its roost for the night. The
+	// chickens run from it.
+	TestBoxes['town-hawk-hunts'] = {
+		area: { kind: 'town', plan: 'crypt', seed: 1 },
+		entities: [],
+		steps: [
+			{ do: 'keep.ch = entities.list.filter( m => m.kind == "chicken" ), keep.f = entities.list.find( m => m.kind == "night hawk" ).flock, keep.h = keep.f.members' },
+			{ expect: 'keep.ch.length >= 5 && keep.ch.every( m => m.within && entities.factionName( m ) == "settler" )', say: 'the pen keeps chickens, the settlers\' livestock' },
+			{ do: 'keep.burns = [], keep.bd = entities.burned.bind( entities ), entities.burned = (m,...a) => { keep.burns.push( m.kind ); return keep.bd( m, ...a ); }' },	// who burns (a town's lights are oil lamps: SettledLights, js/carve.js)
+			{ do: 'keep.o = keep.h[0], keep.h.forEach( m => m.hungryAt = m === keep.o ? 0 : Infinity ), clock.set( 1, 23 ), keep.c = keep.ch[0], P.pos.x = keep.c.pos.x + 6, P.pos.y = keep.c.pos.y, P.pos.z = keep.c.pos.z + 0.5, P.velocity.x = P.velocity.y = 0, keep.f.away = null, keep.f.next = gameTime()' },
+			{ until: 'keep.f.away === keep.o && keep.o.sweep && keep.o.sweep.hunt', max: 3, say: 'the hungry one goes hunting, down over the pen' },
+			// What it takes is its own (Ken, 17 Dec 2026: "who cares what the hawk takes? as long as they are causing trouble"):
+			// a chicken, or a townsperson it saw on its way.
+			{ until: 'entities.list.some( m => m.down && m.down.by === keep.o )', max: 60, say: 'it takes one (a chicken, or a townsperson on its way)' },
+			{ do: 'keep.d = entities.list.find( m => m.down && m.down.by === keep.o )' },
+			{ expect: '!keep.d.dead && keep.o.doing && keep.o.doing.activity.id == "eat" && Math.hypot( keep.o.pos.x - keep.d.pos.x, keep.o.pos.y - keep.d.pos.y ) < 1.2 && Math.abs( keep.o.pos.z - keep.d.pos.z ) < 1', say: 'the one taken down, not dead, the hawk feeding beside it' },
+			{ do: 'entities.end( keep.o, "done" )' },
+			{ run: 0.5 },
+			{ expect: 'keep.o.retired', say: 'fed, it retires to its roost for the night' },
+			{ until: 'keep.o.level == "roost"', max: 60, say: 'up to the flock\'s height first, by its gate down to its roost, and sits there' },
+			// With no chickens, a hungry hawk takes people (d5: chickens before people); a townsperson hunted runs home.
+			// The next night first (its middle chosen anew: flockStep), then one stands under it, the player out of the hawks' sight (10) but near enough that they fight (FightNear, 24).
+			{ do: 'clock.set( 2, 22.5 )' }, { run: 0.2 },
+			{ do: 'entities.list = entities.list.filter( m => m.kind != "chicken" ), keep.n = keep.h.find( m => m !== keep.o && !m.down ), keep.n.hungryAt = 0, keep.pp = entities.list.find( m => m.person ), entities.modeSet( keep.pp, "stand" ), keep.ground = (x,y) => { let z = Math.floor( keep.f.high ); while( z > 0 && play.world.getBlock( Math.floor( x ), Math.floor( y ), z-1 ).passable ) --z; return z; }, Object.assign( keep.pp.body.pos, { x: keep.f.mid[0], y: keep.f.mid[1], z: keep.ground( keep.f.mid[0], keep.f.mid[1] ) } ), Object.assign( P.pos, { x: keep.f.mid[0] + 18, y: keep.f.mid[1], z: keep.ground( keep.f.mid[0] + 18, keep.f.mid[1] ) } ), P.velocity.x = P.velocity.y = 0, keep.n.seenAt = keep.n.heardAt = null, keep.f.away = null, keep.f.next = gameTime()' },
+			{ until: '!!keep.n.foe.person', max: 30, say: 'no chickens: the hungry hawk hunts a townsperson' },
+			{ do: 'keep.pp = keep.n.foe' },
+			{ until: '( !!keep.pp.fear && keep.pp.fear.of === keep.n ) || !!keep.pp.down', max: 10, say: 'who fears it' },
+			{ run: 0.3 },
+			{ expect: '( !!keep.pp.fear && !!keep.pp.fear.refuge && keep.pp.want.doing == "Running home from the night hawk" ) || !!keep.pp.down', say: 'and runs home (or is taken first)' },
+			{ expect: '!keep.burns.length', say: 'and nothing burned: no fire in the town' },
+		],
+	};
+
+	TestBoxes['town-formations'] = formationsBox( { kind: 'town', plan: 'cave', seed: 3 }, [ 'flowstone', 'bacon', 'stalactites' ] );
+
+	// Each formation's look, lit, against a wall (js/formations.js): flowstone, popcorn, cave bacon under the ceiling,
+	// stalactites and soda straws, rimstone. A showcase: it checks only that each stands as laid.
+	TestBoxes['formation-looks'] = {
+		size: [14,10,5], light: 14, entities: [],
+		player: { at: [7,1], face: [7,7], pitch: 4 },
+		terrain: [].concat(
+			[ { from: [1,8,0], to: [12,8,4], mat: 'WALL' } ],
+			[ [ 'flowstoneA', 3, 7, 0 ], [ 'flowstoneB', 4, 7, 0 ], [ 'flowstoneC', 5, 7, 0 ], [ 'popcornA', 6, 7, 1 ], [ 'popcornB', 7, 7, 1 ],
+				[ 'baconA', 8, 7, 4 ], [ 'baconB', 9, 7, 4 ], [ 'baconA', 10, 7, 4 ], [ 'flowstoneA', 8, 7, 0 ], [ 'flowstoneC', 9, 7, 0 ],
+				[ 'stalactitesA', 5, 5, 4 ], [ 'stalactitesB', 6, 5, 4 ], [ 'sodaStraws', 9, 5, 4 ],
+				[ 'rimstoneA', 6, 4, 0 ], [ 'rimstoneB', 7, 4, 0 ], [ 'rimstoneC', 8, 4, 0 ], [ 'rimstoneB', 7, 3, 0 ] ].map( ([k,x,y,z]) => ( { from: [ x, y, z ], mat: FormationPieces[k].cells[0].blocks.FRONT } ) ),
+		),
+		steps: [
+			{ expect: 'play.world.getBlock( ...play.carving.worldPos( play.carving.boxCell( [ 8, 7, 4 ], "at" ) ) ).id == FormationPieces.baconA.cells[0].blocks.FRONT', say: 'the formations stand as laid' },
+			{ shot: 'looks' },
+		],
+	};
+
+	// Sleep, an activity any entity has (Ken, 13 Dec 2026, d1–d3): a cave bear sleeps by its own cycle (Senses sleep: no
+	// night underground, "things just sleep when they wish"), lying at home, seeing nothing; a blow wakes it, and it stays
+	// awake a while (WokeFor). A skeleton never sleeps. The player's bed sleeps till morning, the area settled to the hour.
+	TestBoxes['sleep'] = {
+		size: [12,10,4], light: 14, sleeps: true,
+		clock: { day: 1, hour: 8 },
+		player: { at: [6,1], face: 'bear', food: 0 },	// no food: a bear is drawn to it
+		entities: [ { name: 'bear', kind: 'cave bear', at: [6,6], mode: 'guard' }, { name: 'skel', kind: 'skeleton', at: [2,6], mode: 'stand' } ],
+		terrain: [ { from: [10,1,0], mat: 'BED' } ],
+		steps: [
+			{ do: 'window.sleepyAt = () => { for( let h=0 ; h<24 ; h+=0.25 ) { clock.set( 1, h ); if( entities.sleepyNow( bear ) ) return h; } return null; }, window.at = sleepyAt()' },
+			{ expect: 'at !== null && !entities.sleepyNow( skel )', say: 'the bear\'s cycle has a sleepy hour (its own phase); the skeleton never sleeps' },
+			{ do: 'clock.set( 1, at )' },
+			{ run: 1.5 },
+
+			{ expect: 'bear.doing && bear.doing.activity.id == "sleep" && bear.doing.by == "cycle" && bear.doing.activity.pose == "lie"', say: 'at its sleepy hour it sleeps, lying, by its cycle' },
+			{ expect: '!bear.seeing && !bear.angry', say: 'asleep, it doesn\'t see the player four blocks in front of it' },
+			{ expect: '!skel.doing', say: 'the skeleton stands awake' },
+			{ shot: 'asleep' },
+			{ do: 'entities.harm( bear, 1, 0, 0, [ bear.pos.x, bear.pos.y, bear.pos.z ], entities.you )' },
+			{ run: 0.5 },
+			{ expect: '!bear.doing && bear.wokeUntil > clock.time && !entities.sleepyNow( bear )', say: 'a blow wakes it, and it stays awake a while' },
+			{ do: 'window.cot = [ ...play.carving.worldPos( play.carving.boxCell( [ 10, 1, 0 ], "at" ) ) ], Object.assign( P.pos, { x: cot[0] - 1 + 0.5, y: cot[1] + 0.5, z: cot[2] } ), clock.set( 1, 22 ), play.perform( { block: play.world.getBlock( ...cot ), x: cot[0], y: cot[1], z: cot[2] } )' },
+			{ expect: 'play.performing && play.performing.activity.id == "sleep"', say: 'the player lies down on the bed' },
+			{ run: 6.5 },
+			{ expect: '!play.performing && clock.day == 2 && clock.hour == 6', say: 'and sleeps till morning: 06:00 the next day' },
+		],
+	};
+
+	// Where one starts in a dungeon (Ken, 14 Dec 2026: "on this side of the blue teleporter, and ... facing the exit door
+	// of the room"): just before the way to town, facing the entry's doorway on (Carving.spawnIn).
+	TestBoxes['dungeon-start'] = {
+		area: { kind: 'dungeon', plan: 'crypt', seed: 1, depth: 7 },
+		entities: [],
+		player: { pitch: 0 },
+		steps: [
+			{ do: 'window.c = play.carving, window.td = c.townDoor, window.front = c.worldPos( td.front ), window.door = c.worldPos( td.at )' },
+			{ expect: 'Math.hypot( P.pos.x - front[0] - 0.5, P.pos.y - front[1] - 0.5 ) < 0.3 && Math.abs( P.pos.z - front[2] ) < 0.5', say: 'one starts on the block before the blue teleporter' },
+			{ expect: 'Math.hypot( door[0] - front[0], door[1] - front[1] ) == 1 && play.world.getBlock( ...door ) === BlockType.TELEPORTER_BLUE', say: 'the teleporter is right behind or beside one' },
+			{ expect: 'c.kit.rooms.find( r => r.id == c.waypoints[0].what ).doorMids.some( ([u,v]) => { let [x,y] = c.worldPos( [ u, v, 0 ] ), want = Math.atan2( x + 0.5 - P.pos.x, y + 0.5 - P.pos.y ), d = Math.abs( ( ( P.yaw - want ) % ( 2*Math.PI ) + 3*Math.PI ) % ( 2*Math.PI ) - Math.PI ); return d < 0.05; } )', say: 'facing a doorway of the entry' },
+			{ shot: 'start' },
+		],
+	};
+
+
+	// Moods as marks (Ken, 14 Dec 2026: "instead of red, put three sort of anime marks around the head of a creature that is
+	// agro. just small ones, but bright red. and instead of the yellowing the entire creature, use only two anime marks and
+	// yellow"): a goblin angered, three red marks; a skeleton warning, two yellow; a rat calm, none; each its own colour.
+	TestBoxes['mood-marks'] = {
+		size: [12,10,4], light: 6, entitySpeed: 0.001,
+		player: { at: [6,1], face: 0, food: 0 },
+		entities: [ { name: 'gob', kind: 'goblin', at: [5,6], mode: 'stand' }, { name: 'sk', kind: 'skeleton', at: [6,4], mode: 'stand' }, { name: 'rat', kind: 'giant rat', at: [7,6], mode: 'stand' } ],
+		steps: [
+			{ do: 'gob.angry = true, P.pitch = -0.1, [ gob, sk, rat ].forEach( m => m.body.yaw = Math.atan2( P.pos.x - m.pos.x, P.pos.y - m.pos.y ) )' }, { run: 0.5 },
+			{ expect: 'sk.warned && !rat.warned && !rat.angry', say: 'the skeleton warns, the rat is calm' },
+			{ shot: 'marks' },
+		],
+	};
+
+	// At the surface (Ken, 14 Dec 2026): the eye over the water's drawn top is out of it, for the view, the breath and
+	// swimming alike (World.fluidOver); swimming on, a look down to 45° stays at the surface, past it one dives.
+	TestBoxes['swim-surface'] = {
+		size: [16,8,3], light: 15, entities: [],
+		player: { at: [2,4], face: [12,4], food: 0 },
+		terrain: [ { from: [3,1,-3], to: [14,6,-1], mat: 'WATER' } ],
+		steps: [
+			{ do: 'window.top = play.carving.worldPos( play.carving.boxCell( [ 8, 4, -1 ], "cell" ) ), window.float = (frac) => { P.pos = new Vector( top[0]+0.5, top[1]+0.5, top[2] + frac - P.getEyeHeight() ); P.velocity = new Vector( 0, 0, 0 ); }, window.eye = () => P.pos.z + P.getEyeHeight() - top[2]' },
+			{ do: 'float( 0.9 ), play.air = 1' }, { run: 0.05 },
+			{ expect: 'eye() > 0.8 && P.inFluid && P.atSurface && !play.world.fluidOver( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() )', say: 'the eye just over the water\'s drawn top, in its top block: at the surface, not under' },
+			{ run: 0.5 }, { expect: 'play.air >= 1', say: 'breathing there' },
+			{ do: 'float( 0.7 ), play.air = 1' }, { run: 0.05 },
+			{ expect: '!P.atSurface && play.world.fluidOver( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) === BlockType.WATER', say: 'the eye just under it: under' },
+			{ run: 0.5 }, { expect: 'play.air < 1', say: 'holding one\'s breath' },
+			{ do: 'float( 0.9 ), keep.z = P.pos.z, P.yaw = 0, P.pitch = -35*Math.PI/180, P.forward = 1' }, { run: 1 },
+			{ expect: 'Math.abs( P.pos.z - keep.z ) < 0.15 && P.atSurface', say: 'swimming on, looking down 35°: along the surface' },
+			{ do: 'float( 0.9 ), keep.z = P.pos.z, P.yaw = 0, P.pitch = -60*Math.PI/180' }, { run: 1 },
+			{ expect: 'P.pos.z < keep.z - 0.5', say: 'looking down 60°: diving' },
+			{ do: 'float( 0.9 ), keep.z = P.pos.z, P.yaw = Math.PI/2, P.pitch = 60*Math.PI/180, P.forward = 1, play.air = 1' }, { run: 0.6 },
+			{ expect: 'P.inFluid && P.atSurface && Math.abs( P.pos.z - keep.z ) < 0.15', say: 'at the surface, looking up 60°: along it, not out (Ken, 14 Dec 2026, n8)' },
+			{ do: 'P.yaw = 0, P.pitch = 0, P.jump = true' },
+			{ until: '!P.inFluid && P.onGround && P.pos.z >= play.carving.worldPos( play.carving.boxCell( [ 8, 4, 0 ], "cell" ) )[2] - 0.01', max: 4 },
+			{ expect: 'true', say: 'swimming to the edge, a jump climbs out onto the floor' },
+			{ do: 'P.forward = 0, P.jump = false' },
+			// A lit lantern carried goes out in the water (Ken, 14 Dec 2026: "entering water should douse any fire based light"),
+			// once one's eyes are under it (d6: "only water higher than your eyes"), and won't light there.
+			{ do: 'play.held = play.thing( "lantern", 1 ), play.held.lit = true' }, { run: 0.1 },
+			{ expect: 'play.shining() && !P.inFluid', say: 'on the floor, the lantern lit' },
+			{ do: 'float( 0.9 )' }, { run: 0.1 },
+			{ expect: 'play.shining() && P.atSurface', say: 'swimming at the surface, the eyes over the water: still lit' },
+			{ do: 'float( 0.7 )' }, { run: 0.1 },
+			{ expect: '!play.shining() && /goes out in the water/.test( play.noticeEl.textContent )', say: 'the eyes under: it goes out' },
+			{ do: 'play.lightToggle( play.held )' },
+			{ expect: '!play.shining() && /won.t light under water/.test( play.noticeEl.textContent )', say: 'and won\'t light there' },
+		],
+	};
+
+	// A lit lantern carried sets marsh gas off (Ken, 14 Dec 2026, d5 of 9 Dec undone), and a blast seen slows time to a tenth
+	// till its last block burns and shakes the view hard (js/gas.js, BlastSlow, BlastShake); an unlit one doesn't.
+	TestBoxes['gas-lantern'] = {
+		size: [14,10,5], light: 15, entities: [],
+		rooms: [ { id: 'a', from: [0,0], to: [13,9] } ],
+		player: { at: [4,4], face: 0, food: 0 },
+		steps: [
+			{ do: 'window.g = () => play.gas.now(), window.room = (id) => play.gas.room( g(), id ), window.full = () => { let v = room( "a" ); v.amount = 0; for( let k=v.z0 ; k<=v.z1 ; ++k ) v.amount += v.layer[ k - v.z0 ]; v.settle(); }' },
+			{ do: 'play.held = play.thing( "lantern", 1 ), play.held.lit = false, full()' }, { run: 0.5 },
+			{ expect: 'room( "a" ).amount > 100 && !g().blasts.length', say: 'an unlit lantern in it: nothing' },
+			{ do: 'play.held.lit = true, keep.t = gameTime()' }, { run: 0.05 },
+			{ expect: 'g().blasts.length && room( "a" ).amount == 0', say: 'lit: the gas goes up' },
+			{ expect: 'GameTime.slowBy == 0.1 && GameTime.slowUntil > gameTime() && play.combat.shakeNow() > 0.15', say: 'time slowed to a tenth while it burns, the view shaking hard' },
+			{ run: 2 },
+			{ expect: '!g().blasts.length && GameTime.slowUntil < gameTime() && GameTime.slowUntil - keep.t < 2.1', say: 'burned out: time back to its speed' },
+		],
+	};
+
+	// The drowned one grabs (Ken, 14 Dec 2026, n9, n10): in the water it glides to one, its arm waving out before it; one in
+	// reach for 2 s, it holds, its arm still, "Gripping!", lurching in; it slows one to a fifth and drags one down faster
+	// than one swims up; in water one can't pull free; killed, it lets go (js/entities.js, Attacks.grab, holds).
+	// Any entity fights any other (Ken, 16 Dec 2026; js/entities.js, Factions, chooseFoe, disable): a goblin (raiders) and a
+	// man (settlers) fight on sight, the player further off; the loser is brought to zero, not killed, and lies there 12 game
+	// hours, then gets up whole.
+	TestBoxes['entity-fight'] = {
+		size: [20,20,3], light: 15,
+		player: { at: [2,2], face: [2,10] },
+		entities: [
+			{ name: 'gob', kind: 'goblin', at: [14,14] },
+			{ name: 'man', kind: 'man', at: [12,12], mode: 'stand' },
+		],
+		steps: [
+			{ do: 'gob.body.yaw = Math.atan2( P.pos.x - gob.pos.x, P.pos.y - gob.pos.y )' },	// facing the player, past the man
+			{ until: 'gob.foe === man && man.foe === gob', max: 3, say: 'the goblin takes the man, nearer than the player, as its foe, and the man the goblin' },
+			{ run: 1 },
+			{ expect: 'gob.foe === man', say: 'it keeps its foe, the player before its eyes' },
+			{ until: '!!( man.down || gob.down )', max: 60 },
+			{ do: 'keep.down = man.down ? man : gob, keep.up = keep.down === man ? gob : man' },
+			{ expect: '!keep.down.dead && keep.down.hp == 0 && entities.list.includes( keep.down )', say: 'brought to zero, not killed' },
+			{ expect: 'keep.up.foe === entities.you', say: 'its foe looks to another' },
+			{ do: 'keep.at = [ keep.down.pos.x, keep.down.pos.y ], clock.time += 6, clock.update()' }, { run: 1 },
+			{ expect: '!!keep.down.down && Math.hypot( keep.down.pos.x - keep.at[0], keep.down.pos.y - keep.at[1] ) < 0.3', say: 'six hours on, it lies there still' },
+			{ do: 'clock.time += 6.1, clock.update()' }, { run: 0.3 },
+			{ expect: '!keep.down.down && keep.down.hp == entities.hpOf( keep.down.kind )', say: 'twelve hours on, it gets up whole' },
+		],
+	};
+
+	// Hunting is not hating (Ken, 17 Dec 2026, f2: "carnivores need to be able to prey on herbivores"; js/entities.js,
+	// Natures, preyRank, fears): a hungry cave bear hunts the giant slug, brings it down and feeds; fed, it hunts no more. A
+	// giant rat, with a mind, runs from the bear that hunts it.
+	TestBoxes['predation'] = {
+		size: [24,24,3], light: 15,
+		player: { at: [2,2], face: [2,10] },
+		entities: [
+			{ name: 'bear', kind: 'cave bear', at: [16,16] },
+			{ name: 'slug', kind: 'giant slug', at: [13,16] },
+			{ name: 'rat', kind: 'giant rat', at: [13,9] },
+		],
+		steps: [
+			{ do: 'bear.hungryAt = 0, bear.body.yaw = -Math.PI/2' },
+			{ until: 'bear.foe === slug', max: 3, say: 'hungry, the bear takes the slug as its foe' },
+			{ expect: 'bear.foe === slug && /^Hunting the giant slug$/.test( bear.want.doing || "" ) || !!bear.strike', say: 'it hunts it' },
+			{ until: '!!slug.down', max: 40 },
+			{ expect: '!slug.dead && !!bear.doing && bear.doing.activity.id == "eat" && bear.hungryAt > clock.time', say: 'the slug down, the bear feeds, and is fed' },
+			{ do: 'keep.s = bear.pos.y > 12 ? -1 : 1, entities.end( bear, "done" ), bear.hungryAt = 0, rat.body.pos.x = bear.pos.x, rat.body.pos.y = bear.pos.y + 6*keep.s, bear.body.yaw = keep.s > 0 ? 0 : Math.PI, rat.body.yaw = keep.s > 0 ? Math.PI : 0' },	// six blocks before the bear, whichever way has room
+			{ until: 'bear.foe === rat', max: 3, say: 'hungry again, it hunts the rat' },
+			{ until: '!!rat.fear && rat.fear.of === bear', max: 4, say: 'the rat, hunted, fears the bear' },
+			{ run: 0.5 },
+			{ expect: 'rat.want.doing == "Fleeing the cave bear"', say: 'and runs from it' },
+		],
+	};
+
+	// Factions are seen (Ken, 17 Dec 2026, f1): a tap names one's faction, and settlers, raiders and outlaws wear their sign, a
+	// band on the left arm (js/entities.js, Factions: one, sign).
+	TestBoxes['faction-signs'] = {
+		size: [12,8,3], light: 15,
+		player: { at: [6,2], face: [6,6] },
+		entities: [
+			{ name: 'man', kind: 'man', at: [4,6], mode: 'stand' },
+			{ name: 'gob', kind: 'goblin', at: [6,6], mode: 'stand' },
+			{ name: 'cult', kind: 'cultist', at: [8,6], mode: 'stand' },
+			{ name: 'rat', kind: 'giant rat', at: [10,6] },
+			{ name: 'hen', kind: 'chicken', at: [7,4], mode: 'stand' },
+		],
+		steps: [
+			{ do: 'P.yaw = Math.atan2( hen.pos.x - P.pos.x, hen.pos.y - P.pos.y ), P.pitch = -0.5, P.angles[0] = P.pitch, P.angles[1] = P.yaw' }, { shot: 'a hen' },
+			{ expect: 'entities.factionName( man ) == "settler" && entities.factionName( gob ) == "raider" && entities.factionName( cult ) == "outlaw" && entities.factionName( rat ) == "wild"', say: 'each named by its faction' },
+			{ expect: '[ [ man, "settlers" ], [ gob, "raiders" ], [ cult, "outlaws" ] ].every( ( [ m, f ] ) => entities.boxesOf( m ).some( b => b.color.join() == Factions[f].sign.color.join() ) )', say: 'settler, raider and outlaw wear their faction\'s band' },
+			{ expect: '!entities.boxesOf( rat ).some( b => b.color.join() == Factions.raiders.sign.color.join() )', say: 'the rat, plainly wild, none' },
+		],
+	};
+
+	// Fights where the player is (Ken, 17 Dec 2026: "it's much more fun and interesting for the player to come upon a fight in
+	// progress"; js/entities.js, FightNear): a goblin and a man far off leave each other be till the player comes near.
+	TestBoxes['fight-near'] = {
+		size: [44,12,3], light: 15,
+		player: { at: [2,6], face: [40,6] },
+		entities: [
+			{ name: 'gob', kind: 'goblin', at: [40,6] },
+			{ name: 'man', kind: 'man', at: [37,6], mode: 'stand' },
+		],
+		steps: [
+			{ do: 'gob.body.yaw = -Math.PI/2, man.body.yaw = Math.PI/2' },	// facing each other
+			{ run: 2 },
+			{ expect: 'gob.foe !== man && man.foe !== gob', say: 'far from the player, they leave each other be' },
+			{ do: 'P.pos = new Vector( 20, 6, P.pos.z )' },
+			{ until: 'gob.foe === man && man.foe === gob', max: 2 },
+			{ expect: 'gob.foe === man', say: 'the player near, they fight' },
+		],
+	};
+
+	// A follower brought down (Ken, 16 Dec 2026, d4: "the follower stays down 30 seconds, but if the danger is past they recover,
+	// stand up, and begin the normal healing process"; danger: "no creature with yellow or red alert marks due to the player and
+	// followers"; js/entities.js, Disables, dangerNow): down 30 s at least, longer while the goblin hunts, then up, healing.
+	TestBoxes['follower-down'] = {
+		size: [20,20,3], light: 15,
+		player: { at: [10,3], face: [10,10] },
+		entities: [
+			{ name: 'man', kind: 'man', at: [10,5], mode: 'stand' },
+			{ name: 'gob', kind: 'goblin', at: [10,9] },
+		],
+		steps: [
+			{ do: 'man.leader = entities.you, entities.modeSet( man, "follow" ), man.hp = 0.5, P.crouch = true' },
+			{ until: '!!man.down', max: 30 },
+			{ expect: '!man.dead && man.down.row.least == 30', say: 'the follower is down, for 30 s at least' },
+			{ do: 'play.hurt = () => {}' }, { run: 31 },	// the goblin comes for the player now: the player takes no harm here
+			{ expect: '!!man.down && entities.dangerNow()', say: '31 s on, the goblin still about: it stays down' },
+			{ do: 'entities.harm( gob, 99, 0, 0, null, entities.you )' }, { run: 0.3 },
+			{ expect: '!man.down && man.hp == 0', say: 'the danger past, it gets up, at no hp' },
+			{ run: 3 },
+			{ expect: 'man.hp > 0 && man.hp < entities.hpOf( man.kind )', say: 'and heals, a fifth every 2 s' },
+			{ run: 10 },
+			{ expect: 'man.hp == entities.hpOf( man.kind )', say: 'whole again' },
+		],
+	};
+
+	TestBoxes['drowned-grab'] = {
+		size: [16,16,3], light: 15,
+		terrain: [ { from: [2,2,-4], to: [13,13,-1], mat: 'WATER' } ],
+		player: { at: [8,5], face: [8,10], food: 0 },
+		entities: [ { name: 'drowned', kind: 'drowned one', at: [8,10,-4] } ],
+		steps: [
+			{ do: 'P.pos = new Vector( P.pos.x, P.pos.y, P.pos.z + 1.5 ), P.velocity = new Vector( 0, 0, 0 ), play.air = 1, drowned.body.yaw = Math.PI, keep.sounds = [], keep.snd = play.sound.bind( play ), play.sound = (w) => { keep.sounds.push( w ); return keep.snd( w ); }, window.armZ = () => [ 0, 0.1, 0.2, 0.3, 0.4, 0.5 ].map( dt => entities.armWay( drowned, gameTime() + dt )[2] )' },
+			{ until: '!!drowned.seenAt', max: 2 },
+			{ expect: '( z => Math.max( ...z ) - Math.min( ...z ) > 0.3 )( armZ() ) && !P.held', say: 'coming for one, its arm waves up and down' },
+			{ until: '!!P.held', max: 10 },
+			{ expect: 'P.held.slows == 0.2 && P.held.drags == 4 && drowned.strike.phase == "hold" && keep.sounds.includes( "Gripping" )', say: 'seized: Gripping!, a fifth the speed, dragged down at 4' },
+			{ do: 'play.air = 1' }, { run: 0.2 },
+			{ expect: '( z => Math.max( ...z ) - Math.min( ...z ) < 1e-6 )( armZ() )', say: 'holding, its arm is still' },
+			{ expect: 'drowned.strike.at < drowned.strike.from * 0.6 && Math.abs( Math.hypot( drowned.pos.x - P.pos.x, drowned.pos.y - P.pos.y ) - drowned.strike.at ) < 0.05', say: 'it lurched in nearly half the way to one' },
+			{ do: 'keep.z = P.pos.z, P.jump = true, play.air = 1' }, { run: 0.3 },
+			{ expect: 'P.pos.z < keep.z - 0.2 || !P.boxFree( P.pos.x, P.pos.y, P.pos.z - 0.05, P.getHeadHeight() )', say: 'swimming up, still dragged down (or on the bottom)' },
+			{ do: 'P.jump = false, P.forward = -1, play.air = 1' }, { run: 2.5 },
+			{ expect: '!!P.held && drowned.strike.phase == "hold"', say: 'in water, pulling away doesn\'t free one' },
+			{ do: 'P.forward = 0, entities.harm( drowned, 99, 0, 0, null, entities.you ), play.air = 1' }, { run: 0.1 },
+			{ expect: '!P.held', say: 'killed, it lets go' },
+		],
+	};
+
+	// On land one pulls free (Ken, 14 Dec 2026, n10: "If the player is standing on land however after about 2 seconds of
+	// moving away they will break free"; js/entities.js, grabStep).
+	TestBoxes['drowned-land'] = {
+		size: [16,16,3], light: 15,
+		player: { at: [8,4], face: [8,10] },
+		entities: [ { name: 'drowned', kind: 'drowned one', at: [8,9] } ],
+		steps: [
+			{ until: '!!P.held', max: 10 },
+			{ expect: '!/crawl|pull|kill/i.test( play.noticeEl.textContent )', say: 'seized: no word of how to get free (Ken: "players have to figure it out")' },
+			{ do: 'P.forward = -1' }, { run: 1.5 },
+			{ expect: '!!P.held', say: 'moving away, still held at 1.5 s' },
+			{ until: '!P.held', max: 1.5 },
+			{ expect: 'play.noticeEl.textContent == "You are free" && drowned.strike && drowned.strike.phase == "recover"', say: 'about 2 s of moving away: free' },
+			{ do: 'P.forward = 0' },
+			{ until: '!!P.held', max: 10 },
+			{ do: 'P.crawl = true' }, { run: 0.05 },
+			{ expect: '!P.held', say: 'crawling on land frees one at once (Ken, 14 Dec 2026)' },
+		],
+	};
+
+	// Struck on land, the drowned one goes back to the water (Ken, 14 Dec 2026: "on land if the player hits it, it should flee
+	// back to the water and basically reset to waiting for the player to enter the water"; Senses retreats).
+	TestBoxes['drowned-retreat'] = {
+		size: [20,12,3], light: 15,
+		terrain: [ { from: [13,2,-2], to: [18,9,-1], mat: 'WATER' } ],
+		player: { at: [3,6], face: [9,6] },
+		entities: [ { name: 'drowned', kind: 'drowned one', at: [7,6] } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), drowned.seenAt = [ P.pos.x, P.pos.y, P.pos.z ], drowned.seenTime = gameTime()' },
+			{ until: '!!P.held', max: 12 },
+			{ do: 'entities.harm( drowned, 0.5, Math.atan2( drowned.pos.x - P.pos.x, drowned.pos.y - P.pos.y ), 0, null, entities.you )' }, { run: 0.05 },
+			{ expect: '!P.held && drowned.retreat && !drowned.seenAt && drowned.wet && drowned.wet.why == "lurk"', say: 'struck on land, it lets go, forgets one, and makes for the deep water' },
+			{ until: 'drowned.body.inFluid', max: 8 },
+			{ run: 3 },
+			{ expect: 'drowned.body.inFluid && !drowned.seenAt && !P.held', say: 'in the water, it waits; one on land it ignores' },
+			{ do: 'P.pos = new Vector( ...at( 15, 6, -2 ).map( (v,i) => i < 2 ? v+0.5 : v ) ), P.velocity = new Vector( 0, 0, 0 ), play.air = 1' },
+			{ until: '!!drowned.seenAt && !drowned.retreat', max: 3 },
+			{ expect: 'true', say: 'one in the water: it hunts one again' },
+		],
+	};
+
+	// A stele is looked at close (Ken, 15 Dec 2026: "when you tap one the camera zooms in and you can get a pretty close up
+	// view and read it. the moment you touch the screen it [zooms] back out"; js/tactics.js, Play.readAt, readView): a tap
+	// on either of its blocks looks at its face, the same tactic for both; the camera goes to face it, a little back, one's
+	// body staying; a touch ends it, and its tap does nothing more; a blow ends it too. Shots, on the page: the stele
+	// from where one stands, then close, its words on it, then the longest tactic on it.
+	TestBoxes['stele-reads'] = {
+		size: [10,10,4], light: 15, entities: [],
+		player: { at: [5,2], face: [5,4] },
+		terrain: [].concat( [ { from: [1,6,0], to: [8,6,3], mat: 'WALL' } ],
+			ClassicalPieces.stele.cells.map( cell => ( { from: [ 5+cell.at[0], 5+cell.at[1], cell.at[2] ], mat: cell.blocks.FRONT } ) ) ),
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.tapCell = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; let was = play.rayAt; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+0.5-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; play.tap( 0, 0 ); play.rayAt = was; }, window.closeNow = () => { play.reading.t0 -= 10; return play.readView( new Vector( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ), P.angles ); }, P.pos = new Vector( ...at( 5, 3, 0 ).map( (v,i) => i < 2 ? v+0.5 : v ) )' },
+			{ shot: 'stele' },
+			{ do: 'keep.p0 = [ P.pos.x, P.pos.y ], keep.yaw0 = P.yaw, tapCell( 5, 5, 0 ), keep.read = play.reading && play.reading.tactic' },
+			{ expect: 'keep.read && Tactics.includes( keep.read )', say: 'tapped, the stele is looked at close, a tactic on it' },
+			{ do: 'keep.a = closeNow(), keep.eye = play.reading.eye, keep.c = play.reading.c' },
+			{ expect: 'Math.abs( keep.eye[2] - keep.c[2] ) < 1e-6 && keep.eye[1] < keep.c[1] && Math.abs( keep.eye[0] - keep.c[0] ) < 1e-6 && keep.c[1] - keep.eye[1] > 0.5 && keep.c[1] - keep.eye[1] < 1.6', say: 'the camera goes before the face, level with its middle, back far enough to see it whole' },
+			{ expect: 'Math.abs( keep.a[0] ) < 1e-6 && Math.abs( Math.sin( keep.a[1] ) ) < 1e-6 && Math.cos( keep.a[1] ) > 0', say: 'it looks straight at the face' },
+			{ run: 0.5 },
+			{ expect: 'P.pos.x == keep.p0[0] && P.pos.y == keep.p0[1] && P.yaw == keep.yaw0 && play.reading', say: 'one\'s body stays where it stood; the game goes on' },
+			{ shot: 'close' },
+			{ do: 'keep.long = Tactics.reduce( (a,t) => t.text.length > a.text.length ? t : a ), play.reading.tactic = keep.long, play.reading = Object.assign( {}, play.reading )' },
+			{ shot: 'longest' },
+			{ do: 'play.reading.tactic = keep.read' },
+			{ do: 'play.endRead( true ), play.reading.endAt -= 10, closeNow()' },
+			{ expect: '!play.reading', say: 'a touch ends it, the camera back to one\'s eyes' },
+			{ do: 'tapCell( 5, 5, 1 )' },
+			{ expect: '!play.reading', say: 'the touch\'s own tap does nothing more' },
+			{ do: 'tapCell( 5, 5, 1 )' },
+			{ expect: 'play.reading && play.reading.tactic == keep.read', say: 'a tap on its upper block looks at it too, the same tactic' },
+			{ do: 'play.hurt( 0.5 )' },
+			{ expect: 'play.reading.endAt !== null && !play.readAte', say: 'a blow ends it, and eats no tap' },
+		],
+	};
+
+	// The ghoul grabs (Ken, 14 Dec 2026: "they bite every 1.5 seconds for 0.5, and you can see their head snap forward ... the
+	// way to escape them is to drop into a crawl, that frees the player immediately. ghouls do not enter water. you can also
+	// drop over an edge or into a liquid to escape"; Senses ghoul attackWith; Attacks.grab).
+	TestBoxes['ghoul-grab'] = {
+		size: [16,16,4], light: 15,
+		terrain: [ { from: [2,2,-2], to: [4,13,-1], mat: 'WATER' } ],
+		player: { at: [8,4], face: [8,10] },
+		entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,9], mode: 'stand' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), ghoul.angry = { at: null, calm: 99 }' },
+			{ until: '!!P.held', max: 12 },
+			{ expect: '!/crawl|edge|water|kill/i.test( play.noticeEl.textContent ) && !ghoul.bloodied', say: 'seized: no word of how to get free; its teeth still clean' },
+			{ run: 0.3 },
+			{ expect: 'Math.abs( Math.hypot( ghoul.pos.x - P.pos.x, ghoul.pos.y - P.pos.y ) - 1 ) < 0.05', say: 'it holds one a block off (Ken: "ghoul 1.0 blocks when gripping")' },
+			{ do: 'keep.hp = play.hp' }, { run: 1.3 },
+			{ expect: 'play.hp == keep.hp - 0.5 && ghoul.strike.bitAt !== undefined && ghoul.bloodied', say: 'at 1.5 s it bites, half a point; its teeth come away red' },
+			{ run: 1.5 },
+			{ expect: 'play.hp == keep.hp - 1', say: 'and again 1.5 s later' },
+			{ do: 'P.crawl = true' }, { run: 0.05 },
+			{ expect: '!P.held', say: 'a crawl frees one at once' },
+			{ do: 'P.crawl = false, ghoul.nextAttack = 0, ghoul.angry = { at: null, calm: 99 }' },
+			{ until: '!!P.held', max: 12 },
+			{ do: 'P.pos = new Vector( at( 3, 0, 0 )[0]+0.5, P.pos.y, P.pos.z ), P.velocity = new Vector( 0, 0, 0 )' }, { run: 0.1 },
+			{ expect: '!P.held', say: 'into the water: free' },
+			{ run: 3 },
+			{ expect: '!ghoul.body.inFluid', say: 'it doesn\'t follow into the water' },
+			{ do: 'P.pos = new Vector( ...at( 9, 5, 0 ).map( (v,i) => i < 2 ? v+0.5 : v ) ), P.velocity = new Vector( 0, 0, 0 ), ghoul.nextAttack = 0, ghoul.angry = { at: null, calm: 99 }' },
+			{ until: '!!P.held', max: 12 },
+			{ do: 'P.pos = new Vector( P.pos.x, P.pos.y, P.pos.z + 1.5 ), P.velocity = new Vector( 0, 0, 0 )' }, { run: 0.3 },
+			{ expect: '!P.held', say: 'falling: free (a drop over an edge)' },
+		],
+	};
+
+	// The drowned one lurks (Ken, 14 Dec 2026, n10: "if they are in a room on dry land, and water of depth 2 or more is nearby,
+	// they prefer to be in it"): hunting no one, it walks into the deep pool and hangs there (Senses, lurks; glide).
+	TestBoxes['drowned-lurk'] = {
+		size: [24,12,3], light: 15,
+		terrain: [ { from: [16,2,-2], to: [21,9,-1], mat: 'WATER' }, { from: [5,2,0], to: [5,11,2], mat: 'WALL' } ],
+		player: { at: [1,9], face: [0,9] },
+		entities: [ { name: 'drowned', kind: 'drowned one', at: [11,6] } ],
+		steps: [
+			{ run: 0.5 },
+			{ expect: '!drowned.seenAt && drowned.wet && drowned.wet.why == "lurk"', say: 'on dry land, seeing no one, it makes for the deep water' },
+			{ until: 'drowned.body.inFluid', max: 8 },
+			{ run: 0.5 }, { do: 'keep.at = [ drowned.pos.x, drowned.pos.y, drowned.pos.z ]' }, { run: 1 },
+			{ expect: 'drowned.body.inFluid && Math.hypot( drowned.pos.x - keep.at[0], drowned.pos.y - keep.at[1], drowned.pos.z - keep.at[2] ) < 0.05', say: 'in it, it hangs still, waiting' },
+		],
+	};
+
+	// Climbing rounds an outside corner (Ken, 14 Dec 2026, n5): holding a pillar of climbing stone, moving along it goes round
+	// it, face to face, the look turning with it (js/body.js, roundCorner).
+	TestBoxes['climb-corner'] = {
+		size: [16,16,6], light: 15,
+		terrain: [ { from: [8,8,0], to: [8,8,4], mat: 'CLIMB' } ],
+		player: { at: [8,7], face: 0 },
+		entities: [],
+		steps: [
+			{ do: 'P.climbByTap = true, play.debugName = () => {}, play.rayAt = () => [ [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], [ Math.sin(P.yaw)*Math.cos(P.pitch), Math.cos(P.yaw)*Math.cos(P.pitch), Math.sin(P.pitch) ] ], P.pitch = 0.3, play.tap( 0, 0 )' },
+			{ expect: 'P.climb && P.climb.y == 1', say: 'a tap takes hold of the pillar\'s near face' },
+			{ do: 'keep.n = 0, keep.seen = [ P.climb.x+","+P.climb.y ], P.sideways = 1' },
+			{ until: '( P.climb && !keep.seen.includes( P.climb.x+","+P.climb.y ) && keep.seen.push( P.climb.x+","+P.climb.y ), keep.seen.length >= 3 )', max: 6 },
+			{ do: 'P.sideways = 0' },
+			{ expect: 'P.climb && keep.seen.length >= 3', say: 'round two corners, on three of its faces' },
+			{ expect: 'Math.abs( Math.sin( P.yaw - Math.atan2( P.climb.x, P.climb.y ) ) ) < 0.05 && Math.cos( P.yaw - Math.atan2( P.climb.x, P.climb.y ) ) > 0.99', say: 'facing the face it holds' },
+		],
+	};
+
+	// The gar (Ken, 14 Dec 2026, n1): under the water only, its body segments trailing its head; seeing one before it, it hangs
+	// still five seconds, then darts and bites (Attacks.lunge); one turned away, it never begins.
+	TestBoxes['gar'] = {
+		size: [16,16,3], light: 15,
+		terrain: [ { from: [1,1,-4], to: [14,14,-1], mat: 'WATER' } ],
+		player: { at: [8,4], face: [8,11], food: 0 },
+		entities: [ { name: 'gar', kind: 'gar', at: [8,11,-4] } ],
+		watch: [ 'gar.strike && gar.strike.phase' ],
+		steps: [
+			{ do: 'P.pos = new Vector( P.pos.x, P.pos.y, P.pos.z + 1 ), P.velocity = new Vector( 0, 0, 0 ), play.air = 1, keep.hp = play.hp, gar.body.yaw = Math.PI' },
+			{ until: 'gar.strike && gar.strike.phase == "wait"', max: 6 },
+			{ do: 'keep.t = gameTime(), play.air = 1' }, { run: 4.5 },
+			{ expect: 'gar.strike && gar.strike.phase == "wait"', say: 'it waits, still facing one' },
+			{ do: 'play.air = 1, keep.hp = play.hp' },
+			{ until: 'gar.strike && gar.strike.phase != "wait"', max: 1.5 },
+			{ expect: 'gameTime() - keep.t >= 4.9', say: 'five seconds before it darts' },
+			{ until: 'play.hp < keep.hp && /Bitten by the gar/.test( play.noticeEl.textContent )', max: 3 },
+			{ expect: 'gar.trail && gar.trail.pts.every( v => isFinite( v ) )', say: 'its trail, for its segments' },
+			{ expect: 'play.world.getBlock( Math.floor( gar.pos.x ), Math.floor( gar.pos.y ), Math.floor( gar.pos.z + 0.1 ) ).isFluid', say: 'it stays in the water' },
+			{ do: 'P.yaw += Math.PI, play.air = 1, play.hp = keep.hp' }, { run: 4 },
+			{ expect: '!gar.strike || gar.strike.phase != "wait" || entities.beforeFoe( gar, 180 )', say: 'turned away, it doesn\'t begin a lunge from behind' },
+		],
+	};
+
+	// The gar takes up its place before one (Ken, 16 Dec 2026: "the gar seems to have alerted on me, but it isn't moving ... it
+	// should position in front of me somewhere and then charge"; Attacks.lunge, poise): one on the bank, looking along it, the
+	// gar off behind in the pool; it swims round to a spot in the water before one, waits there facing one, frozen, then its
+	// tail beating ever harder about its still head ("seeing its tail wiggle would be good"; "as the gar waits before charging,
+	// it freezes, then wiggles ever more until it charges"; Segmented's beat and its wind), then darts.
+	TestBoxes['gar-poise'] = {
+		size: [16,16,3], light: 15,
+		terrain: [ { from: [1,7,-4], to: [14,14,-1], mat: 'WATER' } ],
+		player: { at: [8,6], face: [14,6], pitch: -35, food: 0 },
+		entities: [ { name: 'gar', kind: 'gar', at: [2,13,-4] } ],
+		watch: [ 'gar.strike && gar.strike.phase' ],
+		steps: [
+			{ do: 'gar.pos.z = P.pos.z - 1.6, keep.from = [ gar.pos.x, gar.pos.y ], keep.yaw = P.yaw' },
+			{ expect: '!entities.beforeFoe( gar, 180 )', say: 'it starts behind one' },
+			{ until: 'gar.strike && gar.strike.phase == "wait"', max: 15 },
+			{ expect: 'entities.beforeFoe( gar, 100 ) && Math.hypot( gar.pos.x - keep.from[0], gar.pos.y - keep.from[1] ) > 4', say: 'it swam round to before one, and waits there' },
+			{ expect: '( d => d >= 1.5 && d < 7 )( Math.hypot( gar.pos.x - P.pos.x, gar.pos.y - P.pos.y, gar.pos.z - P.pos.z ) ) && play.world.getBlock( Math.floor( gar.pos.x ), Math.floor( gar.pos.y ), Math.floor( gar.pos.z + 0.1 ) ).isFluid', say: 'within its lunge\'s reach, in the water' },
+			{ do: 'keep.t0 = gar.strike.t0, P.yaw = Math.atan2( gar.pos.x - P.pos.x, gar.pos.y - P.pos.y ), keep.side = () => { let ch = entities.chainNow( gar ), s = Math.sin( gar.body.yaw ), c = Math.cos( gar.body.yaw ), t = ch[ ch.length-1 ], h = ch[0]; return ( t[0]-h[0] )*c - ( t[1]-h[1] )*s; }, keep.sample = () => { keep.sides = []; keep.head = entities.chainNow( gar )[0].slice(); }' },
+			{ until: 'gameTime() - keep.t0 >= 1', max: 1.2 }, { do: 'keep.sample(), keep.sides.push( keep.side() )' }, { shot: 'still' },
+			{ run: 0.2 }, { do: 'keep.sides.push( keep.side() )' }, { run: 0.2 }, { do: 'keep.sides.push( keep.side() )' },
+			{ expect: 'gar.strike.phase == "wait" && Math.max( ...keep.sides ) - Math.min( ...keep.sides ) < 0.04 && Math.hypot( ...entities.chainNow( gar )[0].map( (v,i) => v - keep.head[i] ) ) < 0.01', say: 'its wait begun, it freezes' },
+			{ expect: '( ch => { let s = Math.sin( gar.body.yaw ), c = Math.cos( gar.body.yaw ), t = ch[ ch.length-1 ], h = ch[0]; return ( t[0]-h[0] )*s + ( t[1]-h[1] )*c < -1; } )( entities.chainNow( gar ) )', say: 'turned to face one, its body lies behind its head, not off to the side' },
+			{ until: 'gameTime() - keep.t0 >= 4', max: 4 }, { do: 'keep.sample(), keep.sides.push( keep.side() )' }, { shot: 'wind1' },
+			{ run: 0.2 }, { do: 'keep.sides.push( keep.side() )' }, { shot: 'wind2' }, { run: 0.2 }, { do: 'keep.sides.push( keep.side() )' },
+			{ expect: 'gar.strike.phase == "wait" && Math.max( ...keep.sides ) - Math.min( ...keep.sides ) > 0.25 && Math.hypot( ...entities.chainNow( gar )[0].map( (v,i) => v - keep.head[i] ) ) < 0.01', say: 'then its tail beats ever harder about its still head, as the dart comes' },
+			{ until: 'gar.strike && gar.strike.phase == "run"', max: 6 },
+			{ expect: 'gar.strike.phase == "run"', say: 'then it darts' },
+		],
+	};
+
+	// The cave lamprey (Ken, 14 Dec 2026, n1): hung from the ceiling, it drops on one under it, fastens on one's face, drinks,
+	// and lets go only when it dies (Attacks.latch).
+	TestBoxes['lamprey'] = {
+		size: [16,16,4], light: 15,
+		player: { at: [8,3], face: [8,9] },
+		entities: [ { name: 'lamprey', kind: 'cave lamprey', at: [8,9] } ],
+		steps: [
+			{ expect: '!!lamprey.hang', say: 'it hangs from the ceiling' },
+			{ do: 'P.pos.x = lamprey.pos.x, P.pos.y = lamprey.pos.y - 0.6' },
+			{ until: 'lamprey.strike && lamprey.strike.phase == "on"', max: 5 },
+			{ expect: '( e => Math.hypot( lamprey.pos.x - P.pos.x, lamprey.pos.y - P.pos.y, lamprey.pos.z - e ) < 0.8 )( P.pos.z + P.getEyeHeight() )', say: 'fastened before one\'s eyes' },
+			{ do: 'keep.hp = play.hp, P.yaw += 1' }, { run: 3.2 },
+			{ expect: 'play.hp < keep.hp && lamprey.strike && lamprey.strike.phase == "on"', say: 'it drinks, and holds on as one turns' },
+			{ do: 'entities.harm( lamprey, 99, 0, 0, null, entities.you )' }, { run: 0.1 },
+			{ expect: 'lamprey.dead', say: 'killed, it falls away' },
+		],
+	};
+
+	// Alarm Marks (Ken, 16 Dec 2026: "maybe the bats marks show horizontally in front of its head, if the player is below. could
+	// be generalized across many creature types perhaps"): a goblin up on a pillar, seen from under it, its red marks laid flat
+	// before its face; from across the room, over its head as ever. A showcase: it checks only which way they're drawn.
+	TestBoxes['alarm-marks'] = {
+		size: [12,14,9], light: 15,
+		terrain: [ { from: [5,9,0], to: [7,11,3], mat: 'WALL' } ],
+		player: { at: [6,7], face: [6,10], food: 0 },
+		entities: [ { name: 'gob', kind: 'goblin', at: [2,3], mode: 'stand' } ],
+		steps: [
+			{ do: 'gob.pos.x = P.pos.x, gob.pos.y = P.pos.y + 2.4, gob.pos.z = P.pos.z + 4, gob.body.yaw = Math.PI' },	// up on the pillar's near edge, facing one
+			{ do: 'keep.look = () => { let e = P.pos.z + P.getEyeHeight(), h = Math.hypot( gob.pos.x - P.pos.x, gob.pos.y - P.pos.y ); P.yaw = Math.atan2( gob.pos.x - P.pos.x, gob.pos.y - P.pos.y ); P.pitch = Math.atan2( gob.pos.z + 1.6 - e, h ); P.angles[0] = P.pitch; P.angles[1] = P.yaw; }, keep.look()' },
+			{ expect: 'gob.pos.z + 1.8 - P.pos.z - P.getEyeHeight() >= 1 && P.pitch > 35*Math.PI/180', say: 'from under it, looking up steeply: laid flat' },
+			{ shot: 'below' },
+			{ do: 'P.pos.y -= 5, keep.look()' },
+			{ expect: 'P.pitch < 35*Math.PI/180', say: 'from across the room: over its head' },
+			{ shot: 'across' },
+		],
+	};
+	// The night hawk has the pale bat's ways (Ken, 16 Dec 2026), so one box tells both: flockBox( kind ).
+	let flockBox = (kind) => ( {
+		size: [16,16,10], light: 15,
+		rooms: [ { id: 'R', from: [1,1], to: [14,14] } ],
+		// A pool four deep, a ledge a block high in it at its west end.
+		terrain: [ { from: [1,1,-4], to: [14,6,-1], mat: 'WATER' }, { from: [1,1,-4], to: [3,6,-4], mat: 'WALL' } ],
+		player: { at: [8,10], face: [8,2], pitch: 30, food: 0 },
+		entities: [ { name: 'flock', kind: kind, flock: 'R' } ],
+		watch: [ 'flock.away && [ flock.away.pos.z.toFixed(1), !!flock.away.angry, flock.away.seeing, entities.underWater( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ).toFixed(1) ].join()' ],
+		steps: [
+			{ do: 'flock.members.forEach( m => m.hungryAt = Infinity )' },	// fed: its sweep and its finding one, not its hunger (town-hawk-hunts)
+			{ run: 2 },
+			{ expect: 'flock.members.length >= 4 && flock.members.every( m => m.pos.z > P.pos.z + 4 && !m.angry && !m.warned )', say: 'four or more circle high over the room, neither red nor yellow' },
+			{ expect: 'flock.members.every( m => Math.hypot( m.pos.x - flock.mid[0], m.pos.y - flock.mid[1] ) > 2 )', say: 'round its middle' },
+			{ do: 'P.pitch = 70*Math.PI/180, P.angles[0] = P.pitch' }, { shot: 'circling' },
+			// One sent down while one is hidden on the pool's bottom (waterHides): circling at its height, six over the floor, one
+			// in the open may be in its sight before it comes down; then one comes back out.
+			{ do: 'keep.land = [ P.pos.x, P.pos.y, P.pos.z ], keep.bottom = keep.land[2] - 4, P.pos.x = 10.5, P.pos.y = 4.5, P.pos.z = keep.bottom, P.velocity.x = P.velocity.y = P.velocity.z = 0' },
+			{ run: 0.5 },
+			{ do: 'flock.members.forEach( m => { m.seeing = false; } ), flock.next = gameTime()' },
+			{ until: '( P.pos.z = keep.bottom, P.velocity.z = 0, flock.away && flock.away.level == "low" )', max: 6 },	// at its low height, aim.low over the floor (Flocks)
+			{ expect: 'flock.away.warned && !flock.away.angry && flock.members.filter( m => m.warned ).length == 1', say: 'one, only, comes down, yellow' },
+			{ do: 'P.pos.x = keep.land[0], P.pos.y = keep.land[1], P.pos.z = keep.land[2], P.velocity.x = P.velocity.y = P.velocity.z = 0' },
+			{ do: 'keep.look = () => { let m = flock.away, e = P.pos.z + P.getEyeHeight(), h = Math.hypot( m.pos.x - P.pos.x, m.pos.y - P.pos.y ); P.yaw = Math.atan2( m.pos.x - P.pos.x, m.pos.y - P.pos.y ); P.pitch = Math.atan2( m.pos.z + 0.6 - e, h ); P.angles[0] = P.pitch; P.angles[1] = P.yaw; }, keep.look()' }, { shot: 'sweep' },
+			{ expect: 'flock.away.warned', say: 'still yellow' },
+			{ until: 'flock.away.angry', max: 20 },
+			{ expect: 'flock.away.angry && !flock.away.warned && flock.members.filter( m => m.angry ).length == 1', say: 'it finds one: red' },
+			{ until: 'flock.away.strike && flock.away.strike.form == "swoop"', max: 12 },
+			{ expect: 'flock.away.strike.form == "swoop"', say: 'and it swoops' },
+			{ do: 'keep.look()' }, { shot: 'swoop' },
+			// Onto the ledge, one's eyes under 2 blocks of water or less: hunted already, it still reaches one.
+			{ do: 'keep.hunter = flock.away, P.pos.x = 2.5, P.pos.y = 4.5, P.pos.z = keep.land[2] - 3, P.velocity.x = P.velocity.y = P.velocity.z = 0' },
+			{ expect: 'play.world.getBlock( Math.floor( P.pos.x ), Math.floor( P.pos.y ), Math.floor( P.pos.z ) - 1 ).name != "WATER" && ( d => d > 1 && d <= 2 )( entities.underWater( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) )', say: 'on the ledge, one\'s eyes between one and two blocks under' },
+			{ until: '!keep.hunter.strike', max: 3 }, { do: 'keep.hunter.nextAttack = 0, keep.hunter.calmUntil = 0' },
+			{ until: 'keep.hunter.strike && keep.hunter.strike.form == "swoop"', max: 10 },
+			{ expect: 'keep.hunter.strike.form == "swoop" && keep.hunter.angry', say: 'hunted already, it still dives at one two blocks down' },
+			// Down in the deep, past its reach: it gives up, and goes back up.
+			{ do: 'P.pos.x = 10.5, P.pos.y = 4.5, P.pos.z = keep.bottom, P.velocity.x = P.velocity.y = P.velocity.z = 0, keep.deep = P.pos.z' },
+			{ expect: 'entities.underWater( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ) > 2', say: 'one\'s eyes more than two blocks under' },
+			{ until: '( P.pos.z = keep.deep, P.velocity.z = 0, !flock.away )', max: 16 },	// one keeps down there (holding the bottom)
+			{ expect: '!keep.hunter.angry && flock.members.every( m => !m.angry && !m.warned ) && keep.hunter.pos.z > P.pos.z + 6', say: 'deeper, it gives up and goes back up' },
+		],
+	} );
+	// The pale bats' flock (Ken, 16 Dec 2026: "the white bats in the room should be a flock. they circle like vultures over the
+	// contents of the room. make them big, and circle fairly high. from time to time ONE descends (yellow notice) and sweeps the
+	// room. if player is below water they are not noticed. otherwise red notice, and it begins swooping and attacking"; "once
+	// you've been spotted, I think it can reach you up to two blocks beneath the water"; Flocks).
+	TestBoxes['bat-flock'] = flockBox( 'pale bat' );
+	TestBoxes['hawk-flock'] = flockBox( 'night hawk' );
+	// A swoop kept from before one (Attacks.swoop, fromFront) frontWait s (6) comes from behind, that once (Ken, 17 Dec
+	// 2026): one turned away from the hawk every frame; it swoops no sooner than 6 s after it was first kept, and its
+	// wait starts again.
+	TestBoxes['hawk-front-wait'] = Object.assign( flockBox( 'night hawk' ), { watch: [], steps: [
+		{ do: 'flock.members.forEach( m => m.hungryAt = Infinity )' },	// fed: the player is its foe, not its prey
+		{ run: 2 },
+		{ do: 'flock.next = gameTime()' },
+		{ until: 'flock.away && flock.away.strike', max: 20, say: 'one comes down, finds the player and swoops, before the player' },
+		{ do: 'keep.h = flock.away, keep.t0 = null, keep.away = () => { P.yaw = Math.atan2( keep.h.pos.x - P.pos.x, keep.h.pos.y - P.pos.y ) + Math.PI; P.angles[1] = P.yaw; }' },
+		{ until: '( keep.away(), !keep.h.strike )', max: 5, say: 'that swoop over, the player turns from it' },
+		{ until: '( keep.away(), keep.t0 === null && keep.h.frontSince !== null && ( keep.t0 = gameTime() ), !!keep.h.strike )', max: 20, say: 'turned from it every frame, it swoops at last' },
+		{ expect: 'keep.t0 !== null && gameTime() - keep.t0 >= 5.9', say: 'no sooner than 6 s after it was first kept from before one' },
+		{ expect: 'keep.h.frontSince === null', say: 'and its wait starts again' },
+	] } );
+	// A cistern's pale bats come as flocks, one to a room, circling high in it.
+	TestBoxes['bat-flock-cistern'] = {
+		area: { kind: 'dungeon', plan: 'cistern', seed: 98697, depth: 7 },
+		entities: [],
+		steps: [
+			{ do: 'keep.flocks = [ ...new Set( entities.list.filter( m => m.kind == "pale bat" ).map( m => m.flock ) ) ]' },
+			{ expect: 'keep.flocks.length >= 1 && keep.flocks.every( f => f && f.members.length >= 4 )', say: 'its pale bats are flocks, four or more each' },
+			{ run: 3 },
+			{ expect: 'keep.flocks.every( f => f.members.every( m => m.pos.z > f.high - 1.5 && !m.angry ) )', say: 'up high, calm' },
+		],
+	};
+	// One under water, the one sent down never sees one: it sweeps the room and goes back up.
+	TestBoxes['bat-flock-water'] = {
+		size: [16,16,9], light: 15,
+		rooms: [ { id: 'R', from: [1,1], to: [14,14] } ],
+		terrain: [ { from: [1,1,-3], to: [14,14,-1], mat: 'WATER' } ],
+		player: { at: [8,8,-3], face: [8,2], food: 0 },
+		entities: [ { name: 'flock', kind: 'pale bat', flock: 'R' } ],
+		watch: [ 'flock.away && [ flock.away.pos.z.toFixed(1), flock.away.warned, !!flock.away.angry, flock.away.sweep && flock.away.sweep.phase ].join()' ],
+		steps: [
+			{ do: 'flock.next = gameTime()' },
+			{ until: 'flock.away && flock.away.sweep.phase == "back"', max: 25 },
+			{ until: '!flock.away', max: 8 },
+			{ expect: 'flock.members.every( m => !m.angry && !m.warned )', say: 'under water, it never found one, and went back up' },
+		],
+	};
+	// The pale bat (Ken, 14 Dec 2026, n1): it circles three blocks round one, swoops only from before one, a tap parries it,
+	// and a tap close knocks it into the water, where it floats stunned (Attacks.swoop, soar).
+	TestBoxes['pale-bat'] = {
+		size: [16,16,6], light: 15,
+		terrain: [ { from: [1,1,-3], to: [14,9,-1], mat: 'WATER' } ],
+		player: { at: [8,10], face: [8,4], food: 0 },
+		entities: [ { name: 'bat', kind: 'pale bat', at: [8,14], set: { angry: { at: null, calm: 30 } } } ],	// a lone one, already angered (a flock's: bat-flock)
+		steps: [
+			{ until: 'bat.strike && bat.strike.form == "swoop"', max: 12 },
+			{ expect: 'entities.beforeFoe( bat, 120 )', say: 'it swoops from before one' },
+			{ do: 'aimAt( bat ), entities.tap( 0, 0 )' },
+			{ expect: '!bat.strike && /Parried|Knocked/.test( play.noticeEl.textContent )', say: 'a tap on it parries it' },
+			{ do: 'bat.nextAttack = 0, bat.calmUntil = 0' },
+			{ until: 'bat.strike && bat.strike.form == "swoop" && Math.hypot( bat.pos.x - P.pos.x, bat.pos.y - P.pos.y, bat.pos.z - P.pos.z - P.getEyeHeight() ) < 2 && bat.pos.y < 10.9', max: 20 },
+			{ do: 'aimAt( bat ), entities.tap( 0, 0 )' },
+			{ expect: 'bat.conditions.stunned > gameTime()', say: 'close, it is knocked out of the air, stunned' },
+			{ until: 'bat.body.inFluid', max: 3 },
+			{ run: 2 },
+			{ expect: 'play.world.getBlock( Math.floor( bat.pos.x ), Math.floor( bat.pos.y ), Math.floor( bat.pos.z - 0.3 ) ).isFluid && !play.world.getBlock( Math.floor( bat.pos.x ), Math.floor( bat.pos.y ), Math.floor( bat.pos.z + 0.5 ) ).isFluid && bat.conditions.stunned > gameTime()', say: 'it floats on the water, stunned' },
+			{ until: '!( bat.conditions.stunned > gameTime() ) && bat.pos.z > P.pos.z + 2', max: 8 },
+		],
+	};
+
+	// Knocked from the sky (Ken, 16 Dec 2026: "hitting a night hawk with a spear, or on the head with a rock, knocks it from
+	// the sky. this is true for all flying enemies, as a way to reach them"; Hurled grounds, js/play.js): a spear thrown into
+	// a night hawk circling overhead, and into a giant bat, stuns each, and it falls to the floor.
+	TestBoxes['fliers-downed'] = {
+		size: [16,16,7], light: 15,
+		player: { at: [8,3], face: [8,12], food: 0 },
+		entities: [ { name: 'hawk', kind: 'night hawk', at: [8,8] }, { name: 'bat', kind: 'giant bat', at: [12,8], mode: 'stand' } ],
+		steps: [
+			{ run: 1 },
+			{ expect: 'hawk.pos.z > P.pos.z + 1.5', say: 'the hawk is up, circling' },
+			// (held where it is for the throw, its flight skipped: what's shown is the hit, not one's aim at a bird on the wing)
+			{ do: 'keep.soar = entities.soar, entities.soar = function(m,...a) { if( m !== hawk ) keep.soar.call( this, m, ...a ); }, play.held = play.thing( "spear", 1 ), play.setUse( true ), keep.aim = (m,dz) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m.pos.x-e[0], m.pos.y-e[1], m.pos.z+dz-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, P.pos.x = hawk.pos.x, P.pos.y = hawk.pos.y - 2, keep.aim( hawk, 0.1 ), play.tap( 0, 0 )' },
+			{ until: 'hawk.conditions.stunned > gameTime()', max: 1 }, { do: 'entities.soar = keep.soar' },
+			{ expect: 'hawk.conditions.stunned > gameTime()', say: 'a spear in the hawk: stunned' },
+			{ until: 'hawk.body.onGround', max: 3 },
+			{ expect: 'hawk.body.onGround && hawk.conditions.stunned > gameTime()', say: 'it falls from the sky to the floor' },
+			{ do: 'play.held = play.thing( "spear", 1 ), P.pos.x = bat.pos.x, P.pos.y = bat.pos.y - 2, keep.aim( bat, 0.1 ), play.tap( 0, 0 )' },
+			{ until: 'bat.conditions.stunned > gameTime()', max: 1 },
+			{ expect: 'bat.conditions.stunned > gameTime()', say: 'and so with a giant bat' },
+		],
+	};
+	// The flooded room's three, to see (Ken, 14 Dec 2026, n1): the gar under water, its segments trailing; the cave lamprey
+	// hung from the ceiling like an inverted question mark; the pale bat; the water snake slithering (segments too); then
+	// the lamprey fastened on one's face.
+	TestBoxes['water-creatures'] = {
+		size: [16,16,5], light: 15,
+		terrain: [ { from: [1,1,-4], to: [14,7,-1], mat: 'WATER' } ],
+		player: { at: [8,14], face: [8,2], pitch: 18 },
+		entities: [
+			{ name: 'gar', kind: 'gar', at: [8,3,-4], mode: 'stand' },
+			{ name: 'lamprey', kind: 'cave lamprey', at: [8,10], mode: 'stand' },
+			{ name: 'bat', kind: 'pale bat', at: [8,12], mode: 'stand' },
+			{ name: 'snake', kind: 'water snake', at: [10,12], mode: 'stand' },
+		],
+		steps: [
+			{ do: 'entities.list.forEach( m => m.calmUntil = 1e9 ), lamprey.body.yaw = Math.PI*0.75' },
+			{ run: 0.05 },
+			{ do: 'bat.home = [ 8, 3, bat.home[2] ], bat.pos.x = 9.5, bat.pos.y = 7, bat.pos.z = P.pos.z + 2.6, bat.soarA = Math.PI' },
+			{ run: 0.3 },
+			{ expect: '!!lamprey.hang', say: 'the lamprey hangs' },
+			{ do: 'snake.calmUntil = 1e9, snake.pos.x = 11.5, snake.pos.y = 11.5, snake.body.yaw = -Math.PI/2, snake.trail = null, entities.trailStep( snake ), Array.from( { length: 40 }, () => { snake.pos.x -= 0.05; entities.trailStep( snake ); } )' },
+			{ expect: 'snake.trail', say: 'the water snake slithers, its segments behind its head' },
+			{ shot: 'air' },
+			{ do: 'P.pitch = -40*Math.PI/180' }, { shot: 'snake' },
+			{ do: 'gar.pos.z += 1.5, gar.body.yaw = Math.PI/2, gar.trail = null, entities.trailStep( gar ), Array.from( { length: 40 }, () => { gar.pos.x += 0.05; entities.trailStep( gar ); } ), P.pos = new Vector( gar.pos.x - 1, gar.pos.y + 2.6, gar.pos.z - 0.6 ), P.velocity = new Vector( 0, 0, 0 ), P.pitch = -0.1, gar.calmUntil = 1e9, P.yaw = Math.atan2( gar.pos.x - 0.6 - P.pos.x, gar.pos.y - P.pos.y )' },
+			{ expect: 'gar.trail && play.world.fluidOver( P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() )', say: 'under the water, before the gar, its trail swung' },
+			{ shot: 'gar' },
+			{ do: 'P.pos = new Vector( lamprey.pos.x, lamprey.pos.y - 0.6, 5 ), P.yaw = 0, P.pitch = 0, entities.list.forEach( m => m.calmUntil = 0 )' },
+			{ until: 'lamprey.strike && lamprey.strike.phase == "on"', max: 5 },
+			{ run: 1 },
+			{ shot: 'fastened' },
+		],
+	};
+
+	// The wet layer (Ken, 14 Dec 2026): what stands in water, with water beside it or over it, is filled round with it, drawn
+	// so and swum in (js/world.js, wet, fluidAt); on dry floor it's dry; ice wets nothing, and a change beside it rewets it.
+	TestBoxes['wet-furniture'] = {
+		size: [16,16,4], light: 15,
+		terrain: [ { from: [3,3,-2], to: [10,10,-1], mat: 'WATER' } ],
+		player: { at: [6,12], face: [6,6], pitch: -30 },
+		entities: [],
+		steps: [
+			{ do: 'window.W = play.world, W.setBlock( 7, 7, 4, BlockType.TABLE ), W.setBlock( 13, 7, 5, BlockType.TABLE ), W.setBlock( 8, 7, 3, BlockType.TABLE )' },
+			{ expect: 'BlockType.TABLE.soaks && !BlockType.ICE.wets && W.fluidAt( 7, 7, 4 ) === BlockType.WATER && W.fluidAt( 8, 7, 3 ) === BlockType.WATER', say: 'tables in the pool, at its top and under it, are filled with water' },
+			{ expect: 'W.fluidAt( 13, 7, 5 ) === null', say: 'a table on dry floor is dry' },
+			{ expect: 'W.fluidOver( 7.5, 7.5, 4.5 ) === BlockType.WATER && !W.fluidOver( 7.5, 7.5, 4.9 ) && W.fluidOver( 8.5, 7.5, 3.9 )', say: 'its top drawn as the water\'s (0.8 up), with none over it' },
+			{ shot: 'wet' },
+			{ do: '[ [6,7,4], [8,7,4], [7,6,4], [7,8,4] ].forEach( c => W.setBlock( ...c, BlockType.ICE ) )' },
+			{ expect: 'W.fluidAt( 7, 7, 4 ) === null && W.fluidAt( 8, 7, 3 ) === BlockType.WATER', say: 'the water beside it frozen, the top one is dry; the one under the water is still wet' },
+		],
+	};
+
+	// Gas from under water (Ken, 14 Dec 2026): a zone asked for in a pool begins over the water, its spring on the bed
+	// bubbling up; none where the water meets the rock over it; no gas in the water, nor in what soaks there.
+	// The fight's bits move at 30% of their speed under water (Ken, 14 Dec 2026, n11: "All of the boxes that come when
+	// someone has hit or when an enemy creature dies need to move about 30% as fast underwater"; Combat.fly, InFluid):
+	// two alike, flung the same way, one in a pool, one in the air over the floor beside it.
+	TestBoxes['bits-water'] = {
+		size: [12,10,5], light: 15, entities: [],
+		player: { at: [6,1], face: [6,6] },
+		terrain: [ { from: [0,5,0], to: [5,9,1], mat: 'WATER' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.bit = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ), q = { x: wx+0.5, y: wy+0.5, z: wz+0.5, vx: 2, vy: 0, vz: 0, h: [ 0.05, 0.05, 0.05 ], yaw: 0, pitch: 0, roll: 0, spin: [ 0, 0, 0 ], color: [ 1, 0, 0 ], dies: gameTime() + 9 }; play.combat.bits.push( q ); return q; }, keep.wet = bit( 2, 7, 0 ), keep.dry = bit( 7, 7, 1 ), keep.x0 = [ keep.wet.x, keep.dry.x ]' },
+			{ run: 0.1 },
+			{ expect: '( (w,d) => d > 0.05 && Math.abs( w/d - 0.3 ) < 0.03 )( keep.wet.x - keep.x0[0], keep.dry.x - keep.x0[1] )', say: 'the bit in the water went 30% as far as the one in the air' },
+		],
+	};
+
+	// A blast's knock in water (Ken, 15 Dec 2026, n18: "I seems to get pushed back away from the blast for quite a long
+	// time. All the way to the far side of the room"): standing in a pool a block deep, gas over it lit, one is knocked
+	// about a block, as on dry ground, not carried on across the pool (Body.update: a leap in a fluid lasts its flight).
+	TestBoxes['gas-knock'] = {
+		size: [24,10,5], light: 15, entities: [],
+		rooms: [ { id: 'a', from: [0,0], to: [23,9] } ],
+		player: { at: [6,4], face: 0 },
+		terrain: [ { from: [0,0,0], to: [23,9,0], mat: 'WATER' } ],
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.fill = (z) => { let v = play.gas.room( play.gas.now(), "a" ), from = at( 0, 0, z )[2]; v.amount = 0; for( let k=from ; k<=v.z1 ; ++k ) v.amount += v.layer[ k - v.z0 ]; v.settle(); }' },
+			{ do: 'fill( 1 ), keep.p = [ P.pos.x, P.pos.y ], play.world.setBlock( ...at( 2, 4, 1 ), BlockType[ OilBlocks.CANDLES.FRONT ] )' },
+			{ run: 4 },
+			{ expect: '( d => d > 0.5 && d < 1.5 )( Math.hypot( P.pos.x-keep.p[0], P.pos.y-keep.p[1] ) )', say: 'knocked about a block from the blast, no further, in the water' },
+		],
+	};
+	TestBoxes['gas-water'] = {
+		size: [16,16,3], light: 15, entities: [], lantern: false,
+		terrain: [ { from: [3,3,-3], to: [12,12,-1], mat: 'WATER' } ],
+		player: { at: [8,14], face: [8,8], food: 0 },
+		steps: [
+			{ do: 'window.W = play.world, window.bed = play.carving.worldPos( play.carving.boxCell( [ 7, 7, -3 ], "cell" ) ), keep.ok = play.gas.zone( play.gas.now(), ...bed, true )' },
+			{ expect: 'keep.ok && ( v => v && v.z0 >= bed[2] + 3 )( play.gas.now().volumes.find( v => v.steady ) )', say: 'its zone begins over the water' },
+			{ expect: '[ ...play.gas.now().leaks.values() ].some( q => q.bed && q.bed[2] == bed[2] )', say: 'its spring on the bed, bubbling up' },
+			{ expect: '!play.gas.open( W, bed[0], bed[1], bed[2] + 1 ) && play.gas.open( W, bed[0], bed[1], bed[2] + 3 )', say: 'no gas in the water, over it yes' },
+			{ do: 'window.low = play.carving.worldPos( play.carving.boxCell( [ 4, 4, -3 ], "cell" ) ), [ 0, 1, 2 ].forEach( k => W.setBlock( low[0], low[1], low[2] + 3 + k, BlockType.WATER ) ), keep.no = play.gas.zone( play.gas.now(), ...low, true )' },
+			{ expect: 'keep.no === false', say: 'water up to the rock over it: no zone' },
+			{ do: 'W.setBlock( bed[0] + 2, bed[1], bed[2] + 2, BlockType.TABLE )' },
+			{ expect: '!play.gas.open( W, bed[0] + 2, bed[1], bed[2] + 2 ) && W.fluidAt( bed[0] + 2, bed[1], bed[2] + 2 )', say: 'none in a table in the water either' },
+		],
+	};
+
+	// A broken bridge across the room a chasm splits (Ken, 14 Dec 2026; js/rift.js, Pull.bridges): one stands on its near
+	// plank, runs and jumps the two missing, and lands on its far one.
+	TestBoxes['chasm-bridge'] = {
+		area: { kind: 'dungeon', plan: 'crypt', seed: 2, depth: 7 }, entities: [], lantern: false,
+		steps: [
+			{ do: 'window.rf = play.carving.rift, window.way = rf.alongX ? [0,1] : [1,0], window.plankOf = (b,k) => play.carving.worldPos( [ b[1] + way[0]*k, b[2] + way[1]*k, b[3] ] ), window.br = rf.bridged.find( b => !play.world.getBlock( ...( ([x,y,z]) => [ x, y, z+1 ] )( plankOf( b, 0 ) ) ).isFluid ), window.plank = (k) => plankOf( br, k )' },
+			{ expect: 'br && play.world.getBlock( ...plank( 0 ) ) === BlockType.BRIDGE && play.world.getBlock( ...plank( 3 ) ) === BlockType.BRIDGE && !play.world.getBlock( ...plank( 1 ) ).solid && !play.world.getBlock( ...plank( 2 ) ).solid', say: 'a bridge across the split room, its middle two gone' },
+			{ do: '( ([x,y,z]) => { P.pos = new Vector( x+0.5 - way[0]*0.8, y+0.5 - way[1]*0.8, z+1 ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = Math.atan2( way[0], way[1] ); P.pitch = -0.35; } )( plank( 0 ) )' },
+			{ run: 0.2 }, { shot: 'across' },
+			{ do: 'P.forward = 1, P.sprint = true, P.jump = true' }, { run: 0.12 }, { do: 'P.jump = false' }, { run: 0.5 }, { do: 'P.forward = 0, P.sprint = false' }, { run: 0.6 },
+			{ expect: '( ([x,y,z]) => Math.floor( P.pos.x ) == x && Math.floor( P.pos.y ) == y && Math.abs( P.pos.z - ( z+1 ) ) < 0.05 )( plank( 3 ) ) || ( ([x,y,z]) => Math.abs( P.pos.z - ( z+1 ) ) < 0.05 && ( P.pos.x - x )*way[0] + ( P.pos.y - y )*way[1] > 0 )( plank( 3 ) )', say: 'a running jump lands on the far plank, or past it on the floor' },
 		],
 	};
 

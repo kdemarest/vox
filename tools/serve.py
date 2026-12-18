@@ -4,7 +4,8 @@
 Two ways in (Ken, 9 Dec 2026: the game plays only what's published, tools/publish.sh):
 - /index.html (and /): Ken's game, the published snapshot named by LATEST, redirected to
   /v/<id>/index.html; everything under /v/<id>/ is that snapshot's, cached for good (its path
-  changes with each publish, so old and new files never mix).
+  changes with each publish, so old and new files never mix), but its page: an older snapshot's
+  page is redirected to the newest (?stay keeps it), and never cached.
 - /dev/...: the working files, caching off, as they are now: Test Boxes (tools/box.js), the walk
   check (tools/walk.js). Any other path (/map.html, /js/...) is the working files too.
 GET <...>/version answers for the page asking: a snapshot's, the newest published; the working
@@ -39,6 +40,13 @@ LAGS = os.path.join(ROOT, 'logs', 'lag.jsonl')
 # be a lasterror log ... make it diagnosable"). tools/errors.js prints the latest.
 ERRORS = os.path.join(ROOT, 'logs', 'errors.jsonl')
 LAST_ERROR = os.path.join(ROOT, 'logs', '_lastErr.log')
+
+
+# Ken's notes for Claude (POST /note, js/notes.js: { text, context, shot }; Ken, 13 Dec 2026: "then I can come back
+# in here and say check notes"): each appended to notes/notes.jsonl, its shot to notes/shots/<id>.jpg, both in the
+# repo (Claude follows them up: tools/notes.js). An id is n1, n2...: one more than the most there.
+NOTES = os.path.join(ROOT, 'notes', 'notes.jsonl')
+NOTE_SHOTS = os.path.join(ROOT, 'notes', 'shots')
 
 
 # What the page is made of (GET /version): the newest change among them is the code's version.
@@ -95,8 +103,11 @@ def version():
 
 class NoCache(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
-        snap = SNAPSHOT.match(self.path.split('?')[0])
-        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if snap and not self.path.split('?')[0].endswith('/version') else 'no-store')
+        p = self.path.split('?')[0]
+        snap = SNAPSHOT.match(p)
+        # A snapshot's files are cached for good, but not its page: asked again, it's sent on to the newest (do_GET).
+        page = snap and (snap.group(2) or '/') in ('/', '/index.html')
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if snap and not page and not p.endswith('/version') else 'no-store')
         super().end_headers()
 
     # A path to a file: a snapshot's under /v/<id>/, the working files' under /dev/ and anywhere else.
@@ -116,6 +127,12 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         snap = SNAPSHOT.match(p)
         if p in ('/', '/index.html') or ( snap and not os.path.isdir(os.path.join(PUBLISHED, snap.group(1))) ):
             self.to_latest(query)
+            return
+        # An older snapshot's page, opened again (a tab left on it, a link to it): to the newest. A page that crashes as
+        # it loads never reaches its own move (js/reloadOnReturn.js), and a reload kept loading the old code (Ken, 13 Dec
+        # 2026: "still crashing", on snapshot 20261213-143023, its depth bug fixed two publishes later). ?stay keeps one.
+        if snap and (snap.group(2) or '/') in ('/', '/index.html') and snap.group(1) != latest() and 'stay' not in query.split('&'):
+            self.to_latest('&'.join(q for q in query.split('&') if q))
             return
         if p.endswith('/version'):
             self.answer(self.published(snap.group(1)) if snap else version())
@@ -161,9 +178,12 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         if self.path == '/error':
             self.error()
             return
+        if self.path == '/note':
+            self.note()
+            return
         name = self.path[len('/shot/'):] if self.path.startswith('/shot/') else ''
         if not SHOT_NAME.match(name):
-            self.send_error(404, 'POST only to /lag, /error or /shot/<name>.jpg or .json, not ' + self.path)
+            self.send_error(404, 'POST only to /lag, /error, /note or /shot/<name>.jpg or .json, not ' + self.path)
             return
         n = int(self.headers.get('Content-Length', 0))
         if n > 8_000_000:
@@ -205,6 +225,42 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
                 f.write(error_text(e))
         self.send_response(204)
         self.end_headers()
+
+    def note(self):
+        n = int(self.headers.get('Content-Length', 0))
+        if n > 8_000_000:
+            self.send_error(413, 'a note over 8 MB')
+            return
+        try:
+            sent = json.loads(self.rfile.read(n))
+        except ValueError as x:
+            self.send_error(400, 'the note is not JSON: ' + str(x))
+            return
+        if not isinstance(sent, dict) or not isinstance(sent.get('text'), str) or not sent['text'].strip() or not isinstance(sent.get('context'), dict):
+            self.send_error(400, 'a note is { text, context, shot }')
+            return
+        shot = sent.get('shot')
+        if shot is not None and (not isinstance(shot, str) or not shot.startswith('data:image/jpeg;base64,')):
+            self.send_error(400, 'a note\'s shot is a data:image/jpeg;base64 URL, or null')
+            return
+        os.makedirs(NOTE_SHOTS, exist_ok=True)
+        most = 0
+        if os.path.exists(NOTES):
+            with open(NOTES) as f:
+                for line in f:
+                    m = re.match(r'\{"id":"n(\d+)"', line)
+                    if m:
+                        most = max(most, int(m.group(1)))
+        nid = 'n' + str(most + 1)
+        shot_file = None
+        if shot:
+            shot_file = 'notes/shots/' + nid + '.jpg'
+            with open(os.path.join(ROOT, shot_file), 'wb') as f:
+                f.write(base64.b64decode(shot[len('data:image/jpeg;base64,'):]))
+        rec = {'id': nid, 'status': 'open', 'text': sent['text'].strip(), 'shot': shot_file, 'context': sent['context']}
+        with open(NOTES, 'a') as f:
+            f.write(json.dumps(rec, separators=(',', ':')) + '\n')
+        self.answer({'id': nid})
 
     def lag(self):
         n = int(self.headers.get('Content-Length', 0))

@@ -27,17 +27,22 @@ Module.add('touchControls',function() {
 
 	let TapSlop = 12;		// px a touch may move and still be a tap
 	let TapTime = 350;		// ms a tap may last
+	let HoldTime = 1000;	// ms a touch rests, unmoved, to be a long hold (Ken, 14 Dec 2026: "turning world lights on and off is now a long press, one second should do it")
 
 	class TouchControls {
 		// onTap(x,y): a tap on the world at x,y (CSS px), a touch that barely moved and was short.
+		// onHold(x,y): a long hold there, a touch that barely moved for HoldTime (js/play.js, hold): it fires as the
+		// time passes, and that touch is then no tap.
 		// pen: what draws on floors and walls (js/floorPaint.js: press, drag, release), or null where
 		// nothing can be drawn (the Wright's dungeon, which has no Play).
-		constructor(canvas,body,onTap,pen) {
+		constructor(canvas,body,onTap,onHold,pen) {
 			console.assert( canvas && body );
 			if( typeof onTap != 'function' ) throw new Error( 'TouchControls: needs onTap, what a tap on the world does (index.html)' );
+			if( typeof onHold != 'function' ) throw new Error( 'TouchControls: needs onHold, what a long hold on the world does (index.html)' );
 			this.canvas = canvas;
 			this.body = body;
 			this.onTap = onTap;
+			this.onHold = onHold;
 			if( pen === undefined ) throw new Error( 'TouchControls: needs pen, what draws on the floor (js/floorPaint.js), or null for none (index.html)' );
 			this.pen = pen;
 			this.penId = null;		// the touch that's the pen's, if one is
@@ -171,7 +176,8 @@ Module.add('touchControls',function() {
 			c.addEventListener('touchstart', (event) => {
 				event.preventDefault();		// no synthetic click: a tap must not break a block
 				for( let t of event.changedTouches ) {
-					this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: wallTime()*1000 };
+					let tap = this.taps[t.identifier] = { x: t.clientX, y: t.clientY, t: wallTime()*1000 }, id = t.identifier;
+					setTimeout( () => { if( this.taps[id] === tap ) { delete this.taps[id]; this.onHold( tap.x, tap.y ); } }, HoldTime );	// still resting where it began: a long hold
 					if( this.penOn() ) {
 						// The pen's, if it has no touch yet (one line at a time); a second may only tap.
 						if( this.penId === null && this.pen.press( t.clientX, t.clientY ) ) this.penId = t.identifier;

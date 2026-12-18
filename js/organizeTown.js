@@ -126,9 +126,8 @@ Module.add('organizeTown',function() {
 			if( !best ) throw new Error( 'Town seed '+this.seed+': it opens off a region, but no lane column within 6 of its arrival ('+bk(sx,sy,0)+') has rock behind it for the gate back (Gates.fits)' );
 			let look = this.carving.looks.push( Gates.mouthLook( this.carving.resolve( { place: 'room', natural: true } ) ) ) - 1;
 			let at = Gates.mouth( g, best.x, best.y, 0, best.c.x, best.c.y, look );
-			let rk = RegionShapes[reg.spec.regionKind];
-			if( !rk ) throw new Error( 'Town seed '+this.seed+': its region is of kind '+reg.spec.regionKind+', none of RegionShapes (js/organizeRegion.js)' );
-			this.regionGate = Object.assign( { id: 'region', plan: reg.spec.plan, what: reg.spec.story && reg.spec.story.name ? reg.spec.story.name : rk.called, to: reg.spec, back: reg.gate }, at );
+			let called = Placeholders.regionCalled( reg.spec.regionKind );	// built, or a placeholder's (js/organizePlaceholder.js)
+			this.regionGate = Object.assign( { id: 'region', plan: reg.spec.plan, what: reg.spec.story && reg.spec.story.name ? reg.spec.story.name : called, to: reg.spec, back: reg.gate }, at );
 			this.spawnAt = [ best.x, best.y ];
 		}
 
@@ -414,7 +413,7 @@ Module.add('organizeTown',function() {
 				}
 				if( !best ) throw new Error( 'Town: '+d.id+' has no open column to stand in' );
 				d.standAt = best;
-				c.layout.rooms[d.id] = { beat: { role: 'district', difficulty: d.label }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: best };
+				c.layout.rooms[d.id] = { beat: { role: 'district', difficulty: d.label }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: best };
 			}
 			// The signs (signNear): at each building's doorway and each stand-in, what it is, in the world's blocks.
 			this.signs = [];
@@ -436,9 +435,9 @@ Module.add('organizeTown',function() {
 				this.lanterns.push( [ wx+0.5-fy*0.35, wy+0.5+fx*0.35, wz ] );
 			}
 			// The stand-ins, the pieces and the gates, each labelled with what it is.
-			this.standIns.forEach( (s,k) => { c.layout.rooms['stand-in '+k] = { beat: { role: 'stand-in', difficulty: 'for the '+s.what }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: s.at }; } );
-			this.pieces.forEach( (s,k) => { c.layout.rooms['piece '+k] = { beat: { role: 'piece', difficulty: 'the '+s.what }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: s.at }; } );
-			for( let gate of this.gates ) c.layout.rooms['gate '+gate.plan] = { beat: { role: 'gate', difficulty: 'blue teleporter to the '+gate.plan }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: gate.front };
+			this.standIns.forEach( (s,k) => { c.layout.rooms['stand-in '+k] = { beat: { role: 'stand-in', difficulty: 'for the '+s.what }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: s.at }; } );
+			this.pieces.forEach( (s,k) => { c.layout.rooms['piece '+k] = { beat: { role: 'piece', difficulty: 'the '+s.what }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: s.at }; } );
+			for( let gate of this.gates ) c.layout.rooms['gate '+gate.plan] = { beat: { role: 'gate', difficulty: 'blue teleporter to the '+gate.plan }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: gate.front };
 			let gates = this.regionGate ? this.gates.concat( [ this.regionGate ] ) : this.gates;	// the gates to its dungeons, and the one back to its region
 			let spawn = [ this.spawnAt[0], this.spawnAt[1], 0 ];
 			Object.assign( c, {
@@ -460,8 +459,10 @@ Module.add('organizeTown',function() {
 
 		record(comp) {
 			let { W, D } = this, list = this.districts, ceil = this.ceil;
-			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, -1, W, D, this.Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
-				cuts: { chasm: null, river: null, why: 'no cut is written for a town\'s cavern yet' } } );
+			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, -1, W, D, this.Top ], parent: null, literal: false, wallLights: 'hang', wallLightsUpTo: 8, beyond: 'rock', gouges: Gouges.town,
+				cuts: { chasm: null, river: null, why: 'no cut is written for a town\'s cavern yet' },
+				// Its own: what no district or lane owns (js/town.js, owner: -2). Wild 0.3: its folk knock down most of what grows.
+				sites: Cavern.groundSites( () => this.carving.grid, [ 0, 0, -1, W, D, this.Top ], (x,y,z) => { let g = this.carving.grid; return g.has(x,y,z) && this.owner[ g.index(x,y,z) ] == -2; }, 0.3 ) } );
 			let top = (d) => { let t = 1; for( let x=d.x ; x<d.x+d.w ; ++x ) for( let y=d.y ; y<d.y+d.h ; ++y ) t = Math.max( t, ceil[x*D+y] ); return t; };
 			for( let d of list ) {
 				comp.space( { builders: this.style, dwellers: this.style, id: d.id, volume: 'cavern', envelope: d.envelope || 'open', deploys: 'floor', purpose: d.purpose || d.kind, role: d.main ? 'hub' : null,
@@ -514,7 +515,8 @@ Module.add('organizeTown',function() {
 		'way home':		'a town is home: its gates lead out',
 		'way to town':	'it is the town',
 		spawn:			'one arrives at its gate or its plaza (the organizer\'s arrival)',
-		doors:			'its buildings\' doorways stay open, 3 wide and 3 high, for monsters up to 2.8 tall',
+		'light spacing':	'not yet: its lights are laid by its own rules (js/town.js), with no theme\'s lighting (js/room.js, RoomThemes) to space them by; the lighting pass is the dungeons\' rooms\' and halls\' (Ken, 16 Dec 2026, notes n12–n15)',
+		doors:			'its buildings\' doorways stay open, 3 wide and 3 high, for entities up to 2.8 tall',
 		niches:			'no burial niches in a town',
 		traps:			'no traps in a town',
 		oil:			'not yet (K4): its spaces offer the kit no sites; it hangs its own lamps (lights)',

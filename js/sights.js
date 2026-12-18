@@ -185,7 +185,7 @@ Module.add('sights',function() {
 			out.push( { what: 'a pit '+( -pit.height )+' deep in '+roomName( c, id ), at: mid( c, [ col.x, col.y, col.feet ], 0.5 ), dist: 5 } );
 		}
 
-		// Niches whose dead rise (js/monsters.js), one.
+		// Niches whose dead rise (js/entities.js), one.
 		let sleeper = c.niches.find( n => n.niche.sleeper );
 		if( sleeper ) out.push( { what: 'burial niches whose dead rise'+( sleeper.room ? ', in '+sleeper.room : '' ), at: mid( c, sleeper.blocks[1], 0.5 ), dist: 4 } );
 

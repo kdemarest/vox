@@ -133,6 +133,11 @@ Module.add('rift',function() {
 	//
 	//   new Pull( carving ).cut( riverWay )	once the river is cut, before the spawn and the walk check
 	let PullApart = 4;		// blocks the far side moves (Ken: "move north four squares")
+	// A broken bridge across each room it splits (bridges; Ken, 14 Dec 2026: "When a chasm splits a room, I think we need
+	// to build a wooden bridge from one side of the Gap to the other. But having said that, skipping two blocks in that
+	// process would add some drama for the player had to jump across"): a block wide, its middle BridgeGap blocks gone,
+	// a leap (js/play.js, LeapReach) across them.
+	let BridgeGap = 2;
 	let PullTilt = 20;		// degrees the line may lean off east–west or north–south
 	let PullTries = 12;		// lines tried through the main path's rooms, the best kept (Pull.aim)
 
@@ -153,6 +158,7 @@ Module.add('rift',function() {
 			this.gap();
 			this.ribs();
 			this.vines();
+			this.bridges();
 			return this;
 		}
 		// Where the line runs and which way (u2, 3 Dec 2026: on the blu's straight spine a line through
@@ -448,11 +454,60 @@ Module.add('rift',function() {
 			}
 		}
 
+		// A broken bridge (BridgeGap, above) across the gap in each room the line crosses, at the room's floor: its planks the
+		// floor's own height, in the gap's open air (Opened), its middle BridgeGap gone.
+		//   - Where: along the room's columns either side of the gap, from the middle of them outward, the first that fits:
+		//     a level floor (no stair) on both sides at one height, the gap's open air across it from that floor down a block
+		//     (the planks) up to two over it (one walks and leaps); not beside a doorway the chasm took, nor a vine's column
+		//     or beside it (vines). None fits: none (text says so); the vines still lead down and up.
+		bridges() {
+			let c = this.c, g = this.g, P = this.apart;
+			let [uLo,uHi] = this.alongX ? [ g.x0, g.x0+g.sx-1 ] : [ g.y0, g.y0+g.sy-1 ];
+			let xy = (u,v) => this.alongX ? [u,v] : [v,u];
+			let gapAir = (x,y,z) => { let i = g.index(x,y,z); return g.mat[i] == Mat.OPEN && g.cut[i] == Opened; };
+			let taken = (x,y) => this.unframedCols.some( ([dx,dy]) => abs(dx-x) <= 1 && abs(dy-y) <= 1 );
+			let vined = (x,y) => this.vined.some( ([id,vx,vy]) => abs(vx-x) <= 1 && abs(vy-y) <= 1 );
+			let lo = ( P - BridgeGap ) >> 1;	// planks either side of the gap
+			if( lo < 1 ) throw new Error( 'Pull: a gap of '+P+' leaves no plank either side of a bridge\'s '+BridgeGap+' missing' );
+			this.bridged = [];		// [room, x, y, z] each bridge: its first plank
+			this.unbridged = [];	// rooms where none fit
+			for( let id of this.rooms ) {
+				let mine = {};
+				for( let k in c.columns[id] ) { let col = c.columns[id][k]; mine[ ck(col.x,col.y) ] = col; }
+				let spots = [];
+				for( let u=uLo+1 ; u<uHi ; ++u ) {
+					let cut = this.line(u);
+					if( mine[ ck( ...xy( u, cut-1 ) ) ] && mine[ ck( ...xy( u, cut+P ) ) ] ) spots.push(u);
+				}
+				let mid = (spots.length-1)/2;
+				let order = spots.map( (u,k) => [ abs(k-mid), k, u ] ).sort( (a,b) => a[0]-b[0] || a[1]-b[1] ).map( a => a[2] );
+				let fit = null;
+				for( let u of order ) {
+					let cut = this.line(u), near = mine[ ck( ...xy( u, cut-1 ) ) ], far = mine[ ck( ...xy( u, cut+P ) ) ];
+					if( near.stair || far.stair || near.feet != far.feet ) continue;
+					let z = near.feet - 1, ok = !taken( near.x, near.y ) && !taken( far.x, far.y );
+					for( let v=cut ; v<cut+P && ok ; ++v ) {
+						let [x,y] = xy( u, v );
+						if( vined(x,y) || !gapAir(x,y,z) || !gapAir(x,y,z+1) || !gapAir(x,y,z+2) ) ok = false;
+					}
+					if( ok ) { fit = { u: u, cut: cut, z: z }; break; }
+				}
+				if( !fit ) { this.unbridged.push( id ); continue; }
+				for( let v=fit.cut ; v<fit.cut+P ; ++v ) {
+					let k = v - fit.cut;
+					if( k >= lo && k < lo + BridgeGap ) continue;	// its broken middle
+					g.mat[ g.index( ...xy( fit.u, v ), fit.z ) ] = Mat.BRIDGE;
+				}
+				this.bridged.push( [ id, ...xy( fit.u, fit.cut ), fit.z ] );
+			}
+		}
+
 		text() {
 			let way = this.alongX ? 'east–west' : 'north–south';
 			return 'chasm (method B): a line '+way+', leaning '+Math.round( this.tilt )+'°, '+( this.alongX ? 'y' : 'x' )+' '+Math.round( this.at0 )+' at its middle (through '+this.aimed+'), the far side pulled '+this.apart+' apart; '+this.bottom+'..'+this.top+' high, '+this.opened+' blocks opened; across rooms '+( this.rooms.join(', ') || 'none' )+', halls '+( this.halls.join(', ') || 'none' )+
 				'; doorways taken: '+( this.unframed.join(', ') || 'none' )+'; ribs: '+( this.ribbed.map( ([x,y,lo,hi]) => '('+x+','+y+') '+lo+'..'+hi ).join(', ') || 'none' )+
-				'; vines: '+( this.vined.map( ([id,x,y,lo,hi]) => id+' ('+x+','+y+') '+lo+'..'+hi ).join(', ') || 'none' )+( this.unvined.length ? ' (none fit: '+this.unvined.join(', ')+')' : '' );
+				'; vines: '+( this.vined.map( ([id,x,y,lo,hi]) => id+' ('+x+','+y+') '+lo+'..'+hi ).join(', ') || 'none' )+( this.unvined.length ? ' (none fit: '+this.unvined.join(', ')+')' : '' )+
+				'; broken bridges: '+( this.bridged.map( ([id,x,y,z]) => id+' ('+x+','+y+','+z+')' ).join(', ') || 'none' )+( this.unbridged.length ? ' (none fit: '+this.unbridged.join(', ')+')' : '' );
 		}
 	}
 

@@ -7,7 +7,7 @@ Module.add('quests',function() {
 	// area"; Mechanics.md, "The loop: the first quest"). The floor under community's Quests.md: the
 	// plainest quest, end to end.
 	// - The giver: anyone in town (d11: "literally anyone. no mark overhead"), a townsperson standing
-	//   about (js/monsters.js, townsfolk), talked to by a plain tap (js/play.js, tap; talk).
+	//   about (js/entities.js, townsfolk), talked to by a plain tap (js/play.js, tap; talk).
 	// - The thing (d10): "either you're fetching a golden beast, or a count of a commodity".
 	// - The place: one of the town's gates; its dungeon is fixed by the town's seed and the gate's
 	//   theme (js/areas.js, gateSeed), so the quest names it and knows it again. The things are laid in
@@ -54,16 +54,15 @@ Module.add('quests',function() {
 			for( let f of questFields ) if( s[f] === undefined ) throw new Error( 'Quests: the saved game\'s quest lacks '+f+': '+JSON.stringify( s ) );
 			let q = {};
 			for( let f of questFields ) q[f] = s[f];
-			if( q.town ) q.town = leveledSpec( q.town );	// a quest saved before levels (13 Dec 2026): its town at play's level
 			this.quest = q;
 		}
 
 		// ---------- talk ----------
-		// Talking to m, a townsperson (js/monsters.js, townsfolk: m.person). The quest given, asked
+		// Talking to m, a townsperson (js/entities.js, townsfolk: m.person). The quest given, asked
 		// after, or turned in.
 		talk(m) {
 			let p = m.person;
-			if( !p ) throw new Error( 'Quests.talk: the '+m.kind+' is no townsperson (js/monsters.js, townsfolk sets person)' );
+			if( !p ) throw new Error( 'Quests.talk: the '+m.kind+' is no townsperson (js/entities.js, townsfolk sets person)' );
 			let q = this.quest, who = 'The '+p.job;
 			if( !q ) { this.give( m ); return; }
 			if( !this.isGiver( m ) ) { this.say( who+': "You\'re on an errand already: the '+q.job+' wants '+this.what( q )+'."', [ [ 'OK', null ] ] ); return; }
@@ -115,10 +114,10 @@ Module.add('quests',function() {
 		townSpec() {
 			let a = this.play.areas, s = a && a.current.spec;
 			if( !s || s.kind != 'town' ) throw new Error( 'Quests: talking in no town area (play.areas.current.spec is '+JSON.stringify( s )+'); townsfolk stand only in towns' );
-			return { kind: s.kind, plan: s.plan, seed: s.seed, level: s.level };
+			return { kind: s.kind, plan: s.plan, seed: s.seed, depth: s.depth };
 		}
-		// The quest's dungeon: its town's gate's (js/areas.js, gateSeed), at its town's level.
-		dungeonSpec(q) { return { kind: 'dungeon', plan: q.gate, seed: gateSeed( q.town.seed, q.gate ), level: q.town.level }; }
+		// The quest's dungeon: its town's gate's (js/areas.js, gateSeed), at its town's depth.
+		dungeonSpec(q) { return { kind: 'dungeon', plan: q.gate, seed: gateSeed( q.town.seed, q.gate ), depth: q.town.depth }; }
 
 		// The panel: a line and its choices, [ label, what it does (or null: only shut) ].
 		say(line,choices) {
@@ -248,8 +247,8 @@ Module.add('quests',function() {
 			return null;
 		}
 		giverHere() {
-			let ms = this.play.monsters, q = this.quest;
-			if( !ms ) return null;	// ?monsters=0: no townsfolk, so no giver to point to
+			let ms = this.play.entities, q = this.quest;
+			if( !ms ) return null;	// ?entities=0: no townsfolk, so no giver to point to
 			for( let m of ms.list ) if( m.person && !m.dead && m.person.h == q.giver[0] && m.person.p == q.giver[1] ) return m;
 			return null;
 		}

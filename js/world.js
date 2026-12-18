@@ -178,7 +178,12 @@ class Mesh {
 }
 
 let PerfWorld = null;	// setBlock's sections in the performance log (js/perf.js): its light's update, and how many set
+// The cells a cell's wet layer reads (World.rewet): itself, the four ways round, and over it. setBlock rewets the cells
+// that read the changed one: it, less each of these.
+let WetFrom = [ [0,0,0], [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1] ];
+
 class World extends Rect3d {
+	static FluidTop = 0.8;	// a fluid's top block is drawn this high, with none over it (pushShape; fluidOver)
 	get sx() { return this.xLen; }
 	get sy() { return this.yLen; }
 	get sz() { return this.zLen; }
@@ -190,6 +195,12 @@ class World extends Rect3d {
 		this.strideX = sy*sz;
 		this.strideY = sz;
 		this.cells = new Uint16Array( sx*sy*sz );
+		// The wet layer (Ken, 14 Dec 2026: "if they find one block of water adjacent to them in a cardinal direction, then
+		// they are considered to be water-filled blocks. I would like this to be true of all furniture as well"): by cell,
+		// the index of the fluid that fills round what stands in it (a block that soaks, beside or under one that wets:
+		// js/dataBlocks.js), 0 dry. Only for what one sees, the view, breath, swimming, gas and fire (fluidAt), never the
+		// walk check or entities' paths. Kept by setBlock (rewet), all at once by bulkChangeEnd.
+		this.wet = new Uint16Array( sx*sy*sz );
 		this.cells.fill( BlockType.AIR.index );
 		this.light = new VoxelLight( this );
 		this.quadGlow = 0;		// 8 while pushVertices lays a block whose texture says what glows (glowMask)
@@ -223,6 +234,49 @@ class World extends Rect3d {
 	index( x, y, z ) {
 		return x*this.strideX + y*this.strideY + z;
 	}
+	// The fluid block world point x,y,z (floats) is under, or null: in a fluid block, below its drawn top
+	// (World.FluidTop of a block, when no fluid is over it: pushShape). The eye's test for under water,
+	// for the view, the breath and swimming alike (Ken, 14 Dec 2026: "if they are above water then the
+	// player is not considered to be underwater").
+	fluidOver( x, y, z ) {
+		let bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z), b = this.fluidAt( bx, by, bz );
+		if( !b ) return null;
+		return this.fluidAt( bx, by, bz+1 ) || z - bz < World.FluidTop ? b : null;
+	}
+	// The fluid in the cell x,y,z (integers), or null: its own block if that's a fluid, else the fluid round what soaks
+	// there (the wet layer: wet). Ken: "isn't this what a function call is for? if(isWater(block))".
+	fluidAt( x, y, z ) {
+		if( !this.inside( x, y, z ) ) return null;
+		let i = x*this.strideX + y*this.strideY + z, b = BlockList[ this.cells[i] ];
+		if( b.isFluid ) return b;
+		return this.wet[i] ? BlockList[ this.wet[i] ] : null;
+	}
+	// The wet layer at x,y,z made right (wet): a block that soaks, with a fluid that wets beside it (the four ways round)
+	// or over it, is filled with the first such found. Whether it changed.
+	rewet( x, y, z ) {
+		if( !this.inside( x, y, z ) ) return false;
+		let i = x*this.strideX + y*this.strideY + z, was = this.wet[i], now = 0;
+		if( BlockList[ this.cells[i] ].soaks ) for( let [dx,dy,dz] of WetFrom ) {
+			if( !dx && !dy && !dz ) continue;
+			let n = this.getBlock( x+dx, y+dy, z+dz );
+			if( n.wets ) { now = n.index; break; }
+		}
+		this.wet[i] = now;
+		return now != was;
+	}
+	// The whole wet layer, after the world is built (bulkChangeEnd).
+	wetAll() {
+		this.wet.fill( 0 );
+		for( let x=0 ; x<this.sx ; ++x ) for( let y=0 ; y<this.sy ; ++y ) for( let z=0 ; z<this.sz ; ++z ) if( BlockList[ this.cells[ x*this.strideX + y*this.strideY + z ] ].soaks ) this.rewet( x, y, z );
+	}
+	// The water faces round what soaks in the cell x,y,z, after its own (Ken, 14 Dec 2026: "can't we just detect it in a
+	// post process?"): the fluid drawn as if it filled the cell, each face where the fluid doesn't go on (faceOpen).
+	pushWet( vSolid, vTrans, x, y, z ) {
+		let i = x*this.strideX + y*this.strideY + z;
+		if( !this.wet[i] ) return;
+		let f = BlockList[ this.wet[i] ];
+		this.pushVertices( vSolid, vTrans, x, y, z, f );
+	}
 	getBlock( x, y, z )
 	{
 		// Outside the world is air: nothing is there to stand on or to see. (The Wright seals its
@@ -236,6 +290,7 @@ class World extends Rect3d {
 	}
 	bulkChangeEnd() {
 		this.bulk = false;
+		this.wetAll();
 		this.light.computeAll();
 		if( this.lantern ) this.floodLantern();
 		console.log( 'World lit in '+this.light.ms+' ms' );
@@ -256,6 +311,7 @@ class World extends Rect3d {
 		if( this.bulk ) {
 			return;
 		}
+		for( let [dx,dy,dz] of WetFrom ) this.rewet( x-dx, y-dy, z-dz );	// itself, and what it may wet or dry
 		let P = PerfWorld || ( PerfWorld = { light: Perf.section( 'light' ), sets: Perf.section( '#setBlock' ) } );	// made at the first, once the modules are (js/perf.js)
 		Perf.count( P.sets, 1 );
 		Perf.start( P.light );
@@ -397,8 +453,8 @@ class World extends Rect3d {
 	// water shows no face), or when it is the world's edge.
 	faceOpen( x, y, z, id ) {
 		if( !this.inside(x,y,z) ) return true;
-		let n = BlockList[ this.cells[ x*this.strideX + y*this.strideY + z ] ];
-		return n.transparent && n.id != id;
+		let i = x*this.strideX + y*this.strideY + z, n = BlockList[ this.cells[i] ];
+		return n.transparent && n.id != id && !( this.wet[i] && BlockList[ this.wet[i] ].id == id );	// nor the same fluid round what soaks there
 	}
 	// The glowing blocks whose light can reach the box x0..x1, y0..y1, z0..z1 (inclusive): the
 	// renderer sets chunkLights to these before building a chunk's faces.
@@ -645,7 +701,7 @@ class World extends Rect3d {
 		let hasTranslucentTextures = block.hasTranslucentTextures;
 		let id = block.id;
 
-		var bH = block.isFluid && !this.getBlock(x,y,z+1).isFluid ? 0.8 : 1.0;
+		var bH = block.isFluid && !this.fluidAt(x,y,z+1) ? World.FluidTop : 1.0;
 		let sx = shift ? shift[0] : 0, sy = shift ? shift[1] : 0, sz = shift ? shift[2] : 0;
 		let zLo = z+sz+indent[0];	// Down
 		let zHi = z+sz+indent[1]*bH;	// Up

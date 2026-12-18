@@ -132,7 +132,10 @@ Module.add('room',function() {
 			// hallEvery: a light every so many units of hall, by its role; spurs are dimmer.
 			// out: in a dilapidated dungeon, % of lights gone out: plain ones, and those with a purpose
 			// (the way on, the focus).
-			lighting: { mood: 'gloomy', hallEvery: { main: 3, spur: 4 }, out: { plain: 50, purpose: 25 } },
+			// hallLeast: a hall this many blocks long or more that its hallEvery gave no light gets one (js/hall.js, dressIt).
+			// spacing: once every light is laid, a light within this many blocks of a stronger one, or of one as strong
+			// kept first, is taken away (js/finish.js, the step 'light spacing'; Ken, 16 Dec 2026).
+			lighting: { mood: 'gloomy', hallEvery: { main: 3, spur: 4 }, hallLeast: 6, spacing: 3, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				// The start room: small, and only as big as its doors need (Ken, 29 Nov 2026).
 				entry:		{ wall: 4, min: [6,6], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: [] },
@@ -155,7 +158,7 @@ Module.add('room',function() {
 		// Brick tunnels, a channel of foul water down every hall; pools in the chambers.
 		sewer: {
 			name: 'sewer',
-			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, hallLeast: 6, spacing: 3, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [6,6], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 4, min: [6,6], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 40 } },
@@ -170,7 +173,7 @@ Module.add('room',function() {
 		// A flooded cistern: pillared halls over still water, lit green.
 		cistern: {
 			name: 'cistern',
-			lighting: { mood: 'dim', hallEvery: { main: 3, spur: 4 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'dim', hallEvery: { main: 3, spur: 4 }, hallLeast: 6, spacing: 3, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [6,6], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { barrel: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 5, min: [6,6], shapes: { rectangle: 2, round: 1 }, recipes: null, ceilings: { barrel: 1, dome: 1 }, defining: [], optional: ['pool','pilasters'], chance: { pool: 50 } },
@@ -185,7 +188,7 @@ Module.add('room',function() {
 		// Caves: chambers of rough rock, never square, with stalagmites, pools and chasms.
 		cave: {
 			name: 'cave',
-			lighting: { mood: 'gloomy', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'gloomy', hallEvery: { main: 4, spur: 5 }, hallLeast: 6, spacing: 3, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [9,9], slack: [0,0], shapes: { cavern: 1 }, recipes: null, ceilings: { dome: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 5, min: [9,9], shapes: { cavern: 1 }, recipes: null, ceilings: { dome: 1 }, defining: [], optional: ['columns','pool'], chance: { columns: 50, pool: 30 } },
@@ -203,7 +206,7 @@ Module.add('room',function() {
 		// rooms, timber pillars (columns) in the big ones. Lanterns, a little brighter than a cave.
 		deephall: {	// the Deep Halls since 10 Dec 2026 (the old mines: js/story.js, StoryPlans.deephall)
 			name: 'deephall',
-			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, out: { plain: 50, purpose: 25 } },
+			lighting: { mood: 'dim', hallEvery: { main: 4, spur: 5 }, hallLeast: 6, spacing: 3, out: { plain: 50, purpose: 25 } },
 			rooms: {
 				entry:		{ wall: 4, min: [6,6], slack: [0,0], shapes: { rectangle: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: [] },
 				spurEnd:	{ wall: 4, min: [6,6], shapes: { rectangle: 3, L: 1 }, recipes: null, ceilings: { flat: 1 }, defining: [], optional: ['pilasters','pool'], chance: { pilasters: 80, pool: 15 } },

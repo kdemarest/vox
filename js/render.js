@@ -384,7 +384,7 @@ Module.add('renderer',function(){
 			// Its parts' times each frame, in the performance log (js/perf.js): the chunks' solid and see-through
 			// faces, and each hook's draw.
 			this.perf = {};
-			for( let k of [ 'solid', 'trans', 'paint', 'things', 'specks', 'bees', 'monsters', 'combat', 'gas', 'sun', 'glows', 'held', 'shapes' ] ) this.perf[k] = Perf.section( 'draw.'+k );
+			for( let k of [ 'solid', 'trans', 'paint', 'things', 'specks', 'bees', 'entities', 'combat', 'gas', 'sun', 'glows', 'held', 'shapes' ] ) this.perf[k] = Perf.section( 'draw.'+k );
 
 			// Load shaders
 			this.blockShaders =
@@ -504,7 +504,7 @@ Module.add('renderer',function(){
 			// loadBlockAtlas() before anything is drawn.
 			this.colourAtlas = null;
 			this.normalAtlas = null;
-			this.drawMonsters = null;	// draws the monsters, likewise (js/monsters.js); none until set
+			this.drawEntities = null;	// draws the entities, likewise (js/entities.js); none until set
 			this.drawSpecks = null;		// draws the river's specks, likewise (js/specks.js); none until set
 			this.drawBees = null;		// draws the bees round their hives, likewise (js/bees.js); none until set
 			this.drawThings = null;		// draws what isn't a block, given the renderer, between the solid and see-through blocks (js/play.js); none until set
@@ -514,7 +514,7 @@ Module.add('renderer',function(){
 			this.drawGas = null;		// draws the marsh gas's sheets, after the see-through blocks (js/gas.js); none until set
 			this.drawShapes = null;		// draws block shapes apart from the grid, moved (a portcullis lifted: js/play.js), with this program, after the solid blocks (drawShape); none until set
 			this.drawHeld = null;		// draws what's in one's hand (js/combat.js), with this program, over everything, the depth cleared first; none until set
-			this.drawCombat = null;		// draws the fight's flying bits (js/combat.js), its own program, with the monsters; none until set
+			this.drawCombat = null;		// draws the fight's flying bits (js/combat.js), its own program, with the entities; none until set
 
 			// Create canvas used to draw name tags
 			var textCanvas = this.textCanvas = document.createElement( "canvas" );
@@ -667,7 +667,7 @@ Module.add('renderer',function(){
 				// The things lying about (js/play.js), after the solid blocks and before the
 				// see-through ones, so water in front of them covers them. They use their own
 				// program; this one's state comes back after.
-				if( this.drawPaint || this.drawThings || this.drawSpecks || this.drawBees || this.drawMonsters || this.drawCombat ) {
+				if( this.drawPaint || this.drawThings || this.drawSpecks || this.drawBees || this.drawEntities || this.drawCombat ) {
 					gl.disableVertexAttribArray( this.aPos );
 					gl.disableVertexAttribArray( this.aColor );
 					gl.disableVertexAttribArray( this.aTexCoord );
@@ -677,7 +677,7 @@ Module.add('renderer',function(){
 					if( this.drawThings ) { Perf.start( this.perf.things ); this.drawThings( this ); Perf.stop( this.perf.things ); }
 					if( this.drawSpecks ) { Perf.start( this.perf.specks ); this.drawSpecks( this ); Perf.stop( this.perf.specks ); }
 					if( this.drawBees ) { Perf.start( this.perf.bees ); this.drawBees( this ); Perf.stop( this.perf.bees ); }
-					if( this.drawMonsters ) { Perf.start( this.perf.monsters ); this.drawMonsters( this ); Perf.stop( this.perf.monsters ); }
+					if( this.drawEntities ) { Perf.start( this.perf.entities ); this.drawEntities( this ); Perf.stop( this.perf.entities ); }
 					if( this.drawCombat ) { Perf.start( this.perf.combat ); this.drawCombat( this ); Perf.stop( this.perf.combat ); }
 					gl.useProgram( this.blockShaders.program );
 					gl.enableVertexAttribArray( this.aPos );
@@ -970,6 +970,7 @@ Module.add('renderer',function(){
 					for ( let z = chunk.start[2]; z < chunk.end[2]; z++ ) {
 						if ( world.getBlock(x,y,z).neverRender ) continue;
 						world.pushVertices( vSolid, vTrans, x, y, z );
+						world.pushWet( vSolid, vTrans, x, y, z );	// the water round what soaks there (World.wet)
 					}
 				}
 			}

@@ -972,3 +972,54 @@ body.inOverview #playSounds { display: none; }
 	content: ''; position: absolute; left: -2px; top: 0;
 	width: 4px; height: 13px; background: rgba(255,255,255,0.55);
 }
+
+/* Notes (js/notes.js): the button at the bottom left, and the box a note is written in. */
+#notesButton {
+	position: absolute;
+	left: 12px;
+	bottom: 12px;
+	z-index: 21;
+	padding: 6px 12px;
+	border-radius: 10px;
+	border: 2px solid rgba( 255, 255, 255, 0.5 );
+	background: rgba( 0, 0, 0, 0.45 );
+	color: white;
+	font-size: 15px;
+}
+#notesPanel {
+	display: none;
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	top: 8px;
+	z-index: 46;	/* over the hud (20), the build grid (40) and the full screen ask (45); under the errors (50) */
+	padding: 10px;
+	border-radius: 10px;
+	background: rgba( 20, 20, 30, 0.92 );
+	color: white;
+	font-family: sans-serif;
+}
+#notesPanel.show { display: block; }
+#notesTitle { font-size: 16px; margin-bottom: 6px; }
+#notesText {
+	box-sizing: border-box;
+	width: 100%;
+	height: 7em;
+	font-size: 17px;
+	background: #111;
+	color: white;
+	border: 1px solid #666;
+	border-radius: 6px;
+	padding: 6px;
+}
+#notesWhere { font-size: 12px; color: #bbb; margin: 6px 0; }
+#notesButtons { display: flex; justify-content: flex-end; gap: 10px; }
+#notesButtons button { font-size: 16px; padding: 8px 18px; border-radius: 8px; border: 1px solid #888; background: #333; color: white; }
+#notesSave { background: #275 !important; }
+
+/* The word over one doing an activity (js/entities.js, wordsFrame; js/activities.js, Look). */
+.activityWord {
+	position: fixed; left: 0; top: 0; z-index: 12; pointer-events: none; display: none;
+	font-family: Georgia, 'Times New Roman', serif; font-style: italic; color: #fff3d6;
+	text-shadow: 0 0 4px #000, 0 1px 2px #000; white-space: nowrap;
+}

@@ -12,3 +12,9 @@ its rules k1–k3 and its two checklists ("A new area type" and "A new part of a
 - A space of a new kind is a row of SpaceKinds (`js/spaceKinds.js`), built only with SpaceCtx's verbs at a size of its own; an organizer stands it as one of its spaces (the Massive: a row of MassiveDistricts, `js/organizeMassive.js`).
 
 The workspace's rules (`../CLAUDE.md`) hold here too.
+
+## "check notes"
+Ken leaves notes from inside the game with its Notes button, bottom left (js/notes.js): "give the stalagmite a better mesh". Each note is saved with where he was: the area and its address, the room, what he looked at, what he carried, the entities near, and a shot of the screen. They are in `notes/notes.jsonl` and `notes/shots/`, written by `tools/serve.py`. When Ken says **check notes**:
+1. Run `node tools/notes.js` to list the open notes. Use `--shot <id>` to see a note's shot in `/sdcard/Download/preview.png`.
+2. Follow each one up as a request from Ken, oldest first, reading its context. Open the area at its address in `/dev/` to see what he saw. A note that needs a decision becomes a numbered decision in your reply. A note about looks is done as Claude judges best (no taste questions).
+3. Mark each note you finish with `node tools/notes.js --done <id> "<what was done>"`. Leave the rest open, and say why in your reply.

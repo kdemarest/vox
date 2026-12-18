@@ -29,9 +29,16 @@ What each part does today, briefly:
   - It leaps where you tap.
   - It climbs climbing stone and vines, up and along the wall. It can jump along a wall.
   - It crouches (1.3 m) and crawls (0.8 m), and it swims.
+    - Under water means the eye below the water's drawn top (`World.fluidOver`), for the view, the breath and swimming alike. At the surface, swimming on while looking down less than 45° stays at the surface; steeper dives (Ken, 14 Dec 2026). Looking up at the surface swims along it, never out; a jump climbs out at an edge (n8).
+    - A lit light carried with a flame (`Lights`, `flame`) goes out once one's eyes are under water, never wading (Ken, 14 Dec 2026, d6). It won't light there.
+    - What stands in water with water beside it (the four ways) or over it is water-filled, for the view, breath, swimming, gas and fire, never the walk check (`World.fluidAt`, the wet layer). Ice wets nothing.
   - A knockdown or a hard fall forces a crawl and drops what's held.
 - **The hands.**
   - A tap takes or leaps. A drag throws.
+  - A long press (1 s, held still) lights or puts out anything that burns, wherever it is (Ken, 14 Dec 2026):
+    - in the world, within 3 blocks: a lamp, a vent, burning oil, a light lying on the floor (nothing need be carried to light any of them: Ken, 14 Dec 2026, d2);
+    - in the hand or the light slot: the light there (a light in another slot can't burn).
+  - A tap on the hand turns Use mode on and off, a light in the hand too. A tap on the light slot takes its light to the hand.
   - In Use mode, a tap uses what's held:
     - the pickaxe digs out any plain block (stone gives a rock), in every area;
     - the wrench takes traps apart, jams portcullises, takes doors and lids off and shuts gas pipes;
@@ -43,7 +50,7 @@ What each part does today, briefly:
   - Salt: it bars slugs and oozes, it blinds when thrown and it fizzes on them.
   - Rocks and spears to throw, and weapons.
   - A door or a chest lid, as a shield.
-  - The lantern.
+  - Lights (`Lights`): the lantern, and the oil lamps and candles taken off walls and floors. A tap in reach takes a lantern, a wall font's cup (an oil lamp, its bracket left) or the candles (three, their puddle left). Lying, each is drawn as its own 3D model; lit, it burns where it lies.
   - Flasks of naphtha, pitch and water.
   - Stalk planks.
 - **The world.**
@@ -95,7 +102,7 @@ Each idea lists the verbs it uses, and what it reuses. **Bold** marks where two 
 ### Jump
 8. **More chasms you can leap** (K4): narrow cracks 2 to 3 blocks across, in halls and rooms, where a missed leap drops you into a climb back out. It costs time, not life.
 9. **Gouts set the rhythm** (K4). A row of plates timed out of step makes a jumping lane.
-10. **Drop onto a creature from above** to knock it down. It reuses the knockdown (K1) from the other side: a climb, then a leap onto a monster.
+10. **Drop onto a creature from above** to knock it down. It reuses the knockdown (K1) from the other side: a climb, then a leap onto an entity.
 
 ### Climb along the wall
 11. **Ledges of climbing stone along a wall over a floor you can't cross** (K5): a pit, deep water, a gas zone, a slime floor or a gout lane.
@@ -365,8 +372,8 @@ What one holds and uses (Use mode, `Uses` in `js/play.js`), what else is carried
 
 | tool | what it does now |
 |---|---|
-| hand (empty) | puts out a fire; puts out or lights a lamp; punches (1) |
-| lantern | lights a vent or oil; catches light from a fire; lights the way (light slot) |
+| hand (empty) | punches (1); lighting and putting out are a long press now, for anything (14 Dec 2026) |
+| any light (lantern, oil lamp, candle) | lit, lights a lamp, a vent or oil; out, catches light from a fire or a lit lamp; lights the way (light slot) |
 | pickaxe | digs out dirt, stone (a rock), brick, salt and ore, in any area; opens a rockfall or collapsed tunnel (story) |
 | wrench | takes a trap apart; jams or frees a portcullis; takes a door off its hinges, a chest's lid off, a gas lamp off its pipe; shuts or opens a gas pipe |
 | hammer | builds on a floor from stalk planks |
@@ -400,7 +407,7 @@ Coming from the decisions above: a machete (vines, F1); wax (plug your ears, F20
 - **Down an edge:** Use mode, tap a floor's edge. A spike appears in the rock there, out of nowhere, so one can see where the rope hangs from. The rope hangs to the floor below; one climbs it as one climbs vines, up and down. Tap its top to take it up.
 - **Across a gap:** Use mode, tap an anchor across the gap; the rope spans it, and one crosses hand over hand, hands full, open to attack. On a span there's no climbing up or down, but a tap to leap anywhere still works.
 - **Anchors:** any wall sconce (a wall light); for now any container or furniture; a door; and a spear thrown into a distant wall.
-- **Tethering a monster** (Ken: "I'd like to try this"): Use mode, rope to an anchor, then tap any monster. A visible rope runs between them, and the monster can go no further from the anchor than the rope's length.
+- **Tethering an entity** (Ken: "I'd like to try this"): Use mode, rope to an anchor, then tap any entity. A visible rope runs between them, and the entity can go no further from the anchor than the rope's length.
 - **Destroying either anchor** (a door broken, a crate smashed) drops the rope as vine items, and the rope is gone.
 
 ## The loop: the first quest (Ken, 9 Dec 2026)
@@ -410,7 +417,7 @@ Ken: "to get the full game loop going, we need a quest giver, in a town, who say
 **What exists:**
 - A town's gates, round its main plaza, each lead to a dungeon of a theme; a gate's dungeon has a seed fixed by the town's seed and the theme (`gateSeed`, `js/areas.js`), and is made the first time one goes through. So "that dungeon" is already a stable thing to point at: the town and the gate's theme.
 - Things one carries and counts (`Play.carriedCount`), and gold.
-- Townsfolk are only data now: the town rolls 20 residents in households (`js/town.js`), and the folk kinds exist (man, elf, dwarf: `js/monsters.js`, harmless when struck), but none are placed walking in a town. The giver would be the first.
+- Townsfolk are only data now: the town rolls 20 residents in households (`js/town.js`), and the folk kinds exist (man, elf, dwarf: `js/entities.js`, harmless when struck), but none are placed walking in a town. The giver would be the first.
 - No talk yet: no speech panel, no choices.
 - community's `Quests.md` holds the rich quest design (leads, hooks, an author model). This fetch quest is the floor under it: the loop working end to end, the plainest quest type, before any of that.
 
@@ -430,7 +437,7 @@ Ken: "to get the full game loop going, we need a quest giver, in a town, who say
 
 **What building it touches,** so it keeps clear of Vox's rewrite (Vox, 9 Dec: `js/carve.js`, `js/box.js`, `js/areas.js`, `index.html`, `tools/samehash.js`, and its new `js/compose.js`, `js/finish.js`, `js/organizers.js`, `tools/gensame.js`):
 - **Clear of it:** the quest's state and save (`js/play.js`), the speech panel and its Yes/No (a new `js/talk.js`, `style/main.css`), the compass (`js/play.js` beside the hand slot), the turn-in (`Play.carriedCount`, gold).
-- **Needs Vox's files:** a new script tag (`index.html`); townsfolk placed walking in a town (the town's monsters are made with the area: `js/areas.js`, `js/town.js`); laying the objective as a dungeon is made (`js/areas.js`, the carving). These wait for M1, or go through Vox.
+- **Needs Vox's files:** a new script tag (`index.html`); townsfolk placed walking in a town (the town's entities are made with the area: `js/areas.js`, `js/town.js`); laying the objective as a dungeon is made (`js/areas.js`, the carving). These wait for M1, or go through Vox.
 
 Coordination: the objective's laying is in area generation, which Vox is rewriting now (`js/areas.js`, `js/carve.js`); it waits for that, or goes in through Vox.
 
@@ -442,7 +449,7 @@ Everything vox has, or has decided to have, from Flogue: Ken's and Will's earlie
 - **vox itself began as a fork of Flogue.** Its files were removed on 3 Dec 2026; `../flogue` stays for reference (design.md).
 - **The dungeon's design** comes from the "Flogue Area Maker" (`archy.md`): a single main path with offshoots and stubs, built in layers from story to blocks; path recipes in the turtle style of its Model Builder.
 - **Areas made lazily:** the far side of a gate is made when first reached, as Flogue's `Area` (`js/areas.js`; design.md, "Areas, after Flogue"). Flogue's Places were studied for reference (design.md, "Places, after Flogue").
-- **Monsters:** each kind's senses (sight in light and dark, hearing, smell) after Flogue's `dataMonsters.js` (`Senses`, `js/monsters.js`); the kinds drawn over time from Flogue's list, kept whole in `reference/dataMonsters.flogue.js`; one carrying a light is seen from further, half its reach (`LightSeen`).
+- **Entities:** each kind's senses (sight in light and dark, hearing, smell) after Flogue's `dataMonsters.js` (`Senses`, `js/entities.js`); the kinds drawn over time from Flogue's list, kept whole in `reference/dataMonsters.flogue.js`; one carrying a light is seen from further, half its reach (`LightSeen`).
 - **The town's magic sun,** hoisted each dawn (Ken, t37: "the antique flogue design calls for a sort of magic sun thing"; `js/sun.js`).
 - **A town of about 20 people and 3 visiting traders** (Flogue's community design).
 
@@ -473,7 +480,7 @@ Everything vox has, or has decided to have, from Flogue: Ken's and Will's earlie
 - **Squeezes take your shield;** three shields: door, chest lid, barrel lid (F23).
 - **Stalk slabs at the chasm,** along its edges and across it where it splits a room (F24).
 - **Treasure dug from rock, dirt and sand** under a big X; gold ore; treasure in a high wall's niche (F26).
-- **Rope,** the GDD's "magic rope": hung down an edge, spanned across a gap, and tethering a monster.
+- **Rope,** the GDD's "magic rope": hung down an edge, spanned across a gap, and tethering an entity.
 - **The bear's charge into a wall** has the GDD behind it ("Dodging a charge and letting them hit the wall, or enter a pit").
 
 ### Later, or not at all

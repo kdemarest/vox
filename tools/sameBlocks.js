@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'standingRoom.js', 'organizeMassive.js', 'organizeMine.js', 'organizeRegion.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'organizeTown.js', 'massive.js', 'standingRoom.js', 'organizeMassive.js', 'organizeMine.js', 'organizeRegion.js', 'organizePlaceholder.js']);
 const args = process.argv.slice(2), save = args.includes('--save');
 for (const a of args) if (a != '--save' && !/^\d+$/.test(a)) throw new Error(`sameBlocks.js: unknown argument ${a}`);
 const N = +(args.find(a => /^\d+$/.test(a)) || 5);
@@ -20,7 +20,7 @@ const hashes = {};
 for (const a of areas) for (let seed = 1; seed <= N; ++seed) {
 	const key = `${a.organizer} ${a.areaKind} ${seed}`;
 	let c;
-	try { c = vox.Compose.area(Object.assign({ seed, level: vox.Levels.play }, a), { lookAnyway: true }).carving; }
+	try { c = vox.Compose.area(Object.assign({ seed, depth: vox.Depths.play }, a), { lookAnyway: true }).carving; }
 	catch (e) { hashes[key] = 'threw: ' + e.message.slice(0, 120); continue; }
 	const h = crypto.createHash('sha1');
 	// Each block's material by name, so materials added to the list (a new piece) don't move the hashes of areas that don't use them.

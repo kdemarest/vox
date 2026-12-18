@@ -38,27 +38,56 @@ Module.add('community',function() {
 		region:		{ areaKind: null, words: [], notYet: 'a region is made from its world place, which says its kind of region (Community.regionSpecOf; RegionKinds); an away place says none' },
 	};
 
+	// Community's kinds of area vox doesn't build yet, in the words community writes them (its regions' letsOnto),
+	// each made as a placeholder till vox builds it (Ken, 13 Dec 2026: "if there's a type of region that doesn't
+	// exist yet but Community would like it, we might as well make a 20x30 flat plane with a bunch of doors going off
+	// of it"; js/organizePlaceholder.js): one flat floor, a door back, a sign saying what it stands in for. A row:
+	//   called    what a gate's notice and its sign call it
+	//   borrows   the theme whose blocks it wears (CarvePalettes, js/carve.js)
+	// When vox builds one, its row moves to Kinds (or a kind of its own) and leaves here.
+	let PlaceholderKinds = {
+		village:		{ called: 'a village', borrows: 'cave' },
+		ruin:			{ called: 'a ruin', borrows: 'crypt' },
+		grotto:			{ called: 'a grotto', borrows: 'cave' },
+		camp:			{ called: 'a camp', borrows: 'cave' },
+		vault:			{ called: 'a vault', borrows: 'deephall' },
+		lair:			{ called: 'a lair', borrows: 'cave' },
+		'buried city':	{ called: 'a buried city', borrows: 'crypt' },
+		tomb:			{ called: 'a tomb', borrows: 'crypt' },
+		tunnel:			{ called: 'a tunnel', borrows: 'mines' },
+		tower:			{ called: 'a tower', borrows: 'crypt' },
+		'toll hall':	{ called: 'a toll hall', borrows: 'deephall' },
+		'side way':		{ called: 'a side way', borrows: 'deephall' },
+	};
+
 	// Community's kinds of region (canon.js, Canon.regionKinds; Ken, 12 Dec 2026: "a region IS a type of area (a
 	// navigable map of blocks). but any area can contain whatever content; it just happens to be a hub"; "an
 	// appropriate region lets onto matching areas"): a wide, open Area that other Areas open off. Each will be a
 	// row of vox's RegionShapes (js/organizeRegion.js), built: true once it is; notYet says why one isn't. Community
 	// keeps which kinds of Area each lets onto (letsOnto); vox's row says which of them its gates lead to so far.
+	// One not built is made as a placeholder (placeholder: { called, borrows, letsOnto }, as PlaceholderKinds' rows,
+	// js/organizePlaceholder.js): its floor has a door to each kind of area it lets onto, community's letsOnto copied
+	// (tools/community.js says when it differs).
 	let RegionKinds = {
 		subterraneanValley:	{ built: true },	// 12 Dec 2026, asked for first: RegionShapes.subterraneanValley
-		surfaceValley:		{ built: false, notYet: 'not asked for yet: a valley under the open, dark sky' },
-		frozenPlain:		{ built: false, notYet: 'not asked for yet: open ice or glass under the sky' },
-		shaft:				{ built: false, notYet: 'not asked for yet: a vast natural shaft between the layers, its ledges a hub' },
-		deepWay:			{ built: false, notYet: 'not asked for yet: a tall Ilargian road with side ways off it' },
+		surfaceValley:		{ built: false, notYet: 'not asked for yet: a valley under the open, dark sky',
+			placeholder: { called: 'the surface valley', borrows: 'cave', letsOnto: [ 'town', 'village', 'cave', 'ruin', 'buried city', 'camp', 'tomb', 'lair' ] } },
+		frozenPlain:		{ built: false, notYet: 'not asked for yet: open ice or glass under the sky',
+			placeholder: { called: 'the frozen plain', borrows: 'cave', letsOnto: [ 'buried city', 'ruin', 'cave', 'camp', 'tunnel', 'lair' ] } },
+		shaft:				{ built: false, notYet: 'not asked for yet: a vast natural shaft between the layers, its ledges a hub',
+			placeholder: { called: 'the shaft', borrows: 'cave', letsOnto: [ 'camp', 'village', 'cave', 'tunnel', 'tower', 'lair' ] } },
+		deepWay:			{ built: false, notYet: 'not asked for yet: a tall Ilargian road with side ways off it',
+			placeholder: { called: 'the deep way', borrows: 'deephall', letsOnto: [ 'toll hall', 'town', 'vault', 'deep halls', 'camp', 'side way', 'ruin', 'lair' ] } },
 	};
 
 	// Community's layers of place (canon.js, Canon.placeShape.layer; guidance/Core Canon.md, the layers), each at
-	// the level vox stands an area of it (js/levels.js; vox's reading, 13 Dec 2026: the surface at ordinary
+	// the depth vox stands an area of it (js/depths.js; vox's reading, 13 Dec 2026: the surface at ordinary
 	// altitude, the inhabited deep where play starts, the wild deep and the far deep further down). A card that
-	// says no layer is at play's level, where the towns are. Depth will set its foes' strength too (Core Canon:
+	// says no layer is at play's depth, where the towns are. Depth will set its foes' strength too (Core Canon:
 	// Balgur's minions grow stronger the deeper one goes).
-	let LayerLevels = { 'the frozen surface': 2, 'the inhabited deep': 7, 'the wild and abandoned deep': 9, 'the far deep': 12 };
-	let Layers = Object.keys( LayerLevels );
-	let levelOf = (story) => story.layer === null ? Levels.play : LayerLevels[story.layer];
+	let LayerDepths = { 'the frozen surface': 2, 'the inhabited deep': 7, 'the wild and abandoned deep': 9, 'the far deep': 12 };
+	let Layers = Object.keys( LayerDepths );
+	let depthOf = (story) => story.layer === null ? Depths.play : LayerDepths[story.layer];
 
 	// Community's peoples (canonCore.js, Canon.Core.lineages, kind 'people') as vox's Styles (js/purposes.js).
 	// A people with no style is built as no one yet; notYet says why.
@@ -100,9 +129,33 @@ Module.add('community',function() {
 	for( let k in RegionKinds ) if( RegionKinds[k].built !== true && ( RegionKinds[k].built !== false || typeof RegionKinds[k].notYet != 'string' ) ) throw new Error( 'Community.RegionKinds.'+k+': built true, or false with its notYet (js/community.js)' );
 	// The row of Kinds community's kind k is, by its id or its words; null where vox has none.
 	let kindOf = (k) => Kinds[k] || Object.values( Kinds ).find( r => r.words.includes(k) ) || null;
+	// Each placeholder's row checked once: called, borrows a theme; a region's lets onto kinds vox makes, real or placeholder.
+	let placeholderCheck = (row,what) => {
+		if( typeof row.called != 'string' || !CarvePalettes[row.borrows] ) throw new Error( what+': a placeholder is { called, borrows: a CarvePalettes theme } (js/community.js), not '+JSON.stringify( row ) );
+	};
+	for( let w in PlaceholderKinds ) {
+		placeholderCheck( PlaceholderKinds[w], 'Community.PlaceholderKinds.'+w );
+		if( kindOf( w ) ) throw new Error( 'Community.PlaceholderKinds.'+w+': vox builds it (Kinds): its placeholder row goes' );
+	}
+	for( let k in RegionKinds ) {
+		let ph = RegionKinds[k].placeholder;
+		if( ph === undefined ) continue;	// genuinely optional: a built one has none
+		if( RegionKinds[k].built ) throw new Error( 'Community.RegionKinds.'+k+': built, and a placeholder too' );
+		placeholderCheck( ph, 'Community.RegionKinds.'+k );
+		for( let w of ph.letsOnto ) if( w != 'town' && !kindOf( w ) && !PlaceholderKinds[w] ) throw new Error( 'Community.RegionKinds.'+k+': lets onto '+w+', which vox neither builds (Kinds) nor stands in for (PlaceholderKinds)' );
+	}
+	// The area spec (js/areas.js, less its seed and depth) of the kind of area community calls w: a town, a dungeon
+	// vox builds, or a placeholder's (a dungeon wearing its borrowed theme, placeholder its word); loud for none.
+	let areaTo = (w) => {
+		if( w == 'town' ) return { kind: 'town' };
+		let k = kindOf( w );
+		if( k && k.areaKind ) return { kind: 'dungeon', plan: k.areaKind };
+		if( PlaceholderKinds[w] ) return { kind: 'dungeon', plan: PlaceholderKinds[w].borrows, placeholder: w };
+		throw new Error( 'Community.areaTo: '+w+' is a kind of area vox neither builds (Kinds) nor stands in for (PlaceholderKinds, js/community.js)' );
+	};
 
 	let Community = {
-		Kinds: Kinds, RegionKinds: RegionKinds, Layers: Layers, Peoples: Peoples, Reads: Reads, kindOf: kindOf,
+		Kinds: Kinds, RegionKinds: RegionKinds, PlaceholderKinds: PlaceholderKinds, Layers: Layers, Peoples: Peoples, Reads: Reads, kindOf: kindOf, areaTo: areaTo,
 		// Story s checked whole against its shape, loudly: who sent it (what) is in every error.
 		check(s,what) {
 			let bad = (why) => new Error( what+': its story (spec.story, js/community.js) '+why+': '+JSON.stringify( s ) );
@@ -144,19 +197,23 @@ Module.add('community',function() {
 			if( place.areaKind != 'region' ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.areaKind+', no region' );
 			let rk = RegionKinds[place.regionKind];
 			if( !rk ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a region of kind '+place.regionKind+', none of '+Object.keys( RegionKinds ).join(', ') );
-			if( !rk.built ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.regionKind+': '+rk.notYet );
+			if( !rk.built && !rk.placeholder ) throw new Error( 'Community.regionSpecOf: '+place.id+' is a '+place.regionKind+': '+rk.notYet );
 			let s = Community.check( Object.assign( { area: place.id, name: place.name || null, region: null, shows: null }, story ), 'Community.regionSpecOf '+place.id );
-			return { kind: 'region', plan: RegionShapes[place.regionKind].theme, regionKind: place.regionKind, seed: mixSeed( 'community', place.id ) % 100000, level: levelOf( s ), story: s };
+			return { kind: 'region', plan: rk.built ? RegionShapes[place.regionKind].theme : rk.placeholder.borrows, regionKind: place.regionKind, seed: mixSeed( 'community', place.id ) % 100000, depth: depthOf( s ), story: s };
 		},
 		specOf(away,written,story) {
 			if( written && written.area != away.area ) throw new Error( 'Community.specOf: the story written for '+written.area+' is given for '+away.area );
 			let kind = away.kind !== null ? away.kind : written ? written.kind : null;
 			if( kind === null ) throw new Error( 'Community.specOf: '+away.area+' is a new area whose kind the story hasn\'t written yet (community\'s cards.js, place: kind null; canonData.js, quests.stories[].areas[].kind); vox needs one of '+Object.keys( Kinds ).join(', ') );
 			let k = kindOf( kind );
-			if( !k ) throw new Error( 'Community.specOf: '+away.area+' is a '+kind+', and vox builds none yet: its kinds are '+Object.keys( Kinds ).join(', ')+' (js/community.js, Kinds)' );
+			if( !k && PlaceholderKinds[kind] ) {	// one vox stands a placeholder in for (js/organizePlaceholder.js)
+				let ps = Community.check( Object.assign( { area: away.area, name: away.name !== null ? away.name : written ? written.name : null, region: away.region, shows: written ? written.shows : null }, story ), 'Community.specOf '+away.area );
+				return Object.assign( areaTo( kind ), { seed: mixSeed( 'community', away.area ) % 100000, depth: depthOf( ps ), story: ps } );
+			}
+			if( !k ) throw new Error( 'Community.specOf: '+away.area+' is a '+kind+', and vox builds none yet nor stands in for it: its kinds are '+Object.keys( Kinds ).join(', ')+' (js/community.js, Kinds), its placeholders '+Object.keys( PlaceholderKinds ).join(', ')+' (PlaceholderKinds)' );
 			if( !k.areaKind ) throw new Error( 'Community.specOf: '+away.area+' is a '+kind+': '+k.notYet );
 			let s = Community.check( Object.assign( { area: away.area, name: away.name !== null ? away.name : written ? written.name : null, region: away.region, shows: written ? written.shows : null }, story ), 'Community.specOf '+away.area );
-			return { kind: 'dungeon', plan: k.areaKind, seed: mixSeed( 'community', away.area ) % 100000, level: levelOf( s ), story: s };
+			return { kind: 'dungeon', plan: k.areaKind, seed: mixSeed( 'community', away.area ) % 100000, depth: depthOf( s ), story: s };
 		},
 	};
 

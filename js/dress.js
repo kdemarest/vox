@@ -8,7 +8,7 @@ Module.add('dress',function() {
 	//     chosen here, as halls have no shapes yet): the dead, some a sleeper who wakes (a spawner);
 	//     in a dilapidated dungeon some niches broken open, and rubble along the walls;
 	//   - the halls' lights (rooms decide their own);
-	//   - monsters by each beat's difficulty. map.html and the overview show them. (Traps are
+	//   - entities by each beat's difficulty. map.html and the overview show them. (Traps are
 	//     js/traps.js's, placed by the carving: Ken, 3 Dec 2026, h7, dropped the themes' older trap
 	//     markers that were here.)
 	// A room's places are block columns in its own frame (bx, by; js/room.js); a hall's are units
@@ -36,7 +36,10 @@ Module.add('dress',function() {
 	//     Either is on every level unit but the ends and pits; a hall no rule matches has none.
 	//   purposes: by room purpose, made from the one Purposes table (js/purposes.js, dress) after the
 	//     themes: props, { prop: weight } along its free walls, on % of each 3 blocks of them (walls);
-	//     kinds, its monsters in place of the theme's; a runner down its path (runner).
+	//     kinds, its entities in place of the theme's; a runner down its path (runner).
+	//   swimmers (optional: most themes have none): { kinds, n: [ least, most ] }, what lives in a room's water, each room
+	//     n of them, put in its water when the entities are made (js/entities.js, Entities: the flood comes after the
+	//     dressing); a room that has none has none of them.
 	// What a stub is for (js/room.js, RoomThemes purposes stubs, placeStubs; Ken, 4 Dec 2026: "here's
 	// where bodies are dressed or here's where we store our linens or antiquities"): its props, and
 	// % of the blocks along its walls they stand on (full).
@@ -62,8 +65,8 @@ Module.add('dress',function() {
 			niches:		{ hall: 45 },				// % of a hall's free walls (a unit's side) with a burial niche
 			sleepers:	{ entry: 0, E: 10, M: 20, H: 35, R: 0, spurEnd: 15 },	// % of niches whose dead wake
 			broken:		40,							// % of niches broken open and empty, when dilapidated
-			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,0], spurEnd: [0,1] },	// least and most standing in a room
-			kinds:		[ 'ghoul', 'giant rat' ],	// no skeletons: they rise from bone piles (Ken, 1 Dec 2026; js/monsters.js, rise)
+			entities:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,0], spurEnd: [0,1] },	// least and most standing in a room
+			kinds:		[ 'ghoul', 'giant rat' ],	// no skeletons: they rise from bone piles (Ken, 1 Dec 2026; js/entities.js, rise)
 			boss:		'barrow lord',				// on the climax's dais
 			rubble:		30,							// % of 3 blocks of free wall with rubble, when dilapidated
 			halls:		{ arches: 3, tall: 30, wide: 10, colonnade: 20, pit: 15, worked: true },
@@ -73,7 +76,7 @@ Module.add('dress',function() {
 			niches:		{ hall: 0 },
 			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
 			broken:		40,
-			monsters:	{ entry: [0,0], E: [1,3], M: [2,3], H: [3,5], R: [0,1], spurEnd: [0,1] },
+			entities:	{ entry: [0,0], E: [1,3], M: [2,3], H: [3,5], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'giant rat', 'sewer ooze', 'cultist' ],
 			boss:		'rat king',
 			rubble:		25,
@@ -84,8 +87,9 @@ Module.add('dress',function() {
 			niches:		{ hall: 0 },
 			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
 			broken:		40,
-			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
-			kinds:		[ 'drowned one', 'giant frog', 'water snake' ],
+			entities:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
+			kinds:		[ 'drowned one', 'giant frog', 'water snake', 'cave lamprey', 'pale bat' ],	// the last two: Ken, 14 Dec 2026 (n1)
+			swimmers:	{ kinds: [ 'gar' ], n: [ 1, 1 ] },	// the gar: Ken, 14 Dec 2026 (n1), "an underwater foe"
 			boss:		'the thing beneath',
 			rubble:		25,
 			halls:		{ arches: 2, tall: 45, wide: 15, colonnade: 40, pit: 5, worked: true },
@@ -95,7 +99,7 @@ Module.add('dress',function() {
 			niches:		{ hall: 0 },
 			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
 			broken:		40,
-			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
+			entities:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'cave spider', 'goblin', 'cave bear' ],
 			boss:		'troll',
 			rubble:		45,
@@ -110,7 +114,7 @@ Module.add('dress',function() {
 			niches:		{ hall: 0 },
 			sleepers:	{ entry: 0, E: 0, M: 0, H: 0, R: 0, spurEnd: 0 },
 			broken:		40,
-			monsters:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
+			entities:	{ entry: [0,0], E: [1,2], M: [2,3], H: [3,4], R: [0,1], spurEnd: [0,1] },
 			kinds:		[ 'kobold miner', 'goblin', 'giant rat', 'cave spider' ],
 			boss:		'kobold foreman',
 			rubble:		40,
@@ -122,6 +126,13 @@ Module.add('dress',function() {
 	// (js/tables.js), seen through the theme's recipe (StoryPlans purposes): Dressing takes them from the tables its
 	// layout's theme carries (Styles.roomTheme), so DressThemes holds none.
 
+	// The kinds that want a tall, broad room (Ken, 17 Dec 2026: "only really big tall rooms get hawks or bats"; "both tall
+	// and broad are requirements of the room"): a flock circling over it (Flocks, js/entities.js) at its height, high
+	// blocks of wall at least (js/room.js, program.wall), its narrower span broad blocks at least (a ring five out round its
+	// middle). Drawn for a room short of that, another kind is (dressRoom).
+	let Roomy = {
+		'pale bat':	{ high: 8, broad: 14 },
+	};
 	// What furnishes a room: its height in blocks (tall); row: it fills all three blocks of the wall (a bookshelf),
 	// not one; sticks: it hangs on the wall it stands at, so no window goes behind it (js/standingRoom.js; Ken,
 	// 12 Dec 2026: "a shelf alone sticks to the wall"); stands: 'wall' (its back to a wall, the default) or
@@ -144,9 +155,7 @@ Module.add('dress',function() {
 		NEST:		{ tall: 1 },
 		WHEEL:		{ tall: 2 },
 		MUSHROOM:	{ tall: 1 },
-		STALAGMITE:	{ tall: 2 },
 		ORE:		{ tall: 2 },
-		'cave goats':	{ tall: 1, stands: 'middle', look: 'STAND_IN' },	// still a stand-in (StillStandIns, js/dataPieces.js): look, its block
 	};
 	// Where a piece stands, if not against a wall.
 	let PieceStands = { well: 'middle', fountain: 'middle', statue: 'middle', 'training dummy': 'middle', 'peddler\'s wagon': 'middle', 'kept hive': 'middle', rug: 'middle' };
@@ -262,7 +271,7 @@ Module.add('dress',function() {
 			let plan = room.plan, inside = room.inside, beat = room.beat, o = plan.outline, floor = inside.floor;
 			let rand = this.story.rng( 'dress', room.id );
 			let purpose = this.theme.purposes[beat.purpose];
-			let dress = room.dress = { loot: [], lights: [], niches: [], rubble: [], monsters: [], props: [], runner: !!purpose.runner };	// no runner named: none
+			let dress = room.dress = { loot: [], lights: [], niches: [], rubble: [], entities: [], props: [], runner: !!purpose.runner };	// no runner named: none
 			let lit = {};
 			for( let l of inside.lights ) lit[ck(l.bx,l.by)] = true;
 			let used = {};	// block column → the way the wall is that something stands against there (-1: none)
@@ -401,36 +410,53 @@ Module.add('dress',function() {
 					i += blocks.length;	// and the block clear after it
 				}
 			}
-			// Monsters: a boss on the climax's dais; the rest on the floor, each the best rated of a few
+			// Entities: a boss on the climax's dais; the rest on the floor, each the best rated of a few
 			// blocks drawn (Ken, 4 Dec 2026: desirability, not rules): away from the way in (within 4
 			// of it, poor), and room apart from one another (within 2, poor).
 			if( beat.role == 'climax' && daisMiddle ) {
-				dress.monsters.push( { bx: daisMiddle[0], by: daisMiddle[1], kind: this.theme.boss, boss: true } );
+				dress.entities.push( { bx: daisMiddle[0], by: daisMiddle[1], kind: this.theme.boss, boss: true } );
 			}
-			let [lo,hi] = this.table('monsters',beat);
+			let [lo,hi] = this.table('entities',beat);
 			let count = rand.intRange( lo, hi+1 );
 			let floorBlocks = [];
 			for( let [x0,y0,x1,y1] of o.rects ) for( let y=y0 ; y<y1 ; ++y ) for( let x=x0 ; x<x1 ; ++x ) {
 				if( inside.blocked[ck(x,y)] || floor.flat(x,y) === null || ( x == entry.ix && y == entry.iy ) || inside.stubFront[ck(x,y)] ) continue;
 				floorBlocks.push( [x,y] );
 			}
-			let kinds = purpose.kinds || this.theme.kinds;	// a purpose with no monsters of its own has the theme's
-			let rateMonster = ([x,y]) => {
+			let kinds = purpose.kinds || this.theme.kinds;	// a purpose with no entities of its own has the theme's
+			// A kind that wants a tall, broad room (Roomy: a flock) drawn for one that isn't: another, of those that fit.
+			let fits = (k) => !Roomy[k] || ( plan.program.wall >= Roomy[k].high && Math.min( o.w, o.d ) >= Roomy[k].broad );
+			let fitting = kinds.filter( fits );
+			let rateEntity = ([x,y]) => {
 				let rate = Math.min( 0, ( Math.abs(x-entry.ix) + Math.abs(y-entry.iy) - 5 )/3 );
-				for( let m of dress.monsters ) { let g = Math.max( Math.abs(m.bx-x), Math.abs(m.by-y) ); if( g <= 2 ) rate -= g <= 1 ? 2 : 1; }
+				for( let m of dress.entities ) { let g = Math.max( Math.abs(m.bx-x), Math.abs(m.by-y) ); if( g <= 2 ) rate -= g <= 1 ? 2 : 1; }
 				return rate;
 			};
 			for( let i=0 ; i<count && floorBlocks.length ; ++i ) {
 				let best = null;
 				for( let k=0 ; k<12 ; ++k ) {
-					let at = rand.intRange( 0, floorBlocks.length ), rate = rateMonster( floorBlocks[at] ) + rand.floatRange( 0, 0.3 );
+					let at = rand.intRange( 0, floorBlocks.length ), rate = rateEntity( floorBlocks[at] ) + rand.floatRange( 0, 0.3 );
 					if( !best || rate > best.rate ) best = { rate: rate, at: at };
 				}
 				let [x,y] = floorBlocks.splice( best.at, 1 )[0];
-				dress.monsters.push( { bx: x, by: y, kind: kinds[ rand.intRange(0,kinds.length) ] } );
+				let kind = kinds[ rand.intRange(0,kinds.length) ];
+				if( !fits( kind ) ) { if( !fitting.length ) continue; kind = fitting[ rand.intRange( 0, fitting.length ) ]; }	// none fits: no one there
+				dress.entities.push( { bx: x, by: y, kind: kind } );
 			}
+			// What lives in it by its purpose (purpose.lives: a pasture's chickens), whatever the theme's creatures, as they are laid.
+			if( purpose.lives ) {
+				let lv = purpose.lives, n = rand.intRange( lv.n[0], lv.n[1]+1 );
+				for( let i=0 ; i<n ; ++i ) {
+					if( !floorBlocks.length ) throw new Error( 'Dress: '+room.id+' has no floor left for its '+lv.kind+' ('+(i+1)+' of '+n+'; its purpose\'s lives)' );
+					let [x,y] = floorBlocks.splice( rand.intRange( 0, floorBlocks.length ), 1 )[0];
+					dress.entities.push( { bx: x, by: y, kind: lv.kind } );
+				}
+			}
+			// Its swimmers (the theme's: swimmers), how many; where, once its water is known (js/entities.js).
+			let sw = this.theme.swimmers;
+			if( sw ) dress.swimmers = { kinds: sw.kinds, n: rand.intRange( sw.n[0], sw.n[1]+1 ) };
 			this.dressStubs( room, rand );
-			dress.short = count - (dress.monsters.length - (beat.role == 'climax' && daisMiddle ? 1 : 0));
+			dress.short = count - (dress.entities.length - (beat.role == 'climax' && daisMiddle ? 1 : 0));
 		}
 
 		// What things (Props names) need of a room, for its plan to grow till they fit (js/room.js, lacks): wall,
@@ -629,19 +655,19 @@ Module.add('dress',function() {
 		}
 
 		text() {
-			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, monsters: 0, short: 0, props: 0 };	// a hall's dressing is its piece's (js/hall.js), told with the carving
+			let n = { chests: 0, keys: 0, niches: 0, sleepers: 0, broken: 0, rubble: 0, entities: 0, short: 0, props: 0 };	// a hall's dressing is its piece's (js/hall.js), told with the carving
 			for( let id in this.layout.rooms ) {
 				let d = this.layout.rooms[id].dress;
 				for( let l of d.loot ) l.kind == 'chest' ? n.chests++ : n.keys++;
 				for( let x of d.niches ) { n.niches++; if( x.sleeper ) n.sleepers++; if( x.broken ) n.broken++; }
 				n.rubble += d.rubble.length;
 				n.props += d.props.length;
-				n.monsters += d.monsters.length;
+				n.entities += d.entities.length;
 				n.short += d.short;
 			}
 			let many = (k,one,more) => k+' '+(k==1 ? one : more);
 			return 'dressing'+(this.ruined ? ' (dilapidated)' : '')+': '+many(n.chests,'chest','chests')+', '+many(n.keys,'key','keys')+' on plinths, '+n.niches+' burial niches ('+n.sleepers+' with sleepers who wake'+(n.broken ? ', '+n.broken+' broken open' : '')+')'
-				+ (n.rubble ? ', '+n.rubble+' heaps of rubble' : '')+', '+n.props+' props, '+n.monsters+' monsters'+(n.short ? ' ('+n.short+' short: no floor left)' : '')
+				+ (n.rubble ? ', '+n.rubble+' heaps of rubble' : '')+', '+n.props+' props, '+n.entities+' entities'+(n.short ? ' ('+n.short+' short: no floor left)' : '')
 				+ ', in '+this.ms+' ms';
 		}
 	}

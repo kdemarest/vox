@@ -11,7 +11,9 @@ Module.add('purposes',function() {
 	//   envelopes  the envelopes a space of it may have (carved, built, open)
 	//   room       a dungeon room's plan for it (js/room.js, planRoom): shapes, ceilings, defining, want,
 	//              drop, light, stubs
-	//   dress      a dungeon room's dressing for it (js/dress.js): props, walls, kinds, runner
+	//   dress      a dungeon room's dressing for it (js/dress.js): props, walls, kinds, runner; lives, { kind, n: [ least, most ] },
+	//              what lives in a space of it whatever the theme's creatures (a pasture's chickens: Ken, 16 Dec 2026, d5),
+	//              laid in a dungeon room's dressing (js/dress.js) and in a town's district of it (js/entities.js, livestock)
 	//   by         a theme's own room or dress, each in place of the purpose's whole (a cistern's shrine)
 	//   what       a word on it, where no table above says
 	//   sheathed   why a room of it is only ever carved (js/standingRoom.js; Ken, 12 Dec 2026: a Massive takes "nearly
@@ -247,7 +249,7 @@ Module.add('purposes',function() {
 		grotto: { tags: [ 'dungeon' ],
 			envelopes: [ 'carved' ],
 			room: { want: [ 'pool' ] },
-			dress: { props: { MUSHROOM: 2, STALAGMITE: 2 }, walls: 40 },
+			dress: { props: { MUSHROOM: 2, stalagmites: 2 }, walls: 40 },
 		},
 		'mushroom garden': { tags: [ 'dungeon' ],
 			envelopes: [ 'carved' ],
@@ -257,7 +259,7 @@ Module.add('purposes',function() {
 		'bat roost': { tags: [ 'dungeon' ],
 			envelopes: [ 'carved' ],
 			room: {},
-			dress: { props: { BONEPILE: 1, STALAGMITE: 1 }, walls: 40, kinds: [ 'giant bat', 'giant bat', 'cave spider' ] },
+			dress: { props: { BONEPILE: 1, stalagmites: 1 }, walls: 40, kinds: [ 'giant bat', 'giant bat', 'cave spider' ] },
 		},
 		camp: { tags: [ 'dungeon' ],
 			envelopes: [ 'carved' ],
@@ -273,7 +275,7 @@ Module.add('purposes',function() {
 			sheathed: 'its chasm needs the rock under a dungeon',
 			envelopes: [ 'carved' ],
 			room: { want: [ 'chasm' ], drop: [ 'pool' ] },
-			dress: { props: { STALAGMITE: 1 }, walls: 30, kinds: [ 'giant bat', 'cave spider' ] },
+			dress: { props: { stalagmites: 1 }, walls: 30, kinds: [ 'giant bat', 'cave spider' ] },
 		},
 		den: { tags: [ 'dungeon' ],
 			envelopes: [ 'carved' ],
@@ -320,7 +322,7 @@ Module.add('purposes',function() {
 			dress: { props: { ORE: 2, BONEPILE: 1, CRATE: 1 }, walls: 50 },
 		},
 		// ---- The mines' own (js/organizeMine.js; Ken, 9–10 Dec 2026): dug, not laid out, so no room plan ----
-		landing:			{ tags: [ 'mine' ], envelopes: [ 'carved' ], dress: { props: { CRATE: 2, BARREL: 1, WHEEL: 1 }, walls: 30 }, what: 'a level\'s shaft station, where its ladder and lift arrive; never a monster in it' },
+		landing:			{ tags: [ 'mine' ], envelopes: [ 'carved' ], dress: { props: { CRATE: 2, BARREL: 1, WHEEL: 1 }, walls: 30 }, what: 'a level\'s shaft station, where its ladder and lift arrive; never an entity in it' },
 		crossing:			{ tags: [ 'mine' ], envelopes: [ 'carved' ], dress: { props: { CRATE: 1, SACK: 1, ORE: 1 }, walls: 15 }, what: 'a small room where a mine\'s tunnels meet' },
 		compartment:		{ tags: [ 'mine' ], envelopes: [ 'carved' ], dress: { props: { CRATE: 3, BARREL: 2, SACK: 2, RACK: 1 }, walls: 90 }, what: 'a storage compartment off a tunnel, behind a door (the mines\' only doors)' },
 		'salt chamber':		{ tags: [ 'mine' ], envelopes: [ 'carved' ], dress: { props: { SACK: 2, CRATE: 1, BARREL: 1 }, walls: 10 }, what: 'a salt mine\'s big chamber, cut room and pillar' },
@@ -342,7 +344,7 @@ Module.add('purposes',function() {
 		well:		{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [5,5] ), dress: { must: [ 'well' ], props: { BARREL: 1 }, walls: 20 }, what: 'the town\'s well (a cavern has no river or lake)' },
 		farm:		{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [10,8] ), dress: { rows: 'MUSHROOM', props: { SACK: 2, BARREL: 1, CRATE: 1 }, walls: 15 }, what: 'fungus fields under the magic sun, in rows' },
 		trainingGrounds: { tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [7,7] ), dress: { must: [ 'training dummy', 'training dummy', 'RACK' ], props: { RACK: 1, BARREL: 1 }, walls: 30 }, what: 'the watch\'s training grounds, by the barracks' },
-		pasture:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'fenced' ], room: townRoom( [8,8] ), dress: { must: [ 'cave goats' ], props: { BARREL: 1, SACK: 2 }, walls: 30 }, what: 'a pen, goats in it, a trough and feed' },
+		pasture:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'fenced' ], room: townRoom( [8,8] ), dress: { lives: { kind: 'chicken', n: [ 5, 7 ] }, props: { BARREL: 1, SACK: 2 }, walls: 30 }, what: 'a pen, chickens in it, a trough and feed' },
 		shack:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [5,6] ), dress: { must: [ 'BED', 'TABLE', 'chair', 'hearth' ], props: { BARREL: 2, CRATE: 1, SACK: 2, cupboard: 1, 'wall shelf': 1 }, walls: 70 }, what: 'a plank shack for two: a bed, a table and chair, a hearth, their stores' },
 		house:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [7,8] ), dress: { must: [ 'double bed', 'BED', 'TABLE', 'chair', 'chair', 'BENCH', 'hearth', 'cupboard', 'rug' ], props: { BARREL: 2, CRATE: 1, SACK: 1, BOOKSHELF: 1, 'wall shelf': 2, RACK: 0.5 }, walls: 70 }, what: 'a brick house for four: the parents\' bed and the children\'s, a table, chairs and a bench, a hearth, a cupboard, a rug, their stores' },
 		mansion:	{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [10,12], 5 ), dress: { must: [ 'double bed', 'BED', 'BED', 'TABLE', 'TABLE', 'chair', 'chair', 'BENCH', 'BOOKSHELF', 'hearth', 'cupboard', 'rug' ], props: { URN: 2, BOOKSHELF: 1, chair: 1, 'wall shelf': 1, BARREL: 1 }, walls: 60 }, what: 'a stone mansion for six' },
@@ -361,6 +363,10 @@ Module.add('purposes',function() {
 		bowyery:	{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [7,5] ), dress: { must: [ 'counter', 'bow rack', 'bow rack', 'workbench' ], props: { CRATE: 1, RACK: 1, BARREL: 1 }, walls: 60 }, what: 'a bowyer\'s: a counter, bow racks, a workbench' },
 		jeweler:	{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [5,5] ), dress: { must: [ 'jeweler\'s bench', 'counter', 'chair' ], props: { URN: 2, CRATE: 1, 'wall shelf': 1 }, walls: 60 }, what: 'a jeweler\'s: a bench, a display table' },
 		glassBlower: { tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [7,7] ), dress: { must: [ 'counter', 'glass furnace', 'TABLE' ], props: { SACK: 2, CRATE: 1, URN: 1, 'wall shelf': 1 }, walls: 60 }, what: 'a glassworks: a counter, a furnace, a table, sacks of sand' },
+		// Community's, since 12 Dec 2026 (a quest about enchanting or alchemy gives a town one; its dataAspect.js):
+		// furnished as a placeholder from what vox has, until their own furniture is made (design.md, the placeholder plan).
+		enchantery:	{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [5,5] ), dress: { must: [ 'counter', 'TABLE', 'chair' ], props: { URN: 2, BOOKSHELF: 1, 'wall shelf': 1 }, walls: 60 }, what: 'an enchanter\'s: a counter, a working table (a placeholder\'s furnishing)' },
+		apothecary:	{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [5,5] ), dress: { must: [ 'counter', 'cauldron', 'TABLE' ], props: { URN: 3, 'wall shelf': 2, CRATE: 1 }, walls: 60 }, what: 'an alchemist\'s: a counter, a cauldron, jars (a placeholder\'s furnishing)' },
 		saltworks:	{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [7,7] ), dress: { must: [ 'salt pan', 'SACK', 'BARREL' ], props: { SACK: 2, BARREL: 1, CRATE: 1 }, walls: 60 }, what: 'the saltworks: a salt pan, sacks of salt' },
 		smithy:		{ tags: [ 'town', 'shop' ], envelopes: [ 'built' ], room: townRoom( [7,7], 5 ), dress: { must: [ 'forge', 'anvil', 'RACK' ], props: { BARREL: 1, CRATE: 1, ORE: 1 }, walls: 60 }, what: 'a smithy: a forge, an anvil, a rack of tools' },
 		school:		{ tags: [ 'town', 'public' ], envelopes: [ 'built' ], room: townRoom( [8,8] ), dress: { must: [ 'writing desk', 'TABLE', 'TABLE', 'BENCH', 'BENCH', 'BOOKSHELF' ], props: { BOOKSHELF: 1, chair: 2, 'wall shelf': 1, CRATE: 1 }, walls: 60 }, what: 'a school: the teacher\'s desk, tables and benches, books' },
@@ -380,6 +386,7 @@ Module.add('purposes',function() {
 		// ---- A region's (js/organizeRegion.js), and a town's mouth back to its region ----
 		'valley floor':		{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a region\'s open ground, a bank of its river' },
 		river:				{ tags: [ 'region' ], envelopes: [ 'open' ], what: 'a region\'s river, its channel brimming to its banks' },
+		'placeholder floor': { tags: [ 'region' ], envelopes: [ 'carved' ], what: 'a placeholder\'s bare floor, for a kind of area vox doesn\'t build yet, its doors round it (js/organizePlaceholder.js)' },
 		'gate mouth':		{ tags: [ 'region' ], envelopes: [ 'carved' ], what: 'a mouth cut into a cavern\'s wall, a gate to another area at its back (js/gates.js)' },
 		// ---- A Test Box's (js/box.js) ----
 		test:		{ tags: [ 'test' ], envelopes: [ 'carved' ], what: 'a Test Box\'s inside, as its spec lays it' },

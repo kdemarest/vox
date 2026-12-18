@@ -17,15 +17,15 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'clock.js', 'sun.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'dataBlocks.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
 
 const args = process.argv.slice(2);
-let plan = 'crypt', brief = false, level = null;
+let plan = 'crypt', brief = false, depth = null;
 const seeds = [];
 for (let i = 0; i < args.length; i++) {
 	if (args[i] === '--plan') plan = args[++i];
 	else if (args[i] === '--brief') brief = true;
-	else if (args[i] === '--level') level = parseInt(args[++i], 10);	// the level the town stands at (js/levels.js); play's if left out
+	else if (args[i] === '--depth') depth = parseInt(args[++i], 10);	// the depth the town stands at (js/depths.js); play's if left out
 	else if (args[i].startsWith('--gen=')) throw new Error('town.js: --gen was retired with the old composition (M7, 9 Dec 2026): every town is composed (js/compose.js)');
 	else if (/^-?\d+$/.test(args[i])) seeds.push(parseInt(args[i], 10));
 	else throw new Error(`town.js: unknown argument "${args[i]}"`);
@@ -71,6 +71,25 @@ function venueCheck(town) {
     }
     return problems;
 }
+// Where the town's lights burn (Ken, 17 Dec 2026: "inside of towns yes we want no fire vents"): every block of its grid
+// as its look resolves it (a mix, each of its blocks), a family of pieces by each side's block; one that burns (fire:
+// js/dataBlocks.js) is a problem, named with how many and where the first is.
+function lampsCheck(town) {
+    const g = town.carving.grid, looks = town.carving.looks, burns = {};
+    const fires = (name) => {
+        const fam = vox.OilBlocks[name] || vox.FacingBlocks[name];
+        const blocks = fam ? ['FRONT', 'BACK', 'LEFT', 'RIGHT'].map(s => fam[s]) : [name];
+        return blocks.some(b => { if (!vox.BlockType[b]) throw new Error(`lampsCheck: no block ${b} (from ${name})`); return !!vox.BlockType[b].fire; });
+    };
+    for (let j = 0; j < g.mat.length; j++) {
+        const m = vox.CarveParts.MatName[g.mat[j]];
+        if (m === 'VOID' || m === 'OPEN') continue;
+        const want = looks[g.look[j]][m];
+        if (want === undefined) throw new Error(`lampsCheck: look ${g.look[j]} gives ${m} no block`);
+        for (const name of typeof want === 'string' ? [want] : Array.isArray(want) ? want.map(([b]) => typeof b === 'string' ? b : b.name) : Object.keys(want)) if (fires(name)) { burns[name] = burns[name] || { n: 0, at: j }; burns[name].n += 1; }
+    }
+    return Object.entries(burns).map(([name, b]) => `${b.n} of ${name}, the first at cell ${b.at}`);
+}
 // The times a town's sun is checked at, by its schedule h.
 const sunTimes = (h) => [['midnight', 0], ['dawn', h.rise + (h.up - h.rise) / 2], ['noon', 12], ['dusk', h.lower + (h.down - h.lower) / 2]];
 // The sun's height and its light under it and at the arrival at each time (sunState, sunLightAt);
@@ -98,12 +117,13 @@ function sunCheck(town) {
 let failed = 0;
 for (const seed of seeds) {
 	let town;
-	try { town = vox.Compose.area({ organizer: 'town', areaKind: plan, seed, level: level === null ? vox.Levels.play : level }, { lookAnyway: true }).organizer; }
+	try { town = vox.Compose.area({ organizer: 'town', areaKind: plan, seed, depth: depth === null ? vox.Depths.play : depth }, { lookAnyway: true }).organizer; }
 	catch (e) { failed += 1; console.log(`town ${plan} ${seed}: BROKE: ${e.stack}`); continue; }
 	const c = town.carving;
 	const sun = town.sun ? sunCheck(town) : null;
-	const venues = venueCheck(town);
-	if (c.problems || (sun && sun.problems.length) || venues.length) failed += 1;
+	const venues = venueCheck(town), lamps = lampsCheck(town);
+	if (c.problems || (sun && sun.problems.length) || venues.length || lamps.length) failed += 1;
+	console.log(`town ${plan} ${seed}: lamps check: ${lamps.length ? 'FAILED: ' + lamps.join('; ') : 'passed: nothing in it burns'}`);
 	const venuesBrief = venues.length ? 'venues FAILED: ' + venues.join('; ') : `${town.districts.filter(d => d.k.shell).length} buildings, ${town.pieces.length} pieces, ${town.standIns.length} stand-ins, ${town.venues.length} venues`;
 	const sunBrief = !sun ? 'no sun' : sun.problems.length ? 'sun FAILED: ' + sun.problems.join('; ') : `${town.sun.model} up to ${town.sun.high}, ${sun.night} hours of night, noon light ${sun.at.noon.under.toFixed(2)} under it, ${sun.at.noon.arrival.toFixed(2)} at the arrival`;
 	if (brief) {

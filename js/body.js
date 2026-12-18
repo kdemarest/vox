@@ -12,7 +12,8 @@ Module.add('body',function(){
 		sprint: 6,
 		crouch: 1.3,			// crouching or crawling
 		swim: 1.3,
-		sink: 2,				// blocks a second a body that sinks (Body.sinks: a monster that can't swim) goes down through water
+		surfaceDive: -Math.PI/4,	// at the surface, looking down less steeply than this swims on along it; more, one dives (Ken, 14 Dec 2026: "look down about 45° and not actually descend")
+		sink: 2,				// blocks a second a body that sinks (Body.sinks: an entity that can't swim) goes down through water
 		// The river's current (js/river.js, BlockGrid.flow), added to one's own swimming (Ken, 1 Dec
 		// 2026: "additive not multiplicative"): a level current's strength 1..7 in these blocks per
 		// second each, so the tunnel's 3 is a third of a swim (1.3): upstream 2/3 of it, downstream
@@ -62,8 +63,8 @@ Module.add('body',function(){
 			this.stabs = 0;			// times a trap's spears have struck it (js/traps.js, strike)
 			this.stabbedAt = -1e9;	// when last
 			this.speared = false;	// its middle in a wall spear's speared blocks now (Physics.speared)
-			this.sinks = false;		// in water it sinks, at Physics.sink, and walks the bottom: a monster that doesn't swim (js/monsters.js, Senses swims)
-			this.seeps = false;		// it seeps through blocks that don't fill their cell (an ooze: js/monsters.js, Senses seeps; js/dataBlocks.js, seepable)
+			this.sinks = false;		// in water it sinks, at Physics.sink, and walks the bottom: an entity that doesn't swim (js/entities.js, Senses swims)
+			this.seeps = false;		// it seeps through blocks that don't fill their cell (an ooze: js/entities.js, Senses seeps; js/dataBlocks.js, seepable)
 		}
 		// setWorld( world )
 		//
@@ -86,7 +87,7 @@ Module.add('body',function(){
 			// Which way forward climbs (Ken, 2 Dec 2026, to test both: "don't lose the old climb code"):
 			// true, by push: forward (w, the stick pushed up) up, back down, whatever the gaze; false,
 			// by look: climbUp's way, from the gaze. The settings set the player's (js/settings.js,
-			// Climb); any other body (a monster's) climbs by look, as before.
+			// Climb); any other body (an entity's) climbs by look, as before.
 			this.climbByPush = false;
 			// How a climb starts (Ken, 2 Dec 2026: "let's make climbing so that the player has to tap a
 			// climbable wall block. otherwise no matter what your angle is you don't start climbing.
@@ -95,13 +96,16 @@ Module.add('body',function(){
 			// of reach is one: "we just tapped the wall in order to jump to it right?"); walking or
 			// pushing into a wall, on the ground or in the air, never does. False, the old way: those
 			// too (update). The settings set the player's (js/settings.js, Climb starts); any other
-			// body (a monster's) starts the old way.
+			// body (an entity's) starts the old way.
 			this.climbByTap = false;
 			this.lunge = null;		// a jump along the wall under way: { to: the z it lands at, top: the wall top it carries over, or null }
 			this.forward = 0;
 			this.sideways = 0;
 			this.up = 0;
 			this.pace = 1;
+			// Held by an entity's grab (js/entities.js, Attacks.grab), or null: { slows, drags }: one moves at slows of one's
+			// speed, no jump or leap out of water, and in water is dragged down drags blocks a second (Ken, 14 Dec 2026, n9).
+			this.held = null;
 			// What carried treasure does to the body (js/play.js, Treasures; Play.frame sets them): none, to start.
 			this.perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
 			this.swept = false;	// out of air under water: no headway against the current (Play.frame)
@@ -109,9 +113,9 @@ Module.add('body',function(){
 			this.leap = null;		// a leap under way (leapTo): { vx, vy, frames }, its speed along the ground till it lands			// all movement's speed is times this: hunger halves it (js/play.js, Play.frame)
 			this.awry = 0;			// the chance a leap goes awry (leapTo): a disease sets it (js/play.js, Diseases)
 			this.jumped = false;	// in the air from a jump or a leap, till it lands or takes hold: reaching a climbable wall then takes hold (update)
-			this.halt = false;		// its way along the ground stopped till it lands (a jump into a monster: js/monsters.js, separate): it only falls
-			// Its falls (js/monsters.js and js/play.js read them: Ken, 7 Dec 2026, a fall of 5 blocks or
-			// more hurts a monster and drops one to a crawl): the highest its feet were since it left the
+			this.halt = false;		// its way along the ground stopped till it lands (a jump into an entity: js/entities.js, separate): it only falls
+			// Its falls (js/entities.js and js/play.js read them: Ken, 7 Dec 2026, a fall of 5 blocks or
+			// more hurts an entity and drops one to a crawl): the highest its feet were since it left the
 			// ground (null on it, in a fluid or on a wall), and, on landing, falls counts one more and
 			// lastDrop is how far it came down, feet to feet.
 			this.fallTop = null;
@@ -168,7 +172,7 @@ Module.add('body',function(){
 				let a = ( 40 + 60*Random.Play.randomFloat ) * Math.PI/180 * ( Random.Play.randomFloat < 0.5 ? -1 : 1 ), k = 0.6 + 0.6*Random.Play.randomFloat;
 				[ dx, dy ] = [ ( dx*Math.cos(a) - dy*Math.sin(a) )*k, ( dx*Math.sin(a) + dy*Math.cos(a) )*k ];
 			}
-			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: awry };
+			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: awry, flight: t, age: 0 };
 			this.jumped = true;
 			this.velocity.z = v;
 			this.onGround = false;
@@ -181,7 +185,7 @@ Module.add('body',function(){
 			let v = Math.sqrt( -2*Physics.gravity*rise ), t = 2*v / -Physics.gravity;
 			this.climb = null;
 			this.slide = null;
-			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: false };
+			this.leap = { vx: dx/t, vy: dy/t, frames: 0, awry: false, flight: t, age: 0 };
 			this.jumped = false;
 			this.velocity.z = v;
 			this.onGround = false;
@@ -258,6 +262,7 @@ Module.add('body',function(){
 			let bars = this.world.bars;
 			this.speared = !!bars && bars.count > 0 && this.barred( Math.floor(this.pos.x), Math.floor(this.pos.y), this.pos.z, this.getHeadHeight() );
 			if( this.speared ) { maxSpeed = Physics.crouch * Physics.speared * this.pace; this.leap = null; }
+			if( this.held ) { maxSpeed *= this.held.slows; this.leap = null; if( !this.inFluid ) this.jump = false; }
 			let fx = Math.cos( Math.PI / 2 - this.yaw );
 			let fy = Math.sin( Math.PI / 2 - this.yaw );
 			let sx = Math.cos( Math.PI - this.yaw );
@@ -277,6 +282,10 @@ Module.add('body',function(){
 			velocity.y = vy;
 			// A leap carries on as it began, whatever the keys say, till it lands.
 			if( this.leap && (this.collide === false || this.climb) ) this.leap = null;
+			// In a fluid a leap carries one no longer than its flight would have (flight, s): water lands nothing, so a hop
+			// that came down in it went on at its speed across the whole pool (Ken, 15 Dec 2026, n18: a gas blast's knock,
+			// "pushed back ... all the way to the far side of the room").
+			if( this.leap && ( this.leap.age += delta ) > this.leap.flight && this.inFluid ) this.leap = null;
 			if( this.leap ) {
 				velocity.x = this.leap.vx;
 				velocity.y = this.leap.vy;
@@ -314,18 +323,24 @@ Module.add('body',function(){
 			}
 
 			let feet = this.world.getBlock( Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z) );
-			this.inFluid = !!feet.isFluid;
-			let eye = this.world.getBlock( Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z + this.getEyeHeight()) );
-			this.atSurface = !eye.isFluid;
+			this.inFluid = !!this.world.fluidAt( Math.floor(this.pos.x), Math.floor(this.pos.y), Math.floor(this.pos.z) );	// the wet layer too (js/world.js, fluidAt)
+			this.atSurface = !this.world.fluidOver( this.pos.x, this.pos.y, this.pos.z + this.getEyeHeight() );	// the eye over the fluid's drawn top
 
 			if( this.inFluid && this.sinks ) velocity.z = Math.max( velocity.z + Physics.gravity*delta, -Physics.sink );	// it can't swim: down, slowly, to the bottom
 			else if( this.inFluid ) {
 				let look = this.forward * Math.sin( this.pitch ) * maxSpeed;	// swimming up or down the way one looks
+				if( this.atSurface && look < 0 && this.pitch > Physics.surfaceDive ) look = 0;	// along the surface, seeing what's under one
+				// Looking up lifts one to the surface and no higher: only a jump (swimOut) lifts one out, onto a bank (Ken, 14 Dec
+				// 2026, n8: rising out and dropping back in, one went at a walk's speed, not a swim's).
+				if( this.atSurface && look > 0 ) look = 0;
 				if( this.jump ) velocity.z = this.atSurface ? Physics.swimOut : Physics.swimUp;
 				else if( Math.abs(look) > 0.01 ) velocity.z = look;
 				// Idle, one floats where one is (Ken, 1 Dec 2026: "one does not sink in water by
 				// default"): whatever rise or fall one had dies away.
 				else velocity.z *= Math.max( 0, 1 - Physics.floatStill * delta );
+				// Held: one's own swimming slowed (look, by maxSpeed), and dragged down, harder than one swims up (Ken: "it does so
+				// more strongly than the player can swim upward"), till the floor stops it.
+				if( this.held ) velocity.z = ( this.jump ? Physics.swimUp*this.held.slows : look ) - this.held.drags;
 				// The current where one's feet are, if this world has currents (a carved one's;
 				// js/carve.js, toWorld): level, added to one's swimming, so idle it drifts one;
 				// falling, it carries one down faster than one swims up.
@@ -736,6 +751,7 @@ Module.add('body',function(){
 				else {
 					let edge = this.edgeAlong( p, n, axis, s );
 					if( edge ) this.sweep( p, axis, edge, h );
+					else if( this.roundCorner( p, n, axis, s, h ) ) n = this.climb;	// at the edge, the wall wrapping round it: onto its side
 				}
 				let m = { x: axis == 'x' ? Math.sign(s) : 0, y: axis == 'y' ? Math.sign(s) : 0 };
 				if( this.onWall( p, m ) && !this.boxFree( p.x + m.x*0.05, p.y + m.y*0.05, p.z, h ) ) this.climb = n = m;
@@ -802,6 +818,27 @@ Module.add('body',function(){
 			let best = 0;
 			for( let d=step ; Math.abs(d) <= Math.abs(dz) ; d+=step ) if( this.onWall( p, n, p.z + d ) ) best = d;
 			return best;
+		}
+
+		// At the side edge of wall n, moving on along axis toward s: round an outside corner onto the wall block's own side
+		// face, where it is climbable and there is room round the corner (Ken, 14 Dec 2026, n5: "the climbing stones kind of
+		// go around a corner, I don't have any way to go around that corner myself"), as an inside corner turns onto the wall
+		// one pushes into. The body moves a quarter turn round the block, flush against its side, and its look turns with
+		// it, so the same push goes on along the new face. False, and nothing moved, if it can't.
+		roundCorner( p, n, axis, s, h ) {
+			let hw = Physics.halfWidth, m = { x: axis == 'x' ? Math.sign(s) : 0, y: axis == 'y' ? Math.sign(s) : 0 };
+			let cx = Math.floor(p.x), cy = Math.floor(p.y), wx = cx + n.x, wy = cy + n.y, z = Math.floor( p.z + 0.5 );
+			if( !this.isClimbable( wx, wy, z ) ) return false;	// a ladder or vine has no side to go round
+			let tx = wx + m.x, ty = wy + m.y, nn = { x: -m.x, y: -m.y };	// the column beside the block's side face, facing it
+			if( !this.boxFree( cx + m.x + 0.5, cy + m.y + 0.5, p.z, h ) ) return false;	// the corner's column, to pass through
+			let q = { x: tx + 0.5, y: ty + 0.5, z: p.z };
+			if( m.x ) q.x = m.x > 0 ? tx + hw + 1e-3 : tx + 1 - hw - 1e-3;
+			else q.y = m.y > 0 ? ty + hw + 1e-3 : ty + 1 - hw - 1e-3;
+			if( !this.boxFree( q.x, q.y, q.z, h ) || !this.onWall( q, nn ) ) return false;
+			this.yaw += Math.atan2( nn.x, nn.y ) - Math.atan2( n.x, n.y );
+			p.x = q.x; p.y = q.y;
+			this.climb = nn;
+			return true;
 		}
 
 		// How far along axis, toward s, the body may move and still hold the wall.

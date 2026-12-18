@@ -20,6 +20,7 @@
 <script src="js/dataSeedTile.js" charset="utf-8"></script>
 <script src="js/dataPieces.js" type="text/javascript"></script>
 <script src="js/classical.js" type="text/javascript"></script>
+<script src="js/formations.js" type="text/javascript"></script>
 <script src="js/oilLights.js" type="text/javascript"></script>
 <script src="js/dataBlocks.js" type="text/javascript"></script>
 <script src="js/dataSeed.js" charset="utf-8"></script>
@@ -55,7 +56,7 @@
 <script src="js/frameLag.js" type="text/javascript"></script>
 <script src="js/walkTest.js" type="text/javascript"></script>
 <script src="js/story.js" charset="utf-8"></script>
-<script src="js/levels.js" charset="utf-8"></script>
+<script src="js/depths.js" charset="utf-8"></script>
 <script src="js/updates.js" charset="utf-8"></script>
 <script src="js/purposes.js" charset="utf-8"></script>
 <script src="js/tables.js" charset="utf-8"></script>
@@ -78,6 +79,7 @@
 <script src="js/compose.js" charset="utf-8"></script>
 <script src="js/spaceKinds.js" charset="utf-8"></script>
 <script src="js/frost.js" charset="utf-8"></script>
+<script src="js/cast.js" charset="utf-8"></script>
 <script src="js/finish.js" charset="utf-8"></script>
 <script src="js/organizers.js" charset="utf-8"></script>
 <script src="js/cavern.js" charset="utf-8"></script>
@@ -86,13 +88,19 @@
 <script src="js/organizeMassive.js" charset="utf-8"></script>
 <script src="js/organizeMine.js" charset="utf-8"></script>
 <script src="js/organizeRegion.js" charset="utf-8"></script>
+<script src="js/organizePlaceholder.js" charset="utf-8"></script>
 <script src="js/overview.js" charset="utf-8"></script>
 <script src="js/floorPaint.js" charset="utf-8"></script>
+<script src="js/verbContract.js" charset="utf-8"></script>
+<script src="js/tactics.js" charset="utf-8"></script>
+<script src="js/verbs.js" charset="utf-8"></script>
+<script src="js/activities.js" charset="utf-8"></script>
 <script src="js/play.js" charset="utf-8"></script>
 <script src="js/quests.js" charset="utf-8"></script>
 <script src="js/specks.js" charset="utf-8"></script>
 <script src="js/bees.js" charset="utf-8"></script>
-<script src="js/monsters.js" charset="utf-8"></script>
+<script src="js/happenings.js" charset="utf-8"></script>
+<script src="js/entities.js" charset="utf-8"></script>
 <script src="js/combat.js" charset="utf-8"></script>
 <script src="js/fire.js" charset="utf-8"></script>
 <script src="js/gas.js" charset="utf-8"></script>
@@ -101,6 +109,7 @@
 <script src="js/flame.js" charset="utf-8"></script>
 <script src="js/settle.js" charset="utf-8"></script>
 <script src="js/areas.js" charset="utf-8"></script>
+<script src="js/notes.js" charset="utf-8"></script>
 <script src="js/box.js" charset="utf-8"></script>
 <script src="js/boxes.js" charset="utf-8"></script>
 <script src="js/settings.js" charset="utf-8"></script>
@@ -202,6 +211,8 @@ async function main(){
 	// composition, was deleted: a loud error, not quietly another area than it meant.
 	if( asked.has('gen') && asked.get('gen') != '2' ) throw new Error( '?gen='+asked.get('gen')+': the old composition was deleted on 9 Dec 2026 (M7); every area is composed by js/compose.js. Take ?gen= out of the address.' );
 	if( asked.has('speed') ) GameTime.speed = Number( asked.get('speed') );	// slow motion: ?speed=0.25 a quarter as fast (js/time.js; a bad one is a loud error at the first tick)
+	// ?newgame: the saved game thrown away, a new one begun in the home town (what an old save's error says to open).
+	if( asked.has('newgame') ) { Play.forget(); history.replaceState( null, '', location.pathname ); }
 	if( resumed ) {
 		let area = Play.savedArea() || HomeTown;
 		query = '?'+areaQuery(area);
@@ -210,12 +221,12 @@ async function main(){
 	// ?seed=N rebuilds that same dungeon; without it each load is a new one (the seed is logged).
 	let seedParam = new URLSearchParams(query).get('seed');
 	let pseudoRandomSeed = seedParam === null ? Random.True.intRange(0,100000) : parseInt(seedParam,10);
-	// ?level=N: the level the area stands at (js/levels.js: 0 the mountain tops, the deep below), whose warmth its
-	// tables are updated by (js/tables.js). Genuinely optional in an address: play's level (Levels.play) if left out,
-	// where every area stood before there were levels.
-	let levelParam = new URLSearchParams(query).get('level');
-	let areaLevel = levelParam === null ? Levels.play : parseInt(levelParam,10);
-	if( !Number.isInteger(areaLevel) || areaLevel < 0 ) throw new Error( 'level must be a whole number from 0, not "'+levelParam+'"' );
+	// ?depth=N: the depth the area stands at (js/depths.js: 0 the mountain tops, the deep below), whose warmth its
+	// tables are updated by (js/tables.js). Genuinely optional in an address: play's depth (Depths.play) if left out,
+	// where every area stood before there were depths.
+	let depthParam = new URLSearchParams(query).get('depth');
+	let areaDepth = depthParam === null ? Depths.play : parseInt(depthParam,10);
+	if( !Number.isInteger(areaDepth) || areaDepth < 0 ) throw new Error( 'depth must be a whole number from 0, not "'+depthParam+'"' );
 	if( !Number.isInteger(pseudoRandomSeed) ) {
 		throw new Error( 'seed must be a whole number, not "'+seedParam+'"' );
 	}
@@ -244,7 +255,7 @@ RoomBrush
 	let carving = null, startYaw = Math.PI/2;	// the layers' Carving; which way the player faces
 	let areaSpec = null;	// the area it is (js/areas.js): a town or a dungeon; null, a page's own (a Test Box, the Massive)
 	let t0 = performance.now();
-	// ?box=<name or JSON>: a Test Box instead of a dungeon (js/box.js), to test monsters in.
+	// ?box=<name or JSON>: a Test Box instead of a dungeon (js/box.js), to test entities in.
 	let boxParam = new URLSearchParams(query).get('box');
 	let boxSpec = boxParam ? TestBox.spec( boxParam ) : null;
 	if( boxSpec ) {
@@ -259,19 +270,19 @@ RoomBrush
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		// Composed (js/compose.js): the springs (js/organizeTown.js) in the cavern volume, then the Finish.
-		let comp = Compose.area( { organizer: 'town', areaKind: planName, seed: pseudoRandomSeed, level: areaLevel }, { lookAnyway: true } );
+		let comp = Compose.area( { organizer: 'town', areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth }, { lookAnyway: true } );
 		let town = comp.organizer;
 		window.comp = comp;
 		carving = town.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( town.text()+'\n'+comp.text()+'\n(this one again: ?frame=town&seed='+pseudoRandomSeed+'&plan='+planName+'&level='+areaLevel+')' );
+		console.log( town.text()+'\n'+comp.text()+'\n(this one again: ?frame=town&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+')' );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
 		window.town = town;
-		areaSpec = { kind: 'town', plan: planName, seed: pseudoRandomSeed, level: areaLevel };
+		areaSpec = { kind: 'town', plan: planName, seed: pseudoRandomSeed, depth: areaDepth };
 	}
 	else if( new URLSearchParams(query).get('frame') == 'region' ) {
 		// ?frame=region: a region (js/organizeRegion.js; design.md, The region), ?regionKind= one of RegionShapes
@@ -281,32 +292,43 @@ RoomBrush
 		let regionKind = params.get('regionKind') === null ? 'subterraneanValley' : params.get('regionKind');
 		if( !RegionShapes[regionKind] ) throw new Error( '?regionKind='+regionKind+' is none of RegionShapes (js/organizeRegion.js): '+Object.keys( RegionShapes ).join(', ') );
 		let planName = params.get('plan') === null ? RegionShapes[regionKind].theme : params.get('plan');
-		let comp = Compose.area( { organizer: 'region', areaKind: planName, regionKind: regionKind, seed: pseudoRandomSeed, level: areaLevel }, { lookAnyway: true } );
+		let comp = Compose.area( { organizer: 'region', areaKind: planName, regionKind: regionKind, seed: pseudoRandomSeed, depth: areaDepth }, { lookAnyway: true } );
 		window.comp = comp;
 		carving = comp.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( comp.organizer.text()+'\n'+comp.text()+'\n(this one again: ?frame=region&seed='+pseudoRandomSeed+'&plan='+planName+'&level='+areaLevel+'&regionKind='+regionKind+')' );
+		console.log( comp.organizer.text()+'\n'+comp.text()+'\n(this one again: ?frame=region&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+'&regionKind='+regionKind+')' );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
 		startYaw = carving.spawnYaw;
 		window.carving = carving;
-		areaSpec = { kind: 'region', plan: planName, regionKind: regionKind, seed: pseudoRandomSeed, level: areaLevel };
+		areaSpec = { kind: 'region', plan: planName, regionKind: regionKind, seed: pseudoRandomSeed, depth: areaDepth };
+	}
+	else if( new URLSearchParams(query).get('frame') == 'placeholder' ) {
+		// ?frame=placeholder: the placeholder for a kind of area community writes and vox doesn't build yet (js/organizePlaceholder.js):
+		// ?placeholder= community's word for it (Community.PlaceholderKinds: tomb, village...), or ?regionKind= a kind of region not built.
+		let params = new URLSearchParams(query), ph = params.get('placeholder'), rk = params.get('regionKind');
+		if( ( ph === null ) == ( rk === null ) ) throw new Error( '?frame=placeholder needs one of ?placeholder= ('+Object.keys( Community.PlaceholderKinds ).join(', ')+') and ?regionKind= ('+Object.keys( Community.RegionKinds ).filter( k => Community.RegionKinds[k].placeholder ).join(', ')+')' );
+		if( rk !== null && !( Community.RegionKinds[rk] && Community.RegionKinds[rk].placeholder ) ) throw new Error( '?regionKind='+rk+' is no kind of region vox stands a placeholder in for (Community.RegionKinds, js/community.js)' );
+		areaSpec = ph !== null ? Object.assign( Community.areaTo( ph ), { seed: pseudoRandomSeed, depth: areaDepth } ) : { kind: 'region', plan: Community.RegionKinds[rk].placeholder.borrows, regionKind: rk, seed: pseudoRandomSeed, depth: areaDepth };
+		carving = Areas.carve( areaSpec, world );
+		startYaw = carving.spawnYaw;
+		window.carving = carving;
 	}
 	else if( new URLSearchParams(query).get('frame') == 'pit' ) {
 		// ?frame=pit: the pit, an Organizer (js/pit.js; design.md, The pit), a real dungeon (Ken, 3 Dec
 		// 2026, b32): the story's rooms laid level by level round a shaft straight down, the entry at
 		// the top and the climax at the bottom, its halls galleries round the shaft; interiors,
-		// dressing, traps and monsters as every dungeon's, and the carving cuts the shaft
+		// dressing, traps and entities as every dungeon's, and the carving cuts the shaft
 		// (layout.organizer, js/carve.js). ?plan= the theme, a crypt if left out.
 		let params = new URLSearchParams(query);
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		if( !StoryPlans[planName] || !LayoutPlans[planName] ) throw new Error( 'a pit\'s plan must be one the blu lays out (LayoutPlans: '+Object.keys(LayoutPlans).join(', ')+'), not "'+planName+'"' );
-		let comp = Compose.area( { organizer: 'pit', areaKind: planName, seed: pseudoRandomSeed, level: areaLevel }, { lookAnyway: true } );
+		let comp = Compose.area( { organizer: 'pit', areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth }, { lookAnyway: true } );
 		let { story, pit, interiors: rooms } = comp.organizer;
 		carving = comp.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( story.text()+'\n'+pit.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text()+'\n(this one again: ?frame=pit&seed='+pseudoRandomSeed+'&plan='+planName+'&level='+areaLevel+')' );
+		console.log( story.text()+'\n'+pit.text()+'\n'+rooms.text()+'\n'+rooms.dressed.text()+'\n'+carving.text()+'\n'+comp.text()+'\n(this one again: ?frame=pit&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+')' );
 		window.comp = comp;
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
@@ -324,12 +346,12 @@ RoomBrush
 		let planName = params.get('plan') === null ? 'crypt' : params.get('plan');
 		// Composed (js/compose.js): the Massive's cluster (js/organizeMassive.js) in the cavern volume, then the Finish.
 		// ?districts=maze,water,strip: the three spaces round its hub (js/organizeMassive.js, MassiveDistricts), else drawn by the seed.
-		let comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed, level: areaLevel }, params.get('districts') !== null ? { districts: params.get('districts').split(',') } : {} ), { lookAnyway: true } );
+		let comp = Compose.area( Object.assign( { organizer: 'massive', areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth }, params.get('districts') !== null ? { districts: params.get('districts').split(',') } : {} ), { lookAnyway: true } );
 		window.comp = comp;
 		let blu = comp.organizer;
 		carving = blu.carving;
 		if( carving.problems ) window.voxShowError( carving.problems );	// played anyway, to look at it
-		console.log( blu.text()+'\n(this one again: ?frame=massive&seed='+pseudoRandomSeed+'&plan='+planName+'&level='+areaLevel+')' );
+		console.log( blu.text()+'\n(this one again: ?frame=massive&seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+')' );
 		carving.toWorld( world, false );
 		let at = carving.worldPos( carving.spawn );
 		world.spawnPoint = new Vector( at[0]+0.5, at[1]+0.5, at[2] );
@@ -350,7 +372,7 @@ RoomBrush
 		if( !StoryPlans[planName] ) throw new Error( 'plan must be one of '+Object.keys(StoryPlans).join(', ')+', not "'+planName+'"' );
 		let organizer = StoryPlans[planName].organizer;	// the blu's rooms and halls, or the mines' digging (js/organizeMine.js)
 		if( organizer == 'blu' && !LayoutPlans[planName] ) throw new Error( 'plan '+planName+' is laid out by the blu but has no LayoutPlans entry (js/bluLayout.js)' );
-		console.log( 'dungeon: '+planName+', seed '+pseudoRandomSeed+' (this one again: ?seed='+pseudoRandomSeed+'&plan='+planName+'&level='+areaLevel+')' );
+		console.log( 'dungeon: '+planName+', seed '+pseudoRandomSeed+' (this one again: ?seed='+pseudoRandomSeed+'&plan='+planName+'&depth='+areaDepth+')' );
 		// ?dilapidated=1: the dungeon fallen into ruin (StoryPlans, js/story.js).
 		let ruined = params.get('dilapidated') == '1';
 		// ?traps=none|low|medium|high: the theme's level of traps, whatever its plan says (js/traps.js, Traps.chance).
@@ -370,10 +392,14 @@ RoomBrush
 		// names a layout is a loud error, not quietly another dungeon than it meant.
 		if( params.get('layout') !== null && params.get('layout') != 'blu' ) throw new Error( '?layout='+params.get('layout')+': the old grid layout was deleted on 3 Dec 2026 (u2); every dungeon is laid out by the blu. Take ?layout= out of the address.' );
 		// Optional choices, said only when asked for (the Finish refuses an option it doesn't know).
-		let finishing = Object.assign( { lookAnyway: true }, chasm !== undefined ? { chasm: chasm } : {}, meta('river') !== undefined ? { river: meta('river') } : {} );
+		// ?spacing=N: the lighting pass spaces lights N blocks apart, in place of the theme's spacing (js/finish.js, 'light
+		// spacing'); 0, none taken away. To compare and tune.
+		let spacingAsked = params.get('spacing');
+		if( spacingAsked !== null && !/^\d+$/.test( spacingAsked ) ) throw new Error( '?spacing='+spacingAsked+': not a whole number of blocks' );
+		let finishing = Object.assign( { lookAnyway: true }, chasm !== undefined ? { chasm: chasm } : {}, meta('river') !== undefined ? { river: meta('river') } : {}, spacingAsked !== null ? { spacing: +spacingAsked } : {} );
 		// A mine's ?purpose=gold|salt and ?state=working|unsanctioned|kobold|abandoned|ancient (js/organizeMine.js,
 		// MineKinds, MineStates): optional, else the seed draws them.
-		let composeSpec = { organizer: organizer, areaKind: planName, seed: pseudoRandomSeed, level: areaLevel, storyPlan: storyPlan };
+		let composeSpec = { organizer: organizer, areaKind: planName, seed: pseudoRandomSeed, depth: areaDepth, storyPlan: storyPlan };
 		for( let k of [ 'purpose', 'state' ] ) if( params.get(k) !== null ) {
 			if( organizer != 'mine' ) throw new Error( '?'+k+'= is a mine\'s (js/organizeMine.js); '+planName+' isn\'t a mine' );
 			composeSpec[k] = params.get(k);
@@ -409,7 +435,7 @@ RoomBrush
 		window.carving = carving;
 		// The area this is (js/areas.js), for the saved game; what ?chasm=, ?river= and the
 		// like change isn't kept: going on from the save builds the seed's dungeon as it rolls.
-		areaSpec = { kind: 'dungeon', plan: planName, seed: pseudoRandomSeed, level: areaLevel };
+		areaSpec = { kind: 'dungeon', plan: planName, seed: pseudoRandomSeed, depth: areaDepth };
 		for( let k of [ 'purpose', 'state' ] ) if( composeSpec[k] ) areaSpec[k] = composeSpec[k];	// a mine's, asked for: kept, so it's made again as it was (js/areas.js)
 	}
 	else if( maker == 'wright' ) {
@@ -466,9 +492,10 @@ RoomBrush
 	if( play ) new Combat( render, play, player.body );	// the fight (js/combat.js): play.combat
 	if( carving && carving.river ) new Specks( render, world );	// specks drifting in the river (js/specks.js)
 	if( carving ) new Bees( render, world );	// the bees round their hives (js/bees.js)
-	let monsters = carving && new URLSearchParams(query).get('monsters') !== '0' ? new Monsters( render, world, carving, player.body, play ) : null;	// js/monsters.js; ?monsters=0 for none
-	window.monsters = monsters;
-	let traps = carving ? new Traps( world, player.body, monsters, play ) : null;	// js/traps.js
+	if( new URLSearchParams(query).has('monsters') ) throw new Error( '?monsters= is ?entities= now (every creature is an entity: Ken, 13 Dec 2026)' );
+	let entities = carving && new URLSearchParams(query).get('entities') !== '0' ? new Entities( render, world, carving, player.body, play ) : null;	// js/entities.js; ?entities=0 for none
+	window.entities = entities;
+	let traps = carving ? new Traps( world, player.body, entities, play ) : null;	// js/traps.js
 	window.traps = traps;
 	// The dungeon's traps, where the carving put them (the Finish (js/finish.js), TrapKinds' sites). A Test Box
 	// places its own (js/box.js); the blueprint's Massive (?frame=massive) places none yet.
@@ -480,13 +507,21 @@ RoomBrush
 	// Unless it was taken; and the suns put down in this area (js/play.js, sunsArrive).
 	if( play ) window.sun = play.sunsArrive( areaSpec );
 	// A tap on the world (a click: at the screen's middle, the pointer locked) is play's.
-	// A monster's blow being swept takes a tap first: in its arc, it's blocked (js/monsters.js).
+	// An entity's blow being swept takes a tap first: in its arc, it's blocked (js/entities.js).
 	// Either way, what the tap fell on is named at the top of the screen (js/play.js, tapName).
-	let tapWorld = (x,y) => { if( window.monsters && window.monsters.tap(x,y) ) { if( play ) play.nameAt(x,y); return; } if( play ) play.tap(x,y); };
-	let controls = new PlayerControls(canvas,player.body,tapWorld);
-	let touchControls = new TouchControls(canvas,player.body,tapWorld,play ? play.pens : null);
+	// Any touch, click or key ends a close look at a written face (js/play.js, readAt), on the way to whatever it does;
+	// a touch's or click's own tap does nothing more (Play.eatsTap), cleared as it ends, after its tap.
+	if( play ) {
+		for( let type of [ 'touchstart', 'mousedown' ] ) window.addEventListener( type, () => play.endRead( true ), true );
+		window.addEventListener( 'keydown', () => play.endRead( false ), true );
+		for( let type of [ 'touchend', 'touchcancel', 'click' ] ) window.addEventListener( type, () => { play.readAte = false; } );
+	}
+	let tapWorld = (x,y) => { if( play && play.eatsTap() ) return; if( window.entities && window.entities.tap(x,y) ) { if( play ) play.nameAt(x,y); return; } if( play ) play.tap(x,y); };
+	let holdWorld = (x,y) => { if( play ) play.hold(x,y); };	// a long hold (js/play.js, hold); the Wright's dungeon has no Play, so none there
+	let controls = new PlayerControls(canvas,player.body,tapWorld,holdWorld);
+	let touchControls = new TouchControls(canvas,player.body,tapWorld,holdWorld,play ? play.pens : null);
 	// Returned to, the game reloads if its code changed meanwhile (js/reloadOnReturn.js); a Test Box never: it runs as it loaded.
-	if( !boxSpec ) window.reloadOnReturn = new ReloadOnReturn();	// play.pens: drawing on the floor with bone meal or salt (js/floorPaint.js)
+	if( !boxSpec ) window.reloadOnReturn = new ReloadOnReturn( (text) => { if( play ) play.notice( text ); else console.warn( text ); } );	// with no play (a frame=map page), the console says it	// play.pens: drawing on the floor with bone meal or salt (js/floorPaint.js)
 	// Under the pack, the debugging lines (Ken, 8 Dec 2026): the dropdown of dungeons to look at, Places to
 	// see (js/sights.js; Ken, 3 Dec 2026: each sight of the area one is in a tap away), Debug.
 	menu.looks( 'main' );
@@ -502,13 +537,13 @@ RoomBrush
 	}
 	// The areas (js/areas.js): this page's own the first, current; a town's gates make the others
 	// as they're gone through, and the game goes on in them on this page. played: what a step plays
-	// and draws, its world, carving, monsters and traps kept current by the areas (show sets this
+	// and draws, its world, carving, entities and traps kept current by the areas (show sets this
 	// page's own names to them too); a Test Box plays it.
-	let played = { world, carving, player, play, monsters, traps, render, canvas, step: stepGame, draw: drawGame, chunks: () => { render.setCamera( player.body.getEyePos().toArray(), player.body.angles ); render.buildChunksTimed( ChunkMs ); } };	// chunks: a frame's redrawing, as tickCall's, by where one looks now (a fast Test Box draws only for a shot)
+	let played = { world, carving, player, play, entities, traps, render, canvas, step: stepGame, draw: drawGame, chunks: () => { render.setCamera( player.body.getEyePos().toArray(), player.body.angles ); render.buildChunksTimed( ChunkMs ); } };	// chunks: a frame's redrawing, as tickCall's, by where one looks now (a fast Test Box draws only for a shot)
 	if( play ) {
-		let monstersOn = new URLSearchParams(query).get('monsters') !== '0';
+		let entitiesOn = new URLSearchParams(query).get('entities') !== '0';
 		let areas = new Areas( played, {
-			monsters: monstersOn,
+			entities: entitiesOn,
 			// A new area's flames, specks and overview, as this page makes its first's.
 			extras: (a) => {
 				new FlameDraw( render, a.world, a.traps );
@@ -518,8 +553,8 @@ RoomBrush
 			show: (a) => {
 				render.setWorld( a.world, 8 );
 				touchControls.pen = play.pens;		// the area's own bone-meal and salt dust (js/floorPaint.js)
-				world = a.world; carving = a.carving; monsters = a.monsters; traps = a.traps;
-				Object.assign( window, { carving: a.carving, monsters: a.monsters, traps: a.traps, town: a.carving.town || null, sun: a.sun } );
+				world = a.world; carving = a.carving; entities = a.entities; traps = a.traps;
+				Object.assign( window, { carving: a.carving, entities: a.entities, traps: a.traps, town: a.carving.town || null, sun: a.sun } );
 				if( overview ) {	// the overview looks over the area one is in
 					if( overview.on ) overview.close();
 					Object.assign( overview, { world: a.world, carving: a.carving, cutWorld: null } );
@@ -528,8 +563,10 @@ RoomBrush
 				if( location.search ) history.replaceState( null, '', location.pathname );
 			},
 		} );
-		areas.adopt( areaSpec, { world, carving, monsters, traps, sun: window.sun } );
+		areas.adopt( areaSpec, { world, carving, entities, traps, sun: window.sun } );
 		window.areas = areas;
+		// The Notes button, bottom left: a note for Claude, with where one is and what one sees (js/notes.js).
+		window.notes = new Notes( play, render );
 	}
 	// A random dungeon of a theme: the page again, with that plan and no seed (Ken, 30 Nov 2026).
 	menu.link( 'debug', 'Go to theme >', 'theme' );
@@ -548,7 +585,7 @@ RoomBrush
 	let ChunkMs = 10;	// ms a frame redraws chunks for, at most
 	// The frame's sections in the performance log (js/perf.js): what the lag log tells a big lag's frames by.
 	let P = {};
-	for( let k of [ 'chunks', '#chunks', '#queue', 'overview', 'step', 'step.play', 'step.body', 'step.monsters', 'step.traps', 'step.previous', 'touch', 'draw' ] ) P[ k.replace( /^step\./, '' ) ] = Perf.section( k );	// P.play is step.play's
+	for( let k of [ 'chunks', '#chunks', '#queue', 'overview', 'step', 'step.play', 'step.body', 'step.entities', 'step.traps', 'step.previous', 'touch', 'draw' ] ) P[ k.replace( /^step\./, '' ) ] = Perf.section( k );	// P.play is step.play's
 	window.tickCall = function() {
 		// Redraw the chunks that changed, those in view first, for ChunkMs at most (js/render.js,
 		// buildChunksTimed; Ken, 6 Dec 2026: "we give this process a ms budget, say until about 10ms is consumed").
@@ -578,14 +615,14 @@ RoomBrush
 		drawGame();
 		Perf.stop( P.draw );
 	}
-	// A step of the game: the player, the monsters, then the traps they stand on; then the area the
+	// A step of the game: the player, the entities, then the traps they stand on; then the area the
 	// player left last, which goes on unseen (js/areas.js, stepPrevious; a page with no Play, the
 	// Wright's, has no areas). A Test Box steps it too, js/box.js.
 	function stepGame() {
 		GameTime.tick();	// game time moves on (js/time.js); not in the overview, where the game doesn't step
 		Perf.start( P.play ); if( play ) play.frame(); Perf.stop( P.play );
 		Perf.start( P.body ); player.body.update(); Perf.stop( P.body );
-		Perf.start( P.monsters ); if( monsters ) monsters.frame(); Perf.stop( P.monsters );
+		Perf.start( P.entities ); if( entities ) entities.frame(); Perf.stop( P.entities );
 		Perf.start( P.traps ); if( traps ) traps.frame(); Perf.stop( P.traps );
 		Perf.start( P.previous ); if( played.areas ) { played.areas.settleFrame(); played.areas.stepPrevious(); } Perf.stop( P.previous );
 	}
@@ -605,12 +642,13 @@ RoomBrush
 			eye.x += ( Random.True.randomFloat*2-1 )*shake; eye.y += ( Random.True.randomFloat*2-1 )*shake; eye.z += ( Random.True.randomFloat*2-1 )*shake;
 			angles = [ angles[0] + ( Random.True.randomFloat*2-1 )*shake*0.6, angles[1] + ( Random.True.randomFloat*2-1 )*shake*0.6, angles[2] ];
 		}
-		let ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
-		{ let at = world.getBlock(ex,ey,ez); render.underwater = !(overview && overview.on) && at.isFluid && ( world.getBlock(ex,ey,ez+1).isFluid || eye.z - ez < 0.8 ) ? at : null; }	// the fluid the eye is in: its fog (Renderer.fogNow)
+		if( play ) angles = play.readView( eye, angles );	// a close look at a written face moves the camera to it (js/play.js, readAt)
+		render.underwater = !(overview && overview.on) ? world.fluidOver( eye.x, eye.y, eye.z ) : null;	// the fluid the eye is in: its fog (Renderer.fogNow)
 		render.gasHaze = play && !render.underwater && !(overview && overview.on) ? play.gas.haze( eye.x, eye.y, eye.z ) : 0;	// the marsh gas the eye is in: its haze (js/gas.js; Renderer.fogNow)
 		render.setCamera( eye.toArray(), angles );
 		render.draw();
 		if( play ) play.throwShots();	// right after the frame draws, while the canvas still holds it (js/play.js)
+		if( window.notes ) notes.frame();	// a note's shot, likewise (js/notes.js)
 	}
 
 	// How late the frames come, at the top right (js/frameLag.js), by each animation frame's stamp.
@@ -618,7 +656,7 @@ RoomBrush
 	// When a frame lags badly, what's worth knowing of the game then, in the lag log (js/perf.js).
 	Perf.state = () => {
 		let b = player.body, s = { speed: GameTime.speed, overview: !!( overview && overview.on ), chunks: render.chunks ? render.chunks.length : 0 };
-		if( play ) Object.assign( s, { area: play.areas && play.areas.current.spec ? play.areas.current.spec : null, at: [ b.pos.x, b.pos.y, b.pos.z ].map( v => Math.round(v) ), monsters: monsters ? monsters.list.length : 0, things: play.things.length } );
+		if( play ) Object.assign( s, { area: play.areas && play.areas.current.spec ? play.areas.current.spec : null, at: [ b.pos.x, b.pos.y, b.pos.z ].map( v => Math.round(v) ), entities: entities ? entities.list.length : 0, things: play.things.length } );
 		return s;
 	};
 	window.tick = function(stamp) {

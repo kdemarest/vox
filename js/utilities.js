@@ -102,7 +102,7 @@ Module.add('utilities',function(extern){
 	};
 
 	Random.Pseudo = new Random.PseudoGenerator();
-	// The game's live chances (monsters, a leap gone awry): true random, but a Test Box seeds it, so
+	// The game's live chances (entities, a leap gone awry): true random, but a Test Box seeds it, so
 	// a box plays the same each time (js/box.js).
 	Random.Play = Random.True;
 

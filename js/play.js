@@ -70,7 +70,15 @@ Module.add('play',function() {
 	let LiftPad = 0.08;			// blocks round a lift panel's button a tap still meets it (liftTap): generous to a finger
 	let BarkLook = 0.5;			// game s between looks for a mine's dweller near enough to bark (mineFrame)
 	let TalkReach = 4;			// m from the eye to a townsperson, to talk to them (js/quests.js)
+	let VerbLogMax = 200;		// verbs the player did, kept in play.verbLog (logVerb)
+	// A close look at a written face (Play.readAt, readView; Ken, 15 Dec 2026): in, out, the s of the wall's time the camera
+	// takes to go to it and back; fills, the part of the screen's height (or width) the face fills; clear, m kept from
+	// anything behind the camera, looked for in steps of step m; near, m from the face it comes at least; shows, how far
+	// in the camera is (0 to 1) when the writing shows on the face (InscriptionDraw).
+	let CloseLook = { in: 0.4, out: 0.3, fills: 0.8, clear: 0.15, step: 0.05, near: 0.3, shows: 0.3 };
+	let ReadFov = 70;	// the camera's height in degrees where there is no renderer to say it (a Test Box in Node): index.html's
 	let Reach = 2.5;			// m from the eye to what's tapped, to take it (Layout's TAKE_REACH)
+	let HoldReach = 3;			// blocks from where one stands to a lamp, vent or oil a long hold lights or puts out (Play.hold): the old Use-mode hand's
 	let ThrowReach = 10;		// m a throw carries, at most (Ken)
 	let LeapReach = 4;			// blocks along the ground a leap lands on a spot from, about a running jump (Ken, d6)
 	let StandingLeap = 1.4;		// blocks a leap from standing still carries (Ken)
@@ -94,6 +102,7 @@ Module.add('play',function() {
 	// What the menu draws, on its first page (the pack's): let go on one, a drag from the pack stays;
 	// the empty space between them, inside the menu's box, is the world (packDrop).
 	let MenuDrawn = 'select, button, .packCount, .packSlot, .stat';
+	let LightHold = 1;			// s a finger rests unmoved on a light in the hand or the pack to light it or put it out (Ken, 14 Dec 2026: "one second should do it"); the world's: js/touchControls.js, HoldTime
 	let PackHold = 0.5;			// s a finger rests on a pack place, unmoved, to move all its pile (Ken, 2 Dec 2026: "a long hold before a swipe moves them all")
 	let HoldRim = 'rgb( 255, 200, 60 )';	// the rim a pack place shows once its hold registers: Use mode's rim, in amber, unlike the green of the place what's held belongs to
 	let ThrowChest = 0.75;		// of the eye's height: where a throw leaves the body (its chest: 1.28 m standing, 0.98 crouched, 0.6 crawling)
@@ -129,7 +138,7 @@ Module.add('play',function() {
 	// faded and grey, room (no room there) red.
 	let BuildTilt = { top: 25*Math.PI/180, left: 30*Math.PI/180 };
 	let BuildLooks = { yes: { tint: [ 1, 1, 1 ], alpha: 1 }, planks: { tint: [ 0.6, 0.6, 0.6 ], alpha: 0.45 }, room: { tint: [ 1, 0.25, 0.2 ], alpha: 0.9 } };
-	let HiddenDim = 4;			// light levels the world shows darker, hidden in pitch (hiddenFrame)		// m across, a spear drawn stuck in a monster (stickIn)
+	let HiddenDim = 4;			// light levels the world shows darker, hidden in pitch (hiddenFrame)		// m across, a spear drawn stuck in an entity (stickIn)
 	let FoodMax = 99;			// food the pack holds: its number fits in its icon (Ken: "a 99 max for food")
 	let StartFood = 10;			// food every dungeon starts with, whatever was saved (Ken, 2 Dec 2026: "you always start a dungeon with a full belly and ten food")
 	let StomachFull = 5;		// food a full stomach holds (Ken)
@@ -148,7 +157,7 @@ Module.add('play',function() {
 	let MaxStep = 0.25;			// s: a longer frame (a hidden page) counts as this, so hunger and wet don't run on while nobody plays
 	let SaveKey = 'vox.play';
 	// An area's own, kept with it while the player is in another (Play.areaNew, areaLeave; js/areas.js).
-	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'hiddenAt', 'racks', 'searched', 'emptied', 'laid', 'swungDoors', 'portcullises', 'monsters', 'traps', 'stuck', 'sun', 'pens', 'paint', 'saltPaint', 'gateTold', 'fires', 'dents' ];
+	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'hiddenAt', 'racks', 'searched', 'emptied', 'laid', 'swungDoors', 'portcullises', 'entities', 'traps', 'stuck', 'sun', 'pens', 'paint', 'saltPaint', 'gateTold', 'fires', 'dents' ];
 	let FallDown = 5;			// blocks one falls that drop one to a crawl (Ken, 7 Dec 2026)
 	let GateNear = 3;			// blocks from a town gate's front: its notice says where it leads (Play.frame)
 	let SunHoistFoot = 3;		// blocks from a magic sun's column one stands to take it down, whatever its height (takeSun): at its hoist's foot
@@ -164,48 +173,61 @@ Module.add('play',function() {
 	// act: Play's method that does it, given the block hit; on, if given, the blocks it works on
 	// (else act says why not itself), what it does saying so; meets, the tap's ray stops on a block
 	// on takes though one walks or swims through it (a vent's crack, oil: castRay's meets); or, a
-	// function, the blocks it says (the wrench: a gas lamp hung in the air, js/oilLights.js, Wrenched).
+	// function, the blocks it says (the wrench: a gas lamp hung in the air, js/oilLights.js, Wrenched);
+	// verb, the verb doing it is (js/verbs.js: community's, or vox's own), what play.verbLog records (Play.act).
 	// The bare hand (Ken, 3 Dec 2026: "if I tap the hand box when it is empty, it still should turn
 	// green, meaning that I'm going to use my hand to do something. make Hand an item in inventory,
 	// that doesn't show or require a slot"): what Use mode uses when nothing is held (Play.use). It
 	// is never drawn, carried in a slot, saved or thrown; Uses says what it does (Uses.hand), and it punches (js/combat.js, Weapons.hand).
 	let Hand = { name: 'hand', count: 1, slot: null };
+	// A light held in Use mode (Ken: "touching one with your lit Use mode lantern lights it"; 14 Dec 2026: "lit light sources
+	// in my hand when tapped go into use mode as usual and touching World light sources will light them"): lit, it lights
+	// what can be lit, a lamp or a vent, oil only with air over it; out, held to a fire or a lit lamp, it catches (kindle).
+	let Kindle = { reach: 3, what: 'light a lamp, a vent or oil, or catch light from a fire or a lamp', on: (block) => !!( block.lightsTo || block.dousesTo || block.relightsTo || block.snuffsTo ), act: 'kindle', verb: 'tend', meets: true };
 	let Uses = {
 		// The bare hand (Ken, 7 Dec 2026: "hitting one with your Used open hand douses it"): it puts out
-		// what burns (js/fire.js). A punch at a monster or a breakable block comes first (js/combat.js,
+		// what burns (js/fire.js). A punch at an entity or a breakable block comes first (js/combat.js,
 		// Weapons.hand).
 		// And a lamp (Ken, 8 Dec 2026: "all that lighting and dousing needs to have the hand and use mode. a
 		// regular tap just isn't the right idea"): lit, put out; out, lit again (js/oilLights.js, Lamps; lampTap).
-		hand: { reach: 3, what: 'put out a fire, or put out or light a lamp', on: (block) => !!( block.dousesTo || block.tapBox ), act: 'douse', meets: true },
-		// The lantern held (Ken: "touching one with your lit Use mode lantern lights it"): lit, it lights
-		// what can be lit, oil only with air over it; out, held to a fire, it catches (kindle).
-		lantern: { reach: 3, what: 'light a vent or oil, or catch light from a fire', on: (block) => !!( block.lightsTo || block.dousesTo ), act: 'kindle', meets: true },
+		// Since 14 Dec 2026 a long hold lights or puts out anything that burns (Ken: "it is more important to just be
+		// consistent so it is long hold on anything to light or unlight it": Play.hold); the hand's Use mode no longer does.
+		// Each light held (Lights) is Kindle, set with Lights.
 		// A pickaxe (Ken: "instantly makes any dirt block vanish"): digs out any plain block, in every area
 		// (Ken, 11 Dec 2026: "lets just make all plain blocks diggable"); stone gives a rock (Ken, 7 Dec 2026:
 		// a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, DigKinds).
-		pickaxe: { reach: 2, what: 'dig out dirt, stone, brick, salt or ore', on: (block) => !!( block.digs && block.digs.tools.pickaxe ), act: 'dig' },
+		pickaxe: { reach: 2, what: 'dig out dirt, stone, brick, salt or ore', on: (block) => !!( block.digs && block.digs.tools.pickaxe ), act: 'dig', verb: 'mine' },
 		// A shovel (Ken, 10 Dec 2026: "dirt diggable with shovel. shovel doesnt work on rock"; "salt can
 		// definitely be mined, and shovel works"): dirt, sand, gravel and salt (js/dataBlocks.js, digs).
-		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig' },
-		'bone meal': { reach: 2, act: 'grow' },	// Vegetates; the pickaxe's reach
+		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig', verb: 'mine' },
+		'bone meal': { reach: 2, act: 'grow', verb: 'tend' },	// Vegetates; the pickaxe's reach
 		// An empty flask (Ken, 7 Dec 2026: "an item Empty Vial"; 8 Dec: "merge flasks and vials into glass
 		// flask only"): on naphtha, pitch or water (js/dataBlocks.js, fills), the block is taken up, and
 		// the flask is a flask of it.
-		'empty flask': { reach: 2, what: 'take up naphtha, pitch or water', on: (block) => !!block.fills, act: 'fill', meets: true },
+		'empty flask': { reach: 2, what: 'take up naphtha, pitch or water', on: (block) => !!block.fills, act: 'fill', verb: 'take', meets: true },
 		// The wrench (Ken, 7 Dec 2026: "using it on any trap disassembles it"; "The wrench can jam, or
 		// unjam, a portcullis"): a trap's part, or a portcullis.
-		wrench: { reach: 3, what: 'take a trap apart, jam or free a portcullis, take an open door off its hinges, or a chest\'s lid off, or a gas lamp off its pipe, or shut the pipe', act: 'wrench', meets: (block) => !!block.wrenchTo },
+		wrench: { reach: 3, what: 'take a trap apart, jam or free a portcullis, take an open door off its hinges, or a chest\'s lid off, or a gas lamp off its pipe, or shut the pipe', act: 'wrench', verb: 'unlock', meets: (block) => !!block.wrenchTo },
 		// The hammer (Ken, 8 Dec 2026: "if holding a hammer, not a warhammer, in use mode, and I tap a floor
 		// location, a grid of buildables shows up on screen"): on a floor's top, what can be built there (buildMenu).
-		hammer: { reach: 3, what: 'build on the floor', act: 'buildMenu' },
+		hammer: { reach: 3, what: 'build on the floor', act: 'buildMenu', verb: 'build' },
 		// Salt (Ken, 8 Dec 2026: "when holding salt in use mode, and you tap a slug or an ooze, the salt does
-		// three points of damage"): on a monster, not a block (monster): one salt on the one tapped, which
-		// it burns if salt does (js/monsters.js, Conditions, salted).
+		// three points of damage"): on an entity, not a block (entity): one salt on the one tapped, which
+		// it burns if salt does (js/entities.js, Conditions, salted).
 		// Since 8 Dec 2026 (Ken: "salt held in your hand and then thrown an enemy ... the salt goes in their eyes";
-		// "let the player draw symbols with salt just as well as with bone meal"): at any other monster within a
+		// "let the player draw symbols with salt just as well as with bone meal"): at any other entity within a
 		// throw (Hurled, salt), it's thrown; at none, a dot of salt, as bone meal's (js/floorPaint.js, Pens).
-		salt: { reach: 3, what: 'salt a slug or an ooze, throw it at another, or draw with it', act: 'salt', monster: true },
+		salt: { reach: 3, what: 'salt a slug or an ooze, throw it at another, or draw with it', act: 'salt', verb: 'strike', entity: true },
 	};
+	// Each block that affords something affords only Affordances (js/dataBlocks.js, affords; a piece's, js/dataPieces.js).
+	for( let name in BlockType ) {
+		let bt = BlockType[name];
+		if( bt && bt.affords ) for( let f of bt.affords ) if( !Activity.Affordances.includes( f ) ) throw new Error( 'Block '+name+' affords '+f+', none of Activity.Affordances (js/activities.js)' );
+	}
+	for( let name in Uses ) {	// each use's verb, one a control may run (js/verbs.js)
+		if( typeof Uses[name].verb != 'string' ) throw new Error( 'Uses.'+name+' (js/play.js) names no verb: the verb its act is, of js/verbs.js' );
+		Verbs.controllable( Uses[name].verb );
+	}
 	// What bone meal grows (Ken, 2 Dec 2026: "while held in Use mode, touching a block beside an
 	// existing mossy or green slimey or vegetative, spreads that block type. notably glowing moss.
 	// but only converting the non vegetative to the vegetative of the identical block"): each plain
@@ -677,6 +699,50 @@ Module.add('play',function() {
 		'............' ];
 	Sprites.lanternUnlit = { from: 'lantern', swap: { F: 'k', f: 'i', U: 'i' } };
 	Sprites.gasLantern = { from: 'lantern', swap: { F: 'j', f: 'J', U: 'J' } };	// its green glass, dark
+	// The lights taken down (js/oilLights.js, Takeable; Ken, 14 Dec 2026: "pick up any wall oil lamp and use it in the
+	// lantern fashion, and any candle"): a font's brass cup, its oil and its flame; a candle; each out, its flame gone.
+	Sprites.oilLamp = [
+		'............',
+		'............',
+		'.....FF.....',
+		'....FffF....',
+		'....FffF....',
+		'.....ff.....',
+		'..kkkkkkkk..',
+		'..kAAAAAAk..',
+		'...kggggk...',
+		'....kyyk....',
+		'...kkkkkk...',
+		'............' ];
+	Sprites.oilLampUnlit = { from: 'oilLamp', swap: { F: '.', f: '.' } };
+	Sprites.largeOilLamp = [
+		'.....FF.....',
+		'....FffF....',
+		'...FfffF....',
+		'...FfffF....',
+		'....Fff.....',
+		'kkkkkkkkkkkk',
+		'kAAAAAAAAAAk',
+		'.kggggggggk.',
+		'..kggggggk..',
+		'...kyyyyk...',
+		'..kkkkkkkk..',
+		'............' ];
+	Sprites.largeOilLampUnlit = { from: 'largeOilLamp', swap: { F: '.', f: '.' } };
+	Sprites.candle = [
+		'.....F......',
+		'....FfF.....',
+		'....FfF.....',
+		'.....k......',
+		'....kkk.....',
+		'....kXk.....',
+		'....kXk.....',
+		'....kXk.....',
+		'....kxk.....',
+		'....kxk.....',
+		'..kkkkkkk...',
+		'..kxxxxxk...' ];
+	Sprites.candleUnlit = { from: 'candle', swap: { F: '.', f: '.' } };
 	// A rock (Ken, 7 Dec 2026: "I suggest a rock be dark gray but two roughly cube shapes overlapped"):
 	// a big block behind, a smaller one before it, lower left, each its top lit and its side in shade.
 	Sprites.rock = [
@@ -901,6 +967,7 @@ Module.add('play',function() {
 		'club': 'club', 'war hammer': 'warHammer',	// the weapons (js/combat.js, Weapons): from chests and a rack (rackTake)
 		'rock': 'rock',			// thrown (Hurled), a plug (js/traps.js, Plugs): from sacks, and dug out of stone by a pickaxe (dig)
 		'lantern': 'lantern',	// the light one carries (Lights; LightSlot); its sprite out: Lights' unlit
+		'oil lamp': 'oilLamp', 'large oil lamp': 'largeOilLamp', 'candle': 'candle',	// lights taken down (js/oilLights.js, Takeable); out: Lights' unlit
 		'gas lantern': 'gasLantern',	// a green gas lantern taken off its pipe by the wrench (unpipe): no gas, no light
 		'wrench': 'wrench',		// takes a trap apart, jams a portcullis (Uses.wrench): from chests, as the weapons
 		'spear': 'spear',		// thrown (Hurled): a wall spear's, taken apart by the wrench (js/traps.js, yields)
@@ -917,70 +984,91 @@ Module.add('play',function() {
 	// sprite while out. A light is lit or out (a thing's lit); lit, in the hand or the pack's
 	// LightSlot, it shines from one's chest (Play.shining). Only lights go in LightSlot (slotTakes).
 	let Lights = {
-		lantern: { light: LanternLight, unlit: 'lanternUnlit', glow: 'LANTERN_GLOW' },	// Ken, 6 Dec 2026: "a range 8 lantern"
+		// lightsGas: lit, in the hand or the light slot, it sets off marsh gas it's in (Ken, 14 Dec 2026, d5 of 9 Dec undone:
+		// "We need to make it so that the lantern does in fact set off a gas zone"; js/fire.js, flamesTouch).
+		// flame: a fire's light, its flame this share of one's height up as it's carried (Play.flameAt: what gas meets), which
+		// water over one's eyes puts out (Ken, 14 Dec 2026, d6; douseInWater); null, a light with no flame.
+		// model: the lamp (js/oilLights.js, OilBlocks) it's drawn as, lying about (Ken, 14 Dec 2026: "I want a 3D model of the
+		// lantern instead of the spinning variety"): lit, that block; out, the block it snuffs to (drawShapes). Thrown, a sprite.
+		lantern: { light: LanternLight, unlit: 'lanternUnlit', glow: 'LANTERN_GLOW', lightsGas: true, flame: 0.6, model: 'OIL_LANTERN' },	// Ken, 6 Dec 2026: "a range 8 lantern"
+		// The lights taken down (js/oilLights.js, Takeable; Ken, 14 Dec 2026: "pick up any wall oil lamp and use it in the lantern
+		// fashion, and any candle"): each dimmer than on the wall, as a carried light is at most 8 (js/world.js, LanternBox), a
+		// small cup's open flame a little dimmer than the lantern, a candle's dimmer still; its glow carries its flames (js/dataBlocks.js).
+		'oil lamp': { light: [ 7, 6, 3 ], unlit: 'oilLampUnlit', glow: 'OIL_LAMP_GLOW', lightsGas: true, flame: 0.6, model: 'OIL_CUP_SMALL' },
+		'large oil lamp': { light: [ 8, 7, 4 ], unlit: 'largeOilLampUnlit', glow: 'LARGE_OIL_LAMP_GLOW', lightsGas: true, flame: 0.6, model: 'OIL_CUP_LARGE' },
+		candle: { light: [ 5, 4, 2 ], unlit: 'candleUnlit', glow: 'CANDLE_GLOW', lightsGas: true, flame: 0.6, model: 'CANDLE' },
 	};
 	// Lit, lying about, a light shines where it lies (Ken, 7 Dec 2026, d4: "a lantern not in hand or the
 	// light slot can be lit, but in ordinary slots it is always both put out and can not be lit"): its
 	// glow, an unseen block of its light in its cell (glowOn). In an ordinary slot it goes out (stow).
 	for( let name in Lights ) {
+		let f = Lights[name].flame;
+		if( !Lights[name].light.every( v => Number.isInteger( v ) && v >= 0 && v <= 8 ) ) throw new Error( 'Play: the '+name+'\'s light (Lights) is '+Lights[name].light+': whole levels 0..8, all a carried light holds (js/world.js, LanternBox)' );
+		if( f !== null && !( f > 0 && f < 1 ) ) throw new Error( 'Play: the '+name+'\'s flame (Lights) is '+f+': its share of one\'s height up, over 0 and under 1, or null for no flame' );
 		let g = BlockType[ Lights[name].glow ];
 		if( !g ) throw new Error( 'Play: the '+name+'\'s glow '+Lights[name].glow+' is no block (js/dataBlocks.js)' );
 		if( String( g.light ) != String( Lights[name].light ) ) throw new Error( 'Play: the '+name+'\'s glow '+g.id+' gives light '+g.light+', not the '+name+'\'s '+Lights[name].light+' (js/dataBlocks.js, js/play.js Lights)' );
+		let m = OilBlocks[ Lights[name].model ], lit = m && BlockType[ m.FRONT ], out = lit && BlockType[ lit.snuffsTo ];
+		if( !lit || !out ) throw new Error( 'Play: the '+name+'\'s model '+Lights[name].model+' is no lamp of OilBlocks, lit and out (js/oilLights.js, Lamps)' );
+		Lights[name].blocks = { lit: lit, out: out, low: Math.min( ...lit.parts.map( q => q.indent[0] ) ) };	// its lowest part's height in blocks (js/dataPieces.js, indent), so it lies on the floor
+		Uses[name] = Kindle;	// held in Use mode, it lights what can be lit, or catches light (kindle)
 	}
 	// What one throws to hurt (Ken, 7 Dec 2026: a rock "when wielded, and tap at a distance of up to
 	// 10, it is thrown like any item to the spot, same arc and everything, but it does 1 damage with all
-	// the usual effects"): held in Use mode, a tap throws one (Play.hurl): damage to the monster or the
-	// breakable block it meets, reach the farthest it goes, shove how far it knocks a monster.
-	// shove: blocks it knocks a monster back, before its kind's share (Monsters.knock): none (Ken, 7 Dec
+	// the usual effects"): held in Use mode, a tap throws one (Play.hurl): damage to the entity or the
+	// breakable block it meets, reach the farthest it goes, shove how far it knocks an entity.
+	// shove: blocks it knocks an entity back, before its kind's share (Entities.knock): none (Ken, 7 Dec
 	// 2026: "rocks that hit also do no knockback"; "spears that hit ... do no knockback"). onHead: the
-	// condition a hit on the head gives (js/monsters.js, onHead, Conditions; Ken: "an hit on the 'head'
-	// ... stuns eligible monsters for two seconds"). sticks: it stays stuck in what it hits, at the point
+	// condition a hit on the head gives (js/entities.js, onHead, Conditions; Ken: "an hit on the 'head'
+	// ... stuns eligible entities for two seconds"). grounds: the condition a hit anywhere gives one that flies (Senses flies),
+	// knocking it from the sky (Ken, 16 Dec 2026: "hitting a night hawk with a spear, or on the head with a rock, knocks it from
+	// the sky. this is true for all flying enemies, as a way to reach them"): a spear's; a rock's on the head is its onHead. sticks: it stays stuck in what it hits, at the point
 	// of impact, till that dies (stickIn; Ken: "spears that hit stick in their target"); in one whose
 	// kind engulfs (Senses: the ooze), anything thrown sticks (Ken, 8 Dec 2026: "rocks thrown at oozes
-	// stick in the ooze like a spear sticks in flesh"). passes: a Senses flag of the monsters it flies
+	// stick in the ooze like a spear sticks in flesh"). passes: a Senses flag of the entities it flies
 	// through as if they weren't there (Ken, 8 Dec 2026: "spears pass through skeletons as if they are not
 	// there": bones). lodges: thrown into a solid block, it sticks there, at the angle it flew (Ken: "for
 	// fun, spears stick at their thrown angle into all solid blocks"; Play.lodge). breaks: % of the time it
-	// breaks apart where it strikes, its bits flying and lying as a monster's pieces do (Play.shatter;
+	// breaks apart where it strikes, its bits flying and lying as an entity's pieces do (Play.shatter;
 	// Ken, 8 Dec 2026: "when a spear or rock hits a wall, 50% of the time it breaks apart then vanishes like
-	// monster pieces do ... any head shot is a hard surface, and suffers the 50% break chance. otherwise
-	// monster strikes are a 10% break chance"): hard, a wall's face or a head; soft, the rest of a monster.
+	// entity pieces do ... any head shot is a hard surface, and suffers the 50% break chance. otherwise
+	// entity strikes are a 10% break chance"): hard, a wall's face or a head; soft, the rest of an entity.
 	// bits: their colour. says: what it is, found (foundSays), or null. splash: a flask's, which breaks on
-	// what it strikes (breaks 100): the condition it gives a monster it strikes (js/monsters.js, Conditions:
+	// what it strikes (breaks 100): the condition it gives an entity it strikes (js/entities.js, Conditions:
 	// oiled), harming none; and on an open fire, thrown in Use mode or not, it bursts out in a gout (Ken, 8 Dec
 	// 2026: "throwing a vial of either form of oil onto any lit thing ... needs to cause a gout of fire";
 	// flameMet; js/fire.js, gout). null for none. gouts: on an open fire it bursts out in a gout (oil). washes:
-	// the conditions water broken on a monster takes off it (Monsters.wash: a flask of water's, its burning
+	// the conditions water broken on an entity takes off it (Entities.wash: a flask of water's, its burning
 	// and salt), or null. spills: its ink (js/floorPaint.js, Inks), the patch it leaves where it comes down
-	// short of a monster, gone (salt: Ken, 8 Dec 2026, d5), or null. A splash, a washes or an onHead
+	// short of an entity, gone (salt: Ken, 8 Dec 2026, d5), or null. A splash, a washes or an onHead
 	// with no damage (a flask, salt) harms none: hurtFlight says what it did instead.
 	let Glass = [ 0.75, 0.88, 0.92 ];	// a flask's bits, as js/traps.js's GlassBits
-	let NoHarm = { damage: 0, shove: 0, sticks: false, passes: null, lodges: false, breaks: { hard: 100, soft: 100 } };
-	let OilFlask = { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on a monster it soaks it in oil, which catches from any flame; on any open fire it bursts out in a gout of flame', splash: 'oiled', gouts: true, washes: null, spills: null };
+	let NoHarm = { damage: 0, shove: 0, grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 100, soft: 100 } };
+	let OilFlask = { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it soaks it in oil, which catches from any flame; on any open fire it bursts out in a gout of flame', splash: 'oiled', gouts: true, washes: null, spills: null };
 	let Hurled = {
-		rock: { damage: 1, reach: 10, shove: 0, onHead: 'stunned', sticks: false, passes: null, lodges: false, breaks: { hard: 50, soft: 10 }, bits: [ 0.42, 0.42, 0.46 ], says: null, splash: null, gouts: false, washes: null, spills: null },
-		spear: { damage: 1, reach: 10, shove: 0, onHead: null, sticks: true, passes: 'bones', lodges: true, breaks: { hard: 50, soft: 10 }, bits: [ 0.45, 0.31, 0.18 ], says: 'thrown, it sticks in what it strikes', splash: null, gouts: false, washes: null, spills: null },	// "like rocks but they just look different"
+		rock: { damage: 1, reach: 10, shove: 0, onHead: 'stunned', grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 50, soft: 10 }, bits: [ 0.42, 0.42, 0.46 ], says: null, splash: null, gouts: false, washes: null, spills: null },
+		spear: { damage: 1, reach: 10, shove: 0, onHead: null, grounds: 'stunned', sticks: true, passes: 'bones', lodges: true, breaks: { hard: 50, soft: 10 }, bits: [ 0.45, 0.31, 0.18 ], says: 'thrown, it sticks in what it strikes', splash: null, gouts: false, washes: null, spills: null },	// "like rocks but they just look different"
 		'flask of naphtha': OilFlask, 'flask of pitch': OilFlask,	// "oil of either type"
-		// Water (Ken, 8 Dec 2026: "if water were to wash upon them the salt would be removed"): a monster
+		// Water (Ken, 8 Dec 2026: "if water were to wash upon them the salt would be removed"): an entity
 		// alight put out, salt washed off a slug or an ooze.
-		'flask of water': { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on a monster it puts out its fire, and washes off salt', splash: null, gouts: false, washes: [ 'burning', 'salted' ], spills: null },
+		'flask of water': { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it puts out its fire, and washes off salt', splash: null, gouts: false, washes: [ 'burning', 'salted' ], spills: null },
 		// A handful of salt (Ken, 8 Dec 2026: "salt held in your hand and then thrown an enemy, if you hit them
 		// in the head, the salt goes in their eyes and they are blinded"): on the head, blinded (Conditions);
-		// on a slug or an ooze anywhere, it burns it (salted); short of a monster, a patch on the floor (spills),
+		// on a slug or an ooze anywhere, it burns it (salted); short of an entity, a patch on the floor (spills),
 		// which bars slugs and oozes. A handful doesn't go far.
 		salt: { ...NoHarm, reach: 5, onHead: 'blinded', bits: [ 0.93, 0.95, 0.98 ], says: 'thrown, in the eyes it blinds; on a slug or an ooze it burns; on the floor it bars them', splash: 'salted', gouts: false, washes: null, spills: 'salt' },
 	};
-	for( let name in Hurled ) for( let f of [ 'damage', 'reach', 'shove', 'onHead', 'sticks', 'passes', 'lodges', 'breaks', 'bits', 'says', 'splash', 'gouts', 'washes', 'spills' ] ) if( Hurled[name][f] === undefined ) throw new Error( 'Play: the '+name+' (Hurled, js/play.js) has no '+f );
+	for( let name in Hurled ) for( let f of [ 'damage', 'reach', 'shove', 'onHead', 'grounds', 'sticks', 'passes', 'lodges', 'breaks', 'bits', 'says', 'splash', 'gouts', 'washes', 'spills' ] ) if( Hurled[name][f] === undefined ) throw new Error( 'Play: the '+name+' (Hurled, js/play.js) has no '+f );
 	// What's carried only in the hand (Ken, 8 Dec 2026: "door gets a 'bulky' flag - something you can
 	// carry in your hand slot, but not put in your pack. any time a bulk item would go in your pack, it
 	// simply is dropped just ahead of you"): picked up, it goes to the hand, what was held to the pack
-	// (packPlan: 'bulky'; Play.dropAhead). Each a shield (Ken: "a held door acts as a shield. any monster
+	// (packPlan: 'bulky'; Play.dropAhead). Each a shield (Ken: "a held door acts as a shield. any entity
 	// hit from that side says Thud! and the damage and knockback are ignored"; the chest's lid "acts like
 	// a door, but defrays half of incoming damage and knockback"): arc, the degrees across that a blow
 	// from is met by it, centred left degrees left of where one faces, as it's held to the left (Ken, 8 Dec
 	// 2026: "if it comes from zero degrees, straight ahead, the shield would not actually catch it. but if
-	// I rotate look to the right appropriately, then the shield would catch it"); takes, its share of the blow's harm and knock back (js/monsters.js,
-	// hitPlayer, through Play.shieldFor). crawl: crawling drops it (Ken: "one keeps the door when
+	// I rotate look to the right appropriately, then the shield would catch it"); takes, its share of the blow's harm and knock back (js/entities.js,
+	// hit, through Play.shieldFor). crawl: crawling drops it (Ken: "one keeps the door when
 	// crouched. crawling drops the door"; the lid keeps: "the lid, but not the door, can be crawled with"),
 	// drops or keeps; knocked down or falling hard, one drops whatever's held all the same (forceCrawl). Held, it shows
 	// before one (js/combat.js, drawHeld): blocks, the blocks drawn bottom up (js/dataBlocks.js); see,
@@ -1046,6 +1134,7 @@ Module.add('play',function() {
 		'little sun': 1, 'town sun': 1, 'great sun': 1,
 		'club': 1, 'war hammer': 1,
 		'rock': 20, 'lantern': 1,	// Ken: rocks in "piles of 20"
+		'oil lamp': 1, 'large oil lamp': 1, 'candle': 10,	// candles taken three at once (js/oilLights.js, Takeable; Ken, 14 Dec 2026, d2)
 		'wrench': 1, 'spear': 10, 'door': 1, 'chest lid': 1,
 		'empty flask': 10, 'flask of naphtha': 10, 'flask of pitch': 10, 'flask of water': 10,
 		'book': 5, 'salt': 20, 'stalk plank': 15,	// Ken, 8 Dec 2026: "planks pile to 15"; books and salt ours
@@ -1299,6 +1388,113 @@ Module.add('play',function() {
 		}
 	}
 
+	// ---------- a close look's writing, on the face looked at ----------
+	// The tactic of a close look (Play.readAt), cut into the face it's written on: one quad, a hair in front of the face,
+	// as wide and high as it, its texture the words drawn once for each tactic on the stele's stone with the thing shaders
+	// (lit by the light before the face, the lantern's too, and fogged as the blocks are). Drawn only while the camera is
+	// close (CloseLook.shows), so the face looks as it always does otherwise.
+	let InscriptionPx = 64;		// texture px a block of the face is drawn at
+	let InscriptionCut = '#42474a', InscriptionLip = '#aab2b6';	// a stele's letters (half as bright as its stone, as its texture's: media/block/stele.png, #878f94), the light on a cut's lower edge
+	let InscriptionFont = 'Georgia, "Times New Roman", serif';
+	let InscriptionMargin = 0.08;	// of the face's width, kept clear round the words
+	let InscriptionLift = 0.004;	// m in front of the face
+	class InscriptionDraw {
+		constructor(gl) {
+			this.gl = gl;
+			this.shaders = new ShaderSet().fetch( thingVertex, gl.VERTEX_SHADER ).fetch( thingFragment, gl.FRAGMENT_SHADER ).link();
+			let p = this.shaders.program;
+			for( let u of [ 'uProjMatrix', 'uViewMatrix', 'uSampler', 'uFogColor', 'uFogRange', 'uBright' ] ) this[u] = gl.getUniformLocation( p, u );
+			this.aPos = gl.getAttribLocation( p, 'aPos' );
+			this.aTexCoord = gl.getAttribLocation( p, 'aTexCoord' );
+			this.aLight = gl.getAttribLocation( p, 'aLight' );
+			this.buffer = gl.createBuffer();
+			this.data = new Float32Array( 6*ThingFloats );
+			this.texture = gl.createTexture();
+			this.canvas = document.createElement( 'canvas' );
+			this.written = null;	// the tactic and face size the texture holds
+			this.light = [ 0, 0, 0 ];
+		}
+		// The words, as large as they fit the face with its margin, cut in: dark, a pale lip under each stroke.
+		write(r) {
+			let c = this.canvas, w = Math.round( r.wide*InscriptionPx*4 ), h = Math.round( r.high*InscriptionPx*4 );
+			c.width = w; c.height = h;
+			let g = c.getContext( '2d' );
+			// The stone, speckled at the block textures' 16 px a block (media/block/stele.png), so it sits among them.
+			let px = InscriptionPx*4/16, seed = 7;
+			for( let ch of r.tactic.id ) seed = Math.imul( seed ^ ch.charCodeAt( 0 ), 16777619 );
+			for( let y = 0 ; y < h ; y += px ) for( let x = 0 ; x < w ; x += px ) {
+				seed = Math.imul( seed, 1103515245 ) + 12345 | 0;
+				let v = 0.92 + ( ( seed >>> 16 ) & 255 )/255*0.14;
+				g.fillStyle = 'rgb('+Math.round( 135*v )+','+Math.round( 143*v )+','+Math.round( 148*v )+')';
+				g.fillRect( x, y, px+1, px+1 );
+			}
+			let m = w*InscriptionMargin, words = r.tactic.text.split( ' ' ), lines, size;
+			for( size = Math.round( h/6 ) ; size > 6 ; size -= 2 ) {
+				g.font = size+'px '+InscriptionFont;
+				lines = [];
+				for( let word of words ) {
+					let last = lines.length ? lines[ lines.length-1 ] : null;
+					if( last !== null && g.measureText( last+' '+word ).width <= w - 2*m ) lines[ lines.length-1 ] = last+' '+word;
+					else lines.push( word );
+				}
+				if( lines.length*size*1.25 <= h - 2*m && lines.every( l => g.measureText( l ).width <= w - 2*m ) ) break;
+			}
+			g.textAlign = 'center'; g.textBaseline = 'middle';
+			let top = h/2 - ( lines.length - 1 )*size*1.25/2, lip = Math.max( 1, size/14 );
+			lines.forEach( (l,i) => {
+				g.fillStyle = InscriptionLip; g.fillText( l, w/2 + lip, top + i*size*1.25 + lip );
+				g.fillStyle = InscriptionCut; g.fillText( l, w/2, top + i*size*1.25 );
+			} );
+			let gl = this.gl;
+			gl.bindTexture( gl.TEXTURE_2D, this.texture );
+			gl.pixelStorei( gl.UNPACK_FLIP_Y_WEBGL, false );
+			gl.texImage2D( gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE );
+			gl.texParameteri( gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE );
+			this.written = r;
+		}
+		draw(render,r,world) {
+			if( this.written !== r ) this.write( r );
+			let gl = this.gl, d = this.data, k = 0;
+			// Lit as the cell before the face is (the flood's and the lantern's: World.cellLight).
+			let lx = Math.floor( r.c[0] + r.n[0]*0.5 ), ly = Math.floor( r.c[1] + r.n[1]*0.5 ), lz = Math.floor( r.c[2] );
+			if( !world.inside( lx, ly, lz ) ) throw new Error( 'InscriptionDraw: the face at '+r.c.join(',')+' looks out of the world' );
+			let [lr,lg,lb] = world.cellLight( world.index( lx, ly, lz ), this.light );
+			// Seen from the front (looking along -out), right is out turned a quarter clockwise.
+			let rx = -r.n[1], ry = r.n[0], hw = r.wide/2, hh = r.high/2;
+			let x = r.c[0] + r.n[0]*InscriptionLift, y = r.c[1] + r.n[1]*InscriptionLift, z = r.c[2];
+			let put = (s,v,u,t) => { d[k++] = x + rx*hw*s; d[k++] = y + ry*hw*s; d[k++] = z + hh*v; d[k++] = u; d[k++] = t; d[k++] = lr; d[k++] = lg; d[k++] = lb; };
+			put( -1, -1, 0, 1 ); put( 1, -1, 1, 1 ); put( 1, 1, 1, 0 );
+			put( -1, -1, 0, 1 ); put( 1, 1, 1, 0 ); put( -1, 1, 0, 0 );
+			gl.useProgram( this.shaders.program );
+			gl.uniformMatrix4fv( this.uProjMatrix, false, render.projMatrix );
+			gl.uniformMatrix4fv( this.uViewMatrix, false, render.viewMatrix );
+			let fog = render.fogNow();
+			gl.uniform3fv( this.uFogColor, fog.color );
+			gl.uniform2f( this.uFogRange, fog.near, fog.far );
+			setBright( gl, this.uBright, render );
+			gl.activeTexture( gl.TEXTURE0 );
+			gl.bindTexture( gl.TEXTURE_2D, this.texture );
+			gl.uniform1i( this.uSampler, 0 );
+			gl.bindBuffer( gl.ARRAY_BUFFER, this.buffer );
+			gl.bufferData( gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW );
+			gl.enableVertexAttribArray( this.aPos );
+			gl.enableVertexAttribArray( this.aTexCoord );
+			gl.enableVertexAttribArray( this.aLight );
+			gl.vertexAttribPointer( this.aPos, 3, gl.FLOAT, false, ThingFloats*4, 0 );
+			gl.vertexAttribPointer( this.aTexCoord, 2, gl.FLOAT, false, ThingFloats*4, 3*4 );
+			gl.vertexAttribPointer( this.aLight, 3, gl.FLOAT, false, ThingFloats*4, 5*4 );
+			gl.disable( gl.CULL_FACE );
+			gl.drawArrays( gl.TRIANGLES, 0, 6 );
+			gl.enable( gl.CULL_FACE );
+			gl.disableVertexAttribArray( this.aPos );
+			gl.disableVertexAttribArray( this.aTexCoord );
+			gl.disableVertexAttribArray( this.aLight );
+		}
+	}
+
 	// ---------- one's footprint, drawn on the floor ----------
 	// One's middle, a small dot, and one's footprint, a hollow square as wide as the body (js/body.js,
 	// halfWidth), drawn flat FootLift over the floor under one, in a light colour, unlit so it reads
@@ -1407,8 +1603,8 @@ Module.add('play',function() {
 	let AirFor = 15;	// s one holds one's breath under water, as Minecraft (Ken: "about Minecraft's")
 	let AirBack = 4;	// s from none to full again, out of the water
 	// With no breath left under water, one drowns: DrownHarm hp each DrownEvery s, the first DrownEvery after
-	// the last breath runs out (Ken, 12 Dec 2026: "let drowning be -1 HP per two seconds"). A monster's
-	// own: js/monsters.js, DrownEvery.
+	// the last breath runs out (Ken, 12 Dec 2026: "let drowning be -1 HP per two seconds"). An entity's
+	// own: js/entities.js, DrownEvery.
 	let DrownEvery = 2, DrownHarm = 1;
 	// An air vent's bubbles (js/oilLights.js, airVent; Ken, 12 Dec 2026: "air vent is good"), so one sees where to
 	// breathe: one from each within VentNear blocks, every VentEvery s.
@@ -1500,8 +1696,13 @@ Module.add('play',function() {
 			this.areas = null;		// the areas (js/areas.js) set it: travel by the gates, toTown
 			this.townSpot = null;	// where in town one left from by a gate, to go back to (toTown); kept in the save
 			this.elsewhere = false;	// stepping the area the player left (js/areas.js, stepPrevious): its notices and sounds aren't theirs
-			this.hidden = false;	// hidden in pitch (hiddenFrame): no monster sees one
+			this.hidden = false;	// hidden in pitch (hiddenFrame): no entity sees one
 			this.muffled = false;	// in pitch or water, feet and head (hiddenFrame): heard only near, moving
+			this.verbLog = [];		// the verbs the player did (logVerb)
+			this.reading = null;	// a close look at a written face (readAt), while the camera is on it or going to or from it
+			this.readAte = false;	// the tap of the touch that ended a close look is yet to come: it does nothing (eatsTap)
+			this.performing = null;	// the activity the player does now (perform): { activity, at (world block), until (gameTime) }, or null
+			this.performedAt = {};	// the last activity done at each fixture, by its block's key, so a tap there goes on to its next (perform)
 			this.hp = HpMax;		// the player's hp (hurt); each dungeon starts with all of it
 			this.healNext = Infinity;	// s (gameTime: js/time.js) the next heal pulse comes (hpFrame); none while full
 			this.healTo = HpMax;	// what a heal on its way brings one's hp to (the bar's green; hpFrame)
@@ -1567,7 +1768,7 @@ Module.add('play',function() {
 		// ---------- areas (js/areas.js) ----------
 		// What's an area's own, not the player's (AreaFields): its world and carving, the things lying
 		// about, the chests' treasures, what was searched, opened and laid down, the doors and
-		// portcullises open, its monsters, traps and sun, and its bone-meal dust. A new area's, fresh;
+		// portcullises open, its entities, traps and sun, and its bone-meal dust. A new area's, fresh;
 		// the player's own (the pack, the hand, the stomach, the statuses) stays as it is.
 		areaNew(world,carving) {
 			Object.assign( this, { world: world, carving: carving } );
@@ -1581,7 +1782,7 @@ Module.add('play',function() {
 			this.laid = {};			// bone piles a skeleton was laid back down as, by grid block (lay): gold in each
 			this.swungDoors = {};	// plain doors standing open, by world block "x,y,z" of each of their blocks: { cells: [ [x,y,z,shut block] ] } (swingOpen, shut)
 			this.portcullises = [];	// portcullises not shut: { cells: [ [x,y,z,shut block] ], portcullis: { state: rising, up or dropping, at: s it began, drawn } }; up, in swungDoors too (lift, risen, shut, liftOf)
-			this.monsters = null;	// the monsters, set by them (js/monsters.js); none with ?monsters=0
+			this.entities = null;	// the entities, set by them (js/entities.js); none with ?entities=0
 			this.traps = null;		// the traps, set by new Traps (js/traps.js): a tap on a trap's part goes to them (tap)
 			this.stuck = [];		// things stuck fast, not lying about: a trap's plug, in a fireball shooter's nozzle or a wall spear's hole (stick)
 			this.sun = null;		// a town's magic sun, set by it (js/sun.js): frame moves it on the clock; none in a dungeon
@@ -1589,7 +1790,7 @@ Module.add('play',function() {
 			this.dents = {};		// the hp breakable blocks have left, by grid block "x,y,z", those struck and not broken (blow)
 			this.pens = new Pens( this.render, world, this );	// drawing on floors and walls with bone meal or salt (js/floorPaint.js)
 			this.paint = this.pens.of( 'bone meal' );	// bone meal's dust
-			this.saltPaint = this.pens.of( 'salt' );	// salt's, which bars slugs and oozes (js/monsters.js, salty)
+			this.saltPaint = this.pens.of( 'salt' );	// salt's, which bars slugs and oozes (js/entities.js, salty)
 			this.gateTold = null;	// the town gate whose notice shows now (frame)
 			if( !Array.isArray( carving.airVents ) ) throw new Error( 'Play.areaNew: the carving has no airVents (js/carve.js, toWorld makes them)' );
 			this.ventNext = 0;		// game time the air vents next bubble (ventsFrame)
@@ -1605,6 +1806,7 @@ Module.add('play',function() {
 				if( r.world !== this.world ) return;
 				( this.drawer || ( this.drawer = new ThingDraw( r.gl ) ) ).draw( r, this.drawList );
 				( this.footDrawer || ( this.footDrawer = new FootDraw( r.gl, this.body.halfWidth() ) ) ).draw( r, this.body );
+				if( this.reading && this.reading.f >= CloseLook.shows ) ( this.inscriber || ( this.inscriber = new InscriptionDraw( r.gl ) ) ).draw( r, this.reading, this.world );	// a close look's writing (readAt)
 			};
 			// Each portcullis not shut, drawn apart from the grid as it stood shut, lifted as high as it
 			// is now (liftOf), through whatever is over it; its faces made at its first draw (a Test
@@ -1622,6 +1824,21 @@ Module.add('play',function() {
 				if( L ) {
 					if( !L.shape ) L.shape = r.shapeBuffers( this.world, L.cols.map( ([x,y]) => [ x, y, L.stops[0]-1, BlockType.LIFT_DECK ] ).concat( [ [ L.panel[0], L.panel[1], L.stops[0]+1, BlockType.LIFT_PANEL ] ] ) );
 					r.drawShape( L.shape, 0, 0, L.z - L.stops[0] );
+				}
+				// Each light lying about, as its lamp (Lights' model; Ken, 14 Dec 2026: "I want a 3D model of the lantern instead
+				// of the spinning variety"), lit or out, on the floor at where it lies, lit as its cell is; its flames are its glow's
+				// (js/dataBlocks.js; glowOn). Thrown, it's a sprite till it lands (frame).
+				let shapes = this.lightShapes || ( this.lightShapes = new Map() ), m = this.lightMatrix || ( this.lightMatrix = mat4.create() ), tint = this.lightTint || ( this.lightTint = [ 0, 0, 0 ] );
+				for( let t of this.things ) {
+					if( t.flight || !Lights[t.name] ) continue;
+					let L = Lights[t.name].blocks, block = t.lit ? L.lit : L.out;
+					let shape = shapes.get( block ) || shapes.set( block, r.shapeBuffers( this.world, [ [ 0, 0, 0, block ] ], true ) ).get( block );
+					let cx = Math.floor( t.at[0] ), cy = Math.floor( t.at[1] ), cz = Math.floor( t.at[2] );
+					if( this.world.inside( cx, cy, cz ) ) this.world.cellLight( this.world.index( cx, cy, cz ), tint );
+					else tint[0] = tint[1] = tint[2] = 1;	// out of the world (a Test Box's edge): no light to read; shown as it is
+					mat4.identity( m );
+					mat4.translate( m, [ t.at[0]-0.5, t.at[1]-0.5, t.at[2] - L.low ] );
+					r.drawShapeAt( shape, m, tint );
 				}
 				// The weapon a rack holds, standing in it (racksOf), lit where it stands; a spear, a sprite (frame).
 				for( let key in this.racks ) {
@@ -1668,7 +1885,7 @@ Module.add('play',function() {
 				if( p.drawn ) this.render.freeShape( p.drawn );
 				this.portcullises.splice( i, 1 );
 			}
-			// Landed, a thing lies about (a monster may go for it: js/monsters.js, foodFor); drawing it
+			// Landed, a thing lies about (an entity may go for it: js/entities.js, foodFor); drawing it
 			// (middle) lands it too, but an area not drawn has only this.
 			for( let i=this.things.length-1 ; i>=0 ; --i ) {
 				let t = this.things[i];
@@ -1681,7 +1898,7 @@ Module.add('play',function() {
 			// A sun put down hangs once it has landed (hang); not in the area only stepped (elsewhere),
 			// as the renderer lights the area one is in: it hangs when one comes back.
 			if( !this.elsewhere ) for( let i=this.things.length-1 ; i>=0 ; --i ) { let t = this.things[i]; if( t.hang && !t.flight ) this.hang( t ); }
-			// What's stuck in a monster goes where it goes (stickIn).
+			// What's stuck in an entity goes where it goes (stickIn).
 			for( let i=0 ; i<this.stuck.length ; ++i ) { let s = this.stuck[i].stuck; if( s.in ) this.stuckTurn( s ); }
 		}
 		// Back to the town spot one left from by a gate (js/areas.js, toTown): the later return
@@ -1713,6 +1930,31 @@ Module.add('play',function() {
 		// The lantern carried (the hand, or a slot), lit or out, or null: what a Test Box lights (js/boxes.js).
 		get lantern() {
 			return this.carried().find( t => t.name == 'lantern' ) || null;
+		}
+		// Whether the light shining from one's chest (shining) sets off marsh gas (Lights' lightsGas).
+		shiningLightsGas() {
+			let t = this.shining();
+			return !!t && Lights[t.name].lightsGas === true;
+		}
+		// Where the flame of the light shining from one's chest is (Lights, flame), [x,y,z]; null if none shines, or it has no flame.
+		flameAt() {
+			let t = this.shining(), b = this.body;
+			if( !t || Lights[t.name].flame === null ) return null;
+			return [ b.pos.x, b.pos.y, b.pos.z + b.getHeadHeight()*Lights[t.name].flame ];
+		}
+		// A lit light with a flame, carried (in the hand or LightSlot), goes out once one's eyes are under a fluid (Ken, 14 Dec
+		// 2026: "entering water should douse any fire based light that you are carrying"; d6: "only water higher than your
+		// eyes"), wading never; both at once if both are lit.
+		douseInWater() {
+			let b = this.body;
+			for( let t of [ this.held, this.slots[LightSlot] ] ) {
+				if( !t || !Lights[t.name] || !t.lit || Lights[t.name].flame === null ) continue;
+				let f = this.world.fluidOver( b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight() );	// only water over one's eyes (Ken, 14 Dec 2026, d6)
+				if( !f ) continue;
+				t.lit = false;
+				this.save(); this.showHand(); this.showPack();
+				this.notice( 'Your '+t.name+' goes out in the '+f.id.toLowerCase().replace( /_/g, ' ' ) );
+			}
 		}
 		// The light that shines from one's chest now (Lights): a lit one in the hand, else in LightSlot; or null.
 		shining() {
@@ -1752,8 +1994,8 @@ Module.add('play',function() {
 			if( s.clock !== undefined ) clock.fromSave( s.clock );	// the day goes on (js/clock.js); a game saved before the clock (3 Dec 2026) has none, and starts a new game's morning
 			// The area one was in (js/areas.js: { kind, plan, seed }), and the town spot to go back to;
 			// a game saved before areas (3 Dec 2026) has neither, and one who never went through a gate no spot.
-			this.savedArea = leveledSpec( s.area ) || null;	// a game saved before levels (13 Dec 2026): at play's level
-			this.townSpot = s.townSpot ? Object.assign( {}, s.townSpot, { town: leveledSpec( s.townSpot.town ) } ) : null;
+			this.savedArea = s.area || null;
+			this.townSpot = s.townSpot || null;
 			this.quests.fromSave( s.quest );	// undefined in a game saved before quests (9 Dec 2026)
 			// The suns moved (takeSun, hang): a game saved before suns could be taken (3 Dec 2026) moved none.
 			this.suns = s.suns || { taken: [], placed: [] };
@@ -1787,15 +2029,6 @@ Module.add('play',function() {
 				this.slots[to] = t; t.slot = to; this.slots[i] = null;
 			}
 			for( let i=0 ; i<SlotsAll ; ++i ) if( this.slots[i] && !slotTakes( i, this.slots[i] ) ) throw new Error( 'Play: the saved game has a '+this.slots[i].name+' in pack slot '+i+', '+slotSays( i )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
-			// The lantern: kept as { lit } on its own before it was a thing in a slot (6 to 7 Dec 2026),
-			// and not at all before it (6 Dec): it goes into its slot, as it was, or lit as a new game's.
-			if( !this.carried().some( t => t.name == 'lantern' ) && s.lantern !== false ) {
-				let lit = s.lantern ? s.lantern.lit : true;
-				if( typeof lit != 'boolean' ) throw new Error( 'Play: the saved game\'s lantern is { lit: true or false }, not '+JSON.stringify( s.lantern )+'; localStorage.removeItem("'+SaveKey+'") starts afresh' );
-				if( this.slots[LightSlot] ) throw new Error( 'Play: the saved game has a '+this.slots[LightSlot].name+' in the light slot and its old lantern too' );
-				this.slots[LightSlot] = this.thing( 'lantern', 1, null, LightSlot );
-				this.slots[LightSlot].lit = lit;
-			}
 			// Every dungeon loaded starts fed: a full stomach, so one moves at full speed (Ken, 1 Dec
 			// 2026: "every time a level is loaded fill up my food"), but the pack's food as it was
 			// (Ken, 2 Dec 2026, h2: "a new dungeon should fill the players belly, but not pack").
@@ -1814,9 +2047,18 @@ Module.add('play',function() {
 		}
 		// The saved game's area (js/areas.js: { kind, plan, seed }), for index.html to go back to on a
 		// page with no area asked for; null: none saved (a new game), or saved before areas.
+		// A game saved before areas stood at a depth (13 Dec 2026) is refused, saying how to start afresh: saves keep no
+		// compatibility (Ken, 13 Dec 2026), and none is quietly given a depth it never had.
 		static savedArea() {
 			let text = window.localStorage.getItem(SaveKey);	// storage refused: it throws, said by the page
-			return text === null ? null : leveledSpec( JSON.parse(text).area ) || null;	// a game saved before levels (13 Dec 2026): at play's level
+			let area = text === null ? null : JSON.parse(text).area || null;
+			if( area && !Number.isInteger( area.depth ) ) throw new Error( 'The saved game is from before areas had a depth (13 Dec 2026), and old saves aren\'t kept up. To start a new game, open '+location.origin+'/index.html?newgame' );
+			return area;
+		}
+		// The saved game thrown away (index.html's ?newgame, asked for by Ken): the next load is a new game.
+		static forget() {
+			window.localStorage.removeItem(SaveKey);
+			console.log( 'Play.forget: the saved game ('+SaveKey+') is gone; this is a new game' );
 		}
 		save() {
 			if( this.carving.boxed ) return;	// a Test Box never overwrites the saved game (js/box.js)
@@ -1845,8 +2087,8 @@ Module.add('play',function() {
 			document.body.appendChild( this.skinEl );
 			this.deafUntil = 0;		// ears ringing from a blast of marsh gas, hearing nothing else till then (deafen)
 			this.ringEl = null;		// the ringing shown (deafen)
-			this.oiledUntil = 0;	// soaked in oil till then (oil), as a monster is (js/monsters.js, Conditions oiled)
-			this.burningUntil = 0;	// burning till then (ignite), as a monster does (Conditions burning)
+			this.oiledUntil = 0;	// soaked in oil till then (oil), as an entity is (js/entities.js, Conditions oiled)
+			this.burningUntil = 0;	// burning till then (ignite), as an entity does (Conditions burning)
 			this.burnNext = 0;		// burning, when its next hurt comes
 			this.burnsLeft = 0;		// burning, its hurts still to come
 			this.washing = 0;		// seconds wholly under water so far, soaked (skinFrame)
@@ -1897,11 +2139,15 @@ Module.add('play',function() {
 			el.addEventListener( 'touchstart', (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false } );
 			el.addEventListener( 'pointerdown', (e) => {
 				e.preventDefault(); e.stopPropagation();
-				down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId };
+				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, lit: false };
+				// A light held, the hand held LightHold unmoved: lit or put out as the second passes (Ken, 14 Dec 2026: "if a light
+				// source is in my hand and I long press it the same thing happens").
+				setTimeout( () => { if( down === d && !d.far && this.held && Lights[this.held.name] && !this.handOff() ) { d.lit = true; this.lightToggle( this.held ); } }, LightHold*1000 );
 			} );
 			// Its moves and its up, wherever it goes (a touch's events stay with the hand; a mouse's don't).
 			window.addEventListener( 'pointermove', (e) => {
 				if( !down || e.pointerId !== down.id ) return;
+				if( Math.hypot( e.clientX-down.x, e.clientY-down.y ) >= 15 ) down.far = true;	// a drag, not a hold
 				this.dragHeld( down, e.clientX, e.clientY, e.pointerId );
 			} );
 			window.addEventListener( 'pointerup', (e) => {
@@ -1912,7 +2158,12 @@ Module.add('play',function() {
 				this.dragHide();
 				// A tap is Use mode on or off, an empty hand too (the bare hand, Hand); a drag needs something held.
 				if( this.handOff() ) { this.handRefused( this.handEl ); return; }	// no use of the hand now (HandOffs)
-				if( Math.hypot( e.clientX-from.x, e.clientY-from.y ) < 15 ) { this.setUse( !this.useMode ); return; }
+				if( from.lit ) return;	// lit or put out as the second passed
+				if( Math.hypot( e.clientX-from.x, e.clientY-from.y ) < 15 ) {
+					if( this.held && Lights[this.held.name] && wallTime()*1000 - from.t >= LightHold*1000 ) { this.lightToggle( this.held ); return; }	// the clock too: a Test Box's (fast) wall time runs ahead of the timer
+					this.setUse( !this.useMode );
+					return;
+				}
 				if( !this.held ) return;
 				// The stow starts where what's held was drawn over the finger; a throw, from the body's
 				// chest (throwFrom), the picture gone.
@@ -1920,11 +2171,20 @@ Module.add('play',function() {
 				else this.throwAt( e.clientX, e.clientY );
 			} );
 			el.addEventListener( 'pointercancel', () => { down = null; this.dragHide(); } );
-			// A drag from the pack whose place was remade meanwhile (showPack) never hears its own up:
+			// A drag from the pack whose place was remade meanwhile (showPack, when the page's places change: packShape) never hears its own up:
 			// its picture goes anyway. This runs after the place's and the hand's own ups, which read it first.
 			let lost = (e) => { if( e.pointerId === this.dragId ) this.dragHide(); };
 			window.addEventListener( 'pointerup', lost );
 			window.addEventListener( 'pointercancel', lost );
+		}
+		// A light in pack place place held LightHold (Ken, 14 Dec 2026: "the same long press works inside your inventory"):
+		// lit or put out where it is, in the light slot; in another it can't burn (Ken, 7 Dec 2026, d4), and says so. False: no light there.
+		packLightHold(place) {
+			let s = typeof place == 'number' ? this.slots[place] : null;
+			if( !s || !Lights[s.name] ) return false;
+			if( place === LightSlot ) this.lightToggle( s );
+			else this.notice( 'The '+s.name+' only burns in your hand or the light slot' );
+			return true;
 		}
 		// Whether a drag from the hand that began at from ({ x, y, t }), let go at x,y now, puts what's
 		// held in the pack (toPack) rather than throwing it: within PackAngle of the way to the pack
@@ -2053,7 +2313,7 @@ Module.add('play',function() {
 				else if( this.stomach > StomachFull-1 ) { delete this.ills[name]; this.notice( 'Fed full, the '+Diseases[name].title+' is gone' ); }
 			}
 		}
-		// A sound a monster makes, in the sound area at the top middle (Ken, 1 Dec 2026: "a sound
+		// A sound an entity makes, in the sound area at the top middle (Ken, 1 Dec 2026: "a sound
 		// area, top center of screen"): the word, fading in a couple of seconds.
 		sound(word,ms = 2000) {	// ms: how long it shows; a ringing's longer (deafen)
 			if( this.elsewhere ) return;	// made in the area the player left (js/areas.js, stepPrevious): they aren't there to hear it
@@ -2079,7 +2339,7 @@ Module.add('play',function() {
 		}
 		// A red dot where a tap couldn't do what it meant (Layout's miss).
 		// What a tap at x,y fell on, named at the top of the screen (tapName), and nothing else: a tap a
-		// monster's blow took (js/monsters.js, tap; index.html) names what it fell on too.
+		// entity's blow took (js/entities.js, tap; index.html) names what it fell on too.
 		nameAt(x,y) {
 			let [o,d] = this.rayAt(x,y), far = 40;
 			let hit = castTap( this.world, o, d, far ), time = gameTime();
@@ -2087,17 +2347,17 @@ Module.add('play',function() {
 			this.tapName( o, d, hit, near, this.sunOnRay( o, d, near ? near.t : hit ? hit.t : far ), far );
 		}
 		// What a tap fell on, named at the top of the screen (debugName), one only, by what the ray from
-		// o along d met before the block it hit (hit; none within far m): a monster, else a thing lying
+		// o along d met before the block it hit (hit; none within far m): an entity, else a thing lying
 		// about (near: thingOnRay) or the magic sun (sunT: sunOnRay), else the block, its type and where
-		// (Ken, 3 Dec 2026: "I don't always know what an item or monster is. when I tap it let's put its
-		// name up where the name of the block I just tapped to usually goes. monsters, before items,
-		// before the block in priority order we only show one"). A monster is its kind, and its name if
+		// (Ken, 3 Dec 2026: "I don't always know what an item or entity is. when I tap it let's put its
+		// name up where the name of the block I just tapped to usually goes. entities, before items,
+		// before the block in priority order we only show one"). An entity is its kind, and its name if
 		// it has one (none has yet: genuinely optional); a thing its name, and how many in a pile.
 		// this.tapped keeps the words, for the Test Boxes.
 		tapName(o,d,hit,near,sunT,far) {
-			let m = this.monsters ? this.monsters.onRay( o, d, hit ? hit.t : far ) : null;	// none with ?monsters=0
+			let m = this.entities ? this.entities.onRay( o, d, hit ? hit.t : far ) : null;	// none with ?entities=0
 			let t = near && near.thing;
-			this.tapped = m ? ( m.m.name ? m.m.name+' the '+m.m.kind : m.m.kind )
+			this.tapped = m ? ( m.m.name ? m.m.name+' the '+m.m.kind : m.m.kind )+', '+this.entities.factionName( m.m )	// and its faction (Ken, 17 Dec 2026: "goblin, raider")
 				: t ? t.name+( t.count > 1 ? ' ×'+t.count : '' )
 				: sunT !== null ? 'the '+this.sun.model
 				: hit ? hit.block.id+' ('+hit.x+','+hit.y+','+hit.z+')' : 'nothing within '+far+' m';
@@ -2139,16 +2399,17 @@ Module.add('play',function() {
 		packElement() {
 			let root = this.packRoot = document.createElement('div');
 			root.className = 'pack';
+			root.dataset.shape = this.packShape();
 			let counts = document.createElement('div');
 			counts.className = 'packCounts';
-			for( let [name,n] of [ ['food',this.food], ['gold',this.gold], ['key',this.keys] ] ) {
+			for( let name of [ 'food', 'gold', 'key' ] ) {
 				let el = document.createElement('div');
 				el.className = 'packCount';
 				el.dataset.place = name;
 				el.style.backgroundImage = 'url('+spriteURL(name)+')';
 				el.title = name;
 				el.innerHTML = '<span></span>';
-				el.firstChild.textContent = n - ( this.landing[name] || 0 );	// what's still flying here, not yet
+				this.countLook( el, name );
 				this.packGestures( el, name );
 				counts.appendChild(el);
 			}
@@ -2164,18 +2425,45 @@ Module.add('play',function() {
 		// Pack slot i's square (className its look): what's in it, its count, and its gestures (packGestures).
 		// The light slot's rim is gold while its light is lit (style/main.css, .packLight.lit).
 		slotElement(i,className) {
-			let el = document.createElement('div'), t = this.slots[i];
+			let el = document.createElement('div');
 			el.className = className;
 			el.dataset.place = i;
+			this.slotLook( el, i );
+			this.packGestures( el, i );
+			return el;
+		}
+		// Which places the pack's page has: its slots, and the bags carried or flying in (packElement). While it's the same,
+		// a change updates each place where it is (showPack, packLook); a change of it draws the page anew.
+		packShape() {
+			return this.capacity()+'|'+BagSlots.filter( i => this.slots[i] || this.landing[i] ).join(',');
+		}
+		// Every place on the pack's page shown as it is now, each square kept (showPack).
+		packLook() {
+			for( let el of this.packRoot.querySelectorAll( '[data-place]' ) ) {
+				let place = el.dataset.place;
+				if( /^\d+$/.test( place ) ) this.slotLook( el, +place );
+				else this.countLook( el, place );
+			}
+		}
+		// Food's, gold's or the keys' square's look (name: 'food', 'gold', 'key'): how many, less what's still flying
+		// there, not yet landed; and its green rim if what's held is of it (inHand).
+		countLook(el,name) {
+			el.firstChild.textContent = this[ name == 'key' ? 'keys' : name ] - ( this.landing[name] || 0 );
+			el.classList.toggle( 'inHand', this.inHand(name) );
+		}
+		// Slot i's square's look, what's in it now: its picture, count, title, lit or out, and its green rim if what's held
+		// was taken from it (inHand).
+		slotLook(el,i) {
+			el.classList.toggle( 'inHand', this.inHand(i) );
+			let t = this.slots[i];
 			if( t && !this.landing[i] ) {	// what's still flying here shows when it lands
 				el.style.backgroundImage = 'url('+spriteURL(spriteNow(t))+')';
 				el.title = t.name + ( Lights[t.name] ? ( t.lit ? ', lit' : ', out' ) : '' );
-				if( t.count > 1 ) { el.innerHTML = '<span></span>'; el.firstChild.textContent = t.count; }
+				el.innerHTML = t.count > 1 ? '<span></span>' : '';
+				if( t.count > 1 ) el.firstChild.textContent = t.count;
 				el.classList.toggle( 'lit', !!t.lit );
 			}
-			else el.title = slotSays( i );
-			this.packGestures( el, i );
-			return el;
+			else { el.style.backgroundImage = ''; el.title = slotSays( i ); el.innerHTML = ''; el.classList.remove( 'lit' ); }
 		}
 		// The lantern's light, each frame: lit, carried at one's chest (LanternAt), block by block as one
 		// moves, drawn by the shader (World.setLantern: no chunk is redrawn for it; design.md, "Light:
@@ -2207,8 +2495,9 @@ Module.add('play',function() {
 		// (holdRim; Ken, 2 Dec 2026: "when we throw food for an animal, we need only one to be thrown.
 		// so do b for now, and a long hold before a swipe moves them all"). A hold let go unmoved
 		// takes all of it into the hand too (Ken, 2 Dec 2026, h3).
+		// Its handlers read the place's state when they fire, never what was there when it was made: its square is kept while
+		// what's in it changes (showPack).
 		packGestures(el,place) {
-			el.classList.toggle( 'inHand', this.inHand(place) );
 			let down = null;
 			let there = () => typeof place == 'number' ? !!this.slots[place] : this[ place == 'key' ? 'keys' : place ] > 0;
 			let hold = (d) => { clearTimeout( d.timer ); if( !d.long && !d.moved && there() ) { d.long = true; this.holdRim( el, true ); } };
@@ -2219,6 +2508,7 @@ Module.add('play',function() {
 				if( e.pointerType != 'touch' ) el.setPointerCapture( e.pointerId );	// a touch's events stay with it already; a mouse's must be held
 				let d = down = { x: e.clientX, y: e.clientY, t: wallTime()*1000, id: e.pointerId, long: false, moved: false, timer: null, trail: [] };	// trail: its moves' { x, y, t }, the last PackFlingTime's (packDrop)
 				d.timer = setTimeout( () => { if( down === d ) hold(d); }, PackHold*1000 );	// the rim shows while the finger still rests
+				setTimeout( () => { if( down === d && !d.moved && this.packLightHold( place ) ) d.lit = true; }, LightHold*1000 );	// a light, lit or put out as the second passes
 			} );
 			// While it's dragged, what's there draws over the finger (dragAt): DragSize across while
 			// letting go would take it into the hand, else as big as it would look lying where it would
@@ -2248,11 +2538,9 @@ Module.add('play',function() {
 				// Let go where it was pressed: after a hold, all of it into the hand, as a hold then a
 				// drag to the hand (Ken, 2 Dec 2026, h3: "yes"); else a tap.
 				if( Math.hypot(dx,dy) < 15 ) {
-					// A light in the light slot, tapped or held, is lit or put out where it is; only a swipe
-					// takes it to the hand (Ken, 8 Dec 2026: "tapping a lantern in the light slot toggles its
-					// litstate, but only a swipe moves it to hand. a tap does not").
-					let s = place === LightSlot ? this.slots[place] : null;
-					if( s && Lights[s.name] ) { this.lightToggle( s ); return; }
+					// A light held LightHold, unmoved, was lit or put out as the second passed (packLightHold); a tap takes it to the hand, as any (d4).
+					if( from.lit ) return;
+					if( wallTime()*1000 - from.t >= LightHold*1000 && this.packLightHold( place ) ) return;	// the clock, as above
 					if( from.long ) this.takeFromPack( place, el, null, true );
 					else if( this.inHand(place) ) this.useHeld(el);
 					else this.takeFromPack(place,el);
@@ -2296,9 +2584,14 @@ Module.add('play',function() {
 			el.style.boxShadow = on ? '0 0 12px '+HoldRim : '';
 			el.style.transform = on ? 'scale(1.08)' : '';
 		}
-		// The pack's page again, if it's showing, after a change.
+		// The pack's page again, if it's showing, after a change: each place's square updated where it is (packLook), so
+		// a finger on one keeps its square and its gesture (Ken, 16 Dec 2026, d2: rebuilding the whole pack on every change
+		// broke n17's hold on the lantern); drawn anew only when its places change (packShape: a bag taken or let go, more
+		// slots or fewer).
 		showPack() {
-			if( this.menu.isOpen() && this.menu.page == 'main' ) this.menu.show('main');
+			if( !this.menu.isOpen() || this.menu.page != 'main' ) return;
+			if( this.packRoot && this.packRoot.isConnected && this.packRoot.dataset.shape == this.packShape() ) this.packLook();
+			else this.menu.show('main');
 		}
 		// Whether what's held belongs to pack place place: a count's kind, or the slot it was taken from.
 		inHand(place) {
@@ -2390,7 +2683,6 @@ Module.add('play',function() {
 				this.showPack();
 				return;
 			}
-			if( Lights[h.name] ) { this.lightToggle( h ); return; }	// a light, lit or put out (Lights)
 			if( Bulky[h.name] ) { this.notice( 'The '+h.name+': held, it shields you from blows ahead'+( Bulky[h.name].shield.takes < 1 ? ', taking '+Math.round( Bulky[h.name].shield.takes*100 )+'% of them' : '' )+'; too bulky for the pack, and you drop it to crawl' ); return; }
 			if( Uses[h.name] ) { this.menu.close(); this.setUse(true); this.notice( 'Tap what to use the '+h.name+' on' ); return; }
 			if( Treasures[h.name] ) { this.notice( 'The '+h.name+': '+Treasures[h.name].says ); return; }
@@ -2531,9 +2823,16 @@ Module.add('play',function() {
 		}
 		// Light t (Lights), held or in the light slot, lit or put out.
 		lightToggle(t) {
+			if( t !== this.held && t !== this.slots[LightSlot] ) throw new Error( 'Play.lightToggle: the '+t.name+' is neither held nor in the light slot; in the pack a light only burns there (packGestures says so first)' );
+			// Its flame under water, it won't light (douseInWater).
+			let b = this.body, fl = Lights[t.name].flame;
+			if( !t.lit && fl !== null && this.world.fluidOver( b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight() ) ) { this.notice( 'The '+t.name+' won\'t light under water' ); return; }
 			t.lit = !t.lit;
 			this.save();
 			this.showHand();
+			// Its square shown lit or out where it is (showPack keeps the squares): the finger still on it (a long hold,
+			// packGestures) keeps its square, so letting go is still that hold's and does nothing more (Ken, 15 Dec 2026,
+			// n17: "holding my finger on the lantern in the lantern slot does turn it on, but it also moves it to my hand").
 			this.showPack();
 			this.notice( 'The '+t.name+( t.lit ? ' is lit' : ' is out' ) );
 		}
@@ -2738,6 +3037,7 @@ Module.add('play',function() {
 		middle(t,time) {
 			if( !Number.isFinite( t.phase ) ) throw new Error( 'Play.middle: a '+t.name+' has no bob phase ('+t.phase+'), so it would draw nowhere; make things with Play.thing, which gives one' );
 			if( t.pose && !t.flight ) return t.pose.c;	// lodged in a block, still (lodge)
+			if( !t.flight && Lights[t.name] ) return [ t.at[0], t.at[1], t.at[2] + ThingSize/2 ];	// a light lying, drawn as its model (drawShapes), still, its middle a tap meets
 			if( t.flight ) {
 				let p = this.flying( t.flight, time );
 				if( p ) return p;
@@ -2801,12 +3101,29 @@ Module.add('play',function() {
 
 		// ---------- taps on the world ----------
 		// A tap on the canvas at x,y (CSS px).
+		// What a control does, as the verb it runs (js/verbs.js; Ken, 13 Dec 2026: "vox's verbs as controls. some of
+		// those then execute verbs, like Take, or Mine (a block), or Attack, or Jump"): name, the verb, community's or
+		// vox's own (Verbs.controllable: never one vox can't do); fn, its work here. Logged (logVerb) unless fn says
+		// it did nothing (false: a tap that pressed no lift's button). Returns what fn returns.
+		act(name,fn) {
+			Verbs.controllable( name );
+			let r = fn();
+			if( r !== false ) this.logVerb( name, null );
+			return r;
+		}
+		// Verb name done by the player, its arguments (by ids: Verbs.call; null, a control's), at the game's time:
+		// the last VerbLogMax kept in play.verbLog, as community's world.verbLog keeps what verbs did.
+		logVerb(name,args) {
+			this.verbLog.push( { verb: name, who: 'player', args: args, at: gameTime() } );
+			if( this.verbLog.length > VerbLogMax ) this.verbLog.shift();
+		}
 		tap(x,y) {
+			if( this.eatsTap() ) return;	// the tap that ended a close look (endRead)
 			let [o,d] = this.rayAt(x,y);
 			this.tapAt = [x,y];		// where a leap that can't go shows its miss (leapToward)
 			if( this.useMode ) { this.use(o,d,x,y); return; }
 			let far = 40;
-			// A lamp is the hand's in Use mode (Uses.hand): a plain tap passes it by, unless it's one taken down
+			// A lamp is lit or put out by a long hold (hold): a plain tap passes it by, unless it's one taken down
 			// (takesAs) within reach; out of reach, it passes that by too.
 			let hit = castRay( this.world, o, d, far, (b) => !!b.takesAs );
 			if( hit && hit.block.takesAs && hit.t > Reach ) hit = castRay( this.world, o, d, far );
@@ -2814,109 +3131,210 @@ Module.add('play',function() {
 			let near = this.thingOnRay( o, d, hit ? hit.t : far, time );
 			let sunT = this.sunOnRay( o, d, near ? near.t : hit ? hit.t : far );
 			this.tapName( o, d, hit, near, sunT, far );
-			// A townsperson (js/monsters.js, townsfolk), nearer than all else: talked to within TalkReach
-			// (js/quests.js), else a leap toward them. With ?monsters=0 there are none.
-			let who = this.monsters ? this.monsters.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
-			if( who && who.m.mine && this.mineTalk( who ) ) return;
-			if( this.liftTap( o, d, who ? who.t : near ? near.t : hit ? hit.t : far ) ) return;	// a mine's lift (liftFrame)
+			// A townsperson (js/entities.js, townsfolk), nearer than all else: talked to within TalkReach
+			// (js/quests.js), else a leap toward them. With ?entities=0 there are none.
+			let who = this.entities ? this.entities.onRay( o, d, sunT !== null ? sunT : near ? near.t : hit ? hit.t : far ) : null;
+			if( who && who.m.mine && this.act( 'talk', () => this.mineTalk( who ) ) ) return;
+			if( this.act( 'press', () => this.liftTap( o, d, who ? who.t : near ? near.t : hit ? hit.t : far ) ) ) return;	// a mine's lift (liftFrame)
+			if( who && who.t <= TalkReach ) this.entities.wake( who.m, 'talk' );	// asleep, spoken to, it wakes (Activities' wakes)
 			if( who && who.m.person ) {
-				if( who.t <= TalkReach ) this.quests.talk( who.m );
-				else this.leapToward( d );
+				if( who.t <= TalkReach ) this.act( 'talk', () => this.quests.talk( who.m ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			// The magic sun hanging here (js/sun.js): within reach, or from its hoist's foot whatever
 			// its height, taken (takeSun); else a leap toward its foot.
 			if( sunT !== null ) {
 				let s = this.sun, b = this.body;
-				if( sunT <= Reach || Math.hypot( s.x - b.pos.x, s.y - b.pos.y ) <= SunHoistFoot ) this.takeSun();
-				else this.leapToward( [ s.x - b.pos.x, s.y - b.pos.y, 0 ] );
+				if( sunT <= Reach || Math.hypot( s.x - b.pos.x, s.y - b.pos.y ) <= SunHoistFoot ) this.act( 'take', () => this.takeSun() );
+				else this.act( 'jump', () => this.leapToward( [ s.x - b.pos.x, s.y - b.pos.y, 0 ] ) );
 				return;
 			}
 			if( near ) {
-				if( near.t <= Reach ) this.take( near.thing, time );
-				else this.leapToThing( near.thing );
+				if( near.t <= Reach ) this.act( 'take', () => this.take( near.thing, time ) );
+				else this.act( 'jump', () => this.leapToThing( near.thing ) );
 				return;
 			}
-			if( hit && hit.block.takesAs ) { this.takeLamp( hit ); return; }	// a lamp one carries (js/oilLights.js, Takeable), within reach
+			if( hit && hit.block.takesAs ) { this.act( 'take', () => this.takeLamp( hit ) ); return; }	// a lamp one carries (js/oilLights.js, Takeable), within reach
 			if( hit && hit.block.shelf ) {	// a bookcase (js/dataBlocks.js, shelf): its book
-				if( hit.t <= Reach ) this.takeFromShelf( hit );
-				else this.leapBeside( hit.x, hit.y, hit.z );
+				if( hit.t <= Reach ) this.act( 'take', () => this.takeFromShelf( hit ) );
+				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
 				return;
 			}
 			if( hit && hit.block === BlockType.WEAPON_RACK ) {
-				if( hit.t <= Reach ) this.rackTake( hit );
-				else this.leapBeside( hit.x, hit.y, hit.z );
+				if( hit.t <= Reach ) this.act( 'take', () => this.rackTake( hit ) );
+				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
 				return;
 			}
 			if( hit && this.isContainer(hit.block) ) {
-				if( hit.t <= Reach ) this.open( hit );
-				else this.leapBeside( hit.x, hit.y, hit.z );
+				if( hit.t <= Reach ) this.act( 'open', () => this.open( hit ) );
+				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
 				return;
 			}
 			if( hit && hit.block.bones ) {	// a bone pile, a niche's bones or skull (js/dataBlocks.js, bones)
-				if( hit.t <= Reach ) this.search( hit );
-				else this.leapBeside( hit.x, hit.y, hit.z );
+				if( hit.t <= Reach ) this.act( 'search', () => this.search( hit ) );
+				else this.act( 'jump', () => this.leapBeside( hit.x, hit.y, hit.z ) );
 				return;
 			}
 			// Something hidden in the block (Hidden; Ken, 7 Dec 2026): a tap in reach finds it.
 			let hid = hit && this.hiddenAt[ this.gridKey( hit ) ];
 			if( hid ) {
-				if( hit.t <= Reach ) this.reveal( hid );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'search', () => this.reveal( hid ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
+				return;
+			}
+			if( hit && hit.block.reads ) {	// a stele (js/dataBlocks.js, reads): a close look at its face, a tactic written there
+				if( hit.t <= Reach ) this.act( 'read', () => this.readAt( hit ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			if( hit && hit.block.refines ) {	// a refiner's work place (js/dataPieces.js, refines): the saltworks' salt pan
-				if( hit.t <= Reach ) this.refine( hit );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'refine', () => this.refine( hit ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			if( hit && hit.block.combs != null ) {	// a wild hive's block (js/oilLights.js): a comb's wax and honey
-				if( hit.t <= Reach ) this.takeComb( hit );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'take', () => this.takeComb( hit ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			if( hit && hit.block.honey ) {	// a kept hive's block (js/oilLights.js, KeptHoney): its honey
-				if( hit.t <= Reach ) this.takeHoney( hit );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'take', () => this.takeHoney( hit ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			if( hit && hit.block.door ) {
-				if( hit.t <= Reach ) this.unlock( hit );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'unlock', () => this.unlock( hit ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			// A trap's part a tap works on (js/traps.js, tappable): a fireball shooter's nozzle or a
 			// wall spear's holed wall, to plug it with what's held or take a plug back. Holding what
 			// plugs nothing (gold), it isn't the trap's: the tap goes on as on any wall.
-			if( !this.traps ) throw new Error( 'Play.tap: no traps: new Traps( world, playerBody, monsters, play ) sets play.traps (js/traps.js); index.html and tools/box.js make one after Play' );
+			if( !this.traps ) throw new Error( 'Play.tap: no traps: new Traps( world, playerBody, entities, play ) sets play.traps (js/traps.js); index.html and tools/box.js make one after Play' );
 			let trap = hit && this.traps.tappable( hit.x, hit.y, hit.z );
 			if( trap ) {
-				if( hit.t <= Reach ) this.traps.tap( trap, along( o, d, hit.t ), hit.x, hit.y, hit.z );
-				else this.leapToward( d );
+				if( hit.t <= Reach ) this.act( 'plug', () => this.traps.tap( trap, along( o, d, hit.t ), hit.x, hit.y, hit.z ) );
+				else this.act( 'jump', () => this.leapToward( d ) );
 				return;
 			}
 			// A climbable wall's face (by tap, js/body.js, climbByTap; Ken, 2 Dec 2026): within reach,
 			// one takes hold of it at once; out of reach, the leap toward it below takes hold on arrival.
-			if( hit && hit.n && hit.n[2] == 0 && this.body.climbByTap && this.body.takeHoldTapped( hit.x, hit.y, hit.z, { x: -hit.n[0], y: -hit.n[1] } ) ) return;
+			if( hit && hit.n && hit.n[2] == 0 && this.body.climbByTap && this.act( 'climb', () => this.body.takeHoldTapped( hit.x, hit.y, hit.z, { x: -hit.n[0], y: -hit.n[1] } ) ) ) return;
 			// The top of the block one stands on: a step to its edge the way one faces, not a leap.
 			if( hit && hit.n && hit.n[2] == 1 && this.onOwnBlock( hit ) ) {
 				let to = this.body.edgeOf( hit.x, hit.y );
-				this.body.slideTo( to.x, to.y );
+				this.act( 'jump', () => this.body.slideTo( to.x, to.y ) );
 				return;
 			}
-			if( hit && hit.n && hit.n[2] == 1 && this.leapOnto( along(o,d,hit.t) ) ) return;
-			this.leapToward( d );
+			if( hit && hit.n && hit.n[2] == 1 && this.act( 'jump', () => this.leapOnto( along(o,d,hit.t) ) ) ) return;
+			this.act( 'jump', () => this.leapToward( d ) );
 		}
-		// A lamp the bare hand is used on (Ken, 8 Dec 2026: "tapping a light source in the world, whether it's
-		// a candle or something else, always puts it out or relights it"; later, "all that lighting and dousing
-		// needs to have the hand and use mode": Uses.hand, douse): lit, put out (snuffsTo); out, lit again
-		// (relightsTo). world.setBlock lights the flood round it again, and its flames follow (js/flame.js).
+		// A lamp held a second (hold; Ken, 14 Dec 2026: "turning world lights on and off is now a long press"), or
+		// touched by a lit light in Use mode (kindle): lit, put out (snuffsTo); out, lit again (relightsTo).
+		// world.setBlock lights the flood round it again, and its flames follow (js/flame.js).
 		lampTap(hit) {
 			let b = hit.block, to = b.snuffsTo || b.relightsTo;
 			if( !to ) throw new Error( 'Play.lampTap: a '+b.id+' has a tapBox but neither snuffsTo nor relightsTo (js/oilLights.js, Lamps)' );
 			this.world.setBlock( hit.x, hit.y, hit.z, BlockType[to] );
 			this.gas.placed( hit.x, hit.y, hit.z );	// a burning gas pipe put out leaks; lit, it stops (js/gas.js)
 			this.notice( ( b.snuffsTo ? 'You put out the ' : 'You light the ' )+b.lampName+( BlockType[to].leaks > 0 ? ': marsh gas hisses out' : '' ) );
+		}
+		// A long hold on the world (Ken, 14 Dec 2026: "turning world lights on and off is now a long press, one second
+		// should do it"; d3: "it is more important to just be consistent so it is long hold on anything to light or
+		// unlight it"; js/touchControls.js and js/controls.js, HoldTime): the light lying nearest on the ray in reach
+		// (thingToggle), else the lamp, vent or oil it meets in reach (HoldReach blocks): lit, put out; out, lit,
+		// oil only with air over it, by hand: no flame need be carried (Ken, 14 Dec 2026, d2). Nothing there, it says so.
+		hold(x,y) {
+			if( this.building || this.handOff() ) return;	// the hammer's grid, or no use of the hand now (HandOffs): a hold is nothing
+			let [o,d] = this.rayAt(x,y);
+			let burns = (b) => !!( b.snuffsTo || b.relightsTo || b.dousesTo || b.lightsTo );
+			let hit = castRay( this.world, o, d, 40, burns );
+			let near = this.thingOnRay( o, d, hit ? hit.t : Reach, gameTime() );
+			if( near && near.t <= Reach && Lights[near.thing.name] ) { this.thingToggle( near.thing ); return; }
+			let b = this.body, fx = Math.floor(b.pos.x), fy = Math.floor(b.pos.y), fz = Math.floor(b.pos.z);
+			if( !hit || !burns( hit.block ) ) { this.miss(x,y); this.notice( 'Nothing there to light or put out' ); return; }
+			if( !( Math.abs(hit.x-fx) <= HoldReach && Math.abs(hit.y-fy) <= HoldReach && hit.z >= fz-HoldReach && hit.z <= fz+1+HoldReach ) ) { this.miss(x,y); this.notice( 'Too far' ); return; }
+			if( hit.block.snuffsTo || hit.block.relightsTo ) { this.lampTap( hit ); return; }
+			if( hit.block.dousesTo ) { this.fire.douse( hit.x, hit.y, hit.z ); this.notice( 'Put out' ); return; }
+			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
+			this.notice( 'Alight' );
+		}
+		// A close look at a written face (Ken, 15 Dec 2026: "when you tap one the camera zooms in and you can get a pretty
+		// close up view and read it. the moment you touch the screen it [zooms] back out ... and the game doesn't stop"): a
+		// stele's, its face in the tapped block's reads (js/dataPieces.js, readsOf). One of the Tactics (js/tactics.js),
+		// the same each time for the same face, by where it is; written on the face while the camera is close
+		// (InscriptionDraw). Only the camera moves (readView); one's body stays, and the game goes on.
+		readAt(hit) {
+			let f = hit.block.reads;
+			let lo = [ hit.x + f.lo[0], hit.y + f.lo[1], hit.z + f.lo[2] ], hi = [ hit.x + f.hi[0], hit.y + f.hi[1], hit.z + f.hi[2] ];
+			let c = [ ( lo[0]+hi[0] )/2, ( lo[1]+hi[1] )/2, ( lo[2]+hi[2] )/2 ], n = f.out;
+			let q = lo.map( v => Math.round( v*16 ) );
+			let h = Math.imul( q[0], 73856093 ) ^ Math.imul( q[1], 19349663 ) ^ Math.imul( q[2], 83492791 );
+			h = Math.imul( h ^ ( h >>> 15 ), 2246822507 ) >>> 0;
+			let tactic = Tactics[ h % Tactics.length ];
+			// Back from the face far enough that it fills CloseLook.fills of the screen's height (or its width, on a
+			// narrow screen), closer where something stands in the way.
+			let half = Math.tan( ( this.render.fov || ReadFov )*Math.PI/360 ), aspect = this.render.canvas ? this.render.canvas.clientWidth/this.render.canvas.clientHeight : 1;
+			let back = Math.max( f.high/CloseLook.fills/2/half, f.wide/CloseLook.fills/2/( half*aspect ) );
+			// Out from the face, in short steps, to the first cell (not the tapped piece's own) one couldn't stand in, whole.
+			for( let t = CloseLook.step ; t <= back + CloseLook.clear ; t += CloseLook.step ) {
+				let x = Math.floor( c[0] + n[0]*t ), y = Math.floor( c[1] + n[1]*t ), z = Math.floor( c[2] ), b = this.world.getBlock( x, y, z );
+				if( b.reads || b.passable || b.isFluid ) continue;
+				back = Math.max( CloseLook.near, Math.min( back, t - CloseLook.step - CloseLook.clear ) );
+				break;
+			}
+			this.reading = { tactic: tactic, world: this.world, c: c, n: n, wide: f.wide, high: f.high,
+				eye: [ c[0] + n[0]*back, c[1] + n[1]*back, c[2] ], yaw: Math.atan2( -n[0], -n[1] ),
+				t0: wallTime(), endAt: null, from: 0, f: 0 };
+			return tactic;
+		}
+		// The close look ends (any touch, click or key: index.html; a blow: hurt): the camera goes back to one's eyes.
+		// pointer: a touch or click ended it, so the tap it makes does nothing more (eatsTap).
+		endRead(pointer) {
+			let r = this.reading;
+			if( !r || r.endAt !== null ) return;
+			r.endAt = wallTime(); r.from = r.f;
+			if( pointer ) this.readAte = true;
+		}
+		// The tap that ended a close look: it does nothing more (index.html, tapWorld; tap). Its touch's end clears it
+		// (index.html), so a drag that ended a look eats no later tap.
+		eatsTap() {
+			if( !this.readAte ) return false;
+			this.readAte = false;
+			return true;
+		}
+		// The camera for a frame (index.html, drawGame): eye (a Vector, moved) and angles as one's own, carried toward the
+		// close look's (readAt) as it eases in over CloseLook.in s of the wall's time, back over CloseLook.out once it
+		// ends. Returns the angles to draw with.
+		readView(eye,angles) {
+			let r = this.reading;
+			if( !r ) return angles;
+			if( r.world !== this.world ) { this.reading = null; return angles; }	// gone to another area
+			let now = wallTime(), f;
+			if( r.endAt === null ) f = Math.min( 1, ( now - r.t0 )/CloseLook.in );
+			else {
+				f = r.from * ( 1 - ( now - r.endAt )/CloseLook.out );
+				if( f <= 0 ) { this.reading = null; return angles; }
+			}
+			r.f = f;
+			let e = f*f*( 3 - 2*f );	// eased
+			eye.x += ( r.eye[0] - eye.x )*e; eye.y += ( r.eye[1] - eye.y )*e; eye.z += ( r.eye[2] - eye.z )*e;
+			let yaw = r.yaw - angles[1];
+			yaw -= Math.round( yaw/( 2*Math.PI ) )*2*Math.PI;	// the short way round
+			let a = this.readAngles || ( this.readAngles = [ 0, 0, 0 ] );
+			a[0] = angles[0]*( 1 - e ); a[1] = angles[1] + yaw*e; a[2] = angles[2]*( 1 - e );
+			return a;
+		}
+		// A light lying about, held a second (hold): lit, put out, its glow gone; out, lit where it lies (glowOn: not in water).
+		thingToggle(t) {
+			if( t.lit ) { this.glowOff( t ); t.lit = false; this.notice( 'The '+t.name+' is out' ); }
+			else {
+				t.lit = true;
+				this.glowOn( t );
+				if( t.lit ) this.notice( 'The '+t.name+' is lit' );
+			}
+			this.save();
 		}
 		// Whether block hit is the one the body stands on, on the ground: under its middle, its top at its feet.
 		onOwnBlock(hit) {
@@ -2941,7 +3359,7 @@ Module.add('play',function() {
 			return CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+7919 ) < SackFood;
 		}
 		// Whether the crate at world block x,y,z holds dead flesh (CrateFlesh), the same crate the same
-		// each game, by where it stands; a ghoul smells it there (js/monsters.js).
+		// each game, by where it stands; a ghoul smells it there (js/entities.js).
 		crateHasFlesh(x,y,z) {
 			let g = this.carving.grid, key = (x+g.x0)+','+(y+g.y0)+','+(z+g.z0);
 			if( this.carving.fleshIn && key in this.carving.fleshIn ) return this.carving.fleshIn[key];	// a Test Box says (js/box.js)
@@ -2953,7 +3371,7 @@ Module.add('play',function() {
 			if( this.carving.honeyIn && key in this.carving.honeyIn ) return this.carving.honeyIn[key];	// a Test Box says (js/box.js); genuinely optional: only a box's carving says
 			return !this.crateHasFlesh( x, y, z ) && CarveParts.hash100( x+g.x0, y+g.y0, z+g.z0+52361 ) < CrateHoney;
 		}
-		// What a crate at world block x,y,z holds that a monster may smell (js/monsters.js, crates: a ghoul's
+		// What a crate at world block x,y,z holds that an entity may smell (js/entities.js, crates: a ghoul's
 		// dead flesh, a bear's honey) and one finds in it in place of gold; null, gold.
 		crateSmells(x,y,z) {
 			return this.crateHasFlesh( x, y, z ) ? 'dead flesh' : this.crateHasHoney( x, y, z ) ? 'honey' : null;
@@ -2975,12 +3393,12 @@ Module.add('play',function() {
 		}
 		// A bone pile searched (Ken, 1 Dec 2026): the level's gold half the time (BoneGold), the same
 		// pile the same each game, or always, one a skeleton was laid back down as (lay), picked up
-		// (pickUp); once only. A ghoul or skeleton that sees it is angered (js/monsters.js, disturbed).
+		// (pickUp); once only. A ghoul or skeleton that sees it is angered (js/entities.js, disturbed).
 		search(hit) {
 			let g = this.carving.grid, key = (hit.x+g.x0)+','+(hit.y+g.y0)+','+(hit.z+g.z0);
 			if( this.searched[key] ) { this.notice( 'You searched these bones already' ); return; }
 			this.searched[key] = true;
-			if( this.monsters ) this.monsters.disturbed( [ hit.x+0.5, hit.y+0.5, hit.z ] );	// none with ?monsters=0
+			if( this.entities ) this.entities.disturbed( [ hit.x+0.5, hit.y+0.5, hit.z ] );	// none with ?entities=0
 			// Searched, the bones are gone, scattered (Ken, 2 Dec 2026: "it vanishes once you search it").
 			this.world.setBlock( hit.x, hit.y, hit.z, BlockType.AIR );
 			if( !this.laid[key] && CarveParts.hash100( hit.x+g.x0, hit.y+g.y0, hit.z+g.z0+32452 ) >= BoneGold ) { this.notice( 'Nothing but bones' ); return; }
@@ -3062,11 +3480,11 @@ Module.add('play',function() {
 		// Takeable): the thing it's taken as, lit or out as it was, into the hand or the pack (pickUp); it leaves
 		// its bracket, or nothing.
 		takeLamp(hit) {
-			let b = hit.block, t = this.thing( b.takesAs, 1 ), why = this.noRoomFor( t );
+			let b = hit.block, t = this.thing( b.takesAs, b.takesCount ), why = this.noRoomFor( t );
 			if( why ) { this.notice( why ); return; }
 			if( Lights[t.name] ) t.lit = !!b.snuffsTo;	// lit, it's carried lit
 			this.world.setBlock( hit.x, hit.y, hit.z, BlockType[ b.takenTo ] );
-			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( 'You take down the '+b.lampName ) );
+			this.pickUp( t, [ hit.x+0.5, hit.y+0.5, hit.z+0.5 ], () => this.notice( 'You take '+( t.count > 1 ? t.count+' '+t.name+'s' : 'down the '+b.lampName ) ) );
 			this.save();
 		}
 		// A tap in reach on a weapon rack (either block of it): its weapon, if it holds one still, into
@@ -3176,7 +3594,7 @@ Module.add('play',function() {
 			this.notice( n+' '+R.from+' '+R.done+': +'+made+' '+R.to+( left ? ', '+left+' left on the floor: no room' : '' ) );
 			this.save();
 		}
-		// A skeleton laid back down (js/monsters.js, lay): a bone pile at world block at, sure to
+		// A skeleton laid back down (js/entities.js, lay): a bone pile at world block at, sure to
 		// hold gold (Ken, 1 Dec 2026: "such bone piles always have gold").
 		lay(at) {
 			let g = this.carving.grid;
@@ -3413,10 +3831,11 @@ Module.add('play',function() {
 			let m = this.middle( t, time );
 			t.flight = { from: m, to: m, h: TossUp, s1: 1, t0: time, rest: t.at, drop: null, dropFor: ThrowDrop, hit: null, aim: null, hurt: null, lodge: null, seconds: TossTime };
 		}
-		// n of the player's hp taken (a monster's blow, a trap, fire: Ken, 8 Dec 2026): the bar shows the
+		// n of the player's hp taken (an entity's blow, a trap, fire: Ken, 8 Dec 2026): the bar shows the
 		// hurt (hpShow), healing waits HealPause from now, and at none one has fallen (fallen).
 		hurt(n) {
 			if( !( n > 0 ) ) throw new Error( 'Play.hurt: hurt by '+n+', not a number over 0' );
+			this.endRead( false );	// a blow ends a close look (Ken, 15 Dec 2026, ok'd), so one isn't left staring while bitten
 			let now = gameTime(), was = this.hp;
 			this.hp = Math.max( 0, this.hp - n );
 			this.healTo = this.hp;	// a heal on its way is halted (Ken, 8 Dec 2026: "progress towards green is halted if any yellow appears")
@@ -3426,9 +3845,9 @@ Module.add('play',function() {
 		}
 		// ---------- oil on one, and fire ----------
 		// Soaked in oil (Ken, 9 Dec 2026: "anyone in the spray gets covered in oil": js/fire.js, sprays), as a
-		// monster is (js/monsters.js, Conditions oiled, for its time), till it washes off (skinFrame) or one
+		// entity is (js/entities.js, Conditions oiled, for its time), till it washes off (skinFrame) or one
 		// catches fire: touching fire or a flame (js/fire.js, touch, inFlame, goutBurns, scorch), one burns as
-		// a monster does (ignite). Oil on one burning feeds it: it burns its whole time again.
+		// an entity does (ignite). Oil on one burning feeds it: it burns its whole time again.
 		oiledNow(t) { return t < this.oiledUntil; }
 		burningNow(t) { return t < this.burningUntil; }
 		oil(t) {
@@ -3474,7 +3893,7 @@ Module.add('play',function() {
 			this.burnsLeft = Math.round( c.for/c.hurts.every );
 		}
 		// Each frame: burning hurts; wholly under water that washes (js/dataBlocks.js, washes), the fire is
-		// out at once, and the oil off after WashFor (as a monster's: js/monsters.js, waterStep); the view's
+		// out at once, and the oil off after WashFor (as an entity's: js/entities.js, waterStep); the view's
 		// edges say which (style/main.css, #playSkin).
 		skinFrame(t,dt) {
 			let b = this.body, p = b.pos, w = this.world;
@@ -3572,8 +3991,8 @@ Module.add('play',function() {
 		}
 		// The shield one holds facing a blow that comes from the way from (radians, as yaw: from one toward
 		// whoever deals it), or null: a bulky thing that shields (Bulky, shield) held, the blow within
-		// half its arc of the way one faces (Ken, 8 Dec 2026: "a held door acts as a shield. any monster hit
-		// from that side says Thud!"; js/monsters.js, hitPlayer).
+		// half its arc of the way one faces (Ken, 8 Dec 2026: "a held door acts as a shield. any entity hit
+		// from that side says Thud!"; js/entities.js, hit).
 		// Its arc is centred its left degrees left of where one faces (yaw less: js/body.js, sideways).
 		shieldFor(from) {
 			let h = this.held, k = h && Bulky[h.name];
@@ -3582,7 +4001,7 @@ Module.add('play',function() {
 			let off = Math.abs( Math.atan2( Math.sin( from - mid ), Math.cos( from - mid ) ) );
 			return off <= k.shield.arc*Math.PI/360 ? k.shield : null;
 		}
-		// A blow of size (its damage and knock: js/monsters.js, hitPlayer) met by the shield held: it
+		// A blow of size (its damage and knock: js/entities.js, hit) met by the shield held: it
 		// shivers (js/combat.js, drawBulky; Ken, 8 Dec 2026: "the bigger the hit, the bigger the shiver, but
 		// the shiver is never subtle even at minimum").
 		shieldStruck(size) {
@@ -3598,7 +4017,7 @@ Module.add('play',function() {
 			if( h ) { this.held = null; this.showHand(); this.dropAhead( h ); this.save(); }
 			this.notice( says+( h ? ', dropping the '+h.name : '' ) );
 		}
-		// Thing t, lying about, gone (a monster ate it: js/monsters.js).
+		// Thing t, lying about, gone (an entity ate it: js/entities.js).
 		gone(t) {
 			let i = this.things.indexOf(t);
 			if( i < 0 ) throw new Error( 'Play.gone: a '+t.name+' that isn\'t lying about' );
@@ -3610,10 +4029,11 @@ Module.add('play',function() {
 		glowOn(t) {
 			if( !Lights[t.name] || !t.lit || !t.at || t.flight || t.glowAt ) return;
 			let w = this.world, c = t.at.map( Math.floor );
-			if( w.getBlock( ...c ).isFluid ) { t.lit = false; this.notice( 'The '+t.name+' goes out in the '+w.getBlock( ...c ).id.toLowerCase().replace( /_/g, ' ' ) ); return; }
+			if( w.fluidAt( ...c ) ) { t.lit = false; this.notice( 'The '+t.name+' goes out in the '+w.fluidAt( ...c ).id.toLowerCase().replace( /_/g, ' ' ) ); return; }
 			if( w.getBlock( ...c ) !== BlockType.AIR ) c[2] += 1;
 			if( w.getBlock( ...c ) !== BlockType.AIR ) { t.lit = false; this.notice( 'The '+t.name+' goes out: no air round it' ); return; }
 			w.setBlock( ...c, BlockType[ Lights[t.name].glow ] );
+			if( BlockType[ Lights[t.name].glow ].flames ) { t.at[0] = c[0]+0.5; t.at[1] = c[1]+0.5; }	// its glow's flames burn at its cell's middle (js/dataBlocks.js), so it lies there
 			t.glowAt = c;
 		}
 		// Its glow gone, as it's taken up or put out.
@@ -3721,7 +4141,7 @@ Module.add('play',function() {
 		// What a container's find says (open): a treasure, a weapon or a tool its use; a sack, its slots; else its count.
 		foundSays(t,food) {
 			if( Treasures[t.name] ) return 'A '+t.name+': '+Treasures[t.name].says;
-			if( Weapons[t.name] ) return 'A '+t.name+': it '+Weapons[t.name].says+'; hold it in Use mode and tap a monster';
+			if( Weapons[t.name] ) return 'A '+t.name+': it '+Weapons[t.name].says+'; hold it in Use mode and tap an entity';
 			if( Hurled[t.name] && Hurled[t.name].says ) return 'A '+t.name+': '+Hurled[t.name].says+'; hold it in Use mode and tap where to throw it';
 			if( Uses[t.name] && Uses[t.name].what && PileMax[t.name] == 1 ) return 'A '+t.name+': in Use mode, it can '+Uses[t.name].what;
 			if( t.name == 'sack' ) return 'A sack: kept in the pack, 2 more slots (net 1)'+( food ? ', and +1 food in it' : '' );
@@ -3731,7 +4151,7 @@ Module.add('play',function() {
 		// A blow of damage at world point at, along way (radians, as yaw: away from whoever dealt it),
 		// to the breakable block hit ({ x, y, z, block }; js/dataBlocks.js, Breakables): bits burst from
 		// where it was struck (js/combat.js, burstAt); its hp spent (dents, by its grid block), it
-		// breaks, its pieces flying apart along way as a monster's do (scatter), and gives what a tap
+		// breaks, its pieces flying apart along way as an entity's do (scatter), and gives what a tap
 		// would (BreakAs: a door gone, a container opened, bones searched, a rack's weapon taken).
 		blow(hit,damage,at,way) {
 			let b = hit.block.breaks;
@@ -3966,12 +4386,12 @@ Module.add('play',function() {
 			this.swingOpen( hit.x, hit.y, hit.z );
 			this.notice( 'The door swings open' );
 		}
-		// Swings open the plain door whose block is at world x,y,z, shut (the player's tap, a monster
-		// reaching it: js/monsters.js, move): every shut plain door block touching it. Each turns
+		// Swings open the plain door whose block is at world x,y,z, shut (the player's tap, an entity
+		// reaching it: js/entities.js, move): every shut plain door block touching it. Each turns
 		// edge-on against the jamb on one side of its column, across the way through (OPEN_DOOR_<side>:
 		// the low side's if it's a wall, else the high side's); a column with no wall either side (the
 		// middle of a door 3 wide) opens to air. A portcullis there lifts instead (lift), as one reaching
-		// it can't tell them apart (js/monsters.js, move; js/walkTest.js).
+		// it can't tell them apart (js/entities.js, move; js/walkTest.js).
 		swingOpen(x,y,z) {
 			let w = this.world, cells = [], todo = [ [x,y,z] ], seen = {};
 			if( !w.getBlock(x,y,z).plain || w.getBlock(x,y,z).swung ) throw new Error( 'Play.swingOpen: no shut plain door at ('+x+','+y+','+z+'), but '+w.getBlock(x,y,z).id );
@@ -4004,10 +4424,10 @@ Module.add('play',function() {
 		shut(x,y,z) {
 			let rec = this.swungDoors[ x+','+y+','+z ];
 			if( !rec ) throw new Error( 'Play.shut: no open plain door at ('+x+','+y+','+z+') in Play.swungDoors (swingOpen opens one)' );
-			let hw = this.body.halfWidth();	// a monster's body's is the same (js/body.js, Physics.halfWidth)
+			let hw = this.body.halfWidth();	// an entity's body's is the same (js/body.js, Physics.halfWidth)
 			let inIt = (p,h) => rec.cells.some( ([cx,cy,cz]) => p.x+hw > cx && p.x-hw < cx+1 && p.y+hw > cy && p.y-hw < cy+1 && p.z+h > cz && p.z < cz+1 );
 			if( inIt( this.body.pos, this.body.getHeadHeight() ) ) return 'you';
-			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead && inIt( m.pos, m.body.getHeadHeight() ) ) return 'a '+m.kind;	// none with ?monsters=0
+			if( this.entities ) for( let m of this.entities.list ) if( !m.dead && inIt( m.pos, m.body.getHeadHeight() ) ) return 'a '+m.kind;	// none with ?entities=0
 			// A portcullis (up: only one up is in swungDoors) drops: solid at once, its blocks its own as it lands (frame).
 			let p = rec.portcullis;
 			if( p && p.jammed ) return 'jammed';	// jammed up (jam): it stays
@@ -4038,7 +4458,7 @@ Module.add('play',function() {
 			return !!( rec && rec.portcullis && rec.portcullis.jammed );
 		}
 		// The wrench on a portcullis (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis.
-		// monsters capable of manipulating doors can not move a jammed portcullis"): jammed or freed.
+		// entities capable of manipulating doors can not move a jammed portcullis"): jammed or freed.
 		// Shut, every block of it touching is its jammed twin (PORTCULLIS_*JAMMED_*: a wedge under its
 		// points) or back; up, its record says so (rec.portcullis.jammed), and it won't drop (shut).
 		jam(hit) {
@@ -4123,7 +4543,7 @@ Module.add('play',function() {
 			if( shake ) this.combatNow().struck();
 			if( this.ringEl ) this.ringEl.remove();
 			this.deafUntil = 0;
-			this.ringEl = this.sound( '*Ringing*', ( until - gameTime() )/GameTime.speed*1000 );	// shown in wall time, as long as it rings in game time
+			this.ringEl = this.sound( '*Ringing*', GameTime.wallFor( until - gameTime() )*1000 );	// shown in wall time, as long as it rings in game time
 			this.deafUntil = until;
 		}
 		// The flash of a blast of marsh gas seen near (js/gas.js, blast): the view lit orange a moment.
@@ -4180,7 +4600,7 @@ Module.add('play',function() {
 		}
 		// Tapped, a mine's dweller (js/organizeMine.js, MineTalk): the foreman, within TalkReach, talks of
 		// the gate, and raises it if one says so; a peaceful dweller not angered answers with a bark. True
-		// if it took the tap; a hostile one, or one too far, false (the tap goes on as for any monster).
+		// if it took the tap; a hostile one, or one too far, false (the tap goes on as for any entity).
 		mineTalk(who) {
 			let m = who.m, T = MineParts.MineTalk, D = MineParts.Dwellers, c = this.carving;
 			if( who.t > TalkReach ) return false;
@@ -4254,7 +4674,7 @@ Module.add('play',function() {
 				else if( dz > 0 && p.z < L.z && p.z + b.getHeadHeight() > L.z - 1 ) b.pos = new Vector( p.x, p.y, L.z );	// met rising: onto it
 			};
 			carry( this.body );
-			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead ) carry( m.body );
+			if( this.entities ) for( let m of this.entities.list ) if( !m.dead ) carry( m.body );
 		}
 		// The lift sets off for level k's stop, from where it is, now.
 		liftGo(k) {
@@ -4299,12 +4719,12 @@ Module.add('play',function() {
 		// any two BarkApart apart. Looked at every BarkLook s, not every frame.
 		mineFrame(now) {
 			let c = this.carving;
-			if( !c || !c.mine || !this.monsters ) return;
+			if( !c || !c.mine || !this.entities ) return;
 			if( this.barkLooked !== undefined && now - this.barkLooked < BarkLook ) return;
 			this.barkLooked = now;
 			let P = MineParts, b = this.body.pos;
 			if( this.barkLast !== undefined && now - this.barkLast < P.BarkApart ) return;
-			for( let m of this.monsters.list ) {
+			for( let m of this.entities.list ) {
 				if( !m.mine || !P.MineTalk.barks[m.mine] || m.dead ) continue;	// a foreman, vermin and guardians don't bark
 				if( m.barked !== undefined && now - m.barked < P.BarkAgain ) continue;
 				if( Math.hypot( m.pos.x - b.x, m.pos.y - b.y, m.pos.z - b.z ) > P.BarkReach ) continue;
@@ -4339,7 +4759,7 @@ Module.add('play',function() {
 		}
 		// The portcullis of rec, risen: its doorway open, each column's top PORTCULLIS_UP_<across>,
 		// where its points hang, a tap there dropping it (swing, shut), the rest air; in swungDoors,
-		// as an open plain door, so a ghoul through it drops it behind it (js/monsters.js, closeBehind).
+		// as an open plain door, so a ghoul through it drops it behind it (js/entities.js, closeBehind).
 		risen(rec) {
 			let seen = {};
 			for( let [cx,cy,cz] of rec.cells ) seen[ cx+','+cy+','+cz ] = true;
@@ -4442,16 +4862,21 @@ Module.add('play',function() {
 		// Use mode: the held thing on what the ray hits.
 		use(o,d,x,y) {
 			let t = this.held || Hand, u = Uses[t.name];
-			if( u && u.monster ) { this[u.act]( o, d, x, y ); return; }	// a use on a monster first (salt: by hand, or thrown), not a block
-			if( Hurled[t.name] ) { this.hurl( o, d ); return; }	// a rock, thrown
-			// A weapon (js/combat.js), the bare hand's punch too, strikes the monster or breakable block tapped; none there,
+			if( u && u.entity ) { this.act( u.verb, () => this[u.act]( o, d, x, y ) ); return; }	// a use on an entity first (salt: by hand, or thrown), not a block
+			if( Hurled[t.name] ) { this.act( 'throw', () => this.hurl( o, d ) ); return; }	// a rock, thrown
+			// A weapon (js/combat.js), the bare hand's punch too, strikes the entity or breakable block tapped; none there,
 			// the tap goes on to the thing's use (Uses).
-			if( Weapons[t.name] && this.combatNow().strike( t.name, o, d, x, y ) ) return;
+			// The bare hand on a fixture that affords an activity the player can do (js/activities.js): it's done (perform).
+			if( t === Hand ) {
+				let f = castRay( this.world, o, d, Reach );
+				if( f && Activity.forPlayer( f.block ).length ) { this.act( 'perform', () => this.perform( f ) ); return; }
+			}
+			if( Weapons[t.name] && this.act( 'strike', () => this.combatNow().strike( t.name, o, d, x, y ) ) ) return;
 			// What's hidden in a block (Hidden) struck in reach, with a weapon or any tool: found, as a tap finds
 			// it (Ken, 8 Dec 2026: "striking the wall with any tool, or basically for any damage like a rock or
 			// thrown spear, also reveals whatever is hidden inside"; a throw's: wallMet).
 			let struck = castRay( this.world, o, d, Reach ), hid = struck && this.hiddenAt[ this.gridKey( struck ) ];
-			if( hid ) { this.reveal( hid ); return; }
+			if( hid ) { this.act( 'search', () => this.reveal( hid ) ); return; }
 			if( !u && Weapons[t.name] ) { this.miss(x,y); return; }	// a weapon at nothing: a swing at the air
 			if( !u ) { this.miss(x,y); this.notice( t === Hand ? 'Your hand does nothing to that, yet' : 'A '+t.name+' does nothing to that, yet' ); return; }
 			let hit = castRay( this.world, o, d, 40, u.meets === true ? u.on : u.meets || null );	// meets genuinely optional: most uses meet only what one can't walk through
@@ -4465,45 +4890,67 @@ Module.add('play',function() {
 			if( u.act == 'grow' && !( within && this.canGrow( hit ) ) && this.paint.dot( o, d ) ) return;
 			if( !within ) { this.miss(x,y); this.notice( 'Too far' ); return; }
 			if( u.on && !u.on(hit.block) ) { this.miss(x,y); this.notice( ( t === Hand ? 'Your hand' : 'A '+t.name )+' can only '+u.what ); return; }
-			this[u.act]( hit, x, y );
+			this.act( u.verb, () => this[u.act]( hit, x, y ) );
 		}
-		// Salt held (Uses.salt), tapped at a monster within its reach: one salt spent on it, if salt burns
-		// its kind (the slug, the ooze: js/monsters.js, salted); else it says so and keeps the salt.
+		// Salt held (Uses.salt), tapped at an entity within its reach: one salt spent on it, if salt burns
+		// its kind (the slug, the ooze: js/entities.js, salted); else it says so and keeps the salt.
 		salt(o,d,x,y) {
 			let reach = Hurled.salt.reach, wall = castRay( this.world, o, d, reach );
-			let near = this.monsters ? this.monsters.onRay( o, d, wall ? wall.t : reach ) : null;	// none with ?monsters=0
+			let near = this.entities ? this.entities.onRay( o, d, wall ? wall.t : reach ) : null;	// none with ?entities=0
 			if( !near ) {
 				if( this.saltPaint.dot( o, d ) ) return;	// a dot of salt on the floor or a wall
 				this.miss(x,y); this.notice( 'Salt: '+Uses.salt.what );
 				return;
 			}
 			let m = near.m;
-			if( !this.monsters.trait( m, 'saltBane' ) || near.t > Uses.salt.reach ) { this.hurl( o, d ); return; }	// thrown, at its eyes
-			if( !this.monsters.afflict( m, 'salted' ) ) { this.notice( 'Salt does nothing to the '+m.kind ); return; }
+			if( !this.entities.trait( m, 'saltBane' ) || near.t > Uses.salt.reach ) { this.hurl( o, d ); return; }	// thrown, at its eyes
+			if( !this.entities.afflict( m, 'salted' ) ) { this.notice( 'Salt does nothing to the '+m.kind ); return; }
 			let h = this.held;
 			h.count -= 1;
 			if( !h.count ) this.held = null;
 			this.showHand(); this.save();
 			this.notice( 'The salt burns the '+m.kind );
 		}
-		// The bare hand on what burns, or can (Uses.hand; js/fire.js): it's put out; or, the lantern
-		// lit, lit, oil only with air over it.
-		douse(hit) {
-			if( hit.block.tapBox ) { this.lampTap( hit ); return; }	// a lamp: put out, or lit again
-			this.fire.douse( hit.x, hit.y, hit.z );
-			this.notice( 'Put out' );
+		// An activity done by hand at the fixture hit (a castRay's: js/activities.js, Activity.forPlayer): the one after the
+		// last done there, in Activities' order, for its seconds of game time (performFrame), the player still and in
+		// reach of it; each a placeholder's for now (Ken, 13 Dec 2026: "a placeholder activity"): nothing comes of it.
+		perform(hit) {
+			let list = Activity.forPlayer( hit.block ), key = this.gridKey( hit );
+			if( !list.length ) throw new Error( 'Play.perform: the '+hit.block.name+' affords nothing the player can do' );
+			if( this.performing ) { this.notice( 'You\'re already '+this.performing.activity.text ); return false; }
+			let last = list.indexOf( this.performedAt[key] ), a = list[ ( last+1 ) % list.length ];
+			this.performedAt[key] = a;
+			this.performing = { activity: a, at: [ hit.x, hit.y, hit.z ], until: gameTime() + a.seconds };
+			this.notice( a.word[0].toUpperCase()+a.word.slice(1)+'…' );
 		}
-		// A light held (Uses.lantern) to what burns or can: lit, it lights it; out, it catches from a fire.
+		// Each frame while the player does an activity: done when its time is up; broken off if they walk out of reach.
+		performFrame(now) {
+			let p = this.performing, b = this.body.pos, [x,y,z] = p.at;
+			if( Math.hypot( x+0.5-b.x, y+0.5-b.y, z+0.5-b.z ) > Reach+1 ) { this.performing = null; this.notice( 'You stop '+p.activity.text ); return; }
+			if( now < p.until ) return;
+			this.performing = null;
+			for( let d of p.activity.does ) {
+				let args = {};
+				for( let k in d.args ) {	// { untilHour: h }: the hours from now to the clock's next h:00 (js/activities.js, does)
+					let v = d.args[k];
+					args[k] = v && typeof v == 'object' && v.untilHour !== undefined ? ( ( v.untilHour - clock.hours ) % 24 + 24 ) % 24 || 24 : v;
+				}
+				let r = Verbs.call( this, d.verb, args );
+				if( r.refused ) throw new Error( 'Play.performFrame: '+p.activity.text+'\'s '+d.verb+' was refused: '+r.refused );
+			}
+			this.notice( 'Done '+p.activity.text+( p.activity.does.length ? '' : ' (nothing comes of it yet)' ) );
+		}
+		// A light held (Kindle) to what burns or can: lit, it lights it, a lamp too (lampTap); out, it catches from a fire or a lit lamp.
 		kindle(hit,x,y) {
-			let h = this.held;
+			let h = this.held, b = hit.block;
 			if( !h.lit ) {
-				if( !hit.block.dousesTo ) { this.miss(x,y); this.notice( 'Your '+h.name+' is out: light it, or hold it to a fire' ); return; }
-				h.lit = true;
-				this.save(); this.showHand(); this.showPack();
-				this.notice( 'Your '+h.name+' catches light' );
+				if( !b.dousesTo && !b.snuffsTo ) { this.miss(x,y); this.notice( 'Your '+h.name+' is out: hold it a second to light it, or hold it to a fire' ); return; }
+				this.lightToggle( h );	// under water, it won't
+				if( h.lit ) this.notice( 'Your '+h.name+' catches light' );
 				return;
 			}
-			if( !hit.block.lightsTo ) { this.miss(x,y); this.notice( 'It burns already' ); return; }
+			if( b.relightsTo ) { this.lampTap( hit ); return; }
+			if( !b.lightsTo ) { this.miss(x,y); this.notice( 'It burns already' ); return; }
 			if( !this.fire.light( hit.x, hit.y, hit.z ) ) { this.miss(x,y); this.notice( 'No air over it to burn in' ); return; }
 			this.notice( 'Alight' );
 		}
@@ -4602,21 +5049,21 @@ Module.add('play',function() {
 		}
 		// One of what's held, a thing one hurls (Hurled), thrown at what the tap's ray from o along d
 		// names within its reach (Ken, 7 Dec 2026: "thrown like any item to the spot, same arc and
-		// everything, but it does 1 damage with all the usual effects"): a monster there, to its feet;
-		// else where a throw there comes to rest (throwTo). In flight it strikes the first monster it
+		// everything, but it does 1 damage with all the usual effects"): an entity there, to its feet;
+		// else where a throw there comes to rest (throwTo). In flight it strikes the first entity it
 		// meets (hurtFlight), or, landing, the breakable block it was thrown at or met (landedAt).
 		hurl(o,d) {
 			let h = Hurled[ this.held.name ];
 			if( !h ) throw new Error( 'Play.hurl: a '+this.held.name+' is not thrown to hurt (Hurled)' );
 			let p = this.throwTo( o, d, h.reach ), aim = this.throwAimed;
 			let block = castFlight( this.world, o, d, h.reach );
-			let on = this.monsters ? this.monsters.onRay( o, d, block ? block.t : h.reach, this.passesBy( h ) ) : null;	// none with ?monsters=0; through what it passes (Hurled, passes)
-			// At a monster, it flies to where the aim meets it (its shape, or the box a tap names it within:
-			// Monsters.shapeOnRay, onRay), so a throw at its head comes down on its head (Hurled, onHead);
+			let on = this.entities ? this.entities.onRay( o, d, block ? block.t : h.reach, this.passesBy( h ) ) : null;	// none with ?entities=0; through what it passes (Hurled, passes)
+			// At an entity, it flies to where the aim meets it (its shape, or the box a tap names it within:
+			// Entities.shapeOnRay, onRay), so a throw at its head comes down on its head (Hurled, onHead);
 			// missing (it moved), it drops from there.
 			let drop = null;
 			if( on ) {
-				let met = this.monsters.shapeOnRay( on.m, o, d );
+				let met = this.entities.shapeOnRay( on.m, o, d );
 				drop = along( o, d, met ? met.t : on.t );
 				p = [ drop[0], drop[1], drop[2] - ThingHover - ThingSize/2 ];
 				aim = null;
@@ -4627,8 +5074,8 @@ Module.add('play',function() {
 		}
 		// Thing t thrown to come to rest at p (throwLanding): it leaves the body's chest (throwFrom)
 		// and arcs there (arc), lying about once it lands. aim: the block the throw was aimed at, or null.
-		// drop (optional: only a throw at a monster has one): a point in the air its arc ends at, the
-		// thing's middle there, to drop from to the floor (a throw at a monster that missed).
+		// drop (optional: only a throw at an entity has one): a point in the air its arc ends at, the
+		// thing's middle there, to drop from to the floor (a throw at an entity that missed).
 		launch(t,p,aim,drop) {
 			if( aim === undefined ) throw new Error( 'Play.launch: say what the throw was aimed at (throwAimed), or null' );
 			let lodges = !!( Hurled[t.name] && Hurled[t.name].lodges ), from = this.throwFrom(p);
@@ -4770,14 +5217,14 @@ Module.add('play',function() {
 			return [ end[0] + (r[0]-end[0])*fallen, end[1] + (r[1]-end[1])*fallen, end[2] + (z-end[2])*fallen ];
 		}
 		// A thing hurled (hurl), in flight at time now: from where it was last frame to where it is,
-		// the first monster it meets takes its blow (Monsters.struck: its damage, a hop back, bits, the
+		// the first entity it meets takes its blow (Entities.struck: its damage, a hop back, bits, the
 		// view's little shake), and it drops there.
 		hurtFlight(t,now) {
 			let f = t.flight, u = f.hurt, p = this.flying( f, now );
-			if( !p || !this.monsters ) return;
+			if( !p || !this.entities ) return;
 			let seg = [ p[0]-u.last[0], p[1]-u.last[1], p[2]-u.last[2] ], len = Math.hypot( ...seg );
 			if( len < 1e-6 ) return;
-			let h = Hurled[ u.name ], ms = this.monsters;
+			let h = Hurled[ u.name ], ms = this.entities;
 			let from = u.last, d = seg.map( v => v/len ), on = ms.onRay( from, d, len, this.passesBy( h ) );	// through what it passes as if it weren't there (a spear, skeletons)
 			u.last = p;
 			if( !on ) return;
@@ -4799,15 +5246,17 @@ Module.add('play',function() {
 				else if( h.splash && ms.afflict( m, h.splash ) ) says = h.splash == 'oiled' ? 'The '+t.name+' breaks over the '+m.kind+', soaking it' : 'The '+t.name+' burns the '+m.kind;
 				else if( h.washes && ms.wash( m, h.washes ) ) says = 'The '+t.name+' breaks over the '+m.kind+', putting it out';
 				else if( h.spills ) says = 'The '+t.name+' does nothing to the '+m.kind;
-				if( !m.dead ) ms.angerOf( m, now );	// it knows who threw it
+				if( !m.dead ) ms.angerOf( m, now, ms.you );	// it knows who threw it
 				this.shatter( t, at, Math.atan2( d[0], d[1] ), says, true );
 				return;
 			}
 			// Shrugged off (the ooze), it does no harm; else it harms, and a hit on the head (or anywhere, on
-			// a kind stunned anywhere: the bat) stuns. A spear stays stuck where it met; so does anything in
+			// a kind stunned anywhere: the bat) stuns; and a spear anywhere on one that flies. A spear stays stuck where it met; so does anything in
 			// a kind that engulfs (the ooze); else it drops.
-			let harmed = ms.struck( m, u.damage, h.shove, at );
+			let harmed = ms.struck( m, u.damage, h.shove, at, ms.you );
+			// One that flies, hit anywhere by what grounds it (a spear), is knocked from the sky (Hurled, grounds).
 			if( harmed && h.onHead && !m.dead && ( ( met && met.head ) || ms.trait( m, 'stunnedAnywhere' ) ) ) ms.afflict( m, h.onHead );
+			else if( harmed && h.grounds && !m.dead && ms.trait( m, 'flies' ) ) ms.afflict( m, h.grounds );
 			// It may break on what it struck (Hurled, breaks): a head is hard.
 			if( this.breaks( u.name, !!( met && met.head ) ) ) { this.shatter( t, at, Math.atan2( d[0], d[1] ) ); return; }
 			if( !m.dead && ( ( harmed && h.sticks ) || ms.trait( m, 'engulfs' ) ) ) {
@@ -4819,34 +5268,34 @@ Module.add('play',function() {
 			}
 			t.at = this.fall( harmed ? p : [ m.pos.x, m.pos.y, m.pos.z+0.2 ] );
 		}
-		// Which monsters thrown h (Hurled) passes through, as onRay's skips: those whose kind has its
+		// Which entities thrown h (Hurled) passes through, as onRay's skips: those whose kind has its
 		// passes flag (a spear, bones); null for none.
 		passesBy(h) {
 			if( !h.passes ) return null;
-			let ms = this.monsters;
+			let ms = this.entities;
 			return (m) => !!ms.trait( m, h.passes );
 		}
-		// Things stuck in a monster (Ken, 8 Dec 2026: "the item-sticking-in-creature mechanic should be
-		// unified and systematized"), the one way in: thing t, not lying about, stuck in monster m at pose
-		// { local: its middle in m's own frame (Monsters.localOf), turn: radians about the vertical from
+		// Things stuck in an entity (Ken, 8 Dec 2026: "the item-sticking-in-creature mechanic should be
+		// unified and systematized"), the one way in: thing t, not lying about, stuck in entity m at pose
+		// { local: its middle in m's own frame (Entities.localOf), turn: radians about the vertical from
 		// the way m faces, tilt, size: m across }. What sticks: a thrown thing that harms and sticks
 		// (Hurled, sticks: a spear), anything thrown into a kind that engulfs (the ooze: hurtFlight), and
-		// what a kind is made with (Senses, carries: Monsters.carry). It's stuck fast (stick), carried with m,
+		// what a kind is made with (Senses, carries: Entities.carry). It's stuck fast (stick), carried with m,
 		// turning as it turns (areaFrame), on m's own list (m.stuck), till m dies and all of it falls there,
 		// lying about (dropStuckIn; Ken: "all such stuck objects all drop when a creature is killed (not
 		// fly to pack)").
 		stickIn(t,m,pose) {
 			if( t.at || this.things.includes(t) ) throw new Error( 'Play.stickIn: a '+t.name+' still lying about: its caller takes it up first' );
 			if( !pose || !pose.local || !( pose.size > 0 ) ) throw new Error( 'Play.stickIn: a '+t.name+' with no pose { local, turn, tilt, size }' );
-			this.stick( t, m.monsters.worldOf( m, pose.local ), 0, pose.size, pose.tilt );	// its own Monsters: made with it, play.monsters may not be set yet
+			this.stick( t, m.entities.worldOf( m, pose.local ), 0, pose.size, pose.tilt );	// its own Entities: made with it, play.entities may not be set yet
 			t.stuck.in = { m: m, local: pose.local, turn: pose.turn };
 			this.stuckTurn( t.stuck );
 			m.stuck.push( t );
 		}
-		// A thing stuck in a monster (stickIn): where it is and how it's turned now, as the monster is.
+		// A thing stuck in an entity (stickIn): where it is and how it's turned now, as the entity is.
 		stuckTurn(s) {
 			let m = s.in.m;
-			s.c = m.monsters.worldOf( m, s.in.local );
+			s.c = m.entities.worldOf( m, s.in.local );
 			s.turn = s.in.turn + Math.PI/2 - m.body.yaw;
 		}
 		// How thing t, flying along d (a unit vector), sticks where it met point at, size m across:
@@ -4860,7 +5309,7 @@ Module.add('play',function() {
 			let back = size*Math.SQRT1_2 - pt.sink;	// from its tip, at a corner of its square, to its middle
 			return { c: [ at[0] - d[0]*back, at[1] - d[1]*back, at[2] - d[2]*back ], turn: turn, tilt: Math.atan2( d[2], h ) - pt.angle*Math.PI/180 };
 		}
-		// What's stuck in monster m (stickIn), as it dies, falls where it is, lying about (js/monsters.js, die).
+		// What's stuck in entity m (stickIn), as it dies, falls where it is, lying about (js/entities.js, die).
 		dropStuckIn(m) {
 			for( let t of m.stuck ) {
 				let c = t.stuck.c;
@@ -4880,7 +5329,7 @@ Module.add('play',function() {
 			this.glowOn( t );	// a lit light shines where it came to rest
 			let w = this.world, under = [ Math.floor( t.at[0] ), Math.floor( t.at[1] ), Math.floor( t.at[2] - 0.05 ) ];
 			this.flightBlow( f );
-			if( !this.traps ) throw new Error( 'Play.landedAt: no traps: new Traps( world, playerBody, monsters, play ) sets play.traps (js/traps.js)' );
+			if( !this.traps ) throw new Error( 'Play.landedAt: no traps: new Traps( world, playerBody, entities, play ) sets play.traps (js/traps.js)' );
 			for( let c of [ f.hit, f.aim, { x: under[0], y: under[1], z: under[2], p: t.at } ] ) {
 				if( !c || !this.traps.plugThrown( t, c.x, c.y, c.z, c.p ) ) continue;
 				this.things.splice( this.things.indexOf(t), 1 );
@@ -4924,8 +5373,8 @@ Module.add('play',function() {
 		// The roll for a break, 0..100: the game's own chance. A Test Box sets it to be sure of a throw.
 		breakRoll() { return Random.Play.randomFloat*100; }
 		// Hurled thing t, lying about, breaks apart at p: gone, its bits flying along way (radians, as yaw)
-		// and lying a while, then sinking away, as a monster's pieces (js/combat.js, scatter).
-		shatter(t,p,way,says,onMonster) {
+		// and lying a while, then sinking away, as an entity's pieces (js/combat.js, scatter).
+		shatter(t,p,way,says,onEntity) {
 			let i = this.things.indexOf(t);
 			if( i < 0 ) throw new Error( 'Play.shatter: the '+t.name+' isn\'t lying about (things)' );
 			this.things.splice( i, 1 );
@@ -4933,9 +5382,9 @@ Module.add('play',function() {
 			let k = ThingSize*0.18;
 			this.combatNow().scatter( [ { c: p.slice(), h: [ k, k, k ], yaw: 0, color: Hurled[t.name].bits }, { c: p.slice(), h: [ k*0.7, k*0.7, k*0.7 ], yaw: 1, color: Hurled[t.name].bits } ], way, p, Hurled[t.name].bits );
 			this.notice( says || 'The '+t.name+' breaks apart' );	// says: optional, a break with more to say (a flask of oil's)
-			// A handful that spills (salt: Hurled, spills), short of a monster, lies where it comes down (js/floorPaint.js, spill).
+			// A handful that spills (salt: Hurled, spills), short of an entity, lies where it comes down (js/floorPaint.js, spill).
 			let spills = Hurled[t.name].spills;
-			if( spills && !onMonster ) this.pens.of( spills ).spill( this.fall( p ) );
+			if( spills && !onEntity ) this.pens.of( spills ).spill( this.fall( p ) );
 			this.save();
 		}
 		// Thing t, a flask of oil (Hurled, splash), its arc f done: at the open fire it was aimed at, or met,
@@ -5035,7 +5484,7 @@ Module.add('play',function() {
 		// by anyone. a crawling player in a single ... pitch block also can not be seen. however, for
 		// simplicity, the world camera still draws, but all light levels outside are, for rendering
 		// purposes, reduced by four"): standing or crouching, the cells of one's feet and head both hide
-		// (js/dataBlocks.js, hides); crawling, one's feet's. No monster sees one (js/monsters.js, sense);
+		// (js/dataBlocks.js, hides); crawling, one's feet's. No entity sees one (js/entities.js, sense);
 		// the world shows HiddenDim levels darker (render.dim: BrightenSource, js/render.js).
 		hiddenNow() { return this.wholeIn( 'hides' ); }
 		// Whether one is in blocks with flag f, as hiding needs: feet, and head unless crawling (hides,
@@ -5046,7 +5495,7 @@ Module.add('play',function() {
 			return b.crawl || !!w.getBlock( x, y, Math.floor( b.pos.z + b.getHeadHeight() - 0.05 ) )[f];
 		}
 		hiddenFrame() {
-			this.muffled = this.wholeIn( 'muffles' );	// heard only near, and only moving (js/monsters.js, sense; Ken, 8 Dec 2026, d8)
+			this.muffled = this.wholeIn( 'muffles' );	// heard only near, and only moving (js/entities.js, sense; Ken, 8 Dec 2026, d8)
 			let h = this.hiddenNow();
 			if( h == this.hidden ) return;
 			this.hidden = h;
@@ -5067,6 +5516,7 @@ Module.add('play',function() {
 			if( Math.floor( minute ) !== this.timeShown ) { this.timeShown = Math.floor( minute ); this.timeEl.textContent = clock.text(); }
 			this.areaFrame( now );	// its sun, portcullises, throws landing
 			this.combatNow().frame();	// the fight's bits flying (js/combat.js)
+			if( this.performing ) this.performFrame( now );
 			// A fall of FallDown blocks or more drops one to a crawl, to stand up from as usual (Ken, 7 Dec
 			// 2026: "for the player falling, at five blocks you fall to ... the crawl movement mode").
 			if( this.body.falls != this.fallsSeen ) {
@@ -5134,6 +5584,7 @@ Module.add('play',function() {
 				}
 			}
 			if( feet.isFluid ) this.wetUntil = now + WetFor;
+			this.douseInWater();
 			b.pace = this.stomach <= 0 ? HungryPace : 1;
 			// What the treasures carried do (Treasures), and breath under water.
 			let perks = { swimAsWalk: false, climbAny: false, leapMore: 0, sprintMore: 0, breathTimes: 1, crawlAs: 0, darkSight: 0 };
@@ -5145,7 +5596,7 @@ Module.add('play',function() {
 			// Under, the eye in the water, but not touching an air vent, over it or beside one (js/dataBlocks.js,
 			// givesAir; as the walk check: js/carve.js, breathes): one breathes there.
 			let vent = this.touchesVent( b.pos );
-			let under = !vent && this.world.getBlock( Math.floor(b.pos.x), Math.floor(b.pos.y), Math.floor(b.pos.z + b.getEyeHeight()) ).isFluid;
+			let under = !vent && !!this.world.fluidOver( b.pos.x, b.pos.y, b.pos.z + b.getEyeHeight() );
 			this.air = under ? Math.max( 0, this.air - dt ) : Math.min( airFor, this.air + dt*airFor/AirBack );
 			if( !under || this.air > 0 ) this.drownAt = now + DrownEvery;
 			else if( now >= this.drownAt ) {
@@ -5186,6 +5637,7 @@ Module.add('play',function() {
 			if( sun && sun.world !== this.world ) throw new Error( 'Play.frame: the sun (play.sun) is another area\'s; Play.areaNew and areaEnter swap it with the area' );
 			list.length = 0;
 			for( let t of this.things ) {
+				if( !t.flight && Lights[t.name] ) continue;	// a light lying, drawn as its model (drawShapes)
 				let c = this.middle(t,now);
 				let i = this.world.index( Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2]) );
 				let u = sun ? sun.towardAt( c[0], c[1], c[2] ) : 0;
@@ -5227,8 +5679,11 @@ Module.add('play',function() {
 	return {
 		Play: Play,
 		castRay: castRay,
+		castTap: castTap,		// what a tap names (Play.nameAt); a note's look too (js/notes.js)
 		Treasures: Treasures,	// the wall spear's button weighs the golden ones (js/traps.js)
 		Things: Things,			// the traps say which plug their holes (js/traps.js, Plugs)
 		Containers: Containers,	// a Test Box may fill one with more than fits (js/boxes.js, partial)
+		Reach: Reach,			// the verbs' reach (js/verbs.js: inReach, take)
+		BagSlots: BagSlots,		// a Test Box flies a bag to its place (js/boxes.js, pack-kept)
 	};
 });

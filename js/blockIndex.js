@@ -19,11 +19,11 @@ Module.add('blockIndex',function() {
 	// entry or loses its last, which happen as things change, not every frame.
 	//
 	// What uses it: the traps' watched blocks (Traps.watched), the lit flames minds flee
-	// (Traps.flames: js/monsters.js, fireNear and its routes), the extended spears no body walks into
-	// (Traps.bars: js/body.js and the monsters' routes). Others that could move onto it later (not
+	// (Traps.flames: js/entities.js, fireNear and its routes), the extended spears no body walks into
+	// (Traps.bars: js/body.js and the entities' routes). Others that could move onto it later (not
 	// yet): the floor paint's masks (js/floorPaint.js), the things lying about (Play.things, which
-	// the wall spear's button now looks through for gold), and where the monsters stand (the
-	// monsters' passing and separate, which look at every other monster).
+	// the wall spear's button now looks through for gold), and where the entities stand (the
+	// entities' passing and separate, which look at every other entity).
 	let Empty = Object.freeze( [] );
 
 	class BlockIndex {

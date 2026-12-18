@@ -4,11 +4,11 @@ Module.add('organizeMine',function() {
 	// laid out by the blu: "a mine would dig through all kinds of rock, and i imagine probably has narrower
 	// one by or two by corridors"; "redo mines as a series of fairly small rooms, which will basically be
 	// the intersections or storage rooms in the mine, and then always with plenty of short branches";
-	// "entering a level has to not have a monster, so i imagine entry rooms at each level with multiple
+	// "entering a level has to not have an entity, so i imagine entry rooms at each level with multiple
 	// shafts going off"; "each floor's rooms should look quite different, so players can tell them apart";
 	// "horizontal shafts may ascend or descend gently"; "consider what the mine is for ... gold and salt.
 	// salt mines have much bigger chambers. gold mines follow veins." And of who is in it: "working mine
-	// has sentient miners. kobolds mine three blocks tall instead of two. abandoned has monsters. ancient
+	// has sentient miners. kobolds mine three blocks tall instead of two. abandoned has entities. ancient
 	// mine from a lost civilization might be quite different"; "we need unsanctioned mine as a type.
 	// paranoid wildcatters work there, all aggressive. the civilized mine has a gated (probably portcullis)
 	// entrance with a foreman standing beside it ... nobody attacks you ... parts of even sanctioned mines,
@@ -86,8 +86,8 @@ Module.add('organizeMine',function() {
 	let Dwellers = {
 		miners:			{ kinds: { man: 2, dwarf: 1 }, perRoom: [1,2], branchEnds: 20, peaceful: true },
 		// Ken, 11 Dec 2026: wildcatters are folk, "a human wildcatter and a dwarven wildcatter": men and
-		// dwarves, hostile by being wildcatters (hostile; js/monsters.js, hostileNow), not by kind.
-		wildcatters:	{ kinds: { man: 2, dwarf: 1 }, perRoom: [1,3], branchEnds: 15, peaceful: false, hostile: true },	// Ken: "paranoid wildcatters ... all aggressive"
+		// dwarves, hostile by being wildcatters (hostile; js/entities.js, hostileNow), not by kind.
+		wildcatters:	{ kinds: { man: 2, dwarf: 1 }, perRoom: [1,3], branchEnds: 15, peaceful: false, faction: 'raiders' },	// Ken: "paranoid wildcatters ... all aggressive": raiders (js/entities.js, Factions), whatever their kind
 		kobolds:		{ kinds: { 'kobold miner': 4, 'kobold foreman': 1 }, perRoom: [1,3], branchEnds: 20, peaceful: false },
 		vermin:			{ kinds: { 'giant rat': 3, 'giant bat': 2, 'cave spider': 2, 'giant slug': 1, goblin: 1 }, perRoom: [0,2], branchEnds: 15, peaceful: false },
 		guardians:		{ kinds: { skeleton: 2, 'skeleton warrior': 1, wraith: 1 }, perRoom: [1,2], branchEnds: 10, peaceful: false },
@@ -151,7 +151,7 @@ Module.add('organizeMine',function() {
 	// size by weight, off each landing's south wall at its east end, from the bottom landing's floor (a block
 	// under it, where its deck rests) to the top landing's ceiling; how fast its deck goes, blocks a second.
 	let LiftSizes = { 1: 40, 2: 60 };
-	let LanternStrength = 2;	// a mine's lantern: the kit's dim light, a small font on a wall (js/carve.js, LightMat)
+	let LanternStrength = 2;	// a mine's lantern: the kit's dim light, a small font on a wall (js/carve.js, LightKinds)
 	// A compartment's door (Ken, 10 Dec 2026: "doors rare (storage compartments only)"): always, plain (js/carve.js, hangDoors).
 	let CompartmentDoor = { frequency: 1, mix: { plain: 100 } };
 	let LiftSpeed = 2;
@@ -870,13 +870,13 @@ Module.add('organizeMine',function() {
 		}
 
 		// Each room's props by its purpose (Purposes dress: props by weight, walls the % of its wall's blocks
-		// with one), kept off its mouths and the winze; its monsters by the dwellers (none in a landing or
+		// with one), kept off its mouths and the winze; its entities by the dwellers (none in a landing or
 		// the adit); a working mine's foreman at the gate; a treasure's chest.
 		people() {
 			let g = this.carving.grid, r = this.rng( 'dress' ), dw = Dwellers[this.S.dwellers];
-			this.monsterCount = 0;
+			this.entityCount = 0;
 			for( let o of this.spaces ) {
-				o.dress = { monsters: [], loot: [], props: [] };
+				o.dress = { entities: [], loot: [], props: [] };
 				let p = this.story.tables.purpose( o.purpose ), props = p.dress && p.dress.props;
 				let edge = [];
 				for( let x=o.x ; x<o.x+o.w ; ++x ) for( let y=o.y ; y<o.y+o.d ; ++y ) if( x == o.x || y == o.y || x == o.x+o.w-1 || y == o.y+o.d-1 ) edge.push( [x,y] );
@@ -899,24 +899,24 @@ Module.add('organizeMine',function() {
 				for( let k=0, t=0 ; k<n && t<40 ; ++t ) {
 					let x = r.intRange( o.x+1, o.x+o.w-1 ), y = r.intRange( o.y+1, o.y+o.d-1 );
 					if( o.w < 3 || o.d < 3 ) { x = o.x + (o.w>>1); y = o.y + (o.d>>1); }
-					if( !wet( g.get( x, y, o.feet ) ) || !wet( g.get( x, y, o.feet+1 ) ) || this.nearMouth( o, x, y ) || o.dress.monsters.some( m => m.bx == x-o.x && m.by == y-o.y ) ) continue;
-					o.dress.monsters.push( this.dweller( who, r, x-o.x, y-o.y ) );	// who: Dwellers' key
+					if( !wet( g.get( x, y, o.feet ) ) || !wet( g.get( x, y, o.feet+1 ) ) || this.nearMouth( o, x, y ) || o.dress.entities.some( m => m.bx == x-o.x && m.by == y-o.y ) ) continue;
+					o.dress.entities.push( this.dweller( who, r, x-o.x, y-o.y ) );	// who: Dwellers' key
 					k += 1;
 				}
-				this.monsterCount += o.dress.monsters.length;
+				this.entityCount += o.dress.entities.length;
 			}
 			// The foreman, beside the gate (Ken: "a foreman standing beside it"): its keeper's place (Carving.hangGate).
 			let gate = this.carving.gate;
 			if( gate ) {
 				let [x,y] = gate.keeper, a = this.adit;
-				a.dress.monsters.push( { bx: x-a.x, by: y-a.y, kind: 'man', mine: 'foreman', peaceful: true } );
-				this.monsterCount += 1;
+				a.dress.entities.push( { bx: x-a.x, by: y-a.y, kind: 'man', mine: 'foreman', peaceful: true } );
+				this.entityCount += 1;
 			}
 		}
 		dweller(who,r,bx,by) {
 			let d = Dwellers[who];
 			let out = { bx: bx, by: by, kind: weighted( r, d.kinds ), mine: who, peaceful: d.peaceful };
-			if( d.hostile ) out.hostile = true;	// optional: most are hostile, or not, by kind
+			if( d.faction ) out.faction = d.faction;	// optional: most are of their kind's faction
 			return out;
 		}
 
@@ -1089,7 +1089,7 @@ Module.add('organizeMine',function() {
 				out.push( '  level '+lv.n+' (feet '+lv.base+'): '+lv.rock+', '+lv.look.what+( lv.abandoned ? ', abandoned' : '' )+( lv.flood ? ', flooded '+lv.flood+' deep (to '+lv.waterTop+')' : '' )+'; '+rooms.length+' rooms ('+rooms.map( o => o.id+' '+o.purpose+' '+o.w+'×'+o.d+( o.feet != lv.base ? ' at '+o.feet : '' ) ).join(', ')+'), '+
 					lv.tunnels.length+' tunnels ('+lv.tunnels.filter( t => t.main ).length+' main), '+lv.branches.length+' branches of '+lv.branchesWanted+' wanted ('+Object.keys(ends).map( k => ends[k]+' '+k ).join(', ')+')'+( comps ? ', '+comps+' compartments' : '' ) );
 			}
-			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+( this.carving.hung ? this.carving.hung.plain + this.carving.hung.portcullis : 0 )+' doors, '+this.monsterCount+' monsters, '+this.carving.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.carving.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.carving.gate ? ', the gate and its foreman' : '' )+
+			out.push( '  '+this.veins.length+' veins, '+this.sets+' timber sets, '+( this.pillars ? this.pillars+' pillars, ' : '' )+this.lanterns+' lanterns, '+( this.carving.hung ? this.carving.hung.plain + this.carving.hung.portcullis : 0 )+' doors, '+this.entityCount+' entities, '+this.carving.chambers.filter( k => k.kind == 'water' ).length+' water and '+this.carving.chambers.filter( k => k.kind == 'gas' ).length+' gas chambers'+( this.pockets ? ', '+this.pockets+' air pockets' : '' )+', a '+this.liftSize+'×'+this.liftSize+' lift'+( this.carving.gate ? ', the gate and its foreman' : '' )+
 				( this.unplaced.length ? '; the story\'s '+this.unplaced.join(', ')+' had no room left' : '' ) );
 			let c = this.carving;
 			if( c.checked ) out.push( '  walk check: passed: '+c.checked.reached+' places walked to, '+c.checked.waypoints+' waypoints' );
@@ -1123,6 +1123,7 @@ Module.add('organizeMine',function() {
 		locks:			'a pickaxe goes round any lock in a mine, so its story has none',
 		doors:			'only when it has no compartment: its compartments\' doorways are its only ones (CompartmentDoor)',
 		'way home':		'one walks back out of a mine through its adit; its story has no home',
+		'light spacing':	'not yet: its lights are laid by its own rules (lights: its lanterns LanternEvery apart), with no theme\'s lighting (js/room.js, RoomThemes) to space them by; the lighting pass is the dungeons\' rooms\' and halls\' (Ken, 16 Dec 2026, notes n12–n15)',
 	};
 	Organizers.mine = MineOrganizer;
 

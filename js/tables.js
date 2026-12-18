@@ -1,7 +1,7 @@
 Module.add('tables',function() {
 
 	// An area's tables (Ken, 13 Dec 2026): vox's tables, updated for the area before anything of it is built. The
-	// area's conditions (js/levels.js: its level, warmth and band) pick vox's own updates (a frozen area's shops get a
+	// area's conditions (js/depths.js: its depth, warmth and band) pick vox's own updates (a frozen area's shops get a
 	// hearth); then the game's (community's, when it sends any); then the area's commission's (its spec's updates:
 	// what the AI that commissioned it asked for). Each update is MongoDB's updateMany, in data (js/updates.js):
 	//
@@ -22,7 +22,7 @@ Module.add('tables',function() {
 		purposes: { rows: () => Purposes.table, fixed: [ 'envelopes', 'sheathed' ], check: (name,row,where) => Purposes.check( name, row, where ) },
 	};
 
-	// The pieces that warm a room (js/levels.js, Fires), which a cold room's hearth isn't wanted beside.
+	// The pieces that warm a room (js/depths.js, Fires), which a cold room's hearth isn't wanted beside.
 	let FireNames = Object.keys( Fires );
 	// vox's own updates, by the area's conditions.
 	let VoxUpdates = [

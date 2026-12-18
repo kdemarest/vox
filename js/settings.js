@@ -14,7 +14,7 @@ Module.add('settings',function() {
 		lightGain:  { label: 'Lights\' gain', min: 1, max: LightGainMost, step: 0.05, places: 2 },	// Renderer.lightGain: 1 as the curve has it; at most, a range 3 light's middle full (Ken, 7 Dec 2026)
 		unlit:      { label: 'Unlit', min: 0, max: 0.5, step: 0.01, places: 2 },	// Renderer.unlit: how unlit stone shows, of full; 0.35 as the curve has it, 0 black (Ken, 7 Dec 2026)
 		relief:     { label: 'Relief', min: 0, max: 2, step: 0.05, places: 2 },	// Renderer.relief: how much the normal maps show (Ken, 2 Dec 2026: "make a Settings slider, and I can mess with it")
-		monsterSpeed: { label: 'Monster speed', min: 0.01, max: 1, step: 0.01, places: 2 },	// MonsterSpeed.scale (js/monsters.js): every monster's, times its kind's (Ken, 7 Dec 2026: 0.3, "a settings scalar lets that vary from 0.01 to 1.00")
+		entitySpeed: { label: 'Entity speed', min: 0.01, max: 1, step: 0.01, places: 2 },	// EntitySpeed.scale (js/entities.js): every entity's, times its kind's (Ken, 7 Dec 2026: 0.3, "a settings scalar lets that vary from 0.01 to 1.00")
 	};
 	// Settings of a few values, each a dropdown: the values' names, as stored, and what each shows.
 	let Choices = {
@@ -35,9 +35,9 @@ Module.add('settings',function() {
 			if( !body ) throw new Error( 'Settings: needs the player\'s body, which Climb sets (index.html)' );
 			this.render = render;
 			this.body = body;
-			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far, naphthaFog: render.fluidFogs.naphtha.far, pitchFog: render.fluidFogs.pitch.far, lightGain: render.lightGain, unlit: render.unlit, relief: render.relief, monsterSpeed: MonsterSpeed.scale };	// the defaults: the renderer's own
-			this.values.climb = 'push';	// not the body's own (by look, which a monster's keeps): Ken tests by push first
-			this.values.climbStart = 'tap';	// not the body's own either (the old way, which a monster's keeps)
+			this.values = { brightness: render.brightness, fog: render.fog.far, waterFog: render.waterFog.far, naphthaFog: render.fluidFogs.naphtha.far, pitchFog: render.fluidFogs.pitch.far, lightGain: render.lightGain, unlit: render.unlit, relief: render.relief, entitySpeed: EntitySpeed.scale };	// the defaults: the renderer's own
+			this.values.climb = 'push';	// not the body's own (by look, which an entity's keeps): Ken tests by push first
+			this.values.climbStart = 'tap';	// not the body's own either (the old way, which an entity's keeps)
 			this.load();
 			this.apply();
 			menu.addPage( 'settings' );
@@ -68,7 +68,7 @@ Module.add('settings',function() {
 			this.render.lightGain = this.values.lightGain;
 			this.render.unlit = this.values.unlit;
 			this.render.relief = this.values.relief;
-			MonsterSpeed.scale = this.values.monsterSpeed;
+			EntitySpeed.scale = this.values.entitySpeed;
 			this.body.climbByPush = this.values.climb == 'push';
 			this.body.climbByTap = this.values.climbStart == 'tap';
 		}

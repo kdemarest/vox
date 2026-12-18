@@ -7,7 +7,7 @@ Module.add('perf',function() {
 	// The performance log: each animation frame's record, the last Kept of them in a ring: how long the frame's
 	// own work took (the tick: index.html), and within it each section's time (wall ms: js/time.js), as the code
 	// marks them (Perf.start, Perf.stop round a section; nested ones are parts of the one round them, named
-	// with a dot: "step.monsters"); and its counts (Perf.count: chunks redrawn, monsters stepping...); and the
+	// with a dot: "step.entities"); and its counts (Perf.count: chunks redrawn, entities stepping...); and the
 	// JavaScript heap's size, where the browser tells it (a drop is a garbage collection).
 	//
 	// Big lag (Big: a frame took Big times the screen's frame time, and BigMs or more: js/frameLag.js finds the

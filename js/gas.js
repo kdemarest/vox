@@ -2,7 +2,8 @@ Module.add('gas',function() {
 
 	// Marsh gas (Ken, 9 Dec 2026: "using a wrench on the green gas lanterns does take them down, but then green
 	// [gas] sprays out, and spreads. a room of such gas explodes in place when lit. it should accumulate"; d1 to
-	// d5: a gas vent put out leaks too; the lantern behind its glass never lights it; the wrench shuts a leak;
+	// d5: a gas vent put out leaks too; the lantern behind its glass never lights it (undone 14 Dec 2026: a lit lantern
+	// carried does, js/fire.js, flamesTouch); the wrench shuts a leak;
 	// a blast breaks what it's forceful enough to; gas fades in about five minutes; "in the gas you get burned.
 	// oil gets on fire"; ringing ears for all in it or near it; "the blast lights whatever is leaking").
 	//
@@ -29,7 +30,7 @@ Module.add('gas',function() {
 	// out, a lamp made a glow stick (standing, hung or on its wall as the lamp was).
 	//
 	// It burns where a volume's gas meets open fire (a candle, a font, a vent, a lit gas lamp, burning oil: a
-	// block's flameAt or fire), a monster or the player burning, or a gout through it: the gas of it, and of
+	// block's flameAt or fire), an entity or the player burning, or a gout through it: the gas of it, and of
 	// every volume with gas touching it, goes up, outward from the spark at BlastSpeed (blast): its blocks
 	// flash (js/combat.js, flash) and it's gone; breakable blocks in and beside it take a blow as strong as the
 	// blast (its force: how much gas, of RingFull); one whose head is in it is burned and knocked away, and
@@ -62,9 +63,15 @@ Module.add('gas',function() {
 	let SpillRate = 0.6;		// blocks of gas a second an opening spills, a block of it under the gas
 	let BlastSpeed = 24;		// blocks a second the burning goes out from the spark
 	let BlastHurt = 2;			// the player's hp a full blast burns away, its head in it (a quarter of it at least)
-	let BlastHarm = 3;			// a monster's, likewise
+	let BlastHarm = 3;			// an entity's, likewise
 	let BlastKnock = 1;			// blocks one is knocked away from the spark
 	let BlastBlow = 8;			// a blow's damage to what breaks in and beside the gas, a full blast (a crate 1.5, a door 5)
+	// A blast seen (within BlastNear blocks of its spark, the eye's): time slows to BlastSlow of itself till its last block
+	// burns, BlastSlowMost game seconds at most, and the view shakes hard all the while (Ken, 14 Dec 2026: "a much bigger
+	// screen shake than what we have, and I would like to slow time to about 1/10 normal so that the player can see all
+	// of the gas around them igniting block by block"; js/time.js, GameTime.slow; js/combat.js, shakeBy).
+	let BlastNear = 24, BlastSlow = 0.1, BlastSlowMost = 2;
+	let BlastShake = 0.12;		// blocks the eye jitters, a full blast's (a quarter of it at least: its force), fading as the slowing goes; 0.3 was too much (Ken, 15 Dec 2026, n18)
 	let FlashMost = 300;		// blocks of a blast that flash at most (more: every so many)
 	let FlashBits = 3;			// cubes of flame a block flashes
 	// Ringing ears (ring): a blast's force is its gas, blocks of it, of RingFull; at its middle, RingMiddle
@@ -73,7 +80,7 @@ Module.add('gas',function() {
 	// center, up to 20 seconds").
 	let RingFull = 100;
 	let RingMiddle = 20, RingEdge = 10, RingLeast = 1, RingReach = 10;
-	let RingStuns = 5;			// seconds of ringing or more: a monster stunned too
+	let RingStuns = 5;			// seconds of ringing or more: an entity stunned too
 	let RingShakes = 3;			// seconds or more: the player's view shaken
 	let SmellEvery = 30;		// seconds between "You smell marsh gas"
 	let Haze = 0.55;			// the haze with one's eye in the gas (js/render.js, fogNow: 0..1)
@@ -235,7 +242,7 @@ Module.add('gas',function() {
 	class Volume {
 		constructor(kind,id,w,list,cols) {
 			if( !list.length ) throw new Error( 'Gas: the '+kind+' '+id+' has no open blocks to hold gas' );
-			Object.assign( this, { kind: kind, id: id, cols: cols, openings: null, amount: 0, steady: false, mesh: null, n: 0 } );
+			Object.assign( this, { kind: kind, id: id, world: w, cols: cols, openings: null, amount: 0, steady: false, mesh: null, n: 0 } );
 			let lo = [ Infinity, Infinity, Infinity ], hi = [ -Infinity, -Infinity, -Infinity ];
 			for( let p of list ) for( let k=0 ; k<3 ; ++k ) { lo[k] = min( lo[k], p[k] ); hi[k] = max( hi[k], p[k] ); }
 			[ this.x0, this.y0, this.z0 ] = lo; [ this.x1, this.y1, this.z1 ] = hi;
@@ -266,7 +273,9 @@ Module.add('gas',function() {
 			return !!c && z >= c[0] && z <= c[1];
 		}
 		// Whether world point x,y,z is in its gas.
-		inGas(x,y,z) { return this.amount > 0 && z >= this.level && this.has( floor(x), floor(y), floor(z) ); }
+		// Its bounds hold water and props too: only open air holds gas (Gas.open; Ken, 14 Dec 2026: "gas is assumed to not be
+		// present where water or oil or pitch are"), and a point in a fluid is under its drawn top (World.fluidOver).
+		inGas(x,y,z) { return this.amount > 0 && z >= this.level && this.has( floor(x), floor(y), floor(z) ) && !this.world.fluidOver( x, y, z ) && this.world.getBlock( floor(x), floor(y), floor(z) ).passable; }
 	}
 
 	class Gas {
@@ -290,14 +299,15 @@ Module.add('gas',function() {
 		// The gas of the area the player is in (js/fire.js keeps it with its fires).
 		now() { return this.play.fire.fires().gas; }
 		at(x,y,z) {
+			let w = this.play.world;
+			if( !this.open( w, x, y, z ) ) return 0;	// water, oil, pitch or a solid block: no gas (inGas)
 			for( let v of this.now().volumes ) if( v.amount > 0 && z >= floor( v.level ) && v.has( x, y, z ) ) return 1;
 			return 0;
 		}
 		// Block x,y,z of world w: gas can be in it (open: one walks through it, not a fluid).
 		open(w,x,y,z) {
 			if( !w.inside(x,y,z) ) return false;
-			let b = w.getBlock(x,y,z);
-			return b.passable && !b.isFluid;
+			return w.getBlock(x,y,z).passable && !w.fluidAt(x,y,z);	// nor in water round what soaks (js/world.js, wet)
 		}
 		coords(w,i) { let x = floor( i/w.strideX ), r = i - x*w.strideX, y = floor( r/w.strideY ); return [ x, y, r - y*w.strideY ]; }
 
@@ -382,9 +392,11 @@ Module.add('gas',function() {
 		}
 
 		// ---------- leaks ----------
-		leak(g,i,rate,vol,block = true) {	// block: a leak from a block (false: a spring under water, a zone's in its chasm)
+		// block: a leak from a block (false: a spring under water, a zone's in its chasm); bed, a spring's: the block under the
+		// water it rises from, its bubbles streaming up from there to the top (wisps). Genuinely optional: only springs have one.
+		leak(g,i,rate,vol,block = true,bed = null) {
 			if( !( rate > 0 ) ) throw new Error( 'Gas.leak: a leak of '+rate+' blocks a second' );
-			g.leaks.set( i, { rate: rate, vol: vol || this.volumeFor( g, i ), block: block, wisp: 0 } );
+			g.leaks.set( i, { rate: rate, vol: vol || this.volumeFor( g, i ), block: block, wisp: 0, bed: bed } );
 		}
 		unleak(g,i) { g.leaks.delete( i ); }
 		// The block at x,y,z of the area the player is in just set: its leak begun, if it leaks, or ended.
@@ -437,7 +449,16 @@ Module.add('gas',function() {
 		// (resting on that block, rest), its lights calmed: each flame that would light it (js/fire.js, Flames), its box
 		// meeting the zone's, in it or beside it. False if one can't be (lava, a forge).
 		zone(g,x,y,z,rest) {
-			let w = g.world, h = Box/2, z0 = rest ? z : z - h, calm = [], box = this.flameBox;
+			let w = g.world, h = Box/2, calm = [], box = this.flameBox;
+			// Under water, its gas comes up through it to the top (Ken, 14 Dec 2026: "search upwards through any water ...
+			// and then originate there"); water up to the rock over it, no zone ("we probably simply don't make a gas box").
+			let bed = null;
+			if( w.fluidAt( x, y, z ) ) {
+				bed = [ x, y, z ];
+				while( z < w.sz-1 && w.fluidAt( x, y, z ) ) ++z;
+				if( !this.open( w, x, y, z ) ) { console.log( 'Gas zone at '+bed+': refused, its water reaches the rock over it' ); return false; }
+			}
+			let z0 = rest ? z : z - h;
 			for( let bx=max(0,x-h-1) ; bx<min(w.sx,x+h+1) ; ++bx ) for( let by=max(0,y-h-1) ; by<min(w.sy,y+h+1) ; ++by ) for( let bz=max(0,z0-1) ; bz<min(w.sz,z0+Box+1) ; ++bz ) {
 				let b = w.getBlock( bx, by, bz );
 				if( !( this.play.fire.blockFlame( b, bx, by, bz, box ) & Fire.Gas ) ) continue;
@@ -447,12 +468,11 @@ Module.add('gas',function() {
 				calm.push( [ bx, by, bz, to ] );
 			}
 			for( let [bx,by,bz,to] of calm ) w.setBlock( bx, by, bz, to );
-			let i = w.index( x, y, z ), water = w.getBlock( x, y, z ).isFluid;
-			if( water ) { while( z < w.sz-1 && w.getBlock( x, y, z ).isFluid ) ++z; i = w.index( x, y, z ); }	// a spring under it: its gas comes up at the top
-			else w.setBlock( x, y, z, BlockType[ OilBlocks.GAS_SEEP.FRONT ] );
+			let i = w.index( x, y, z ), water = !!bed;
+			if( !water ) w.setBlock( x, y, z, BlockType[ OilBlocks.GAS_SEEP.FRONT ] );	// a spring under water has no block: it bubbles up (wisps)
 			let v = this.box( g, x, y, rest ? z0 : z, rest );
 			v.steady = true; v.amount = v.cap; v.settle();
-			this.leak( g, i, water ? 1 : BlockType[ OilBlocks.GAS_SEEP.FRONT ].leaks, v, !water );
+			this.leak( g, i, water ? 1 : BlockType[ OilBlocks.GAS_SEEP.FRONT ].leaks, v, !water, bed );
 			return true;
 		}
 		// A mine's sealed gas chambers (Ken, 10 Dec 2026: "mines need gas chambers and water chambers one can
@@ -595,7 +615,13 @@ Module.add('gas',function() {
 			if( !this.play.elsewhere ) {
 				this.play.sound( 'Boom' );
 				let me = this.play.body.pos;
-				if( hypot( x0+0.5-me.x, y0+0.5-me.y, z0-me.z ) < 24 ) this.play.flash();
+				let b = this.play.body, under = !!w.fluidOver( me.x, me.y, me.z + b.getEyeHeight() );	// under water, one sees it muffled: no slowing, no shake
+				if( hypot( x0+0.5-me.x, y0+0.5-me.y, z0-me.z ) < BlastNear && !under ) {
+					let last = min( list[ list.length-1 ].at, t + BlastSlowMost );
+					this.play.flash();
+					GameTime.slow( BlastSlow, last );
+					this.play.combatNow().shakeBy( { amp: BlastShake*max( 0.25, min( 1, sum/RingFull ) ), len: last - t + 0.3 } );
+				}
 			}
 		}
 		// Each blast going off: the blocks whose time has come burn; then whoever it has reached is burned, or hears ringing, once.
@@ -606,7 +632,7 @@ Module.add('gas',function() {
 				if( q.world !== play.world ) { if( t > q.end ) g.blasts.splice( k, 1 ); continue; }	// another area's, gone off unseen
 				while( q.k < q.list.length && q.list[q.k].at <= t ) this.burn( q, q.list[q.k++], q.k );
 				if( here ) this.reach( q, play.body, null, t );
-				if( play.monsters ) for( let m of play.monsters.list ) if( !m.dead ) this.reach( q, m.body, m, t );
+				if( play.entities ) for( let m of play.entities.list ) if( !m.dead ) this.reach( q, m.body, m, t );
 				if( q.k >= q.list.length ) g.blasts.splice( k, 1 );
 			}
 		}
@@ -631,7 +657,7 @@ Module.add('gas',function() {
 				play.blow( { x: x, y: y, z: z, block: b }, BlastBlow*f, [ x+0.5, y+0.5, z+0.5 ], atan2( x+0.5-q.at[0], y+0.5-q.at[1] ) );
 			}
 		}
-		// Whether blast q has reached body (m its monster, or null: the player's): its head in the gas, it's
+		// Whether blast q has reached body (m its entity, or null: the player's): its head in the gas, it's
 		// burned as its block burns, and its ears ring as hard as it was near the middle; else, within RingReach
 		// of the gas, its ears ring as the burning reaches the block of it nearest, as hard as that is near.
 		// Once a blast.
@@ -639,6 +665,9 @@ Module.add('gas',function() {
 			let who = m || body;
 			if( q.hit.has( who ) ) return;
 			let w = q.world, p = body.pos, ez = p.z + body.getHeadHeight() - 0.05;
+			// Its head under water (or oil, or pitch): the blast passes it by, no burn, no ringing (Ken, 14 Dec 2026: "anyone
+			// underwater when gas explodes is probably not affected").
+			if( w.fluidOver( p.x, p.y, ez ) ) { q.hit.add( who ); return; }
 			let ex = floor(p.x), ey = floor(p.y), head = w.inside( ex, ey, floor(ez) ) ? w.index( ex, ey, floor(ez) ) : -1;
 			let way = atan2( p.x - q.at[0], p.y - q.at[1] ), at = [ p.x, p.y, ez ];
 			let edge = RingEdge*q.force, middle = RingMiddle*q.force, f = max( 0.25, q.force );
@@ -646,7 +675,7 @@ Module.add('gas',function() {
 				if( !q.burned.has( head ) ) return;
 				q.hit.add( who );
 				let inner = max( 0, 1 - hypot( at[0]-q.mid[0], at[1]-q.mid[1], at[2]-q.mid[2] )/q.wide );
-				if( m ) this.play.monsters.burned( m, BlastHarm*f, way, BlastKnock, at );
+				if( m ) this.play.entities.burned( m, BlastHarm*f, way, BlastKnock, at );
 				else this.play.blasted( BlastHurt*f, way, BlastKnock, t );
 				this.ring( m, edge + ( middle - edge )*inner, t );
 				return;
@@ -671,11 +700,11 @@ Module.add('gas',function() {
 			q.hit.add( who );
 			this.ring( m, edge + ( RingLeast - edge )*near.d/RingReach, t );
 		}
-		// Ears ringing, seconds (at least RingLeast): monster m deaf so long (stunned, if long), or (m null) the player.
+		// Ears ringing, seconds (at least RingLeast): entity m deaf so long (stunned, if long), or (m null) the player.
 		ring(m,seconds,t) {
 			let s = max( RingLeast, seconds );
 			if( !m ) { this.play.deafen( t + s, s >= RingShakes ); return; }
-			let ms = this.play.monsters, was = m.conditions.deafened;
+			let ms = this.play.entities, was = m.conditions.deafened;
 			if( was === undefined || was < t + s ) ms.afflict( m, 'deafened', s );	// genuinely optional: not deaf yet; a shorter ringing doesn't cut a longer short
 			if( s >= RingStuns ) ms.afflict( m, 'stunned' );
 		}
@@ -688,6 +717,7 @@ Module.add('gas',function() {
 				if( hypot( x+0.5-me.x, y+0.5-me.y, z-me.z ) > WispNear ) { rec.wisp = t + 1; continue; }
 				rec.wisp = t + WispEvery;
 				combat.wisp( [ x+0.5, y+0.5, z+0.3 ] );
+				if( rec.bed ) combat.bubbles( [ rec.bed[0]+0.5, rec.bed[1]+0.5, rec.bed[2]+0.3 ], 1, z );	// a spring's: from its bed up through the water to the top (Ken, 14 Dec 2026)
 			}
 			for( let v of g.volumes ) if( v.openings ) for( let o of v.openings ) {
 				if( !o.spilling || t < o.wisp ) continue;
@@ -735,9 +765,20 @@ Module.add('gas',function() {
 			// to see the inside faces as well so that I can know where the edge of the effect is"). Drawn after, the
 			// whole view hid them.
 			if( inside ) { d.full( w.cellLight( inside.cells[ max( 0, inside.n-1 ) ], d.light ), inside.kind == 'box' ? InsideBoxTint : InsideTint ); d.copy(); }
+			// Farthest first, the screen copied again before each after the first, so a nearer one ripples and tints the gas
+			// past it too, never the other way (Ken, 14 Dec 2026, in a zone's edge with another ahead: "it's probably some sort
+			// of translucency sorting problem": each draws the screen as copied under it, so one drawn later, though farther,
+			// painted over the nearer). The one the eye is in is 0 away: last. An insertion sort: a few, nothing allocated.
+			let far = (v) => hypot( max( v.x0 - me.x, 0, me.x - v.x1 - 1 ), max( v.y0 - me.y, 0, me.y - v.y1 - 1 ), max( v.level - ez, 0, ez - v.z1 - 1 ) );
+			for( let k=1 ; k<n ; ++k ) {
+				let v = d.shown[k], f = far( v ), j = k-1;
+				while( j >= 0 && far( d.shown[j] ) < f ) { d.shown[j+1] = d.shown[j]; --j; }
+				d.shown[j+1] = v;
+			}
 			for( let k=0 ; k<n ; ++k ) {
 				let v = d.shown[k];
 				d.shown[k] = null;
+				if( k > 0 ) d.copy();	// what's drawn so far, the farther gas in it, under this one
 				if( !v.mesh ) v.mesh = d.mesh( v );
 				let i = v.cells[ max( 0, v.n-1 ) ];	// its light: its lowest block in gas's
 				d.volume( v, w.cellLight( i, d.light ), me.x, me.y, ez );

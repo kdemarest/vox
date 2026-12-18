@@ -1,9 +1,9 @@
 Module.add('combat',function() {
 
 	// Fighting, the player's side (Ken, 7 Dec 2026, design.md "Combat"):
-	//   - Held in Use mode, a weapon (Weapons) strikes the monster a tap names (Monsters.onRay)
-	//     within its reach: its damage, a hop back (Monsters.struck), a little shake of the view,
-	//     and small cubes bursting from where the tap met it, from that very spot on the monster as it
+	//   - Held in Use mode, a weapon (Weapons) strikes the entity a tap names (Entities.onRay)
+	//     within its reach: its damage, a hop back (Entities.struck), a little shake of the view,
+	//     and small cubes bursting from where the tap met it, from that very spot on the entity as it
 	//     moves (Burst). The bare hand punches (Weapons.hand); only in Use mode, so one walking about
 	//     never hits one by chance ("monsters are not by default aggressive").
 	//   - One strike each of its every seconds at most (Standard: the iron sword's in Minecraft); crawling, half
@@ -11,9 +11,9 @@ Module.add('combat',function() {
 	//     shove, and JumpWait seconds more before the next.
 	//   - The view shakes: a little for a strike that lands (ShakeHit), more for a blow taken
 	//     (ShakeStruck), and on and on while an ooze touches one (rumble).
-	//   - A monster dead flies apart: its boxes and a few more (DebrisExtra), away from the last
+	//   - An entity dead flies apart: its boxes and a few more (DebrisExtra), away from the last
 	//     blow within DebrisArc either way, up a little, bouncing off the blocks, lying DebrisLies
-	//     seconds, then sinking away (Monsters.die, scatter).
+	//     seconds, then sinking away (Entities.die, scatter).
 	//   - The weapon held shows in the hand, in 3D, made of parts as the town's pieces are
 	//     (js/dataBlocks.js, WEAPON_*), lit by the light where one's eye is, swinging as it strikes.
 	//
@@ -27,7 +27,7 @@ Module.add('combat',function() {
 	// Minecraft's: its reach, and its iron sword's 1.6 strikes a second.
 	let Standard = { reach: 3, every: 0.625 };
 	// The bare hand (Play's Hand) punches, in Use mode (Ken, 7 Dec 2026: "an open hand in Use mode
-	// punches for 1 point"; "hitting monsters with your hand ... should do damage"): no block, nothing
+	// punches for 1 point"; "hitting entities with your hand ... should do damage"): no block, nothing
 	// drawn in the hand. found: in chests and on a rack (js/play.js, chestTreasures; js/dress.js, racks).
 	let Weapons = {
 		hand:			{ ...Standard, damage: 1, block: null, found: false, says: 'punches for 1' },
@@ -41,25 +41,25 @@ Module.add('combat',function() {
 	}
 	let CrawlSlower = 2;		// crawling, strikes come half as often (Ken: "fighting while crawling makes your strikes half as fast")
 	let JumpTimes = 1.5, JumpShove = 2, JumpWait = 0.3;	// a strike from the air (Ken)
-	let Shove = 1;				// blocks a strike knocks a monster back (before its kind's share: Monsters.struck)
+	let Shove = 1;				// blocks a strike knocks an entity back (before its kind's share: Entities.struck)
 	let ShakeHit = { amp: 0.025, len: 0.15 }, ShakeStruck = { amp: 0.09, len: 0.35 };	// blocks the eye jitters, seconds it lasts
 	// A held shield struck (drawBulky): it shakes shift (eye units) side to side and rocks rock radians, hz times a second,
 	// dying over time s; a blow of size n (Play.shieldStruck: its damage and knock) shakes 1+more*(n-1) times that. At its
 	// least it's plain to see (Ken, 8 Dec 2026: "the shiver is never subtle even at minimum").
 	let Shiver = { time: 0.45, hz: 13, shift: 0.06, rock: 0.16, more: 0.5 };
 	let ShakeTouch = 0.025;		// blocks, while an ooze touches one
-	// The burst from a strike: small cubes, from the spot on the monster the tap met, for BurstFor
+	// The burst from a strike: small cubes, from the spot on the entity the tap met, for BurstFor
 	// seconds (Ken: "maybe a 10th of a second or a touch more ... important for that position to track
-	// with the monster"), one each BurstEvery, flying out at BurstSpeed, living BurstLife.
+	// with the entity"), one each BurstEvery, flying out at BurstSpeed, living BurstLife.
 	let BurstFor = 0.14, BurstEvery = 0.012, BurstSize = 0.035, BurstSpeed = [ 1.5, 3.5 ], BurstLife = [ 0.4, 0.8 ];
 	// Its pieces when it dies: its boxes, and DebrisExtra more small ones of its colour.
 	let DebrisExtra = [ 3, 5 ], DebrisArc = 60*PI/180, DebrisSpeed = [ 2.5, 4.5 ], DebrisUp = [ 2, 4 ];
 	let DebrisLies = 10, DebrisSinks = 1;	// seconds it lies, then sinks away
-	// A fizz (a condition's: salt on a slug, js/monsters.js, Conditions): little cubes rising off the
-	// monster's top as acid smokes, one each FizzEvery while it lasts, FizzSize, rising FizzRise blocks
+	// A fizz (a condition's: salt on a slug, js/entities.js, Conditions): little cubes rising off the
+	// entity's top as acid smokes, one each FizzEvery while it lasts, FizzSize, rising FizzRise blocks
 	// a second, drifting FizzDrift, living FizzLife, shrinking away; no gravity, through anything.
 	let FizzEvery = 0.07, FizzSize = 0.03, FizzRise = [ 0.5, 0.9 ], FizzDrift = 0.12, FizzLife = [ 0.5, 0.9 ];
-	// Bubbles (Ken, 8 Dec 2026: monsters losing air under water show "an occasional air bubble coming up to the
+	// Bubbles (Ken, 8 Dec 2026: entities losing air under water show "an occasional air bubble coming up to the
 	// surface floating above the surface just a bit and then popping"): BubbleSize, rising BubbleRise blocks a
 	// second, a little apart (BubbleSpread), to BubbleOver over the water's top, where it sits BubbleSits
 	// seconds, shrinking away (popping) at the last.
@@ -70,6 +70,7 @@ Module.add('combat',function() {
 	let WispSize = [ 0.025, 0.05 ], WispLife = [ 0.9, 1.6 ], WispRise = [ 0.5, 0.9 ];	// a wisp of marsh gas's half size, life (s) and rise (blocks a second): wisp
 	let WispColours = [ [ 0.45, 0.85, 0.5 ], [ 0.6, 0.95, 0.55 ], [ 0.35, 0.7, 0.4 ] ];
 	let DropLife = 2;		// seconds a sprayed drop of oil lives at most (drop): it's gone where it lands before that
+	let InFluid = 0.3;		// a bit under a fluid's top moves this fast, of its speed in the air (Ken, 14 Dec 2026, n11: "need to move about 30% as fast underwater")
 	let Gravity = -20, Bounce = 0.4, Rub = 0.7, Settle = 0.8;	// a bounce keeps Bounce of its speed into the floor, Rub of its speed along; under Settle it lies
 	// The weapon in the hand, in the eye's frame (x right, y up, -z ahead): where its grip is, how
 	// far its head leans ahead and to the left, its size; a swing leans it on, SwingIn seconds down
@@ -87,7 +88,7 @@ Module.add('combat',function() {
 			this.shake = { amp: 0, t0: -1e9, len: 1 };
 			this.rumbleAt = -1e9;		// last frame an ooze touched one
 			this.bits = [];				// cubes flying or lying (burst, scatter)
-			this.fizzes = [];			// monsters fizzing: { m, until, next, color } (fizz)
+			this.fizzes = [];			// entities fizzing: { m, until, next, color } (fizz)
 			this.bursts = [];			// strikes' bursts going on: { m, local, until, next, color }
 			this.swing = -1e9;			// when the weapon held last swung
 			this.world = play.world;	// the bits' world: another area's, they're gone (frame)
@@ -104,16 +105,16 @@ Module.add('combat',function() {
 
 		// A tap in Use mode with a weapon held (js/play.js, use): o, d the tap's ray; x, y where (a miss's dot).
 		// Weapon name (Weapons; the bare hand's 'hand') at the tap's ray from o along d (x,y on the
-		// screen): true if the tap was the weapon's, a monster struck or the last swing not done; false
-		// if no monster is in its reach there, for the tap to go on to what else the hand does (Play.use).
+		// screen): true if the tap was the weapon's, an entity struck or the last swing not done; false
+		// if no entity is in its reach there, for the tap to go on to what else the hand does (Play.use).
 		strike(name,o,d,x,y) {
 			let play = this.play, b = this.body, t = gameTime();
 			let w = Weapons[name];
 			if( !w ) throw new Error( 'Combat.strike: a '+name+' is no weapon (Weapons, js/combat.js)' );
-			let monsters = play.monsters;
+			let entities = play.entities;
 			let hit = castRay( play.world, o, d, w.reach );
-			let on = monsters ? monsters.onRay( o, d, hit ? hit.t : w.reach ) : null;	// none with ?monsters=0
-			// No monster: a breakable block in reach takes the blow (Ken, 7 Dec 2026: "whacking a wooden
+			let on = entities ? entities.onRay( o, d, hit ? hit.t : w.reach ) : null;	// none with ?entities=0
+			// No entity: a breakable block in reach takes the blow (Ken, 7 Dec 2026: "whacking a wooden
 			// (stalk) door with a weapon does regular damage"; js/play.js, blow).
 			let block = !on && hit && hit.block.breaks ? hit : null;
 			if( !on && !block ) return false;
@@ -128,7 +129,7 @@ Module.add('combat',function() {
 				return true;
 			}
 			let at = [ o[0]+d[0]*on.t, o[1]+d[1]*on.t, o[2]+d[2]*on.t ];
-			monsters.struck( on.m, w.damage*( air ? JumpTimes : 1 ), air ? JumpShove : Shove, at );
+			entities.struck( on.m, w.damage*( air ? JumpTimes : 1 ), air ? JumpShove : Shove, at, entities.you );
 			return true;
 		}
 		// When the next strike may come, in seconds from now (0: now).
@@ -143,7 +144,7 @@ Module.add('combat',function() {
 		}
 		// A blow taken: the bigger shake (Ken: "monsters hitting you shakes it more").
 		struck() { this.shakeBy( ShakeStruck ); }
-		// An ooze touching one this frame (js/monsters.js): the view trembles while it does.
+		// An ooze touching one this frame (js/entities.js): the view trembles while it does.
 		rumble() { this.rumbleAt = gameTime(); }
 		// How far the eye is thrown now, blocks, each way at random (index.html, drawGame): 0 when still.
 		shakeNow() {
@@ -153,25 +154,25 @@ Module.add('combat',function() {
 			return a;
 		}
 
-		// ---------- bits: a strike's burst, a monster's pieces ----------
+		// ---------- bits: a strike's burst, an entity's pieces ----------
 
-		// A strike's burst from world point at on monster m: from that spot on it, in its own frame
-		// (Monsters.localOf), for BurstFor seconds, in colour (its own).
+		// A strike's burst from world point at on entity m: from that spot on it, in its own frame
+		// (Entities.localOf), for BurstFor seconds, in colour (its own).
 		burst(m,at,color) {
 			let t = gameTime();
-			this.bursts.push( { m: m, local: m.monsters.localOf( m, at ), until: t + BurstFor, next: t, color: color } );
+			this.bursts.push( { m: m, local: m.entities.localOf( m, at ), until: t + BurstFor, next: t, color: color } );
 		}
-		// Monster m fizzing for seconds, little cubes of color rising off its top (FizzEvery...).
+		// Entity m fizzing for seconds, little cubes of color rising off its top (FizzEvery...).
 		fizz(m,seconds,color) {
 			let t = gameTime();
 			this.fizzes = this.fizzes.filter( f => f.m !== m );	// again: it starts over
 			this.fizzes.push( { m: m, until: t + seconds, next: t, color: color } );
 		}
-		// Monster m's fizz over before its time (water washed its salt off: Monsters.wash).
+		// Entity m's fizz over before its time (water washed its salt off: Entities.wash).
 		unfizz(m) {
 			this.fizzes = this.fizzes.filter( f => f.m !== m );
 		}
-		// n bubbles from world point at, rising to over the water's top at z top (Monsters.bubbles), a
+		// n bubbles from world point at, rising to over the water's top at z top (Entities.bubbles), a
 		// little after one another, each sitting there a moment and popping.
 		bubbles(at,n,top) {
 			let t = gameTime();
@@ -218,7 +219,7 @@ Module.add('combat',function() {
 		}
 		// A blow that lands, from a throw (js/play.js, hurtFlight): the view's little shake, as a strike's.
 		hit() { this.shakeBy( ShakeHit ); }
-		// A monster's pieces (Monsters.die): boxes [ { c: [x,y,z], h: [hx,hy,hz], yaw, color } ], and
+		// An entity's pieces (Entities.die): boxes [ { c: [x,y,z], h: [hx,hy,hz], yaw, color } ], and
 		// DebrisExtra more small ones from its middle, all thrown along way (radians, as yaw: away from
 		// the last blow) within DebrisArc either way, up a little.
 		scatter(boxes,way,middle,color) {
@@ -239,7 +240,7 @@ Module.add('combat',function() {
 			if( this.play.world !== this.world ) { this.bits = []; this.bursts = []; this.fizzes = []; this.world = this.play.world; }	// another area: what flew here is left behind
 			for( let f of this.fizzes ) {
 				while( f.next <= t && f.next < f.until && !f.m.dead ) {
-					let p = f.m.monsters.topPoint( f.m ), k = FizzSize*rand( 0.7, 1.3 ), a = rand( 0, 2*PI ), s = rand( 0, FizzDrift );
+					let p = f.m.entities.topPoint( f.m ), k = FizzSize*rand( 0.7, 1.3 ), a = rand( 0, 2*PI ), s = rand( 0, FizzDrift );
 					this.bits.push( { x: p[0], y: p[1], z: p[2], vx: sin(a)*s, vy: cos(a)*s, vz: rand( FizzRise[0], FizzRise[1] ),
 						h: [ k, k, k ], yaw: rand( 0, PI ), pitch: 0, roll: 0, spin: [ 0, 0, rand( -3, 3 ) ], rise: true,
 						color: f.color, born: t, dies: t + rand( FizzLife[0], FizzLife[1] ), sinks: Infinity, lying: false } );
@@ -250,7 +251,7 @@ Module.add('combat',function() {
 			// The bursts: a cube from the spot each BurstEvery while it lasts, where that spot is now.
 			for( let u of this.bursts ) {
 				while( u.next <= t && u.next < u.until ) {
-					let p = u.m ? u.m.monsters.worldOf( u.m, u.local ) : u.local, a = rand( 0, 2*PI ), up = rand( -0.3, 1 ), s = rand( BurstSpeed[0], BurstSpeed[1] );
+					let p = u.m ? u.m.entities.worldOf( u.m, u.local ) : u.local, a = rand( 0, 2*PI ), up = rand( -0.3, 1 ), s = rand( BurstSpeed[0], BurstSpeed[1] );
 					let k = BurstSize*rand( 0.7, 1.3 );
 					this.bits.push( { x: p[0], y: p[1], z: p[2], vx: sin(a)*s*0.8, vy: cos(a)*s*0.8, vz: up*s,
 						h: [ k, k, k ], yaw: rand( 0, PI ), pitch: 0, roll: 0, spin: [ rand( -10, 10 ), rand( -10, 10 ), 0 ],
@@ -278,6 +279,7 @@ Module.add('combat',function() {
 				return;
 			}
 			let solid = (x,y,z) => { let b = w.getBlock( floor(x), floor(y), floor(z) ); return !b.passable && !b.isFluid; };
+			if( w.fluidOver( q.x, q.y, q.z ) ) dt *= InFluid;	// under water (or oil, pitch), slowed
 			q.vz += Gravity*dt;
 			let nx = q.x + q.vx*dt;
 			if( solid( nx + Math.sign(q.vx)*r, q.y, q.z ) ) q.vx = -q.vx*Bounce; else q.x = nx;
@@ -362,7 +364,7 @@ Module.add('combat',function() {
 		}
 	}
 
-	// ---------- bits: boxes, as the monsters' stand-ins are drawn ----------
+	// ---------- bits: boxes, as the entities' stand-ins are drawn ----------
 
 	let vertex = `
 		uniform mat4 uProjMatrix;
@@ -389,7 +391,7 @@ Module.add('combat',function() {
 			gl_FragColor = vec4( mix( vColor, uFogColor, fog ), 1.0 );
 		}
 	`;
-	// A cube's faces, corners -1..1, and each face's shade (the monsters' Faces).
+	// A cube's faces, corners -1..1, and each face's shade (the entities' Faces).
 	let Faces = [
 		[ [-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1], 1.0 ], [ [-1,1,-1],[1,1,-1],[1,-1,-1],[-1,-1,-1], 0.45 ],
 		[ [-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1], 0.75 ], [ [1,1,-1],[-1,1,-1],[-1,1,1],[1,1,1], 0.75 ],
@@ -419,7 +421,7 @@ Module.add('combat',function() {
 				let cz = q.z - sink*2*hz;
 				// Its turn: yaw about z, then pitch about x, then roll about y (its own frame's).
 				let cy = cos(q.yaw), sy = sin(q.yaw), cp = cos(q.pitch), sp = sin(q.pitch), cr = cos(q.roll), sr = sin(q.roll);
-				// Lit as a monster is (js/monsters.js, monsterLight): the flood's brightest channel, never quite dark.
+				// Lit as an entity is (js/entities.js, entityLight): the flood's brightest channel, never quite dark.
 				let fx = floor(q.x), fy = floor(q.y), fz = floor(cz);
 				let lit = world.inside( fx, fy, fz ) ? ( i => lightAt( max( world.levelAtIndex( 0, i ), world.levelAtIndex( 1, i ), world.levelAtIndex( 2, i ) ) ) )( world.index( fx, fy, fz ) )*0.85 + 0.15 : 1;
 				for( let [a,b,c,e,shade] of Faces ) {

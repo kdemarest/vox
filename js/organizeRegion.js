@@ -66,7 +66,7 @@ Module.add('organizeRegion',function() {
 		rng(...parts) { let r = new Random.PseudoGenerator(); r.seed( mixSeed( this.seed, 'region', this.spec.regionKind, ...parts ) ); return r; }
 		// Its spec as Areas makes areas (js/areas.js): what its town's gate back names.
 		areaSpec() {
-			let s = { kind: 'region', plan: this.plan, regionKind: this.spec.regionKind, seed: this.seed, level: this.spec.level };
+			let s = { kind: 'region', plan: this.plan, regionKind: this.spec.regionKind, seed: this.seed, depth: this.spec.depth };
 			if( this.spec.story !== undefined ) s.story = this.spec.story;	// genuinely optional: no card sent the player here
 			return s;
 		}
@@ -234,6 +234,7 @@ Module.add('organizeRegion',function() {
 			Object.assign( this, { roofSpring: spring, roofRise: rise } );
 			let c = this.carving = Object.create( Carving.prototype );
 			let g = c.grid = new BlockGrid( -Band, -Band, -3, W+2*Band, D+2*Band, Top+5 );
+			c.frames = new Uint8Array( g.mat.length );	// no doorway's lip framed the blu's way (Carving.hallDoorways): the kit's steps read it
 			c.palette = CarvePalettes[this.plan];
 			c.story = { seed: this.seed, plan: { name: this.plan, dilapidated: false }, rng: (...parts) => this.rng( 'story', ...parts ) };
 			c.layout = { plan_: { rooms: this.plan }, rooms: {}, halls: {} };
@@ -301,8 +302,8 @@ Module.add('organizeRegion',function() {
 			let home = this.gates.find( gt => gt.to.kind == 'town' );
 			let s = home.spot, f = feet[s.x*D+s.y];
 			let spawn = [ s.x, s.y, f ];
-			for( let gt of this.gates ) c.layout.rooms['gate '+gt.id] = { beat: { role: 'gate', difficulty: 'blue teleporter to '+gt.what }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: gt.front };
-			this.bridges.forEach( (b,k) => { c.layout.rooms['bridge '+k] = { beat: { role: 'bridge', difficulty: 'over the river' }, z0: 0, dress: { monsters: [], loot: [], props: [] }, standAt: b.mid }; } );
+			for( let gt of this.gates ) c.layout.rooms['gate '+gt.id] = { beat: { role: 'gate', difficulty: 'blue teleporter to '+gt.what }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: gt.front };
+			this.bridges.forEach( (b,k) => { c.layout.rooms['bridge '+k] = { beat: { role: 'bridge', difficulty: 'over the river' }, z0: 0, dress: { entities: [], loot: [], props: [] }, standAt: b.mid }; } );
 			let far = this.banks().map( bank => {
 				let best = null, bestD = -1;
 				for( let i of bank.cols ) { let x = Math.floor( i/D ), y = i % D, d = Math.hypot( x-s.x, y-s.y ); if( d > bestD ) { bestD = d; best = [ x, y, feet[i] ]; } }
@@ -336,7 +337,9 @@ Module.add('organizeRegion',function() {
 			let { W, D, Top, feet } = this;
 			let style = 'human';	// no one built it: the styles of those who dwell round it come with Community's peoples (js/community.js)
 			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, -2, W, D, Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
-				cuts: { chasm: null, river: null, why: 'a region\'s river is its own shape (RegionShapes.river), its ground a valley no cut crosses yet' } } );
+				cuts: { chasm: null, river: null, why: 'a region\'s river is its own shape (RegionShapes.river), its ground a valley no cut crosses yet' },
+				// Its own: its rock's look (0; a gate's mouth is 1: Gates.mouthLook). All wild: a valley no one tends.
+				sites: Cavern.groundSites( () => this.carving.grid, [ 0, 0, -2, W, D, Top ], (x,y,z) => { let g = this.carving.grid; return g.has(x,y,z) && g.look[ g.index(x,y,z) ] == 0; }, 1 ) } );
 			let boxOf = (cols,z0) => { let xs = cols.map( i => Math.floor( i/D ) ), ys = cols.map( i => i % D ); return [ Math.min( ...xs ), Math.min( ...ys ), z0, Math.max( ...xs )+1, Math.max( ...ys )+1, Top ]; };
 			let banks = this.banks(), bankOf = (x,y) => banks.find( b => b.cols.includes( x*D+y ) );
 			for( let b of banks ) comp.space( { builders: style, dwellers: style, id: b.id, volume: 'cavern', envelope: 'open', deploys: 'floor', purpose: 'valley floor',
@@ -373,6 +376,7 @@ Module.add('organizeRegion',function() {
 		'way home':		'a region is a hub: its gates lead out, and each area off it leads back',
 		'way to town':	'its gates lead to its town and dungeons',
 		spawn:			'one arrives before its town\'s gate (the organizer\'s arrival), or before the gate one comes back through',
+		'light spacing':	'not yet: its lights are laid by its own rules (js/organizeRegion.js), with no theme\'s lighting (js/room.js, RoomThemes) to space them by; the lighting pass is the dungeons\' rooms\' and halls\' (Ken, 16 Dec 2026, notes n12–n15)',
 		doors:			'its gates\' mouths stay open',
 		niches:			'no burial niches in open ground',
 		traps:			'not yet: its ground offers the kit no sites',

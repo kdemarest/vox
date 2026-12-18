@@ -337,8 +337,8 @@ Module.add('overview',function() {
 				this.addLabel( id+' '+name, [ at[0]+0.5, at[1]+0.5, at[2]+3 ], 'room', room.feet );
 			}
 			// The dressing's markers (js/dress.js; js/carve.js, markers): what will act once the game
-			// has monsters, traps and loot; small, so the rooms' names stay readable.
-			let Mark = { monster: () => '☠', boss: (m) => '☠ '+m.text, loot: (m) => '◆ '+m.text, trap: (m) => '⚠ '+m.text, sleeper: () => '⚰' };
+			// has entities, traps and loot; small, so the rooms' names stay readable.
+			let Mark = { entity: () => '☠', boss: (m) => '☠ '+m.text, loot: (m) => '◆ '+m.text, trap: (m) => '⚠ '+m.text, sleeper: () => '⚰' };
 			for( let m of c.markers() ) {
 				if( !Mark[m.kind] ) throw new Error( 'Overview: no mark for a marker of kind '+m.kind+' (js/overview.js, Mark)' );
 				this.addLabel( Mark[m.kind](m), c.worldPos(m.at), 'mark '+m.kind, m.floor );

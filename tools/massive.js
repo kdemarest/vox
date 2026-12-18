@@ -9,15 +9,15 @@
 //
 // Exits 1 if any failed its walk check or broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'massive.js', 'cavern.js', 'standingRoom.js', 'organizeMassive.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'massive.js', 'cavern.js', 'standingRoom.js', 'organizeMassive.js']);
 
 const args = process.argv.slice(2);
 const showPlan = args.includes('--plan');
 if (args.some(a => a.startsWith('--gen='))) throw new Error('massive.js: --gen was retired with the old composition (M7, 9 Dec 2026): every Massive is composed (js/compose.js)');
 const themeArg = args.find(a => a.startsWith('--theme='));
 const theme = themeArg ? themeArg.slice(8) : 'crypt';
-const levelArg = args.find(a => a.startsWith('--level='));
-const level = levelArg ? parseInt(levelArg.slice(8), 10) : vox.Levels.play;	// the level it stands at (js/levels.js); play's if left out
+const depthArg = args.find(a => a.startsWith('--depth='));
+const depth = depthArg ? parseInt(depthArg.slice(8), 10) : vox.Depths.play;	// the depth it stands at (js/depths.js); play's if left out
 const seeds = args.filter(a => !a.startsWith('--')).map(Number);
 const districtsArg = args.find(a => a.startsWith('--districts='));
 if (seeds.some(s => !Number.isInteger(s))) { console.error('usage: node tools/massive.js [seed ...] [--plan] [--theme=crypt]'); process.exit(1); }
@@ -30,7 +30,7 @@ let failed = 0;
 
 for (const { seed, districts } of runs) {
 	let blu;
-	const spec = Object.assign({ organizer: 'massive', areaKind: theme, seed, level }, districts ? { districts } : {});
+	const spec = Object.assign({ organizer: 'massive', areaKind: theme, seed, depth }, districts ? { districts } : {});
 	try { blu = vox.Compose.area(spec, { lookAnyway: true }).organizer; }
 	catch (e) { failed += 1; console.log(`Massive seed ${seed}${districts ? ' (' + districts.join(', ') + ')' : ''}: BROKE: ${e.stack}`); continue; }
 	console.log(blu.text());

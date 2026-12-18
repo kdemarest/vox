@@ -34,7 +34,7 @@ Module.add('pit',function() {
 	//   own two rooms. So a level's galleries may run over another's, a level apart, but never into them.
 	// - The rooms are real rooms (js/bluLayout.js, RoomOffer), stubs and ledges and all, placed at any
 	//   block. Laid out, the dungeon is an ordinary blu one (a BluDungeon, js/bluLayout.js: pitDungeon),
-	//   the halls pieces (js/hall.js), interiors, dressing, traps and monsters as every dungeon's. The
+	//   the halls pieces (js/hall.js), interiors, dressing, traps and entities as every dungeon's. The
 	//   carving calls cut() once its blocks are carved (js/carve.js: layout.organizer), and the shaft is
 	//   cut: open from the bottom level's floor to Mouth blocks over the top level's, with a waterfall
 	//   down its side to a pool in its floor. Lights that hung on the walls it took go.
@@ -627,7 +627,7 @@ Module.add('pit',function() {
 					if( !held ) { g.set( lx, ly, z, Mat.OPEN ); ++lightsGone; }
 				}
 			}
-			// A hall's niche the shaft cut into is no niche (js/monsters.js raises the dead from them).
+			// A hall's niche the shaft cut into is no niche (js/entities.js raises the dead from them).
 			let niches = c.niches.length;
 			c.niches = c.niches.filter( n => !n.blocks.some( ([x,y,z]) => took.has( x+','+y+','+z ) ) );
 			this.cutDone = { shaft: opened, blocks: opened.length/3, lightsGone, nichesGone: niches - c.niches.length, fall: fallAt ? [ fallAt.x, fallAt.y ] : null };

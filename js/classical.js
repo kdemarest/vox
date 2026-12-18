@@ -181,7 +181,9 @@ Module.add('classical',function() {
 			{ at: [0,0,0], passable: true, parts: [ b( 0, 2, 4, 12, 13, 16, Fine ), b( 2, 16, 4.75, 11.25, 14, 16, Fluted ) ] },
 			{ at: [0,0,1], passable: true, parts: [ b( 0, 13, 4.75, 11.25, 14, 16, Fluted ), b( 13, 16, 4, 12, 13, 16, Fine ) ] } ] },
 		// c15: a stele against the wall, two high: a base, the inscribed slab, a pediment on top.
-		stele: { cells: [
+		// Its slab's face reads (reads, in 16ths of the foot cell: js/dataPieces.js, buildPiece): a tap on it looks close
+		// at the slab, where a tactic is written (js/tactics.js; js/play.js, readAt).
+		stele: { reads: { from: [ 3, 11, 3 ], to: [ 13, 11, 24 ] }, cells: [
 			{ at: [0,0,0], parts: [ b( 0, 3, 2, 14, 8, 16, Fine ), b( 3, 16, 3, 13, 11, 15, Stele ) ] },
 			{ at: [0,0,1], parts: [ b( 0, 8, 3, 13, 11, 15, Stele ),
 				b( 8, 10, 2.5, 13.5, 10.5, 15.5, Fine ), b( 10, 11.5, 4.5, 11.5, 10.5, 15.5, Fine ), b( 11.5, 12.5, 6.5, 9.5, 10.5, 15.5, Fine ) ] } ] },
@@ -919,8 +921,18 @@ Module.add('classical',function() {
 		},
 	};
 
+	// What the lighting pass (js/finish.js, 'light spacing'; js/carve.js, ThinLights) leaves for a niche's candle it takes
+	// away: an urn's niche, its shell the same, by the way it faces. A decoration's light, the first to go.
+	let ClassicalThins = {};
+	for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+		let [ low, high ] = ClassicalPieces.nicheCandle.cells, [ urnLow, urnHigh ] = ClassicalPieces.nicheUrn.cells;
+		if( !low.light || high.light || !low.blocks[side] || !high.blocks[side] || !urnLow.blocks[side] || !urnHigh.blocks[side] ) throw new Error( 'Classical: the niches\' candle and urn aren\'t two cells each, the candle\'s light in its lower, facing '+side+', as ClassicalThins takes them' );
+		ClassicalThins[ low.blocks[side] ] = { rank: 1, leaves: urnLow.blocks[side], over: { mat: high.blocks[side], leaves: urnHigh.blocks[side] } };
+	}
+
 	return {
 		ClassicalPieces: ClassicalPieces,
+		ClassicalThins: ClassicalThins,
 		ClassicalKinds: ClassicalKinds,
 	};
 });

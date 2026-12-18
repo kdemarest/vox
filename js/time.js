@@ -16,6 +16,9 @@ Module.add('time',function() {
 	//   GameTime.tick()	moves game time on by the wall time since the last tick (index.html, stepGame;
 	//					a Test Box's step, js/box.js and tools/box.js, the same)
 	//   GameTime.speed	how fast it goes: 1, or less for slow motion (index.html's ?speed=)
+	//   GameTime.slow(by,until)	a moment of slow motion: by times speed till game time until (a marsh gas blast seen,
+	//					js/gas.js); the slower of two at once, as long as the longer
+	//   GameTime.wallFor(s)	wall seconds s seconds of game time from now will take, slow motion and all
 
 	let MaxGap = 0.25;		// seconds of wall time a tick moves the game at most: a stall is taken as a short one, not a leap
 	let Start = 1000;		// seconds the game's time starts at: as the page's clock never began at 0 when the game read it, so code that takes 0 as "never" stays right
@@ -27,12 +30,24 @@ Module.add('time',function() {
 			this.now = Start;
 			this.speed = 1;
 			this.lastWall = null;
+			this.slowBy = 1;
+			this.slowUntil = 0;
 		}
 		tick() {
 			let w = wallTime();
 			if( !( this.speed >= 0 ) ) throw new Error( 'GameTime.tick: speed '+this.speed+' is no speed (0 or more: 1 is as fast as the wall)' );
-			if( this.lastWall !== null ) this.now += Math.min( Math.max( 0, w - this.lastWall ), MaxGap ) * this.speed;
+			if( this.lastWall !== null ) this.now += Math.min( Math.max( 0, w - this.lastWall ), MaxGap ) * this.speed * ( this.now < this.slowUntil ? this.slowBy : 1 );
 			this.lastWall = w;
+		}
+		slow(by,until) {
+			if( !( by > 0 && by <= 1 ) ) throw new Error( 'GameTime.slow: '+by+' is no slowing (more than 0, 1 at most)' );
+			if( this.now >= this.slowUntil ) { this.slowBy = by; this.slowUntil = until; return; }
+			this.slowBy = Math.min( this.slowBy, by );
+			this.slowUntil = Math.max( this.slowUntil, until );
+		}
+		wallFor(s) {
+			let slowed = Math.max( 0, Math.min( s, this.slowUntil - this.now ) );
+			return ( slowed/this.slowBy + ( s - slowed ) )/this.speed;
 		}
 	}
 	let GameTime = new Time();

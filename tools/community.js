@@ -3,7 +3,7 @@
 // one area from a card's away place, to show what vox reads of its story and what not yet (design.md,
 // "Community: the placeholders"; Ken, 12 Dec 2026).
 //
-//   node tools/community.js [--community=/sdcard/dev/community]
+//   node tools/community.js [--community=/sdcard/dev/community] [--contract]
 //
 // Fails, naming what drifted, if community's kinds of area (canonCore.js, Canon.Core.dungeons, and cards.js's
 // region), layers (canon.js, Canon.placeShape.layer), peoples (canonCore.js, lineages of kind 'people') or the
@@ -45,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'oilLights.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js']);
+const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -84,7 +84,7 @@ const place = theirs.regionPlaces.find(p => C.RegionKinds[p.regionKind] && C.Reg
 if (!place) drift.push(`no world place in canonWorld.js is a region of a kind vox builds (${theirs.regionPlaces.map(p => p.id + ': ' + p.regionKind).join(', ') || 'none found: its shape changed?'})`);
 else {
 	const rs = C.regionSpecOf(place, { layer: null, people: null, things: [], foes: [] });
-	const rc = vox.Compose.area({ organizer: 'region', areaKind: rs.plan, regionKind: rs.regionKind, seed: rs.seed, level: rs.level, story: rs.story }, { lookAnyway: true });
+	const rc = vox.Compose.area({ organizer: 'region', areaKind: rs.plan, regionKind: rs.regionKind, seed: rs.seed, depth: rs.depth, story: rs.story }, { lookAnyway: true });
 	console.log(`
 the world place ${place.id} (${place.name}, a ${place.regionKind}) as vox's spec: ${rs.kind} ${rs.plan} seed ${rs.seed}
   ${rc.organizer.text().split('\n').slice(-3).join('\n  ')}`);
@@ -95,12 +95,105 @@ the world place ${place.id} (${place.name}, a ${place.regionKind}) as vox's spec
 const away = { hint: 'its lair', area: 'area3a', kind: null, region: 'stairCamps', name: null };
 const written = { area: 'area3a', name: 'the Drowned Chapel', kind: 'crypt', shows: 'A chapel half under black water, its bell rope cut.' };
 const spec = C.specOf(away, written, { layer: 'the inhabited deep', people: { builders: 'humans', dwellers: 'goblins' }, things: [{ is: 'the stolen thing', name: 'the chalice the priest wants back', with: null }], foes: [{ role: 'the defiler' }] });
-const comp = vox.Compose.area({ organizer: 'blu', areaKind: spec.plan, seed: spec.seed, level: spec.level, story: spec.story }, { lookAnyway: true });
+const comp = vox.Compose.area({ organizer: 'blu', areaKind: spec.plan, seed: spec.seed, depth: spec.depth, story: spec.story }, { lookAnyway: true });
 console.log(`\na card's away place ${JSON.stringify(away)}\n  as vox's spec: ${spec.kind} ${spec.plan} seed ${spec.seed}\n  ${comp.text().split('\n').pop().trim()}`);
 for (const [bad, w, why] of [[{ ...away, kind: 'region' }, null, 'a region'], [away, null, 'a kind not yet written'], [away, { ...written, kind: 'slave pits' }, 'a kind in words vox has no row for']]) {
 	try { C.specOf(bad, w, { layer: null, people: null, things: [], foes: [] }); drift.push(`specOf took ${why} without a word`); }
 	catch (e) { console.log(`  ${why}: ${e.message}`); }
 }
+
+// ---- The inventory (Ken, 13 Dec 2026: "make placeholders for everything that Community is ready to assert
+// exists"; design.md, "Community: the placeholders", the inventory): every name community's model says exists,
+// and what vox has for it: real (vox makes it its own way), a stand-in (vox makes a placeholder, marked so), named
+// (a row of vox's says it isn't made yet, and why: nothing stands in), or missing (no row: a name vox has never
+// heard of). Community's model is loaded as its own tools load it (community/tools/model.js), read only. A
+// category whose vox table isn't built yet is listed with the step that builds it (design.md, the placeholder
+// plan, S1 to S7). Missing names in a category vox has a table for fail the check, as drift does.
+const cm = require(path.join(dir, 'tools', 'model.js')).load({ production: true });
+const cv = (expr) => require('vm').runInContext(expr, cm);
+const Inventory = [];
+// One category: theirs, community's names; status(name) of vox's: [ 'real' | 'stand-in' | 'named', why ] or null (missing).
+const category = (name, theirs, status, table) => Inventory.push({ name, theirs: [...new Set(theirs)], status, table });
+const notBuilt = () => () => null;	// a category vox has no table for yet: all missing (Steps says which step builds it)
+const kindStatus = (w) => w == 'town' ? ['real', 'js/town.js'] : C.PlaceholderKinds[w] ? ['stand-in', 'a placeholder (js/organizePlaceholder.js)'] : !C.kindOf(w) ? null : C.kindOf(w).areaKind ? ['real', C.kindOf(w).areaKind] : ['named', C.kindOf(w).notYet];
+category('area kinds', theirs.kinds.concat(theirs.letsOnto), kindStatus, 'Community.Kinds');
+category('region kinds', theirs.regionKinds, (k) => !C.RegionKinds[k] ? null : C.RegionKinds[k].built ? ['real', 'RegionShapes.' + k] : C.RegionKinds[k].placeholder ? ['stand-in', 'a placeholder (js/organizePlaceholder.js)'] : ['named', C.RegionKinds[k].notYet], 'Community.RegionKinds');
+// Each placeholder composed and walked, as the game makes it (js/organizePlaceholder.js); a region's doors lead where community's letsOnto says.
+{
+	const made = [];
+	const one = (o, what) => {
+		const pc = vox.Compose.area(Object.assign({ organizer: 'placeholder', seed: 1, depth: vox.Depths.play }, o), { lookAnyway: true });
+		if (pc.carving.problems) drift.push(`the placeholder for ${what} is broken: ${pc.carving.problems.split('\n')[0]}`);
+		else made.push(what);
+	};
+	for (const w in C.PlaceholderKinds) one({ areaKind: C.PlaceholderKinds[w].borrows, placeholder: w }, w);
+	for (const k in C.RegionKinds) {
+		const ph = C.RegionKinds[k].placeholder;
+		if (!ph) continue;
+		if (JSON.stringify(ph.letsOnto) != JSON.stringify(theirs.letsOntoOf[k])) drift.push(`regionKinds: ${k}'s placeholder lets onto ${ph.letsOnto.join(', ')}; community's onto ${(theirs.letsOntoOf[k] || []).join(', ')} (js/community.js, RegionKinds)`);
+		one({ areaKind: ph.borrows, regionKind: k }, k);
+	}
+	console.log(`  placeholders composed and walked: ${made.join(', ')}`);
+}
+category('peoples', theirs.peoples, (k) => !C.Peoples[k] ? null : C.Peoples[k].style ? ['real', 'style ' + C.Peoples[k].style] : ['named', C.Peoples[k].notYet], 'Community.Peoples');
+const TV = vox.TownVenues;
+category('venues', cv('Object.keys(VenueTypeHash)'), (k) => !TV[k] ? null : TV[k].form ? ['real', TV[k].form] : ['named', 'not in a cavern town (js/townVenues.js, form null)'], 'TownVenues');
+const voxJobs = new Set(Object.values(TV).flatMap(v => Object.keys(v.jobs || {})));
+category('jobs', cv('Object.keys(JobTypeHash)'), (k) => voxJobs.has(k) ? ['real', 'a venue\'s job'] : null, 'TownVenues (jobs)');
+category('lineages', cv('Canon.Core.lineages.map(l => l.id)'), notBuilt('S7'), null);
+category('verbs', cv('Object.keys(Verbs.hash)'), (k) => { const v = vox.Verbs.Rows[k]; return !v ? null : v.does == 'placeholder' ? ['stand-in', v.why] : ['real', v.does]; }, 'Verbs (js/verbs.js)');
+const A = vox.Activity;
+category('activities', cv('Object.keys(Routine.activityHash)'), (k) => !A.Activities[k] ? null : ['real', 'a placeholder\'s look (bounce and word), at ' + (A.Activities[k].at || 'anywhere')], 'Activity.Activities (js/activities.js)');
+category('activity places', cv('Object.keys(Routine.placeHash)'), (k) => !A.Places[k] ? null : k == 'kin' ? ['stand-in', 'home: vox\'s towns keep no kin yet'] : ['real', 'a district of the town'], 'Activity.Places (js/activities.js)');
+category('routines', cv('Object.keys(Routine.Data)'), (k) => A.Routines[k] ? ['real', 'copied'] : null, 'Activity.Routines (js/activities.js)');
+// The routines are copied whole (js/activities.js): each package, its activity's place and each job's routine must
+// match community's, or the check fails naming the difference.
+{
+	const strip = (p) => JSON.stringify(Object.fromEntries(['if', 'unless', 'from', 'to', 'do', 'at'].filter(k => p[k] !== undefined).map(k => [k, p[k]])));
+	for (const k of cv('Object.keys(Routine.Data)')) {
+		if (!A.Routines[k]) continue;
+		const theirs = cv(`Routine.Data[${JSON.stringify(k)}]`).map(strip), ours = A.Routines[k].map(strip);
+		if (theirs.join() != ours.join()) drift.push(`routines: ${k} differs from community's (js/activities.js, Routines): theirs ${theirs.join(' ')}; vox's ${ours.join(' ')}`);
+	}
+	const theirJobs = cv('JSON.stringify(Object.fromEntries(Object.entries(Routine.forJob)))');
+	if (theirJobs != JSON.stringify(A.RoutineForJob)) drift.push(`routines: RoutineForJob differs from community's Routine.forJob: theirs ${theirJobs}`);
+	const theirPlaces = cv('JSON.stringify(Object.fromEntries(Object.entries(Routine.activityHash).map(([k, a]) => [k, a.at])))');
+	if (theirPlaces != JSON.stringify(A.ActivityPlaces)) drift.push(`routines: ActivityPlaces differs from community's activityHash places: theirs ${theirPlaces}`);
+}
+const Steps = { lineages: 'S7: entity kinds, each of a lineage, with borrowed shapes' };
+console.log('\nINVENTORY (community\'s names, and what vox has for each):');
+const missing = [];
+for (const c of Inventory) {
+	const by = { real: [], 'stand-in': [], named: [], missing: [] };
+	for (const n of c.theirs) { const st = c.status(n); by[st ? st[0] : 'missing'].push(n); }
+	const counts = Object.keys(by).filter(k => by[k].length).map(k => by[k].length + ' ' + k).join(', ');
+	console.log(`  ${c.name} (${c.theirs.length}): ${counts}${c.table ? '' : '; vox has no table yet (' + Steps[c.name] + ')'}`);
+	if (by['stand-in'].length) console.log(`    stand-ins: ${by['stand-in'].join(', ')}`);
+	if (by.named.length) console.log(`    named, not made: ${by.named.join(', ')}`);
+	if (by.missing.length) console.log(`    missing: ${by.missing.join(', ')}`);
+	if (c.table && by.missing.length) missing.push(`${c.name}: no row in ${c.table} for ${by.missing.join(', ')}`);
+}
+// The verbs' contract (Ken, 13 Dec 2026: vox's verbs "adhere to whatever verb standard Community is creating"):
+// community's verbs, each its kind, summary, arguments (id, type, optional), refusals and callers, copied into
+// js/verbContract.js, which js/verbs.js is checked against as it loads. --contract writes it; otherwise a copy
+// that differs from community's is drift.
+const contract = JSON.parse(cv('JSON.stringify(Object.fromEntries(Object.entries(Verbs.hash).map(([k, v]) => [k, { kind: v.kind, summary: v.summary, args: (v.args || []).map(a => ({ id: a.id, type: a.type, optional: !!a.optional })), refuses: v.refuses || [], callers: v.callers }])))'));
+const contractFile = path.join(__dirname, '..', 'js', 'verbContract.js');
+const contractText = `Module.add('verbContract',function() {
+
+	// Community's verbs (community/verbs.js, Verbs.hash), copied by node tools/community.js --contract: what vox's
+	// verbs (js/verbs.js) adhere to, by name, kind and arguments (Ken, 13 Dec 2026). Not written by hand: run the
+	// tool again when community's verbs change (it fails, naming the difference, until then).
+	let VerbContract = ${JSON.stringify(contract, null, '\t').replace(/\n/g, '\n\t')};
+
+	return { VerbContract: VerbContract };
+});
+`;
+if (process.argv.includes('--contract')) { fs.writeFileSync(contractFile, contractText); console.log(`\nwrote ${contractFile}: ${Object.keys(contract).length} verbs`); }
+else if (!fs.existsSync(contractFile) || fs.readFileSync(contractFile, 'utf8') !== contractText) drift.push('verbs: js/verbContract.js differs from community\'s verbs (node tools/community.js --contract writes it again; then js/verbs.js answers any change)');
+console.log('  ' + vox.Verbs.text());
+console.log('  item kinds: community has none yet (its items are instances; Ken, 13 Dec 2026: the shared table grows as play needs a kind)');
+drift.push(...missing);
 
 if (drift.length) { console.log('\nDRIFT (js/community.js against community\'s files):\n  ' + drift.join('\n  ')); process.exit(1); }
 console.log('\nno drift');

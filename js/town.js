@@ -105,8 +105,8 @@ Module.add('town',function() {
 			if( !k.public && !k.shell ) throw new Error( 'Town: Kinds.'+kind+' is neither public nor a building with a shell' );
 		}
 	}
-	let DoorWide = 3, DoorHigh = 3;	// a building's doorway, for monsters up to 2.8×2.8 (Ken, 3 Dec 2026)
-	let Headroom = 4;			// the least headroom inside a building: a monster 2.8 tall, under its roof or the cavern's
+	let DoorWide = 3, DoorHigh = 3;	// a building's doorway, for entities up to 2.8×2.8 (Ken, 3 Dec 2026)
+	let Headroom = 4;			// the least headroom inside a building: an entity 2.8 tall, under its roof or the cavern's
 	let RoofSteps = 3;			// a roof's steps in from its eaves, a block each, then flat
 	let HugReach = 12;		// blocks: a district's side this near the rock has the wall pulled in to meet it (hug)
 	let HoldFront = 3;		// blocks of lane kept before each doorway, out from it, as the wall is pulled in (hug)
@@ -228,7 +228,9 @@ Module.add('town',function() {
 		// - a well (community's water: a cavern has no river or lake), and a park with a fountain;
 		// - the saltworks (vox's own: js/townVenues.js), a salt boiler at its salt pan;
 		// - the 3 visiting traders are community's caravans, of goods or of food, each at a trader's stall of the market
-		//   (its room's placed districts: roomsPlan).
+		//   (its room's placed districts: roomsPlan);
+		// - what its happenings need (Happenings' needs, js/happenings.js: the night hawks' pen), each with one worker, and
+		//   a third as likely to be picked again, as any.
 		// Then the adults left work where community's shares send them (AspectShare: food, gear,
 		// building, entertainment, wisdom, health), each aspect's venue picked as community picks it
 		// (by chance, never a neverPickFirst first, each pick a third as likely again), staffed by 1
@@ -289,6 +291,14 @@ Module.add('town',function() {
 			hire( barracks, 2 );
 			hire( tavern, 1 );
 			hire( saltworks, 1 );
+			let needed = [];
+			for( let h of happeningsIn( this ) ) for( let id of h.needs ) {
+				if( !V[id] ) throw new Error( 'Town: the happening '+h.id+' needs '+id+', which isn\'t a venue (TownVenues, js/townVenues.js)' );
+				if( V[id].form != 'open' && V[id].form != 'building' ) throw new Error( 'Town: the happening '+h.id+' needs '+id+', a venue of form '+V[id].form+', not one of its own (open or a building)' );
+				if( needed.includes( id ) ) continue;
+				needed.push( id );
+				hire( place( V[id] ), 1 );
+			}
 			// The rest, by community's shares: each aspect's whole share of what's left, the rest by
 			// chance in proportion to what's over.
 			let n = adults.length, total = 0, quota = {}, over = {};
@@ -298,7 +308,7 @@ Module.add('town',function() {
 			let lots = of('lot'), gardens = of('gardens');
 			for( let a in AspectShare ) {
 				let chance = {};
-				for( let id in V ) if( V[id].aspect == a && V[id].chance && [ 'building', 'open', 'gardens', 'lot', 'gate' ].includes( V[id].form ) ) chance[id] = V[id].chance;
+				for( let id in V ) if( V[id].aspect == a && V[id].chance && [ 'building', 'open', 'gardens', 'lot', 'gate' ].includes( V[id].form ) ) chance[id] = V[id].chance*( needed.includes( id ) ? 0.3 : 1 );
 				let first = true;
 				while( quota[a] > 0 ) {
 					let can = {};
@@ -691,8 +701,9 @@ Module.add('town',function() {
 			c.palette = CarvePalettes[this.plan];
 			c.story = { seed: this.seed, plan: { name: this.plan, dilapidated: false }, rng: (...parts) => this.rng( 'story', ...parts ) };
 			c.layout = { plan_: { rooms: this.plan }, rooms: {}, halls: {} };
-			// The looks: the theme's rough rock for the cavern, each kind's own floor (and raised top).
-			let base = c.resolve( { place: 'room', natural: true } );
+			// The looks: the theme's rough rock for the cavern, each kind's own floor (and raised top); settled, its lights
+			// oil lamps, not the rock's vents (Palettes.resolve, SettledLights).
+			let base = c.resolve( { place: 'room', natural: true, settled: true } );
 			let look = (floor,dais) => Object.assign( {}, base, { FLOOR: floor, DAIS: dais || base.DAIS } );
 			c.looks = [ look( LaneFloor ) ];
 			this.lookOf = { lane: 0 };
@@ -728,6 +739,7 @@ Module.add('town',function() {
 			// As deep as the deepest room's floor goes (a pool sunk in it: roomsLay), the rock under the ground.
 			let deep = Math.min( -2, ...this.districts.filter( d => d.room ).map( d => d.feet + Math.min( ...d.room.blocks.map( q => q[2] ) ) - 1 ) );
 			let g = c.grid = new BlockGrid( -Band, -Band, deep, W+2*Band, D+2*Band, this.Top+4-deep );
+			c.frames = new Uint8Array( g.mat.length );	// no doorway's lip framed the blu's way (Carving.hallDoorways): the kit's steps read it
 			this.owner = new Int16Array( g.mat.length ).fill( -2 );	// by grid index: the district's index, -1 a lane, -2 none
 			let list = this.districts;
 			for( let x=0 ; x<W ; ++x ) for( let y=0 ; y<D ; ++y ) {

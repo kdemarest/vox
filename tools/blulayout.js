@@ -8,9 +8,9 @@
 //
 // Exits 1 if any layout broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'levels.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
+const vox = voxload(['utilities.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
 // Each layout's story, with its area's tables (js/tables.js), at play's level.
-const storyOf = (seed, plan) => new vox.Story(seed, vox.StoryPlans[plan], vox.Tables.forArea({ organizer: 'blu', areaKind: plan, seed, level: vox.Levels.play })).build();
+const storyOf = (seed, plan) => new vox.Story(seed, vox.StoryPlans[plan], vox.Tables.forArea({ organizer: 'blu', areaKind: plan, seed, depth: vox.Depths.play })).build();
 
 const args = process.argv.slice(2);
 let planName = 'crypt';

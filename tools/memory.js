@@ -28,7 +28,7 @@ catch (e) { throw new Error(`memory.js: no linkedom in ${TOOLS}: run setup.sh (i
 const { document } = linkedom.parseHTML('<!doctype html><html><body></body></html>');
 const quiet = Object.assign(Object.create(console), { log() {} });
 const print = console.log;
-const vox = voxload(['utilities', 'time', 'perf', 'dataPieces', 'classical', 'oilLights', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'purposes', 'room', 'planner', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'town', 'pit', 'traps', 'compose', 'finish', 'organizers', 'cavern', 'standingRoom', 'organizeTown'].map(m => m + '.js'),
+const vox = voxload(['utilities', 'time', 'perf', 'dataPieces', 'classical', 'formations', 'oilLights', 'dataBlocks', 'map2d', 'map3d', 'voxelLight', 'world', 'clock', 'sun', 'helpers', 'render', 'body', 'story', 'purposes', 'room', 'planner', 'roomDistricts', 'dress', 'carve', 'decor', 'rift', 'river', 'bluLayout', 'hall', 'townVenues', 'happenings', 'town', 'pit', 'traps', 'compose', 'finish', 'organizers', 'cavern', 'standingRoom', 'organizeTown'].map(m => m + '.js'),
 	{ console: quiet, document, navigator: { platform: 'node' }, location: { search: '' }, voxShowError: (msg) => { throw new Error(msg); } });
 
 const ChunkSize = 8;	// index.html, render.setWorld( world, 8 )
@@ -39,10 +39,10 @@ const bytesOf = (a) => a && a.byteLength !== undefined ? a.byteLength : 0;
 
 const build = (kind, seed) => {
 	// Composed, as the game does (js/compose.js).
-	if (kind === 'town') return vox.Compose.area({ organizer: 'town', areaKind: 'crypt', seed, level: vox.Levels.play }, { lookAnyway: true }).carving;
+	if (kind === 'town') return vox.Compose.area({ organizer: 'town', areaKind: 'crypt', seed, depth: vox.Depths.play }, { lookAnyway: true }).carving;
 	const theme = kind === 'pit' ? 'crypt' : kind;
 	if (!vox.StoryPlans[theme]) throw new Error(`memory.js: no kind "${kind}": a theme (${Object.keys(vox.StoryPlans).join(', ')}), pit or town`);
-	return vox.Compose.area({ organizer: kind === 'pit' ? 'pit' : 'blu', areaKind: theme, seed, level: vox.Levels.play }, { lookAnyway: true }).carving;
+	return vox.Compose.area({ organizer: kind === 'pit' ? 'pit' : 'blu', areaKind: theme, seed, depth: vox.Depths.play }, { lookAnyway: true }).carving;
 };
 
 // Every chunk's faces, as Renderer.buildChunks lays them (js/render.js), counted, not sent.

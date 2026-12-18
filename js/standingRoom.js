@@ -20,7 +20,7 @@ Module.add('standingRoom',function() {
 	//                        (the organizer's Carving.wallsGone: it hangs on, facing so)
 	//     room.door          the built envelope's: { cols: [[x,y]...] } its doorway's columns in the front row
 	//     room.waypoints     [{ at: [x,y,dz], what }]: where walking must reach (inside its first opening)
-	//     room.pieces, room.standIns, room.monsters   what it holds, in that frame: { what, piece, side, cells },
+	//     room.pieces, room.standIns, room.entities   what it holds, in that frame: { what, piece, side, cells },
 	//                        { what, at }, { kind, boss, at }
 	//     room.places        its placed districts (a market's stalls): [{ kind, name, high, cells: [[x,y]] }]
 	//
@@ -53,6 +53,9 @@ Module.add('standingRoom',function() {
 	// whatever its theme's rooms (null: its theme's). fence: a pen's shell, its walls this high (a fence), no roof;
 	// what hung on the wall over it hangs on in the air (walls).
 	let FrontDir = Compass.findIndex( C => C.x == 0 && C.y == -1 );	// a room's front faces y- (js/room.js: its entry on the south wall)
+	// How high over its floor a light hangs in the air where its wall was taken off (an open room's): out of the walk
+	// (Ken, 6 Dec 2026, of a town's lights in the air: "3 blocks up is better, because two will feel like it is too close").
+	let AirLightUp = 3;
 	// What a window never goes behind: the wall's lights and what stands stuck to it (Props sticks), and a pilaster.
 	let StickMats = new Set( Object.keys( Props ).filter( n => Props[n].sticks ).map( n => Mat[n] ) );
 	let Sticks = (m) => WallLightOf[m] || m == Mat.COLUMN || StickMats.has( m );
@@ -135,15 +138,15 @@ Module.add('standingRoom',function() {
 			out.pieces = lr.dress.props.filter( q => q.cells ).map( q => ( { what: q.name, piece: q.piece, symmetric: Props[q.name].piece.symmetric, side: q.side, cells: q.cells.map( ([x,y,dz]) => [ x+ring, y+ring, dz ] ) } ) );
 			out.standIns = lr.dress.props.filter( q => q.look == 'STAND_IN' ).map( q => ( { what: q.name, at: [ q.bx+ring, q.by+ring, 0 ] } ) );
 			out.inner = plan.program.wall;
-			// The monsters its dressing chose (by its purpose and difficulty, as a dungeon room's): an organizer whose rooms
-			// hold monsters spawns them (the Massive's: MassiveOrganizer.ready); a town's hold none.
+			// The entities its dressing chose (by its purpose and difficulty, as a dungeon room's): an organizer whose rooms
+			// hold entities spawns them (the Massive's: MassiveOrganizer.ready); a town's hold none.
 			// Its placed districts (js/roomDistricts.js, placeDistricts: a market's stalls), each its blocks.
 			let ds = plan.districts;
 			out.places = ds && ds.placed ? ds.districts.filter( s => s.kind ).map( s => ( { kind: s.kind, name: s.name, high: s.height, cells: s.blocks.map( ([x,y]) => { let [wx,wy] = p.world( x, y, 0 ); return [ wx+ring, wy+ring ]; } ) } ) ) : [];
 			let doorCol = p.columns[ d0.ix+','+d0.iy ];
 			if( !doorCol ) throw new Error( 'StandingRoom: the '+o.purpose+'\'s first doorway\'s inside ('+d0.ix+','+d0.iy+') has no block column' );
 			let doorFeet = doorCol.feet;
-			out.monsters = lr.dress.monsters.map( q => {
+			out.entities = lr.dress.entities.map( q => {
 				let col = p.columns[ q.bx+','+q.by ];	// its own grid's (RoomPiece)
 				if( !col ) throw new Error( 'StandingRoom: the '+o.purpose+'\'s '+q.kind+' at ('+q.bx+','+q.by+') has no block column' );
 				let [x,y] = p.world( col.x, col.y, 0 );	// its feet from the first doorway's, which are its floor's (dz 0)
@@ -154,14 +157,24 @@ Module.add('standingRoom',function() {
 		// Its blocks as built (keep), or with its walls and ceiling off (off): each light that hung on them kept,
 		// facing the way its wall was. Its frame its footprint's, its walls' line round its floor, the corner at 0,0.
 		unsheathed(o,p) {
-			let off = Envelopes[o.envelope].sheath == 'off', blocks = [], walls = [];
+			let off = Envelopes[o.envelope].sheath == 'off', blocks = [], walls = [], taken = new Set();
 			for( let lx=0 ; lx<p.w ; ++lx ) for( let ly=0 ; ly<p.d ; ++ly ) for( let lz=0 ; lz<p.h ; ++lz ) {
 				let m = p.get( lx, ly, lz );
 				if( m == Mat.VOID || m == Mat.OPEN || ( off && ( m == Mat.WALL || m == Mat.CEILING ) ) ) continue;
 				let [x,y,z] = p.world( lx, ly, lz );
+				if( off && WallLightOf[m] ) {
+					// In the air, out of the walk: no lower than AirLightUp over the floor (its wall's height), so no one
+					// walks into its flame (it burns: a town's plaza's sconces stood in the gates' fronts).
+					let [ , , , dx, dy ] = this.wallOf( o, p, lx, ly, lz, x, y, z ), hz = Math.max( z, AirLightUp );
+					if( hz >= p.h ) throw new Error( 'StandingRoom: the '+o.purpose+'\'s '+MatName[m]+' at ('+x+','+y+','+z+') would hang '+AirLightUp+' up in the air, over its room\'s '+p.h+' blocks' );
+					walls.push( [ x+1, y+1, hz, dx, dy ] );
+					blocks.push( [ x+1, y+1, hz, m ] );
+					taken.add( (x+1)+','+(y+1)+','+hz );
+					continue;
+				}
 				blocks.push( [ x+1, y+1, z, m ] );
-				if( off && WallLightOf[m] ) { let [ , , , dx, dy ] = this.wallOf( o, p, lx, ly, lz, x, y, z ); walls.push( [ x+1, y+1, z, dx, dy ] ); }
 			}
+			for( let [x,y,z,m] of blocks ) if( !WallLightOf[m] && taken.has( x+','+y+','+z ) ) throw new Error( 'StandingRoom: the '+o.purpose+'\'s light hung up in the air at ('+x+','+y+','+z+') meets its '+MatName[m] );
 			return { w: o.w, d: o.d, blocks, walls, door: null, high: o.plan.high, windows: 0 };
 		},
 		// The wall a light hung on in its own grid: [x,y,z, dx,dy] the way to it.
@@ -266,7 +279,7 @@ Module.add('standingRoom',function() {
 			waypoints: b.waypoints.map( wp => ( { at: [ ...at( wp.at[0], wp.at[1] ), wp.at[2] ], what: wp.what } ) ),
 			pieces: b.pieces.map( p => Object.assign( {}, p, { side: p.side == 'FRONT' && p.symmetric ? 'FRONT' : sideTurned( p.side, k ), cells: p.cells.map( ([x,y,z]) => [ ...at(x,y), z ] ) } ) ),
 			standIns: b.standIns.map( s => Object.assign( {}, s, { at: [ ...at( s.at[0], s.at[1] ), s.at[2] ] } ) ),
-			monsters: b.monsters.map( q => Object.assign( {}, q, { at: [ ...at( q.at[0], q.at[1] ), q.at[2] ] } ) ),
+			entities: b.entities.map( q => Object.assign( {}, q, { at: [ ...at( q.at[0], q.at[1] ), q.at[2] ] } ) ),
 			places: b.places.map( s => Object.assign( {}, s, { cells: s.cells.map( ([x,y]) => at(x,y) ) } ) ),
 		};
 	};

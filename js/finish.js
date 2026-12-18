@@ -24,8 +24,10 @@ Module.add('finish',function() {
 	//   lookAnyway  a failed walk check doesn't throw but is kept in carving.problems (the game plays it, to look)
 	//   chasm, river  true or false: has one or not, whatever the seed rolls (?chasm=1, ?river=0)
 	//   classical   false: no classical dress (tools/classical.js compares)
+	//   formations  false: no caves' formations (tools/formations.js compares)
+	//   spacing     a whole number of blocks the lighting pass spaces lights by, in place of the theme's; 0, none taken (?spacing=)
 
-	let Options = [ 'lookAnyway', 'chasm', 'river', 'classical' ];
+	let Options = [ 'lookAnyway', 'chasm', 'river', 'classical', 'formations', 'spacing' ];
 
 	// Left out where no room or hall gives the kit its sites (Sites; design.md, Kits, K4).
 	let sited = (what) => (comp) => comp.connectors.some( x => x.sites ) || comp.spaces.some( s => s.sites && s.envelope == 'carved' ) ? null : 'no room or hall gives sites: '+what;
@@ -80,14 +82,14 @@ Module.add('finish',function() {
 	};
 
 	// The walk (Carving.walkAll): held to the walk check (comp.walk 'check'), or walked only, for the
-	// monsters' Nav ('walk': a Test Box, carving.walked). Notables walking can't get to and back from are
+	// entities' Nav ('walk': a Test Box, carving.walked). Notables walking can't get to and back from are
 	// moved, or bridged to (Carving.check).
 	// What the organizer found wrong as it organized (comp.problems: a town's lanes) is held to with it,
 	// all under the organizer's title (comp.brokenTitle); with none (a dungeon's), the walk check's own
 	// message is the whole of it.
 	let walk = (c,comp,options) => {
 		if( comp.walk == 'walk' ) { c.walked = c.walkAll(); return; }
-		let w = c.walkAll(), failed = null;
+		let w = c.walked = c.walkAll(), failed = null;	// kept: where the cast may stand (js/cast.js)
 		try { c.check( w ); }
 		catch( e ) { failed = e; }
 		if( !comp.brokenTitle ) {
@@ -104,6 +106,77 @@ Module.add('finish',function() {
 	// The classical dress (js/classical.js; Ken, 6 Dec 2026: never interfering with generation): last of
 	// all, kept off the spawn, the waypoints and the traps (Decor.dress); then the walk again, and a
 	// dress that broke it is a loud error (kept in problems with lookAnyway).
+	// The caves' formations (js/formations.js; Ken, 13 Dec 2026), after the dress, the same way: all passable, so the walk
+	// is the same, and checked again to prove it.
+	let formations = (c,comp,options) => {
+		c.formations = null;
+		if( options.formations === false ) return 'options.formations is false';	// tools/formations.js, to compare without them
+		let t0 = Date.now();
+		// What ran before them: a step its organizer skips (its skips: a town's traps, decor and dress) laid nothing.
+		let ran = (step,field) => {
+			if( comp.skipped.some( s => s.step == step ) ) return null;
+			if( !c[field] ) throw new Error( 'Finish: the '+step+' step ran but left no carving.'+field+' (the formations come after it)' );
+			return c[field];
+		};
+		let traps = ran( 'traps', 'trapSites' ), decor = ran( 'decor', 'decor' ), classical = comp.skipped.some( s => s.step == 'classical' ) ? null : c.classical;
+		c.formations = Decor.formations( c, traps || [], ( decor ? decor.placed : [] ).concat( classical ? classical.placed : [] ) );
+		c.formations.ms = Date.now() - t0;	// tools/formations.js says it (Ken, 13 Dec 2026: whether a town's cavern's sites are too many)
+		if( c.formations.placed.length ) {
+			try { c.check( c.walkAll() ); }
+			catch( e ) {
+				let msg = 'Carving: the caves\' formations (js/formations.js) broke the walk check: '+e.message;
+				if( !options.lookAnyway ) throw new Error( msg );
+				c.problems = msg;
+			}
+		}
+		return null;
+	};
+	// The lighting pass (Ken, 16 Dec 2026: "what if we did a lighting post pass, and simply removed any light that was
+	// within two blocks of another light"; notes n12–n14, rooms far too bright): once every light is laid, the strongest
+	// first (js/carve.js, ThinLights' rank; then the grid's order), each light within the theme's spacing (RoomThemes'
+	// lighting.spacing, js/room.js) of one kept, in every direction (the larger of its distances across, along and up),
+	// is taken away, leaving what its row says (a light's own near, if its row says, in place of the spacing). Only the lights laid count (ThinLights, and the classical niche's candle:
+	// js/classical.js, ClassicalThins). carving.lightsThinned: [ { at: [x,y,z], mat, by: [x,y,z] the one kept } ].
+	let spaceLights = (c,comp,options) => {
+		let theirs = c.lighting.spacing, spacing = options.spacing === undefined ? theirs : options.spacing;	// options.spacing: optional, a page's or tool's choice
+		if( !Number.isInteger( theirs ) || theirs < 0 ) throw new Error( 'Finish: the theme\'s lighting.spacing is '+theirs+', not a whole number of blocks (js/room.js, RoomThemes)' );
+		if( !Number.isInteger( spacing ) || spacing < 0 ) throw new Error( 'Finish: options.spacing is '+spacing+', not a whole number of blocks' );
+		let { Mat, MatName, ThinLights } = CarveParts, g = c.grid, rows = new Map();
+		let mat = (name,where) => { if( Mat[name] === undefined ) throw new Error( 'Finish: '+where+' names '+name+', no material (js/carve.js, Mat)' ); return Mat[name]; };
+		for( let [name,row] of Object.entries( ThinLights ).concat( Object.entries( ClassicalThins ) ) ) {
+			let where = 'the light '+name+' (ThinLights or ClassicalThins)';
+			if( row.near !== undefined && ( !Number.isInteger( row.near ) || row.near < 0 ) ) throw new Error( 'Finish: '+where+' has near '+row.near+', not a whole number of blocks' );
+			rows.set( mat( name, where ), { rank: row.rank, leaves: mat( row.leaves, where ), over: row.over ? { mat: mat( row.over.mat, where ), leaves: mat( row.over.leaves, where ) } : null,	// over: optional, as ThinLights says
+				near: row.near === undefined ? spacing : Math.min( row.near, spacing ) } );	// near: optional, the spacing; never more than it
+
+		}
+		let found = [];
+		for( let i=0 ; i<g.mat.length ; ++i ) { let r = rows.get( g.mat[i] ); if( r ) found.push( { i, r } ); }
+		found.sort( (a,b) => b.r.rank - a.r.rank || a.i - b.i );
+		let cell = spacing+1, kept = new Map(), key = (x,y,z) => x+','+y+','+z;
+		c.lightsThinned = [];
+		for( let { i, r } of found ) {
+			let [x,y,z] = g.coords(i), bx = Math.floor(x/cell), by = Math.floor(y/cell), bz = Math.floor(z/cell), near = null;
+			for( let dx=-1 ; dx<=1 && !near ; ++dx ) for( let dy=-1 ; dy<=1 && !near ; ++dy ) for( let dz=-1 ; dz<=1 && !near ; ++dz ) {
+				for( let q of kept.get( key( bx+dx, by+dy, bz+dz ) ) || [] ) {	// an empty bucket: none kept there
+					if( Math.max( Math.abs(q[0]-x), Math.abs(q[1]-y), Math.abs(q[2]-z) ) <= r.near ) { near = q; break; }
+				}
+			}
+			if( !near ) {
+				let k = key( bx, by, bz );
+				if( !kept.has(k) ) kept.set( k, [] );
+				kept.get(k).push( [x,y,z] );
+				continue;
+			}
+			if( r.over ) {
+				if( !g.has(x,y,z+1) || g.get(x,y,z+1) != r.over.mat ) throw new Error( 'Finish: the lighting pass takes the '+MatName[g.mat[i]]+' at ('+x+','+y+','+z+'), but over it is '+( g.has(x,y,z+1) ? MatName[g.get(x,y,z+1)] : 'the grid\'s edge' )+', not its '+MatName[r.over.mat] );
+				g.set( x, y, z+1, r.over.leaves );
+			}
+			c.lightsThinned.push( { at: [x,y,z], mat: MatName[g.mat[i]], by: near } );
+			g.mat[i] = r.leaves;
+		}
+		return null;
+	};
 	let classical = (c,comp,options) => {
 		c.classical = null;
 		if( options.classical === false ) return 'options.classical is false';
@@ -174,6 +247,14 @@ Module.add('finish',function() {
 			worked:		'true where people dressed its stone (js/dress.js, hallWorked: the classical dress)',
 			piece:		'its piece (js/hall.js, Hall): its bays and its at(), for the classical dress (a blu\'s hall\'s; read only in a classical theme)',
 		},
+		// A cavern's (its volume's sites; Ken, 13 Dec 2026, d2: "the giant cave around a town or a massive is natural"):
+		// the rock no one built, and the ground on it, round and between the spaces that stand in it. Only the steps that
+		// read caverns take them (the formations, so far); the rest read rooms and halls.
+		cavern: {
+			own:		'(x,y,z) => true where the block is the cavern\'s own (its rock: wall, roof, ground), not anything built in it (Cavern.groundSites, js/cavern.js)',
+			columns:	'every open block with a solid one under it, in order: [{ x, y, feet }...] (in a building too: what grows needs the cavern\'s own rock beside it)',
+			wild:		'how much of its theme\'s shares grows in it, 0..1 (a town\'s folk knock down most of what grows where they live)',
+		},
 		// A doorway's (its connector's site, K3): its of ({ hall, room, cols, blocks, into, feet, rough, main }), and
 		// mainPath, on the story's main path (the obelisks, the cistern's door lamps); worked, into a worked room.
 		doorway: {
@@ -188,6 +269,7 @@ Module.add('finish',function() {
 			this.home = one( 'home' );		// null: no space is (a mine's: its story has none)
 			this.rooms = comp.spaces.filter( s => s.envelope == 'carved' && s.sites ).map( s => this.view( s, 'room' ) );
 			this.halls = comp.connectors.filter( x => x.sites ).map( x => this.view( x, 'hall' ) );
+			this.caverns = comp.volumes.filter( v => v.sites ).map( v => this.view( v, 'cavern' ) );
 			this.comp = comp;
 		}
 		// Read when first asked, as the cuts may have moved them (the chasm's pull).
@@ -238,6 +320,19 @@ Module.add('finish',function() {
 		// The organizer's own dress (a mine's rock, timber, lanterns, props and dwellers: js/organizeMine.js),
 		// once the features are in; an organizer that dresses its spaces as it builds them has none.
 		{ name: 'dress', skip: (comp) => typeof comp.organizer.dress == 'function' ? null : 'its organizer dresses its spaces as it builds them', run: (c,comp) => comp.organizer.dress( c, comp ) },
+		// A cavern's wall lights high over its ground (Volume.wallLightsUpTo; Ken, 16 Dec 2026: "remove all the wall lighting on
+		// town cave walls and massive cave walls, higher than about 8 blocks"): after the dress, so none laid by any is missed,
+		// and before the lights cut away, so only those on the cavern's own rock are judged.
+		{ name: 'high wall lights', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: its lights are as said' : comp.volumes.some( v => v.wallLightsUpTo !== undefined ) ? null : 'no volume limits its wall lights\' height (Volume.wallLightsUpTo)', run: (c,comp) => {
+			c.highWallLightsDropped = 0;
+			for( let v of comp.volumes ) {
+				if( v.wallLightsUpTo === undefined ) continue;	// genuinely optional: most volumes keep every light
+				let cav = c.kit.caverns.find( k => k.id == v.id );
+				if( !cav ) throw new Error( 'Finish: volume '+v.id+' limits its wall lights\' height but gives no cavern sites (Volume.sites; SiteNames\' cavern)' );
+				if( !v.box ) throw new Error( 'Finish: volume '+v.id+' limits its wall lights\' height but has no box to look in' );
+				c.highWallLightsDropped += c.dropHighWallLights( v.box, cav.own, v.wallLightsUpTo, v.id );
+			}
+		} },
 		// A wall light left with no wall: a cut, or a piece laid over another's wall (a dungeon's, uncut: sewer
 		// 2's font), or a font set out in the open (a Massive's landing). By the area's volume (wallLights):
 		// dropped, or hung in mid air as a lantern (Ken, 6 Dec 2026: "just put them in mid air").
@@ -256,7 +351,7 @@ Module.add('finish',function() {
 			comp.connector( { id: 'the way home', kind: 'teleporter', joins: [ comp.role('home')[0].id, entry[0].id ], envelope: null, lock: null, piece: null, source: c.home } );
 		} },
 		// By envelope: a door hangs in a doorway into a carved space (hangDoors: a worked room's, by the
-		// theme's doorFrequency); a built space's stays open, 3 wide and 3 high, for monsters up to 2.8 tall (js/town.js).
+		// theme's doorFrequency); a built space's stays open, 3 wide and 3 high, for entities up to 2.8 tall (js/town.js).
 		{ name: 'doors', kit: true, skip: (comp) => doorways( comp ).length ? null
 			: comp.connectors.some( x => x.kind == 'doorway' ) ? 'no doorway into a carved space: a built space\'s stays open, 3 wide and 3 high (js/town.js)' : 'no doorway to hang a door in', run: (c,comp) => c.hangDoors( doorways( comp ).map( x => x.site ) ) },
 		{ name: 'decor', kit: true, skip: sited( 'the decor stands by the rooms\' doorways, walls and pillars (Decor.place)' ), run: (c) => { c.decor = Decor.place( c ); } },
@@ -264,6 +359,12 @@ Module.add('finish',function() {
 		// moulding runs where an icicle would hang), before the walk, which walks on the ice.
 		{ name: 'frost', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing freezes' : Frost.skip( comp.tables.conditions ), run: (c,comp) => { Frost.run( c, comp ); } },
 		{ name: 'half steps', skip: literal( 'its steps are as said' ), run: (c) => c.halfSteps() },
+		// The way to town first, then the spawn before it (Ken, 14 Dec 2026: "when I start in a dungeon, I should probably just
+		// be on this side of the blue teleporter, and I should probably be facing the exit door of the room").
+		{ name: 'way to town', kit: true, skip: role( 'entry', 'the way to town is in the entry\'s wall (cutTownDoor)' ), run: (c,comp) => {
+			c.cutTownDoor( comp.role('entry')[0] );
+			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
+		} },
 		{ name: 'spawn', kit: true, skip: (comp) => {
 			if( comp.role('entry').length ) return null;
 			if( !comp.carving.spawn ) throw new Error( 'Finish: no space is the entry, to spawn in, and the organizer '+comp.spec.organizer+' set no spawn of its own' );
@@ -275,9 +376,17 @@ Module.add('finish',function() {
 			if( typeof o.waypoints != 'function' ) throw new Error( 'Finish: organizer '+comp.spec.organizer+' has no waypoints(carving, comp): the walk check\'s places past the spawn (design.md, Kits, K2)' );
 			c.spawnIn( entry[0], () => o.waypoints( c, comp ) );
 		} },
-		{ name: 'way to town', kit: true, skip: role( 'entry', 'the way to town is in the entry\'s wall (cutTownDoor)' ), run: (c,comp) => {
-			c.cutTownDoor( comp.role('entry')[0] );
-			comp.connector( { id: 'the way to town', kind: 'teleporter', joins: [ comp.role('entry')[0].id, 'area:town' ], envelope: null, lock: null, piece: null, source: c.townDoor } );
+		// Gouges in a cavern's walls (Volume.gouges; Gouges, js/cavern.js), after the dress and the spawn (so nothing is laid in
+		// them, and their floors join the walk check's places), before the walk: each one walks to up its vine.
+		{ name: 'gouges', skip: (comp) => comp.literal() ? 'the area\'s volume is literal: nothing is dug' : comp.volumes.some( v => v.gouges ) ? null : 'no volume asks for gouges (Volume.gouges)', run: (c,comp) => {
+			c.gouges = [];
+			for( let v of comp.volumes ) {
+				if( !v.gouges ) continue;	// genuinely optional: most volumes ask for none
+				let cav = c.kit.caverns.find( k => k.id == v.id );
+				if( !cav ) throw new Error( 'Finish: volume '+v.id+' asks for gouges but gives no cavern sites (Volume.sites; SiteNames\' cavern)' );
+				c.gouges.push( ...c.gouge( v.gouges, cav, c.story.rng( 'gouges '+v.id ), v.id ) );
+			}
+			for( let o of c.gouges ) c.waypoints.push( { at: o.at, what: o.id+', up its vine' } );
 		} },
 		{ name: 'walk', skip: null, run: walk },
 		// The walk again at each swing of Balgur's breath that freezes or thaws what the area's own warmth doesn't
@@ -293,15 +402,20 @@ Module.add('finish',function() {
 				Frost.settleGrid( c, swing );
 				try { c.check( c.walkAll() ); }
 				catch( e ) {
-					let msg = 'Carving: at the breath\'s '+( swing > 0 ? '+' : '' )+swing+' °F (js/levels.js, Breath), its ice '+( swing > 0 ? 'thawed' : 'frozen' )+', the walk check fails: '+e.message;
+					let msg = 'Carving: at the breath\'s '+( swing > 0 ? '+' : '' )+swing+' °F (js/depths.js, Breath), its ice '+( swing > 0 ? 'thawed' : 'frozen' )+', the walk check fails: '+e.message;
 					if( !options.lookAnyway ) throw new Error( msg );
 					c.problems = ( c.problems ? c.problems+'\n' : '' )+msg;
 				}
 				finally { Frost.settleGrid( c, 0 ); }
 			}
 		} },
+		// The commission's named ones, each in a space its filter picks (js/cast.js; Ken, 13 Dec 2026).
+		{ name: 'cast', skip: (comp) => comp.spec.cast === undefined || !comp.spec.cast.length ? 'its commission named no one' : null, run: (c,comp) => { Cast.place( c, comp ); } },
 		{ name: 'traps', kit: true, skip: sited( 'the traps\' rules place them by the halls\' and rooms\' sites (Traps.sites)' ), run: (c) => { c.trapSites = Traps.sites( c ); } },
 		{ name: 'classical', kit: true, skip: sited( 'the classical dress keeps to the rooms\' and halls\' sites (Decor.dress)' ), run: classical },
+		{ name: 'formations', kit: true, skip: (comp) => comp.volumes.some( v => v.sites ) ? null : sited( 'the formations keep to natural rooms\' and caverns\' sites (Decor.formations)' )( comp ), run: formations },
+		// The lighting pass, once every light is laid (the classical dress's niches' candles and the formations' too).
+		{ name: 'light spacing', kit: true, skip: (comp) => comp.literal() ? 'the area\'s volume is literal: its lights are as said' : comp.carving.lighting ? null : 'the area has no theme\'s lighting (Carving.lighting: js/room.js, RoomThemes) to space its lights by', run: spaceLights },
 		{ name: 'wall lights', skip: literal( 'its lights are as said' ), run: (c) => c.checkWallLights() },	// every light on a wall has its wall
 	];
 
@@ -313,7 +427,7 @@ Module.add('finish',function() {
 			comp.carving.kit = new Sites( comp );	// what the kit steps read (K4)
 			comp.carving.beyond = areaVolume( comp ).beyond;	// what the world holds where nothing was built (Carving.toWorld)
 			// What the feature steps make (K5): none, where they don't run (the game reads them all).
-			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null, frost: null } );
+			Object.assign( comp.carving, { floods: [], lift: null, chambers: [], gasPockets: [], gate: null, frost: null, cast: [], lightsThinned: [] } );
 			for( let step of FinishSteps ) {
 				let why = step.skip ? step.skip( comp, options ) : null;
 				// A kit step skipped for want of what the organizer didn't make (design.md, Kits, k2): the

@@ -10,11 +10,10 @@ Module.add('settle',function() {
 	//   hours      the hours of the day it settles again at, while one is there
 	//   has(area)  whether the area holds anything it settles (an area too warm to freeze has nothing to thaw)
 	//   settle(area, time, bodies)   brings the area's world to the clock's time (hours since the game began); bodies,
-	//              those in it (the player's, the monsters'), to move out of the way of what it changes
-	// Townsfolk going by their schedules will be a row when they have schedules (none yet).
+	//              those in it (the player's, the entities'), to move out of the way of what it changes
 
 	// Frost (js/frost.js): each block that may freeze, frozen or liquid as its warmth is at the hour (its space's own,
-	// and Balgur's breath's swing: Breath, js/levels.js). Only a block as the area left it is changed: one dug out, or
+	// and Balgur's breath's swing: Breath, js/depths.js). Only a block as the area left it is changed: one dug out, or
 	// a pool taken, stays as one left it. A body in a block that freezes is lifted onto the ice.
 	let Settlers = {
 		frost: {
@@ -36,6 +35,14 @@ Module.add('settle',function() {
 				return n;
 			},
 		},
+		// Townsfolk keeping their routines (js/activities.js; the routine mode, js/entities.js): each one out of the
+		// player's sight put where its routine has it this hour, doing its activity; those in sight walk there.
+		routine: {
+			what: 'townsfolk where their routines have them, out of sight',
+			hours: () => Array.from( { length: 24 }, (_,h) => h ),
+			has: (area) => !!( area.entities && area.entities.list.some( m => m.mode == 'routine' ) ),
+			settle: (area) => area.entities.settleRoutines(),
+		},
 	};
 	for( let name in Settlers ) {
 		let s = Settlers[name];
@@ -53,10 +60,10 @@ Module.add('settle',function() {
 	let Settle = {
 		Settlers: Settlers,
 		// The area brought to time by every settler that has anything in it; area.settled keeps where each stands.
-		// Returns { settler: blocks changed }.
+		// Returns { settler: how many it changed (blocks, townsfolk) }.
 		area(area,time,bodies) {
 			if( !area.world || !area.carving ) throw new Error( 'Settle.area: '+area.name+' has no world or carving' );
-			if( !Array.isArray( bodies ) ) throw new Error( 'Settle.area: no bodies (the player\'s, the monsters\')' );
+			if( !Array.isArray( bodies ) ) throw new Error( 'Settle.area: no bodies (the player\'s, the entities\')' );
 			area.settled = area.settled || {};
 			let out = {};
 			for( let name in Settlers ) {

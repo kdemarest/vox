@@ -10,7 +10,7 @@
 // the next run, until Ocular's idle time closes it). Shots go to /sdcard/Download/preview.png side
 // by side, and each to $TMPDIR/vox-box/<box>-<shot>.jpg.
 //
-//   node tools/box.js <name> [--page]   a box of TestBoxes (js/boxes.js)
+//   node tools/box.js <name> [--page]   a box of TestBoxes (js/boxes.js); <name>@<n>: with its chances seeded n
 //   node tools/box.js '<json>' [--page] a box written out (js/box.js says what it holds)
 //   node tools/box.js --all             every box, each where it runs
 //   node tools/box.js --list            the boxes' names
@@ -34,7 +34,7 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "levels", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "decor", "frost", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "play", "quests", "monsters", "combat", "fire", "gas", "blockIndex", "traps", "settle", "areas", "community", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "formations", "oilLights", "dataBlocks", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "depths", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "decor", "frost", "cast", "rift", "river", "bluLayout", "hall", "townVenues", "town", "overview", "floorPaint", "verbContract", "tactics", "verbs", "activities", "happenings", "play", "quests", "entities", "combat", "fire", "gas", "blockIndex", "traps", "settle", "areas", "notes", "community", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "organizePlaceholder", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const forcePage = args.includes("--page");
@@ -73,18 +73,18 @@ async function runNode(vox, spec) {
     player.body = new vox.Body(player);
     player.body.setWorld(world);
     player.body.collide = true;
-    const render = {};	// no renderer: Play and Monsters hook their draws onto it, never called
+    const render = {};	// no renderer: Play and Entities hook their draws onto it, never called
     const play = new vox.Play(render, world, player.body, carving, new vox.GameMenu());
     new vox.Combat(render, play, player.body);	// the fight (js/combat.js), as index.html makes it
-    const monsters = new vox.Monsters(render, world, carving, player.body, play);
-    const traps = new vox.Traps(world, player.body, monsters, play);
-    // The game a step plays: its world, carving, monsters and traps kept current by the areas (js/areas.js), as index.html's.
-    const game = { world, carving, player, play, monsters, traps, render, canvas: null, draw: null };
-    game.step = () => { vox.GameTime.tick(); game.play.frame(); player.body.update(); if (game.monsters) game.monsters.frame(); game.traps.frame(); game.areas.settleFrame(); game.areas.stepPrevious(); };	// index.html, stepGame
+    const entities = new vox.Entities(render, world, carving, player.body, play);
+    const traps = new vox.Traps(world, player.body, entities, play);
+    // The game a step plays: its world, carving, entities and traps kept current by the areas (js/areas.js), as index.html's.
+    const game = { world, carving, player, play, entities, traps, render, canvas: null, draw: null };
+    game.step = () => { vox.GameTime.tick(); game.play.frame(); player.body.update(); if (game.entities) game.entities.frame(); game.traps.frame(); game.areas.settleFrame(); game.areas.stepPrevious(); };	// index.html, stepGame
     // Nothing is drawn here, so the page's extras for a new area (flames, specks) and its showing of one are nothing.
     // A town's magic sun, as index.html makes it (a box in a town; js/sun.js, js/play.js sunsArrive).
     const sun = play.sunsArrive(spec.area || null);
-    new vox.Areas(game, { monsters: true, extras: () => {}, show: () => {} }).adopt(spec.area || null, { world, carving, monsters, traps, sun });
+    new vox.Areas(game, { entities: true, extras: () => {}, show: () => {} }).adopt(spec.area || null, { world, carving, entities, traps, sun });
     const box = new vox.TestBox(spec, game);
     try { return await box.run(true); }
     catch (e) { return box.report; }	// the report says the error
@@ -121,12 +121,17 @@ async function runPage(spec, raw) {
     drive("open", `http://localhost:${PORT}/dev/index.html?box=${encodeURIComponent(raw)}&fast=1`);	// drive.js waits for Ocular if it's gone
     let state;
     for (let i = 0; i < 600 && !state; i++) {
-        state = await js("window.boxReport ? 'done' : (document.getElementById('voxErrors') || {}).textContent || ''");
+        state = await js("window.boxReport ? 'done' : ( (document.getElementById('voxErrors') || {}).textContent || '' ).slice( 0, 6000 )");	// the bridge cuts answers at 20000 characters
         if (!state) await new Promise(r => setTimeout(r, 100));
     }
     const errors = drive("console", "--level", "error").replace(/^\(nothing new.*\)$/, "");
     if (state !== "done") return { box: spec.name, ok: false, log: [], failed: [], error: `no report${state ? ": " + state : " within 60 s"}${errors ? "\n" + errors : ""}`, t: 0, ms: 0 };
-    const r = JSON.parse(await js("JSON.stringify(Object.assign({}, boxReport, { shots: Object.keys(boxReport.shots) }))"));
+    // The report in pieces, as the shots are below: the bridge cuts an answer at 20000 characters (a long box's log).
+    await js("(window.boxReportText = JSON.stringify(Object.assign({}, boxReport, { shots: Object.keys(boxReport.shots) })), 0)");
+    const reportLength = await js("boxReportText.length");
+    let text = "";
+    for (let i = 0; i < reportLength; i += 8000) text += await js(`boxReportText.slice(${i}, ${i + 8000})`);	// 8000: its quotes come back escaped, near twice as long
+    const r = JSON.parse(text);
     fs.mkdirSync(OUT, { recursive: true });
     const files = [];
     for (const shot of r.shots) {

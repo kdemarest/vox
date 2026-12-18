@@ -111,7 +111,7 @@ Module.add('pieces',function() {
 	let TownPieces = {
 		// A smith's anvil on a block of dressed stone, its horn to the right, a hammer left on its face.
 		anvil: {
-			what: [ 'anvil', 'armorer\'s anvil' ],
+			what: [ 'anvil', 'armorer\'s anvil' ], affords: [ 'work' ],
 			cells: [ { at: [0,0,0], parts: [
 				b( 0, 6, 3, 13, 4, 12, Stone ),
 				b( 6, 8, 4, 12, 5, 11, Iron, { top: [ 5, 11, 6, 10 ] } ),		// the foot, flaring
@@ -126,7 +126,7 @@ Module.add('pieces',function() {
 		},
 		// A builder's workbench of stalk: a thick top, legs, a shelf low down, a vise, a mallet and an offcut.
 		workbench: {
-			what: [ 'workbench' ],
+			what: [ 'workbench' ], affords: [ 'work' ],
 			cells: [ { at: [0,0,0], parts: [].concat(
 				[ b( 12, 14, 0, 16, 1, 15, Stalk ) ],
 				legs( 0, 12, 2, 1, 2, 2, Post ),
@@ -138,7 +138,7 @@ Module.add('pieces',function() {
 		},
 		// A scribe's desk, its riser at the back, a sheet, an inkwell and quill, a candle; a stool before it.
 		writingDesk: {
-			what: [ 'writing desk' ],
+			what: [ 'writing desk' ], affords: [ 'learn', 'work' ],
 			cells: [
 				{ at: [0,0,0], parts: [].concat(
 					[ b( 11, 12.5, 0.5, 15.5, 2, 15, Stalk ) ],
@@ -158,7 +158,7 @@ Module.add('pieces',function() {
 		},
 		// A jeweler's bench: a cloth with gems on it, a little chest of drawers, a lens on its stand, tools racked at the back.
 		jewelersBench: {
-			what: [ 'jeweler\'s bench' ],
+			what: [ 'jeweler\'s bench' ], affords: [ 'work' ],
 			cells: [ { at: [0,0,0], parts: [].concat(
 				[ b( 11, 12.5, 0.5, 15.5, 2, 15, Stalk ) ],
 				legs( 0, 11, 1.5, 1, 2.5, 1.5, Post ),
@@ -172,7 +172,7 @@ Module.add('pieces',function() {
 		},
 		// A training dummy: a sacking man on a stalk post set in a cross of feet, arms out on a crossbar.
 		trainingDummy: {
-			what: [ 'training dummy' ],
+			what: [ 'training dummy' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], parts: [
 					b( 0, 1.5, 2, 14, 7, 9, Post ), b( 0, 1.5, 7, 9, 2, 14, Post ),
@@ -201,7 +201,7 @@ Module.add('pieces',function() {
 		},
 		// A sickbed two blocks long, its head against the wall: stalk frame, a linen mattress and pillow, a wool blanket.
 		sickbed: {
-			what: [ 'sickbed' ],
+			what: [ 'sickbed' ], affords: [ 'sleep' ],
 			cells: [
 				{ at: [0,0,0], parts: [
 					b( 0, 4, 1.5, 3, 13, 14.5, Post ), b( 0, 4, 13, 14.5, 13, 14.5, Post ),
@@ -225,7 +225,7 @@ Module.add('pieces',function() {
 		// A temple's altar, three blocks across against the wall: a plinth, a stone body with carved
 		// panels, a slab over it, and a runner down its middle and over its front.
 		altar: {
-			what: [ 'altar' ],
+			what: [ 'altar' ], affords: [ 'pray' ],
 			cells: [ -1, 0, 1 ].map( x => {
 				let lo = x < 0 ? 1 : 0, hi = x > 0 ? 15 : 16;
 				let parts = [
@@ -242,7 +242,7 @@ Module.add('pieces',function() {
 		},
 		// A painter's easel: three stalk legs, a tray, and a painting on it.
 		easel: {
-			what: [ 'easel' ],
+			what: [ 'easel' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], parts: [
 					b( 0, 16, 2, 3.5, 5, 6.5, Post ), b( 0, 16, 12.5, 14, 5, 6.5, Post ),
@@ -258,7 +258,7 @@ Module.add('pieces',function() {
 		},
 		// A brewer's vat, two blocks high: an octagon of staves, iron hoops, a spigot, a lid, a paddle standing in it.
 		brewingVat: {
-			what: [ 'brewing vat' ],
+			what: [ 'brewing vat' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], parts: [].concat(
 					octagon( 0, 16, 14, Stave ),
@@ -351,7 +351,7 @@ Module.add('pieces',function() {
 		// A smith's forge against the wall: a brick hearth with a bed of glowing coals in a low lip, a
 		// bellows at its side, a hood leaning back over it and a chimney up to the roof; three high.
 		forge: {
-			what: [ 'forge' ],
+			what: [ 'forge' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], light: [ 14, 8, 3 ], glowMask: true, flameAt: [ 8, 9, 11.5 ], parts: [	// flameAt: its coals' middle
 					b( 0, 10, 1, 15, 2, 16, Brick ),
@@ -371,7 +371,7 @@ Module.add('pieces',function() {
 		// iron pan on it, broad and shallow, crusted white with salt boiled out of the brine. A tap on it
 		// with rock salt carried boils it down (refines: js/play.js, Refines and refine).
 		saltPan: {
-			what: [ 'salt pan' ],
+			what: [ 'salt pan' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], light: [ 12, 6, 3 ], glowMask: true, flameAt: [ 8, 2, 3 ], refines: 'salt', parts: [
 					b( 0, 7, 0.5, 15.5, 1, 15.5, Brick ),
@@ -385,7 +385,7 @@ Module.add('pieces',function() {
 		// A bloomery: a squat clay shaft two high, narrowing as it rises, its tapping arch glowing at the
 		// foot of its front and its mouth glowing on top.
 		bloomeryFurnace: {
-			what: [ 'bloomery furnace' ],
+			what: [ 'bloomery furnace' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], light: [ 13, 7, 3 ], glowMask: true, flameAt: [ 8, 2, 4 ], parts: [	// flameAt: inside its tapping arch
 					b( 0, 2, 0.5, 15.5, 0.5, 15.5, Stone ),
@@ -402,7 +402,7 @@ Module.add('pieces',function() {
 		// A glass furnace: a brick beehive two high, glory holes glowing on its front and sides, a
 		// little chimney at its crown.
 		glassFurnace: {
-			what: [ 'glass furnace' ],
+			what: [ 'glass furnace' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], light: [ 14, 10, 5 ], glowMask: true, flameAt: [ 8, 8, 8 ], parts: [	// flameAt: its fire's middle, behind the glory holes
 					b( 0, 16, 0.5, 15.5, 1, 15.5, Brick ),
@@ -420,9 +420,9 @@ Module.add('pieces',function() {
 		// scroungy and difficult. maybe a spinning wheel?"), in place of a loom: its wheel standing on a
 		// stalk stock with three legs and a treadle, its drive band to the flyer on the left, a distaff
 		// of fleece; a basket of fleece beside it with a drop spindle leaning in it, and a stool in front.
-		// The fibre is goat's wool: the town's pen keeps cave goats, and cotton wants a sun.
+		// The fibre is wool, traded in: the town's pen keeps chickens, and cotton wants a sun.
 		spinningWheel: {
-			what: [ 'spinning wheel' ],
+			what: [ 'spinning wheel' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], parts: [].concat(
 					[ b( 3, 4.5, 1, 15, 5, 11, Stalk ),									// the stock
@@ -452,7 +452,7 @@ Module.add('pieces',function() {
 		// high, two footlights burning at its front, a red curtain across its back with drapes gathered
 		// at its sides and a valance over all, three blocks high.
 		stage: {
-			what: [ 'stage' ],
+			what: [ 'stage' ], affords: [ 'work' ],
 			cells: (() => {
 				let cells = [];
 				for( let x=-2 ; x<=2 ; ++x ) for( let y=-2 ; y<=0 ; ++y ) {
@@ -477,7 +477,7 @@ Module.add('pieces',function() {
 		// A peddler's wagon in an empty lot: a stalk bed on four spoked wheels, two long, its cargo of a
 		// barrel, a crate and sacks under a canvas cover on hoops, open at its ends; its shafts out the right.
 		peddlersWagon: {
-			what: [ 'peddler\'s wagon' ],
+			what: [ 'peddler\'s wagon' ], affords: [ 'shop' ],
 			cells: [].concat(
 				[ -1, 0 ].map( x => {
 					let x0 = x < 0 ? 1 : 0, x1 = x < 0 ? 16 : 15;
@@ -507,7 +507,7 @@ Module.add('pieces',function() {
 		// what a home, an inn or a shop is furnished with, in its purpose's furnishing (js/purposes.js, dress). ----
 		// A stalk chair, its back to the wall.
 		chair: {
-			what: [ 'chair' ],
+			what: [ 'chair' ], affords: [ 'sit', 'eat' ],
 			cells: [ { at: [0,0,0], parts: [].concat(
 				[ b( 7, 8.5, 3.5, 12.5, 3.5, 12.5, Stalk ) ],
 				legs( 0, 7, 1.5, 3.5, 3.5, 3.5, Post ),
@@ -516,7 +516,7 @@ Module.add('pieces',function() {
 		},
 		// A hearth against the wall: a stone surround, a fire of embers, its chimney up the wall.
 		hearth: {
-			what: [ 'hearth' ],
+			what: [ 'hearth' ], affords: [ 'sit' ],
 			cells: [
 				{ at: [0,0,0], light: [ 14, 9, 4 ], glowMask: true, flameAt: [ 8, 9, 3 ], parts: [
 					b( 0, 2, 0, 16, 0, 16, Stone ),										// the hearthstone
@@ -556,7 +556,7 @@ Module.add('pieces',function() {
 		},
 		// A counter two blocks long, a shop's or a tavern's: a stalk top on a panelled front, a scale on it.
 		counter: {
-			what: [ 'counter' ],
+			what: [ 'counter' ], affords: [ 'shop', 'work', 'drink' ],
 			cells: [
 				{ at: [0,0,0], parts: [ b( 0, 13.5, 0, 16, 2, 14, Stalk ), b( 13.5, 15, 0, 16, 1, 15, Stalk ), b( 15, 16, 3, 6, 5, 8, Iron ), b( 15, 15.5, 2, 7, 4, 9, Iron ) ] },
 				{ at: [1,0,0], parts: [ b( 0, 13.5, 0, 16, 2, 14, Stalk ), b( 13.5, 15, 0, 16, 1, 15, Stalk ), b( 15, 16, 9, 12, 6, 9, Clay ) ] },
@@ -564,7 +564,7 @@ Module.add('pieces',function() {
 		},
 		// A double bed two blocks wide and two long, its head against the wall: a stalk frame, linen, a wool blanket.
 		doubleBed: {
-			what: [ 'double bed' ],
+			what: [ 'double bed' ], affords: [ 'sleep' ],
 			cells: [ 0, 1 ].flatMap( x => [
 				{ at: [x,0,0], parts: [
 					b( 0, 13, x ? 0 : 1, x ? 15 : 16, 14.5, 16, Stalk ),					// the headboard
@@ -581,7 +581,7 @@ Module.add('pieces',function() {
 		},
 		// A loom two blocks wide: its frame of posts, the warp strung down it, cloth wound on the beam.
 		loom: {
-			what: [ 'loom' ],
+			what: [ 'loom' ], affords: [ 'work' ],
 			cells: [ 0, 1 ].flatMap( x => [
 				{ at: [x,0,0], parts: [
 					b( 0, 16, x ? 13 : 1, x ? 15 : 3, 4, 6, Post ), b( 0, 16, x ? 13 : 1, x ? 15 : 3, 12, 14, Post ),
@@ -596,7 +596,7 @@ Module.add('pieces',function() {
 		},
 		// An iron cauldron on three legs over embers.
 		cauldron: {
-			what: [ 'cauldron' ], symmetric: true,
+			what: [ 'cauldron' ], affords: [ 'stir', 'work' ], symmetric: true,
 			cells: [ { at: [0,0,0], light: [ 9, 5, 2 ], glowMask: true, collideParts: true, parts: [
 				b( 0, 1, 5, 11, 5, 11, Embers ),
 				b( 0, 3, 3.5, 5, 3.5, 5, Iron ), b( 0, 3, 11, 12.5, 3.5, 5, Iron ), b( 0, 3, 7.25, 8.75, 11.5, 13, Iron ),
@@ -606,7 +606,7 @@ Module.add('pieces',function() {
 		},
 		// A clay oven two blocks high, its mouth glowing, its flue up the wall.
 		oven: {
-			what: [ 'oven' ],
+			what: [ 'oven' ], affords: [ 'work' ],
 			cells: [
 				{ at: [0,0,0], light: [ 12, 7, 3 ], glowMask: true, flameAt: [ 8, 6, 7 ], parts: [
 					b( 0, 5, 0, 16, 1, 16, Brick ),
@@ -619,7 +619,7 @@ Module.add('pieces',function() {
 	};
 	// The stand-ins with no piece yet (js/town.js leaves a STAND_IN for each): too big, alive or not yet
 	// drawn. A stand-in named in neither is an error (js/town.js, standIn), so a new one is never missed.
-	let StillStandIns = [ 'cave goats' ];
+	let StillStandIns = [];	// none left: the pen's goats are living chickens now (js/purposes.js, pasture's lives)
 
 	// The highest a stepOver cell's parts may rise (buildPiece): under a step up (js/body.js, stepHeight 1).
 	let StepOverHigh = 15/16;
@@ -644,6 +644,18 @@ Module.add('pieces',function() {
 	let turnFlame = (side,f) => {
 		for( let k of [ 'at', 'dir', 'long', 'wide', 'hue' ] ) if( f[k] === undefined ) throw new Error( 'Pieces: a flame has no '+k+' (js/oilLights.js says what a flame is): '+JSON.stringify(f) );
 		return Object.assign( {}, f, { at: turnPoint( side, f.at ), dir: turnAt( side, f.dir ) } );
+	};
+	// A piece's written face (reads: { from, to }, two corners in 16ths of its anchor cell's frame, a flat face upright
+	// across x, at one y, facing front, the way FRONT faces), as a block of its cell at at, turned to face side, holds it
+	// (js/dataBlocks.js, reads): lo and hi, its corners in blocks from that block's corner; out, the way it faces; wide and
+	// high, its size in blocks. Every block of the piece holds the whole face, so a tap on any of them reads it.
+	let readsOf = (what,side,at,f) => {
+		let ok = v => Array.isArray( v ) && v.length == 3 && v.every( n => typeof n == 'number' );
+		if( !f || !ok( f.from ) || !ok( f.to ) ) throw new Error( what+': reads is '+JSON.stringify( f )+', not { from: [x,y,z], to: [x,y,z] } in 16ths of its anchor cell (js/dataPieces.js, readsOf)' );
+		if( f.from[1] != f.to[1] || !( f.to[0] > f.from[0] ) || !( f.to[2] > f.from[2] ) ) throw new Error( what+': reads '+JSON.stringify( f )+' isn\'t a face upright across x at one y, from its low corner to its high (js/dataPieces.js, readsOf)' );
+		let a = turnPoint( side, f.from.map( (v,i) => v - at[i]*16 ) ), b = turnPoint( side, f.to.map( (v,i) => v - at[i]*16 ) );
+		let out = turnAt( side, [ 0, -1, 0 ] );
+		return { lo: a.map( (v,i) => Math.min( v, b[i] )/16 ), hi: a.map( (v,i) => Math.max( v, b[i] )/16 ), out: [ out[0]+0, out[1]+0 ], wide: ( f.to[0] - f.from[0] )/16, high: ( f.to[2] - f.from[2] )/16 };
 	};
 	// A cell's place, in blocks from its anchor, turned to face side.
 	let turnAt = (side,[x,y,z]) => side == 'FRONT' ? [x,y,z] : side == 'BACK' ? [-x,-y,z] : side == 'LEFT' ? [y,-x,z] : [-y,x,z];
@@ -699,6 +711,8 @@ Module.add('pieces',function() {
 				if( cell.outOf ) def.outOf = cell.outOf;	// a lamp put out: the lamp's key, so two lamps alike put out stay two blocks (js/oilLights.js, Lamps)
 				if( cell.climbable ) def.climbable = true;
 				if( cell.givesAir ) def.givesAir = true;	// an air vent: one in the water over it breathes (js/oilLights.js, airVent)
+				if( p.affords ) def.affords = p.affords;	// what may be done at it (js/activities.js, Affordances)
+				if( p.reads ) def.reads = readsOf( registry+'.'+key, side, cell.at, p.reads );	// a tap on it looks close at its written face (js/play.js, readAt): a stele
 				if( cell.refines ) def.refines = cell.refines;	// a tap on it with what it takes refines that (js/play.js, Refines)	// one may take hold of it and climb (js/body.js, isClimbable): a balustrade
 				let shape = JSON.stringify( def );
 				let name = PieceBlockByShape.get( shape );
@@ -715,19 +729,71 @@ Module.add('pieces',function() {
 		} );
 		return p;
 	};
-	for( let key in TownPieces ) {
-		let p = TownPieces[key];
-		if( !Array.isArray( p.what ) || !p.what.length ) throw new Error( 'TownPieces.'+key+': no what (the stand-ins it replaces)' );
+	// ---- the caves' own pieces: props of their rooms, as the town's (js/dress.js, Props; js/purposes.js) ----
+
+	// A spire of rock rising from z0 to z1 (16ths from the piece's floor; past 16 it goes on into the cell over it), w0
+	// across at its foot, thinning to a blunt tip, leaning lx, ly by its top: short tapers SpireStep high, each an
+	// octagon (a box and four side boxes, all narrowing to the next's size), so its sides run smooth; a small cap on
+	// top. Its parts, each [ cell's z, part ].
+	let SpireStep = 3;
+	let spire = (cx,cy,z0,z1,w0,lx,ly,tex) => {
+		let out = [], n = Math.max( 2, Math.ceil( (z1-z0)/SpireStep ) );
+		let at = (f) => ( { z: z0 + (z1-z0)*f, d: Math.max( 1.4, w0*Math.pow( 1-f, 0.85 ) ), x: cx + lx*f*f, y: cy + ly*f*f } );
+		// One octagon tapering from a (bottom) to e (top), between heights za..zb within cell cz.
+		let oct = (a,e,za,zb,cz) => {
+			let box = (d,x,y,k0,k1,m0,m1) => [ x-d/2+d*k0, x-d/2+d*k1, y-d/2+d*m0, y-d/2+d*m1 ];
+			for( let [k0,k1,m0,m1] of [ [ 0.15, 0.85, 0.15, 0.85 ], [ 0, 0.15, 0.3, 0.7 ], [ 0.85, 1, 0.3, 0.7 ], [ 0.3, 0.7, 0, 0.15 ], [ 0.3, 0.7, 0.85, 1 ] ] ) {
+				let [x0,x1,y0,y1] = box( a.d, a.x, a.y, k0, k1, m0, m1 );
+				out.push( [ cz, b( za-cz*16, zb-cz*16, x0, x1, y0, y1, tex, { top: box( e.d, e.x, e.y, k0, k1, m0, m1 ) } ) ] );
+			}
+		};
+		for( let k=0 ; k<n ; ++k ) {
+			let a = at( k/n ), e = at( (k+1)/n ), cut = Math.floor( a.z/16 )*16 + 16;
+			if( e.z <= cut + 1e-6 ) { oct( a, e, a.z, e.z, Math.floor( a.z/16 ) ); continue; }
+			let m = at( ( k + (cut-a.z)/(e.z-a.z) )/n );	// across a cell's top: split there
+			oct( a, m, a.z, cut, Math.floor( a.z/16 ) );
+			oct( m, e, cut, e.z, cut/16 );
+		}
+		let t = at(1), cz = Math.floor( (t.z+0.6-1e-6)/16 );	// the cap: a little round top
+		out.push( [ cz, b( t.z-cz*16, t.z+0.6-cz*16, t.x-0.5, t.x+0.5, t.y-0.5, t.y+0.5, tex ) ] );
+		return out;
+	};
+	// Its parts by cell, a piece's cells: [{ at: [0,0,z], parts }], cell z 0 up to the highest.
+	let cellsOf = (parts) => {
+		let top = Math.max( ...parts.map( ([z]) => z ) );
+		return Array.from( { length: top+1 }, (_,z) => ( { at: [ 0, 0, z ], parts: parts.filter( p => p[0] == z ).map( p => p[1] ) } ) );
+	};
+	let CaveRock = T('rough_stone'), CaveTip = T('sandstone');	// dripstone's pale tan, against the cave's grey
+	let CavePieces = {
+		// Stalagmites (Ken, 13 Dec 2026: "for the stalagmate I think it would work better if it's more than one in the
+		// box"): a cluster on a low flow of rock, the tallest near the wall, nearly two blocks, leaning a little out; three
+		// smaller before it, down to a stub; each a smooth tapering spire. It faces into the room, so its four turns differ.
+		stalagmites: {
+			what: [ 'stalagmites' ],
+			cells: cellsOf( [].concat(
+				round( 14, 0, 1, CaveRock, 8.5, 9 ).map( p => [ 0, p ] ),		// the flow they rise from
+				round( 8, 0, 0.6, CaveRock, 6, 4.5 ).map( p => [ 0, p ] ),
+				spire( 9.5, 10, 1, 29, 9, -1.5, -1.5, CaveTip ),
+				spire( 4.5, 8, 1, 17, 6, 0.8, -1, CaveTip ),
+				spire( 12.5, 5, 0.6, 10, 5, -0.6, 0.4, CaveTip ),
+				spire( 6, 4, 0.6, 5.5, 3.5, 0.3, -0.2, CaveTip ) ) ),
+		},
+	};
+
+	for( let [registry,pieces] of [ [ 'TownPieces', TownPieces ], [ 'CavePieces', CavePieces ] ] ) for( let key in pieces ) {
+		let p = pieces[key];
+		if( !Array.isArray( p.what ) || !p.what.length ) throw new Error( registry+'.'+key+': no what (the stand-ins it replaces, or the prop it is)' );
 		for( let what of p.what ) {
-			if( PieceOf[what] ) throw new Error( 'TownPieces: '+key+' and '+PieceOf[what].key+' both stand for the '+what );
-			if( StillStandIns.includes( what ) ) throw new Error( 'TownPieces.'+key+' stands for the '+what+', which StillStandIns still lists' );
+			if( PieceOf[what] ) throw new Error( registry+': '+key+' and '+PieceOf[what].key+' both stand for the '+what );
+			if( StillStandIns.includes( what ) ) throw new Error( registry+'.'+key+' stands for the '+what+', which StillStandIns still lists' );
 			PieceOf[what] = p;
 		}
-		buildPiece( 'TownPieces', key, p );
+		buildPiece( registry, key, p );
 	}
 
 	return {
 		TownPieces: TownPieces,
+		CavePieces: CavePieces,
 		PieceOf: PieceOf,
 		PieceBlocks: PieceBlocks,
 		PieceBlockNames: PieceBlockNames,

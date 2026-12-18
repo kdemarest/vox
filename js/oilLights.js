@@ -62,6 +62,14 @@ Module.add('oilLights',function() {
 		if( lit ) Object.assign( cell, { light: [ 9, 7, 4 ], flames: [].concat( ...cs.map( c => c.flames ) ) } );
 		return { symmetric: true, cells: [ cell ] };
 	};
+	// One candle, carried (Ken, 14 Dec 2026: "and any candle"): a candle of the three, on a drop of its wax, in the
+	// middle of its block (js/play.js, Lights' model); the three taken leave their puddle (Takeable).
+	let candleOne = (lit) => {
+		let c = candle( 8, 8, 2.5, 6, lit ), cell = { at: [0,0,0], passable: true, parts: [ b( 0, 0.4, 6.5, 9.5, 6.5, 9.5, Wax ) ].concat( c.parts ) };
+		if( lit ) Object.assign( cell, { light: [ 7, 5, 3 ], flames: c.flames } );
+		return { symmetric: true, cells: [ cell ] };
+	};
+	let waxPuddle = { symmetric: true, cells: [ { at: [0,0,0], passable: true, parts: [ b( 0, 0.4, 5, 11.5, 5.5, 12, Wax ) ] } ] };
 
 	// ---- made fonts, on a wall ----
 	// Sized in a block's 27 sub-cubes, a third of a block (5⅓ sixteenths) each, as Ken measures them
@@ -86,6 +94,17 @@ Module.add('oilLights',function() {
 	let fontLarge = { cells: [ { at: [0,0,0], passable: true, light: [ 15, 12, 7 ], parts: fontLargeParts( Oil ),
 		flames: [ { at: [ 8, 9, 6.7 ], dir: Up, long: 0.8, wide: 0.17, hue: 'amber' } ] } ] };
 	let fontDry = { cells: [ { at: [0,0,0], passable: true, parts: fontLargeParts( Scorch ) } ] };
+	// A font taken down (Takeable; Ken, 14 Dec 2026: "pick up any wall oil lamp and use it in the lantern fashion"): its
+	// plate and arm stay on the wall; its cup is carried, drawn lying as these (js/play.js, Lights' model), the cup in
+	// the middle of its block, a flame at its brim lit.
+	let fontSmallBracket = { cells: [ { at: [0,0,0], passable: true, parts: [ b( 0, 7, 6, 10, 15, 16, Iron ), b( 1.5, 3, 7.25, 8.75, 12, 15, Iron ) ] } ] };
+	let fontLargeBracket = { cells: [ { at: [0,0,0], passable: true, parts: fontLargeParts( Oil ).slice( 0, 3 ) } ] };
+	let cupSmall = { symmetric: true, cells: [ { at: [0,0,0], passable: true, light: [ 12, 10, 6 ], parts: [
+		b( 0, 1, 7, 9, 7, 9, Brass ), b( 1, 3.5, 6, 10, 6, 10, Brass, { top: [ 5.5, 10.5, 5.5, 10.5 ] } ), b( 3.5, 3.7, 6, 10, 6, 10, Oil ) ],
+		flames: [ { at: [ 8, 8, 3.7 ], dir: Up, long: 0.5, wide: 0.11, hue: 'amber' } ] } ] };
+	let cupLarge = { symmetric: true, cells: [ { at: [0,0,0], passable: true, light: [ 15, 12, 7 ], parts: [
+		b( 0, 1.5, 6.5, 9.5, 6.5, 9.5, Brass ), b( 1.5, 4.5, 5, 11, 5, 11, Brass, { top: [ 4.5, 11.5, 4.5, 11.5 ] } ), b( 4.5, 4.7, 5, 11, 5, 11, Oil ) ],
+		flames: [ { at: [ 8, 8, 4.7 ], dir: Up, long: 0.8, wide: 0.17, hue: 'amber' } ] } ] };
 
 	// The cistern's gas lamp (green, fed from the marsh gas), on a wall: a brass plate, a pipe out of
 	// it, a nozzle turned up, and a little iron cage round its flame.
@@ -295,8 +314,9 @@ Module.add('oilLights',function() {
 
 	// The pieces, by key; OilBlocks names each family as a palette does (CANDLES, OIL_FONT_SMALL...).
 	let OilPieces = {
-		candles: candles( true ), candlesSpent: candles( false ),
+		candles: candles( true ), candlesSpent: candles( false ), candle: candleOne( true ), waxPuddle: waxPuddle,
 		oilFontSmall: fontSmall, oilFontLarge: fontLarge, oilFontDry: fontDry,
+		fontSmallBracket: fontSmallBracket, fontLargeBracket: fontLargeBracket, oilCupSmall: cupSmall, oilCupLarge: cupLarge,
 		gasLampGreen: gasLamp,
 		gasPipe: gasPipe( 'open' ), gasPipeShut: gasPipe( 'shut' ), gasPipeLit: gasPipe( 'lit' ),
 		gasPipeWall: gasPipeWall( 'open' ), gasPipeWallShut: gasPipeWall( 'shut' ), gasPipeWallLit: gasPipeWall( 'lit' ),
@@ -320,7 +340,8 @@ Module.add('oilLights',function() {
 	// in Use mode), a fuel gone dry (oilFontDry, oilBowlDry: nothing left to burn), the glowing mushrooms;
 	// and the town's forges and furnaces (js/dataPieces.js), fires of a trade, not lamps.
 	let Lamps = {
-		candles: [ 'candles', 'candlesSpent' ],
+		candles: [ 'candles', 'candlesSpent' ], candle: [ 'candle', null ],	// candle: the carried one's model (js/play.js, Lights)
+		oilCupSmall: [ 'oil lamp', null ], oilCupLarge: [ 'large oil lamp', null ],	// the carried fonts' models
 		oilFontSmall: [ 'oil font', null ], oilFontLarge: [ 'oil font', null ],
 		gasLampGreen: [ 'gas lamp', null ],
 		oilLantern: [ 'lantern', null ], gasLanternGreen: [ 'gas lantern', null ], oilLanternWall: [ 'lantern', null ],
@@ -374,13 +395,17 @@ Module.add('oilLights',function() {
 	// Things), and the piece it leaves (null: nothing). Each block of it, lit and out, gets takesAs and takenTo;
 	// a tap in reach takes it, lit or out as it was (js/play.js, takeLamp). The green gas lanterns are fed from
 	// the marsh gas, and stay.
-	let Takeable = { oilLantern: { as: 'lantern', leaves: null }, oilLanternWall: { as: 'lantern', leaves: 'lanternBracket' } };
+	// n: how many (genuinely optional: one, but the candles' three). Ken, 14 Dec 2026: "pick up any wall oil lamp ...
+	// and any candle": the fonts leave their brackets, the candles their puddle.
+	let Takeable = { oilLantern: { as: 'lantern', leaves: null }, oilLanternWall: { as: 'lantern', leaves: 'lanternBracket' },
+		oilFontSmall: { as: 'oil lamp', leaves: 'fontSmallBracket' }, oilFontLarge: { as: 'large oil lamp', leaves: 'fontLargeBracket' },
+		candles: { as: 'candle', leaves: 'waxPuddle', n: 3 } };
 	for( let key in Takeable ) {
-		let { as, leaves } = Takeable[key];
+		let { as, leaves } = Takeable[key], n = Takeable[key].n || 1;
 		if( !Lamps[key] ) throw new Error( 'Takeable (js/oilLights.js): '+key+' is no lamp of Lamps' );
 		if( leaves !== null && !OilBlocks[ NAMEof( leaves ) ] ) throw new Error( 'Takeable.'+key+' leaves '+leaves+', no piece of OilPieces' );
 		for( let k of [ key, Lamps[key][1] ] ) for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
-			Object.assign( PieceBlocks[ OilBlocks[ NAMEof( k ) ][side] ], { takesAs: as, takenTo: leaves === null ? 'AIR' : OilBlocks[ NAMEof( leaves ) ][side] } );
+			Object.assign( PieceBlocks[ OilBlocks[ NAMEof( k ) ][side] ], { takesAs: as, takesCount: n, takenTo: leaves === null ? 'AIR' : OilBlocks[ NAMEof( leaves ) ][side] } );
 		}
 	}
 

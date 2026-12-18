@@ -32,8 +32,8 @@ Module.add('flame',function() {
 	let HalfWidth = 0.45;	// blocks from the axis to a quad's side
 	let RiseTime = 0.15;	// seconds a flame takes to shoot up to its full height
 	let Floats = 4;			// a corner's x, y across (blocks from the axis), u and v (0..1 across and up)
-	let AflameOver = 0.35;	// blocks a burning monster's flame rises over its head
-	let AflameWide = 1.6;	// a burning monster's flame's half width, times its body's
+	let AflameOver = 0.35;	// blocks a burning entity's flame rises over its head
+	let AflameWide = 1.6;	// a burning entity's flame's half width, times its body's
 	let GoutFade = 0.4;		// the share of a gout's time, at its end, it narrows away over
 	let BallDrawn = 1.6;	// a fireball is drawn this much bigger than it hits: its ragged rim is mostly dark
 
@@ -414,7 +414,7 @@ Module.add('flame',function() {
 			let lit = this.traps.lit, balls = this.traps.balls, gl = this.gl, t = gameTime();
 			this.spears.draw( render, this.world, this.traps.spears, t );	// solid, so first, writing depth
 			this.oil.draw( render, t );
-			let fire = this.traps.play.fire, ms = this.traps.monsters, aflame = ms ? ms.aflameNow( t ) : null;
+			let fire = this.traps.play.fire, ms = this.traps.entities, aflame = ms ? ms.aflameNow( t ) : null;
 			if( !fire ) throw new Error( 'FlameDraw: play has no fire (js/fire.js): new Fire( play ) makes it, before the flames are drawn' );
 			if( !lit.length && !this.traps.flying && !fire.goutsLive && !( aflame && aflame.length ) ) return;	// nothing burning, nothing in flight
 			gl.useProgram( this.shaders.program );
@@ -442,7 +442,7 @@ Module.add('flame',function() {
 				gl.uniform1f( this.uHigh, plate.high * rise );
 				gl.drawArrays( gl.TRIANGLES, 0, this.vertices );
 			}
-			// Each monster burning (js/monsters.js, Conditions aflame): a flame from its feet a little over its head, as wide as it.
+			// Each entity burning (js/entities.js, Conditions aflame): a flame from its feet a little over its head, as wide as it.
 			if( aflame ) for( let i=0 ; i<aflame.length ; ++i ) {
 				let b = aflame[i].body;
 				gl.uniform3f( this.uBase, b.pos.x, b.pos.y, b.pos.z + 0.05 );

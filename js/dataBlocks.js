@@ -47,8 +47,8 @@ let BlockDataDefaults = {
 	fillsCell: null,		// whether it fills its cell, solid to its edges; null, as its shape has it (parts or an indent: no): what an ooze seeps through (seepable, at the end)
 	hides: false,			// one in it is seen by no one: standing or crouching, feet and head in it; crawling, feet (pitch: js/play.js, hiddenNow)
 	floats: false,			// a fluid a thing thrown into floats on, rather than sinking (pitch: Ken, 8 Dec 2026, "pitch is so dense"; js/play.js, arc)
-	washes: false,			// water: it puts out a monster alight under it, washes oil off one under it a while, salt off one in it (js/monsters.js, toWater, breathe)
-	muffles: false,			// a fluid that muffles one in it (feet and head) to MuffledHear blocks, heard only moving (pitch, water: js/monsters.js, sense)
+	washes: false,			// water: it puts out an entity alight under it, washes oil off one under it a while, salt off one in it (js/entities.js, toWater, breathe)
+	muffles: false,			// a fluid that muffles one in it (feet and head) to MuffledHear blocks, heard only moving (pitch, water: js/entities.js, sense)
 	gloss: null,			// 'strong' (the oils) or 'subtle' (water): a sheen on its top (js/world.js, js/render.js)
 	fog: null,				// a fluid's fog with the eye in it (Renderer.fluidFogs); none: water's
 	flames: null,			// flames drawn over it (js/flame.js, OilFlames): an oil light's, burning oil's
@@ -73,18 +73,19 @@ let BlockDataDefaults = {
 	shelf: null,			// a bookcase's: { holds: the thing a tap takes from it, or null, emptied; to: the block it becomes once taken } (js/play.js, takeFromShelf)
 	wedge: null,			// a jammed portcullis's lower block: its wedge's box (an indent), a tap on it frees it (js/play.js, swing)
 	jammed: false,			// a portcullis jammed shut by a wrench (PORTCULLIS_*JAMMED_*): nothing lifts it (js/play.js, jam)
-	bones: false,			// bones: searched for gold, and the dead mind them (js/play.js, search; js/monsters.js, bonesFrom)
+	bones: false,			// bones: searched for gold, and the dead mind them (js/play.js, search; js/entities.js, bonesFrom)
 	notable: false,			// a container (js/play.js, Containers) or a key's plinth: the chasm spares it (js/rift.js, Notable)
 	glowMask: false,		// its texture's alpha marks what glows: 255 lit as usual, 128 or less fully bright (js/render.js)
 	half: false,			// a slab: the lower half of its block, solid; one stands on it half a block up (r14; Slabs, below)
 	collideParts: false,	// a block of parts, solid, that the body meets as its parts' boxes, not its whole cell (Block.boxes)
-	wood: false,			// made mainly of wood: the incorporeal pass through it as through air (Wooden, below; js/monsters.js, ghostly)
+	wood: false,			// made mainly of wood: the incorporeal pass through it as through air (Wooden, below; js/entities.js, ghostly)
 	// Fire (Ken, 7 Dec 2026; below, Fire; js/fire.js):
 	fire: null,				// it burns one touching it: { hurt, knock } (Burn): a lit vent, burning oil
 	dousesTo: null,			// the block a bare hand's tap in Use mode puts it out to
 	lightsTo: null,			// the block a lit lantern's touch in Use mode lights it to
 	takesAs: null,			// a lamp one takes down and carries: the thing it's taken as (js/oilLights.js, Takeable; js/play.js, takeLamp)
 	takenTo: null,			// taken, the block it leaves (AIR, or a bracket)
+	takesCount: 1,			// how many of takesAs one takes (candles: three)
 	wrenchTo: null,			// the block a wrench on it leaves (a gas lamp off its pipe, the pipe shut or opened: js/oilLights.js, Wrenched; js/play.js, unpipe)
 	wrenchGives: null,		// and the thing it gives (the gas lantern), or none
 	leaks: 0,				// blocks of marsh gas a second it leaks while it stands (an open gas pipe: js/gas.js)
@@ -96,16 +97,21 @@ let BlockDataDefaults = {
 	lampName: null,			// what a tap on it calls it ('candles')
 	outOf: null,			// a lamp put out, made from the lit one: its key (js/oilLights.js, Lamps; js/dataPieces.js, buildPiece)
 	liftCall: false,
+	reads: null,			// its written face, which a tap looks close at, a tactic written on it (js/tactics.js; js/play.js, readAt): a stele's; { lo, hi, out, wide, high } (js/dataPieces.js, readsOf)
 	refines: null,			// a key of Refines (js/play.js): a tap on it, carrying what that takes, refines it here (the saltworks' salt pan)		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
 	tapBox: null,			// [z0,z1,x0,x1,y0,y1] in blocks: where a tap meets it, one walks through it (js/play.js, castRay)
 	flameAt: null,			// [x,y,z] in its cell, 0..1: the middle of its open fire, which oil thrown on it bursts from (a
-							// gout: js/fire.js) and which lights an oiled monster touching it (js/monsters.js, oiled); from
+							// gout: js/fire.js) and which lights an oiled entity touching it (js/entities.js, oiled); from
 							// its flames, or said (a forge, lava: FlameAt, below). A lantern's is behind glass: none
 	kindleNeedsAir: false,	// it lights only with air over it (oil: Ken, "if there is air like space above it")
 	burnable: false,		// fire beside it may spread to it (spreads), lighting it (lightsTo)
 	spreads: 0,				// burning, the chance each second its fire spreads to a burnable block beside it
 	breaks: null,			// what blows break (Breakables, below): { hp, as, bits }
 	digs: null,				// how it's dug out whole (DigKinds, below), or null: never
+	wets: false,			// a fluid that fills round what soaks beside or under it (water: js/world.js, wet); ice never
+	soaks: null,			// filled round by a fluid that wets beside or over it (furniture: Ken, 14 Dec 2026); null, every block that
+							// doesn't fill its cell and is no fluid nor air (settled at the end)
+	affords: null,			// what may be done at it (js/activities.js, Affordances: sleep, eat, sit...), or null: nothing
 	fills: null,			// what an empty flask in Use mode on it fills to, a thing's name; the block is taken (Fills, below; js/play.js, fill)
 };
 
@@ -311,12 +317,14 @@ BlockData.WEAPON_WAR_HAMMER = {
 };
 
 BlockData.COT = {
+	affords: [ 'sleep' ],
 	transparent: true,
 	indent: [ 0/16, 7/16, 0, 1, 0, 1 ],
 	textureStem: ['block/oak_planks.png','block/cot_top.png','block/cot_side.png','block/cot_side.png','block/cot_side.png','block/cot_side.png'],
 };
 
 BlockData.TABLE = {
+	affords: [ 'eat', 'learn', 'drink' ],
 	transparent: true,
 	indent: [ 0/16, 14/16, 0, 1, 0, 1 ],
 	textureStem: ['block/table_side.png','block/oak_planks.png','block/table_side.png','block/table_side.png','block/table_side.png','block/table_side.png'],
@@ -324,11 +332,7 @@ BlockData.TABLE = {
 
 // A plank bench against a foyer's wall (the way home's room; Ken, 3 Dec 2026, l3: "nope it is a
 // foyer."): a cot's low frame under a plank seat. Nothing in it: not a Notable.
-BlockData.BENCH = {
-	transparent: true,
-	indent: [ 0/16, 7/16, 0, 1, 0, 1 ],
-	textureStem: ['block/oak_planks.png','block/oak_planks.png','block/cot_side.png','block/cot_side.png','block/cot_side.png','block/cot_side.png'],
-};
+// The bench is a facing family (FacingBlocks, below), its seat along the wall it stands at.
 
 // A barrel (Ken, 7 Dec 2026: "a barrel now gets a body and lid, and after being opened it does not
 // vanish but shows it's lid askew"): its staves swelling from foot to belly and in to the rim, two
@@ -342,6 +346,7 @@ let barrelBody = [
 	w16( 2.4, 3.4, 2.8, 13.2, 2.8, 13.2, 'forged_iron' ), w16( 10.4, 11.4, 2.8, 13.2, 2.8, 13.2, 'forged_iron' ),	// the hoops
 ];
 BlockData.BARREL = {
+	affords: [ 'drink' ],
 	notable: true,
 	transparent: true,
 	parts: barrelBody.concat( [ w16( 14, 15, 3.4, 12.6, 3.4, 12.6, 'barrel_top' ) ] ),	// its lid on
@@ -767,8 +772,8 @@ BlockData.LOCKED_DOOR_KEYHOLE = {
 // lock, two blocks high, its lower block bearing an iron ring (latch). A tap within reach swings it
 // open, no key needed or spent (js/play.js, Play.swingOpen): each block becomes its OPEN_DOOR_<side>,
 // the same door turned edge-on against the jamb on that side, passable; a tap on it swings it shut
-// again (Play.shut), unless someone stands in the doorway. Monsters with hands open it too, as they
-// reach it (js/monsters.js, move; Senses, hands): to beasts a shut one is a wall; ghouls shut it behind them (closeBehind). The walk check has it open (js/carve.js, OpenOf), as one can always open it.
+// again (Play.shut), unless someone stands in the doorway. Entities with hands open it too, as they
+// reach it (js/entities.js, move; Senses, hands): to beasts a shut one is a wall; ghouls shut it behind them (closeBehind). The walk check has it open (js/carve.js, OpenOf), as one can always open it.
 BlockData.PLAIN_DOOR = {
 	door: true,
 	plain: true,
@@ -799,7 +804,7 @@ for( let side in MouldingSides ) for( let latch of [ false, true ] ) {
 // Its plane is across the middle of its blocks; across says the way its bars run: _X along x, the
 // way through along y; _Y the other. Each is two blocks: PORTCULLIS_TEETH_<across> below, bearing
 // the points, PORTCULLIS_<across> over it. Shut, it is solid, a plain door (plain: one can always
-// open it, the walk check and monsters with hands do). A tap lifts it (js/play.js, Play.lift): its
+// open it, the walk check and entities with hands do). A tap lifts it (js/play.js, Play.lift): its
 // blocks leave the grid, and it is drawn apart from it, rising PortcullisLift through whatever is
 // over its doorway, its points left hanging under the lintel. Rising, its blocks are
 // PORTCULLIS_MOVING, solid and unseen; up, the lower is air, the upper PORTCULLIS_UP_<across>, and
@@ -824,10 +829,10 @@ for( let across of [ 'X', 'Y' ] ) {
 	BlockData['PORTCULLIS_UP_'+across] = { door: true, plain: true, portcullis: true, across: across, swung: true, transparent: true, passable: true,
 		neverRender: true, spawnable: false, indent: portcullisBox( across, 13/16, 1, 0, 1, 6.5/16, 9.5/16 ).indent, textureStem: [null] };
 }
-// Jammed (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis. monsters capable of manipulating
+// Jammed (Ken, 7 Dec 2026: "The wrench can jam, or unjam, a portcullis. entities capable of manipulating
 // doors can not move a jammed portcullis"): shut, its blocks are PORTCULLIS_JAMMED_<across> and
 // PORTCULLIS_TEETH_JAMMED_<across>, the same grate with a brass wedge driven under its points at the
-// floor; jammed, nothing lifts it (js/play.js, jam, lift; js/monsters.js, jammedAt). Jammed up, it is
+// floor; jammed, nothing lifts it (js/play.js, jam, lift; js/entities.js, jammedAt). Jammed up, it is
 // its record's (Play.swungDoors), not its blocks'.
 for( let across of [ 'X', 'Y' ] ) {
 	let wedge = Object.assign( portcullisBox( across, 0, 2.5/16, 5/16, 11/16, 3/16, 13/16 ), { textureStem: 'block/brass.png' } );	// brass, bright, to be seen against the grate's iron (Ken, 8 Dec 2026, p2)
@@ -870,6 +875,7 @@ BlockData.MOSSY_ROCK = {
 
 // Water one wades through (js/carve.js: a pool, a hall's channel): a sewer's foul, a cistern's clear.
 BlockData.SEWER_WATER = {
+	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
 	transparent: true,
 	hasTranslucentTextures: true,
@@ -880,6 +886,7 @@ BlockData.SEWER_WATER = {
 };
 
 BlockData.CISTERN_WATER = {
+	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
 	transparent: true,
 	hasTranslucentTextures: true,
@@ -920,6 +927,26 @@ let caseFrame = [
 ];
 let caseBooks = [ w16( 1, 6, 1.5, 10, 9, 14.5, 'book_spines' ), w16( 8.5, 13.5, 1.5, 8.5, 9, 14.5, 'book_spines' ) ];	// a row on each shelf, to one side, room beside it
 let FacingBlocks = {};	// a family's block for each way it faces (js/carve.js, toWorld): by family, { FRONT, BACK, LEFT, RIGHT } block ids
+// A bench (Ken, 13 Dec 2026: the bench "could use a lot of work"): a thick stalk seat along its wall, knee high, on two
+// trestle ends, each a leg on a foot, with a rail between them under the seat. Benches in a row meet end to end. One
+// sits, eats, prays or learns at it (js/activities.js, affords).
+let benchParts = [
+	w16( 6.5, 8, 0.25, 15.75, 4, 12.5, 'oak_planks' ),									// the seat
+	w16( 5.5, 6.5, 0.75, 15.25, 4.75, 11.75, 'oak_planks' ),							// its apron, a little in
+	w16( 1, 5.5, 2, 4, 6.5, 10, 'oak_log' ), w16( 1, 5.5, 12, 14, 6.5, 10, 'oak_log' ),	// the legs
+	w16( 0, 1, 1.25, 4.75, 4.75, 11.75, 'oak_log' ), w16( 0, 1, 11.25, 14.75, 4.75, 11.75, 'oak_log' ),	// their feet
+	w16( 2.5, 3.5, 4, 12, 7.75, 8.75, 'oak_planks' ),									// the rail
+];
+FacingBlocks.BENCH = {};
+for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
+	FacingBlocks.BENCH[side] = 'BENCH_'+side;
+	BlockData[ 'BENCH_'+side ] = {
+		affords: [ 'sit', 'eat', 'pray', 'learn' ],
+		transparent: true, collideParts: true,
+		parts: benchParts.map( p => turnPart( side, p ) ),
+		textureStem: ['block/oak_planks.png'],
+	};
+}
 for( let [family,parts,shelf] of [ [ 'BOOKCASE', caseFrame.concat( caseBooks ), 'book' ], [ 'BOOKCASE_EMPTY', caseFrame, null ] ] ) {
 	FacingBlocks[family] = {};
 	for( let side of [ 'FRONT', 'BACK', 'LEFT', 'RIGHT' ] ) {
@@ -1047,7 +1074,7 @@ BlockData.OAK_LOG = {
 // standing, of one old timber, slimy, white and old with patches of bark (Ken, m6;
 // tools/makeTextures.py, mine_timber), its end grain with rings top and bottom (mine_timber_top).
 // Solid to walk, climb and the checks, a full block, as any wall; drawn as boxes (parts), so it is
-// transparent, as a block of parts must be: light and a monster's sight pass its block.
+// transparent, as a block of parts must be: light and an entity's sight pass its block.
 // Its cross-section, a round 12 pixels of 16 across (0.75 of a block), drawn as a pixel circle is,
 // in strips across the trunk that don't overlap (so no two faces fight), each a row of the circle:
 // 4, 8, 10, 10, 12, 12, 12, 12, 10, 10, 8, 4 pixels wide (Ken, 6 Dec 2026: "make the timbers in
@@ -1272,6 +1299,7 @@ BlockData.SPONGE = {
 };
 
 BlockData.WATER = {
+	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
 	transparent: true,
 	hasTranslucentTextures: true,
@@ -1325,10 +1353,10 @@ for( let key of StairBases ) {
 
 // Wood (Ken, 3 Dec 2026: ghosts and wraiths "pass through closed doors ... primarily wood objects
 // are ignored"): the blocks made mainly of wood, wood: true, which the incorporeal pass through as
-// through air (js/monsters.js, ghostly). Every door is wood, and every ladder; a wooden block's
+// through air (js/entities.js, ghostly). Every door is wood, and every ladder; a wooden block's
 // stairs and slab are too. A name here with no block is a slip, said at load.
 let Wooden = [ 'WOOD', 'PLANK', 'JUNGLE_PLANKS', 'OAK_LOG', 'BRIDGE', 'POST', 'SHELF', 'BOOKCASE_FRONT', 'BOOKCASE_BACK', 'BOOKCASE_LEFT', 'BOOKCASE_RIGHT', 'BOOKCASE_EMPTY_FRONT', 'BOOKCASE_EMPTY_BACK', 'BOOKCASE_EMPTY_LEFT', 'BOOKCASE_EMPTY_RIGHT', 'LECTERN_TOP',
-	'MINE_TIMBER', 'MINE_LINTEL_X', 'MINE_LINTEL_Y', 'CRATE', 'CHEST', 'CHEST_OPEN', 'CHEST_OPEN_BACK', 'CHEST_OPEN_LEFT', 'CHEST_OPEN_RIGHT', 'CHEST_TOPLESS', 'BARREL', 'TABLE', 'BENCH', 'COT', 'WEAPON_RACK',
+	'MINE_TIMBER', 'MINE_LINTEL_X', 'MINE_LINTEL_Y', 'CRATE', 'CHEST', 'CHEST_OPEN', 'CHEST_OPEN_BACK', 'CHEST_OPEN_LEFT', 'CHEST_OPEN_RIGHT', 'CHEST_TOPLESS', 'BARREL', 'TABLE', 'BENCH_FRONT', 'BENCH_BACK', 'BENCH_LEFT', 'BENCH_RIGHT', 'COT', 'WEAPON_RACK',
 	'LOCKED_DOOR', 'LOCKED_DOOR_KEYHOLE', 'PLAIN_DOOR', 'PLAIN_DOOR_LATCH', 'BARRED_DOOR', 'BARRED_DOOR_BAR' ];
 for( let key of Wooden ) if( !BlockData[key] ) throw new Error( 'Wooden (js/dataBlocks.js) names '+key+', which is no block' );
 for( let key in BlockData ) {
@@ -1453,8 +1481,16 @@ for( let name in PieceBlocks ) {
 	if( BlockData[name] ) throw new Error( 'BlockData.'+name+' is already a block: a town piece (js/dataPieces.js) can\'t take its name' );
 	BlockData[name] = PieceBlocks[name];
 }
+// A lit light lying about with a flame (js/play.js, Lights' glow): unseen, in its cell, the light it gives carried
+// (Lights' light: Play checks they agree; no more than the carried light's 8, js/world.js, LanternBox) and its model's
+// flames (js/oilLights.js), so a lamp set down burns as it did on the wall (Ken, 14 Dec 2026).
+for( let [glow,model,light] of [ [ 'OIL_LAMP_GLOW', 'OIL_CUP_SMALL', [ 7, 6, 3 ] ], [ 'LARGE_OIL_LAMP_GLOW', 'OIL_CUP_LARGE', [ 8, 7, 4 ] ], [ 'CANDLE_GLOW', 'CANDLE', [ 5, 4, 2 ] ] ] ) {
+	let m = OilBlocks[model] && PieceBlocks[ OilBlocks[model].FRONT ];
+	if( !m || !m.flames ) throw new Error( 'BlockData.'+glow+': its model '+model+' is no lit lamp of OilBlocks with flames (js/oilLights.js)' );
+	BlockData[glow] = { neverRender: true, transparent: true, passable: true, soaks: false, light: light, flames: m.flames, textureStem: [null] };
+}
 
-// Fire (Ken, 7 Dec 2026: "when player or monster touches the block that a fire vent occupies, it
+// Fire (Ken, 7 Dec 2026: "when player or entity touches the block that a fire vent occupies, it
 // suffers 0.5 damage and is knocked away 0.3 blocks ... hitting one with your Used open hand douses
 // it. touching one with your lit Use mode lantern lights it. touching a block of oil lights it, if
 // there is air like space above it. that fire can spread, 3% chance per second ... to any burnable
@@ -1516,7 +1552,7 @@ Object.assign( BlockData.NAPHTHA_BURNING, OilFire, { dousesTo: 'NAPHTHA' } );
 Object.assign( BlockData.PITCH_BURNING, OilFire, { dousesTo: 'PITCH' } );
 
 // What blows break (Ken, 7 Dec 2026: "whacking a wooden (stalk) door with a weapon does regular
-// damage and doors have 5 hp. chests, crates, etc all have 1.5 hp, and burst same as monsters when
+// damage and doors have 5 hp. chests, crates, etc all have 1.5 hp, and burst same as entities when
 // they die ... basically all containers can ... all yield their treasure when destroyed, as if you had
 // tapped them"; the bone piles "can be attacked"): by kind, the hp each takes and what breaking it
 // gives (as: js/play.js, BreakAs: a door's blocks all gone, a container opened, bones searched, a
@@ -1535,9 +1571,9 @@ let Breakables = {
 	SACKS: [ 'container', [ 0.7, 0.62, 0.45 ] ], URN: [ 'container', [ 0.62, 0.4, 0.28 ] ],
 	BONE_PILE: [ 'bones', Bone ], BONES: [ 'bones', Bone ], BONES_SKULL: [ 'bones', Bone ], BONES_SKULL_BACK: [ 'bones', Bone ], BONES_SKULL_LEFT: [ 'bones', Bone ], BONES_SKULL_RIGHT: [ 'bones', Bone ],
 	WEAPON_RACK: [ 'rack', Stalk ],
-	TABLE: [ 'furniture', Stalk ], BENCH: [ 'furniture', Stalk ], COT: [ 'furniture', Stalk ],
+	TABLE: [ 'furniture', Stalk ], COT: [ 'furniture', Stalk ],
 };
-for( let family in FacingBlocks ) for( let side in FacingBlocks[family] ) Breakables[ FacingBlocks[family][side] ] = [ 'furniture', Stalk ];	// the bookcases
+for( let family in FacingBlocks ) for( let side in FacingBlocks[family] ) Breakables[ FacingBlocks[family][side] ] = [ 'furniture', Stalk ];	// the bookcases and benches
 for( let key in BlockData ) if( BlockData[key].door && BlockData[key].wood ) Breakables[key] = [ 'door', Stalk ];
 // What a hammer builds (Ken, 8 Dec 2026: "if holding a hammer ... in use mode, and I tap a floor
 // location, a grid of buildables shows up on screen. use your judgement, but most containers are
@@ -1556,7 +1592,7 @@ let Buildables = {
 	'barrel':			{ planks: BigPlanks, blocks: [ 'BARREL' ], also: [ 'BARREL_OPEN' ] },
 	'crate':			{ planks: BuildPlanks, blocks: [ 'CRATE' ], also: [] },
 	'table':			{ planks: BuildPlanks, blocks: [ 'TABLE' ], also: [] },
-	'bench':			{ planks: BuildPlanks, blocks: [ 'BENCH' ], also: [] },
+	'bench':			{ planks: BuildPlanks, family: 'BENCH', tall: 1, also: Object.values( FacingBlocks.BENCH ) },
 	'cot':				{ planks: BuildPlanks, blocks: [ 'COT' ], also: [] },
 	'bookcase':			{ planks: BuildPlanks, family: 'BOOKCASE_EMPTY', tall: 2, also: Object.values( FacingBlocks.BOOKCASE ) },
 	'weapon rack':		{ planks: BuildPlanks, blocks: [ 'WEAPON_RACK', 'WEAPON_RACK' ], also: [] },
@@ -1708,11 +1744,14 @@ BlockType.traverse( block => {
 // portcullis. They also walk through the door adjacent timbers. things that do not actually fully fill
 // their space as a block are basically walkable by ooze"): every solid block that doesn't fill its cell
 // (a portcullis, a timber, a crate, furniture), but a slab or a stair, whose tops are floor. A body
-// that seeps (js/body.js, seeps; js/monsters.js, Senses seeps) meets none of them.
+// that seeps (js/body.js, seeps; js/entities.js, Senses seeps) meets none of them.
 for( let b of BlockList ) {
 	if( b.fillsCell !== true && b.fillsCell !== false && b.fillsCell !== null ) throw new Error( 'BlockData.'+b.id+': fillsCell must be true, false, or null (its shape\'s), not '+b.fillsCell );
 	if( b.fillsCell === null ) b.fillsCell = !b.parts && ( !b.indent || ( b.indent[0] == 0 && b.indent[1] == 1 && b.indent[2] == 0 && b.indent[3] == 1 && b.indent[4] == 0 && b.indent[5] == 1 ) );
 	b.seepable = !b.passable && !b.isFluid && !b.fillsCell && !b.half && !b.stairOf;
+	if( b.soaks !== true && b.soaks !== false && b.soaks !== null ) throw new Error( 'BlockData.'+b.id+': soaks must be true, false, or null (unsaid: every block not filling its cell, no fluid nor air), not '+b.soaks );
+	if( b.soaks === null ) b.soaks = !b.fillsCell && !b.isFluid && !b.neverRender && !b.isUnknown;
+	if( b.wets && !b.isFluid ) throw new Error( 'BlockData.'+b.id+' wets but is no fluid' );
 }
 
 return {

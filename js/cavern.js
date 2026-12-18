@@ -27,6 +27,25 @@ Module.add('cavern',function() {
 			Object.assign( this, { W: W, D: D, n: W*D, rock: new Uint8Array( W*D ) } );
 		}
 		static near4(i,W,D) { return near4( i, W, D ); }
+		// A cavern's sites (SiteNames' cavern, js/finish.js), for its volume's record: own(x,y,z), true where the block is
+		// the cavern's own, as its organizer knows it (a town's owned by no district or lane, a Massive's by no piece, a
+		// region's in its rock's look); wild, 0..1. Its columns, every open block over a solid one in its box, are found
+		// when first asked (after the cuts). grid: () => the carving's grid, read then.
+		static groundSites(grid,box,own,wild) {
+			if( typeof own != 'function' ) throw new Error( 'Cavern.groundSites: own is '+own+', not (x,y,z) => true where the cavern\'s own' );
+			if( !( wild >= 0 && wild <= 1 ) ) throw new Error( 'Cavern.groundSites: wild is '+wild+', not 0..1' );
+			return {
+				own: () => own,
+				wild: () => wild,
+				columns: () => {
+					let g = grid(), out = [], open = CarveParts.Mat.OPEN, [ x0, y0, z0, x1, y1, z1 ] = box;
+					for( let x=x0 ; x<x1 ; ++x ) for( let y=y0 ; y<y1 ; ++y ) for( let z=z0+1 ; z<z1 ; ++z ) {
+						if( g.has( x, y, z ) && g.get( x, y, z ) == open && g.has( x, y, z-1 ) && !CarveParts.isOpen( g.get( x, y, z-1 ) ) ) out.push( { x: x, y: y, feet: z } );
+					}
+					return out;
+				},
+			};
+		}
 		// A coarse seeded noise over the plan, -1..1: a value every cell blocks, eased between.
 		noise(r,cell) {
 			let { W, D } = this;
@@ -213,7 +232,19 @@ Module.add('cavern',function() {
 		}
 	}
 
+	// Gouges (Ken, 16 Dec 2026: "town caverns now get four gouges in their walls suitable for roosts, 3-6 blocks deep and
+	// 3-8 wide always more wide than deep. all have vines running up to them"): a cavern volume's `gouges` (Volume, js/compose.js)
+	// names a row: n of them, each deep [least, most] blocks into the rock and wide [least, most] along it, always wider than
+	// deep, tall blocks high, its floor over [least, most] blocks above the ground at its foot, apart blocks or more from
+	// another's middle; light, the class of light at its back (js/carve.js, LightKinds and Carving.light), or null for none
+	// (Ken, 16 Dec 2026: "make sure gouges get a minor natural light, like a glowing mushroom, so they are dramatic and
+	// visible from below"). Dug by the Finish's gouges step (Carving.gouge, js/carve.js).
+	let Gouges = {
+		town: { n: 4, deep: [ 3, 6 ], wide: [ 3, 8 ], tall: 3, over: [ 4, 8 ], apart: 12, light: { strength: 'faint', origin: 'natural' } },
+	};
+
 	return {
+		Gouges: Gouges,
 		Cavern: Cavern,
 	};
 });

@@ -1,5 +1,7 @@
 Module.add('controls',function(){
 
+let HoldTime = 1000;	// ms the left button rests held to be a long hold (mouseDef.hold), as a touch's (js/touchControls.js, HoldTime)
+
 class Controls {
 	constructor(canvas,target) {
 		console.assert(canvas);
@@ -83,10 +85,21 @@ class Controls {
 				this.mouseDef.move(this.target,dx,dy);
 			}
 		});
+		// The left button held HoldTime, the pointer locked, is a long hold (mouseDef.hold), and that press no click:
+		// a mouse's long press (Ken, 14 Dec 2026: "turning world lights on and off is now a long press, one second
+		// should do it"). mouseDef.hold genuinely optional: a Controls with none has no long hold.
+		let press = null;
+		element.addEventListener('mousedown',(event)=>{
+			if( !this.isPointerLocked || event.button !== 0 || !this.mouseDef.hold ) return;
+			let p = press = { held: false };
+			setTimeout( () => { if( press === p ) { p.held = true; this.mouseDef.hold(this.target); } }, HoldTime );
+		});
+		element.addEventListener('mouseup',()=>{ if( press && !press.held ) press = null; });
 		element.addEventListener('click',(event)=>{
 			if( !this.isPointerLocked ) {
 				this.pointerLock();
 			}
+			else if( press && press.held ) press = null;	// a long hold, done as it passed
 			else 
 			{
 				this.mouseDef.click(this.target,event.which == 3);

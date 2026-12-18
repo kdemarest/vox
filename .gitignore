@@ -107,3 +107,6 @@ dist
 media/block
 __pycache__/
 tools/.sameBlocks.json
+
+# Files copied to attach to Gmail (workspace CLAUDE.md, "Attaching files to Gmail")
+.attach/

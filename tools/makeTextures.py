@@ -448,6 +448,33 @@ def make():
     for y in range(0, N, 5 * S):
         a[y:y + S, :, :3] *= 0.88
     T['sandstone'] = rough(a, r, 0.6)
+    # The caves' formations (js/formations.js; Ken, 13 Dec 2026): flowstone, cream calcite in soft ripples running down,
+    # wet and glossy-looking; cave bacon, thin sheets banded cream, orange and rust as the water's iron came and went;
+    # rimstone, the buff rims of the floor's little pools.
+    r = rng('flowstone')
+    a = speckle(r, (214, 196, 160), 6, dark=0.04, dark_by=0.9)
+    ripple = smooth_noise(r, 3 * S)[0:1, :] * 0.6 + smooth_noise(r, 6 * S)[0:1, :] * 0.4   # the same down every row: runs down
+    a[..., :3] *= (1 + 0.16 * ripple)[..., None]
+    a[..., H] += 0.18 * ripple
+    for y in range(0, N, 3 * S):                                                          # faint growth lines across
+        a[y, :, :3] *= 0.93
+    T['flowstone'] = rough(a, r, 0.25)
+    r = rng('cave_bacon')
+    a = img((222, 200, 160))
+    bands = [(232, 214, 176), (214, 148, 84), (168, 92, 52), (226, 190, 140), (190, 112, 60), (236, 222, 190)]
+    y = 0
+    k = 0
+    while y < N:
+        h = int(r.integers(2, 5)) * S // 2 + 1
+        a[y:y + h, :, :3] = bands[k % len(bands)]
+        y += h
+        k += 1
+    a[..., :3] *= (1 + 0.06 * smooth_noise(r, 4 * S))[..., None]
+    T['cave_bacon'] = rough(a, r, 0.15)
+    r = rng('rimstone')
+    a = speckle(r, (200, 178, 136), 8, dark=0.06, dark_by=0.85)
+    a[..., :3] *= (1 + 0.1 * smooth_noise(r, 2 * S))[..., None]
+    T['rimstone'] = rough(a, r, 0.5)
     r = rng('quartz')                                       # a gold vein's milky quartz
     T['quartz'] = bevel(cells(r, (226, 222, 214), (186, 182, 176), n=6, roughness=0.5), 1.15, 0.85)
     r = rng('coal');             T['coal_ore'] = ore(r, (28, 26, 26))

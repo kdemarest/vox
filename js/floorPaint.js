@@ -65,7 +65,7 @@ Module.add('floorPaint',function() {
 	// that draws, each its own FloorPaint (Pens): dust, its colour and how opaque it lies thickest; metres, m
 	// of line one draws (a dot a twentieth of that: 20 dots one); out, the notice when the hand runs
 	// out; bars, its dust bars a slug or an ooze from the cell before each face it lies on (barred:
-	// js/monsters.js, salty).
+	// js/entities.js, salty).
 	let Inks = {
 		'bone meal': { dust: [ 0.99, 0.98, 0.95, 0.92 ], metres: 3, out: 'Out of bone meal: the line ends here', bars: false },	// near white bone dust, barely see-through (Ken, 2 Dec 2026: "should look whiter")
 		salt: { dust: [ 0.9, 0.95, 1, 0.97 ], metres: 3, out: 'Out of salt: the line ends here', bars: true },	// a cool white, crystals' (js/play.js, the salt's sprite)
@@ -168,7 +168,7 @@ Module.add('floorPaint',function() {
 			if( !Inks[name] ) throw new Error( 'FloorPaint: no ink "'+name+'" (Inks, js/floorPaint.js): '+Object.keys( Inks ).join(', ') );
 			Object.assign( this, { render: render, world: world, play: play, name: name, ink: Inks[name] } );
 			this.barred = this.ink.bars ? new Map() : null;	// World.index of a cell → its faces with this dust before it (bars)
-			this.barredVersion = 0;		// counts the changes to barred: the monsters' routes plan again (js/monsters.js)
+			this.barredVersion = 0;		// counts the changes to barred: the entities' routes plan again (js/entities.js)
 			this.masks = new NativeMap();	// key (World.index*6 + face) → { x, y, z, f, c, bi, bj, key, cell, mask, dirty, gone }
 			this.side = AtlasStart;		// px across the atlas
 			this.next = 0;				// the next cell never given out

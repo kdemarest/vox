@@ -265,6 +265,9 @@ Module.add('decor',function() {
 	// everything else is placed (js/carve.js, build), the same way as these.
 	if( typeof ClassicalKinds == 'undefined' ) throw new Error( 'Decor: no ClassicalKinds: load js/classical.js before js/decor.js (index.html, tools/box.js, the tools\' voxload lists)' );
 	for( let name in ClassicalKinds ) if( DecorKinds[name] ) throw new Error( 'Decor: '+name+' is a decor kind and a classical one' );
+	// And the caves' formations (js/formations.js; Ken, 13 Dec 2026), laid after the dress (Decor.formations).
+	if( typeof FormationKinds == 'undefined' ) throw new Error( 'Decor: no FormationKinds: load js/formations.js before js/decor.js (index.html, tools/box.js, the tools\' voxload lists)' );
+	for( let name in FormationKinds ) if( DecorKinds[name] || ClassicalKinds[name] ) throw new Error( 'Decor: '+name+' is a formation and a decor or classical kind' );
 
 	// Lays kinds into the carving's blocks: each kind's sites, set as they come, in order, so a later kind
 	// sees an earlier one's blocks (and ctx.placed, what each laid: { kind, why, room, at }; ctx.before,
@@ -342,6 +345,23 @@ Module.add('decor',function() {
 		return { placed: placed, skipped: skipped };
 	};
 
+	// The blocks a late lay (the dress, the formations) leaves alone: the spawn and the blocks round it, every waypoint
+	// and the two over it, and every trap's blocks and those round them, so nothing placed before moves or changes.
+	let keptOf = (c,trapSites) => {
+		let g = c.grid, keep = new Uint8Array( g.mat.length );
+		let hold = (x,y,z,r) => {
+			for( let dx=-r ; dx<=r ; ++dx ) for( let dy=-r ; dy<=r ; ++dy ) for( let dz=-r ; dz<=r ; ++dz ) if( g.has( x+dx, y+dy, z+dz ) ) keep[ g.index( x+dx, y+dy, z+dz ) ] = 1;
+		};
+		if( !c.spawn || !c.waypoints ) throw new Error( 'Decor.dress: no spawn or waypoints: dress after Carving.findSpawn (js/carve.js, build)' );
+		if( !Array.isArray( trapSites ) ) throw new Error( 'Decor.dress: no trap sites: dress after Traps.sites (js/carve.js, build)' );
+		hold( c.spawn[0], c.spawn[1], c.spawn[2], 1 ); hold( c.spawn[0], c.spawn[1], c.spawn[2]+1, 1 );
+		for( let w of c.waypoints ) for( let dz=0 ; dz<=2 ; ++dz ) if( g.has( w.at[0], w.at[1], w.at[2]+dz ) ) keep[ g.index( w.at[0], w.at[1], w.at[2]+dz ) ] = 1;
+		for( let t of trapSites ) for( let p of [].concat( t.plates || [], t.nozzle ? [ t.nozzle ] : [], t.button ? [ t.button ] : [], t.wall ? [ t.wall ] : [] ) ) {
+			hold( p[0], p[1], p[2]+1, 1 );
+		}
+		return (x,y,z) => keep[ g.index(x,y,z) ] === 1;
+	};
+
 	let Decor = {
 		DecorKinds: DecorKinds,
 		place(c) {
@@ -351,24 +371,20 @@ Module.add('decor',function() {
 		// every waypoint and the two over it, and every trap's blocks and those round them, so nothing
 		// placed before moves or changes. The carving walks again after it (js/carve.js, build).
 		dress(c,trapSites) {
-			let g = c.grid, keep = new Uint8Array( g.mat.length );
-			let hold = (x,y,z,r) => {
-				for( let dx=-r ; dx<=r ; ++dx ) for( let dy=-r ; dy<=r ; ++dy ) for( let dz=-r ; dz<=r ; ++dz ) if( g.has( x+dx, y+dy, z+dz ) ) keep[ g.index( x+dx, y+dy, z+dz ) ] = 1;
-			};
-			if( !c.spawn || !c.waypoints ) throw new Error( 'Decor.dress: no spawn or waypoints: dress after Carving.findSpawn (js/carve.js, build)' );
-			if( !Array.isArray( trapSites ) ) throw new Error( 'Decor.dress: no trap sites: dress after Traps.sites (js/carve.js, build)' );
-			hold( c.spawn[0], c.spawn[1], c.spawn[2], 1 ); hold( c.spawn[0], c.spawn[1], c.spawn[2]+1, 1 );
-			for( let w of c.waypoints ) for( let dz=0 ; dz<=2 ; ++dz ) if( g.has( w.at[0], w.at[1], w.at[2]+dz ) ) keep[ g.index( w.at[0], w.at[1], w.at[2]+dz ) ] = 1;
-			for( let t of trapSites ) for( let p of [].concat( t.plates || [], t.nozzle ? [ t.nozzle ] : [], t.button ? [ t.button ] : [], t.wall ? [ t.wall ] : [] ) ) {
-				hold( p[0], p[1], p[2]+1, 1 );
-			}
 			if( !c.decor ) throw new Error( 'Decor.dress: no decor: dress after Decor.place (js/carve.js, build)' );
-			return lay( c, ClassicalKinds, (x,y,z) => keep[ g.index(x,y,z) ] === 1, c.decor.placed );
+			return lay( c, ClassicalKinds, keptOf( c, trapSites ), c.decor.placed );
+		},
+		// The caves' formations (js/formations.js), after the dress, kept off the same blocks: all passable, so the walk
+		// is the same with them.
+		// before: what was laid before them (the decor's and the dress's, where those steps ran: js/finish.js).
+		formations(c,trapSites,before) {
+			if( !Array.isArray( before ) ) throw new Error( 'Decor.formations: before is '+before+', not what the decor and the dress laid' );
+			return lay( c, FormationKinds, keptOf( c, trapSites ), before );
 		},
 		text(decor,label='decor') {	// label: optional, 'decor' unless the dress's
 			if( !decor ) return label+': none placed (a carving build() didn\'t make)';
 			let by = {};
-			for( let p of decor.placed ) { let k = DecorKinds[p.kind] || ClassicalKinds[p.kind]; by[p.kind] = ( by[p.kind] || 0 ) + ( k.whole ? 1 : p.at.length ); }
+			for( let p of decor.placed ) { let k = DecorKinds[p.kind] || ClassicalKinds[p.kind] || FormationKinds[p.kind]; by[p.kind] = ( by[p.kind] || 0 ) + ( k.whole ? 1 : p.at.length ); }
 			let skip = Object.keys( decor.skipped ).map( w => decor.skipped[w]+' '+w ).join(', ');
 			return label+': '+( Object.keys(by).map( k => by[k]+' '+k ).join(', ') || 'none' )+( skip ? '; not placed: '+skip : '' );
 		},

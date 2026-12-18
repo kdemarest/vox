@@ -685,7 +685,8 @@ Module.add('massive',function() {
 		}
 		// Oil fonts on the hollow's wall, at four heights, in open columns just inside it, at least seven
 		// blocks apart, where that column is still open air against rock (a mass against the wall
-		// there takes it: no font is needed).
+		// there takes it: no font is needed). Those more than the cavern's wallLightsUpTo over the ground under them
+		// are taken by the Finish (its high wall lights step; MassiveOrganizer.record).
 		wallLightsPiece() {
 			let { W, D, E, H, F } = this, g = this.carving.grid;
 			let p = new Piece( 'the walls\' fonts', W, D, this.Top-F, Rough ).place( 0, 0, F, 0 );

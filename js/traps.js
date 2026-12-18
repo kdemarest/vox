@@ -7,7 +7,7 @@ Module.add('traps',function() {
 	//
 	//   Traps.sites( carving )	where the kinds put their traps in a dungeon, in the carving's blocks
 	//							(the Finish (js/finish.js) calls it last, as carving.trapSites)
-	//   new Traps( world, playerBody, monsters, play )	then frame() each frame (index.html, stepGame)
+	//   new Traps( world, playerBody, entities, play )	then frame() each frame (index.html, stepGame)
 	//   Traps.chance( carving, own )	the % of a kind's sites that get one: the theme's level, or own
 	//   traps.placeAll( carving )	every site the carving holds, into the world
 	//   traps.place( site )	one trap: { kind, ... } as its kind's sites() gives them, in the world's blocks
@@ -24,7 +24,7 @@ Module.add('traps',function() {
 	//   build   its blocks written into the world (a plate, a nozzle);
 	//   place   its state, the blocks it watches (traps.watch): a body in one is its touch, and the
 	//           blocks a tap works on (traps.taps);
-	//   touch   a body (the player's, or monster m's) is in a block it watches, this step;
+	//   touch   a body (the player's, or entity m's) is in a block it watches, this step;
 	//   frame   once a step, after every body has touched;
 	//   tap     the player tapped one of its tapped blocks, within reach.
 	//
@@ -32,7 +32,7 @@ Module.add('traps',function() {
 	// - Where bodies are, cheaply (Ken, 2 Dec 2026: "we already know we're going to need that special
 	//   check"): each placed trap files the blocks it watches by block (watched, a BlockIndex,
 	//   js/blockIndex.js); each step each body looks up only the block its feet are in and the one
-	//   under it, and touches the traps filed there. No trap looks at every monster, and no body at
+	//   under it, and touches the traps filed there. No trap looks at every entity, and no body at
 	//   every trap.
 	// - How many (Ken, 2 Dec 2026, t14: "themes can specify traps none, low (10%), medium (30%) or
 	//   high (70%)"): a theme's plan says traps: one of those, or null. Null, each kind keeps its own
@@ -40,11 +40,11 @@ Module.add('traps',function() {
 	//   gets 10%, Ken's "a trap goes at a site 10% of the time unless the theme says otherwise". A
 	//   level given replaces every kind's rate at every site (Traps.chance).
 	// - Burning (scorch, roast; Ken, 8 Dec 2026): a fire that hits at once (a fireball, a gout lighting)
-	//   scorches: its hurt off the player's hp (js/play.js, hurt) or the monster's (js/monsters.js,
+	//   scorches: its hurt off the player's hp (js/play.js, hurt) or the entity's (js/entities.js,
 	//   burned); the player is told ("Burned!") and thrown back (recoil), unless a shield held toward
 	//   it meets it (a fireball's, not a gout's). A fire one stands in (a gout's flame, lit) roasts: so
 	//   many hp a second, in small pieces, no throw. Each is counted on the body (Body.burns). A
-	//   monster's burn has no notice (Ken, 2 Dec 2026: no "The ghoul is burned!": "anyone can look
+	//   entity's burn has no notice (Ken, 2 Dec 2026: no "The ghoul is burned!": "anyone can look
 	//   over and see the x being burned").
 	// - The burned recoil (Ken, 2 Dec 2026: "let's make the player automatically jump backwards
 	//   away from the flame in the direction they came from, a standard standing jump distance"):
@@ -56,13 +56,13 @@ Module.add('traps',function() {
 	//   health yet. The player's view shakes sideways (below).
 	// - The fires minds flee (flames, a BlockIndex of the lit plates by the block over each, their
 	//   flame's first; and lit, the same plates as a list, for js/flame.js to draw): changed only as
-	//   one lights or goes out. A monster with a mind (js/monsters.js, fireNear) looks up only the
+	//   one lights or goes out. An entity with a mind (js/entities.js, fireNear) looks up only the
 	//   blocks round it, runs clear of them, and its routes keep out of them. The mindless (the
 	//   undead, oozes, slugs) stand in them and burn.
 	// - The blocks no body walks into (bars, a BlockIndex, as world.bars): the wall spear's speared
 	//   blocks while its spears are out, each filed with its trap, whose lo and hi are the heights
 	//   the spears fill. A body's moves (js/body.js) keep out of that band in them (feet over it
-	//   pass), and the monsters' routes out of them; a body whose middle is already in one, in the
+	//   pass), and the entities' routes out of them; a body whose middle is already in one, in the
 	//   band, moves at a sixth of a crawl, any way, till it's out. Thrown things pass: the spears
 	//   aren't blocks.
 	// - The fireballs in flight (balls), each made once when its shooter is placed, for js/flame.js
@@ -242,7 +242,7 @@ Module.add('traps',function() {
 				while( high < this.high && w.getBlock( x, y, z+1+high ) === BlockType.AIR ) ++high;
 				if( !high ) throw new Error( 'Traps.place: the fire gout\'s plate at '+x+','+y+','+z+' has no air over it for its flame' );
 				// A plate: its block, its flame's height, whether it's down, when last weighed (traps.tick),
-				// whether it burns (js/monsters.js reads it, in traps.flames), since when, and when its
+				// whether it burns (js/entities.js reads it, in traps.flames), since when, and when its
 				// weight last left.
 				return { trap: trap, x: x, y: y, z: z, high: high, down: false, weighedAt: -1, flaming: false, litAt: -1e9, leftAt: -1e9, plug: null, misfire: false, flares: false, flareUntil: -1e9 };
 			} );
@@ -302,7 +302,7 @@ Module.add('traps',function() {
 			let hurt = this.lights*( traps.flaring( plate, t ) ? Flare.times : 1 ), cx = plate.x+0.5, cy = plate.y+0.5;
 			let hit = (body,m) => { if( this.inColumn( plate, body ) ) { traps.scorch( body, m, trap, t, hurt, cx, cy, 0, 0, null ); body.sparedUntil = t + this.spare; } };
 			hit( traps.player, null );
-			if( traps.monsters ) for( let m of traps.monsters.list ) if( !m.dead ) hit( m.body, m );
+			if( traps.entities ) for( let m of traps.entities.list ) if( !m.dead ) hit( m.body, m );
 		},
 		// One plate alight, or out: in or out of the flames, and its light.
 		setLit(traps,trap,plate,on,t) {
@@ -399,6 +399,7 @@ Module.add('traps',function() {
 		// A rock (Ken, 7 Dec 2026: "a rock can plug a wall shooter ... a rock csn plug it as well"), and
 		// the lantern, as the tools.
 		'rock': true, 'lantern': 'Too big', 'gas lantern': 'Too big',
+		'oil lamp': 'Too big', 'large oil lamp': 'Too big', 'candle': 'Too big',	// the lights one takes down (js/oilLights.js, Takeable)
 		// The wrench, a tool; a spear, longer than any (Ken, 7 Dec 2026). A door and a chest's lid, bigger still.
 		'wrench': 'Too big', 'spear': 'Too big', 'door': 'Too big', 'chest lid': 'Too big',
 		// A glass flask, stoppered, fits; it breaks as the trap goes off (PlugBreaks).
@@ -442,7 +443,7 @@ Module.add('traps',function() {
 		return b;
 	};
 	let inBox = (body,b) => { let p = body.pos; return p.x >= b[0] && p.x < b[3] && p.y >= b[1] && p.y < b[4] && p.z > b[2] && p.z < b[5]; };
-	// The hp a trap's hit takes, the player's or a monster's (Ken, 8 Dec 2026: "all trap hits do 1 damage").
+	// The hp a trap's hit takes, the player's or an entity's (Ken, 8 Dec 2026: "all trap hits do 1 damage").
 	let TrapHurt = 1;
 	let Fizzle = 'Fizzle';	// the sound of a trap misfiring (play.sound adds the "!")
 	let GlassBits = [ 0.75, 0.88, 0.92 ];	// the colour of a broken flask's glass flying (js/combat.js, burstAt)
@@ -683,10 +684,10 @@ Module.add('traps',function() {
 	// critters, but is not triggered by them." "player can not walk into already-extended spears,
 	// but until player centroid is out of the speared block player suffers that really slow
 	// movement." "other kinds of movement, like a thrown object, is not stopped by extended spears.
-	// monster movement is stopped by extended spears." "placing a golden idol or ten gold on the
+	// entity movement is stopped by extended spears." "placing a golden idol or ten gold on the
 	// floor button triggers the spears, leaving them active as long as the weight is there." "a
 	// pile of two food also triggers the hex button." Where (t23): "mid hallway, so you can extend
-	// the spears for stopping monsters that are chasing you, and so you can easily avoid or jump
+	// the spears for stopping entities that are chasing you, and so you can easily avoid or jump
 	// over. in a three wide hallway the spears need to project out 2.8 blocks total. that is their
 	// max." Later (t28): the button stays mid-hall, "however then wall spears should be vertical
 	// blocks high, seven spears each"; and (t27) jumping over them is allowed "only if it is a
@@ -708,7 +709,7 @@ Module.add('traps',function() {
 	// While out, the speared blocks are in traps.bars, each filed with the trap, whose lo and hi
 	// are the world heights the spears fill: no body walks into them where its box meets that band
 	// (js/body.js), so one whose feet are over the top spears (a natural jump from a high point)
-	// passes over by ordinary physics, and the monsters' routes keep out. A body whose middle is in
+	// passes over by ordinary physics, and the entities' routes keep out. A body whose middle is in
 	// them, in the band, moves at a sixth of a crawl whichever way it goes, never stopped, till its
 	// middle is out: backing out is quick, going on through slow. The spears go back linger seconds
 	// after the last weight leaves. They're drawn, not blocks (js/flame.js), so thrown things pass.
@@ -833,7 +834,7 @@ Module.add('traps',function() {
 			trap.clicks = 0;		// times the button went down
 			trap.springs = 0;		// times the spears shot out
 			trap.stabs = 0;			// bodies struck, so far
-			// The bodies in the speared span this step (each with its monster, or null for the
+			// The bodies in the speared span this step (each with its entity, or null for the
 			// player): struck if the spears shoot out this step. Made once.
 			trap.inBodies = new Array(16).fill(null); trap.inMons = new Array(16).fill(null);
 			trap.inCount = 0; trap.inTick = -1;
@@ -1051,11 +1052,11 @@ Module.add('traps',function() {
 			return 'traps: '+( Object.keys( n ).map( k => k+' '+n[k] ).join(', ') || 'none' )+( plates ? ' ('+plates+' plates)' : '' );
 		}
 
-		constructor(world,playerBody,monsters,play) {
+		constructor(world,playerBody,entities,play) {
 			if( !world || !playerBody || !play ) throw new Error( 'Traps: needs the world, the player\'s body and play' );
 			this.world = world;
 			this.player = playerBody;
-			this.monsters = monsters;	// none with ?monsters=0: then only the player touches traps
+			this.entities = entities;	// none with ?entities=0: then only the player touches traps
 			this.play = play;
 			this.list = [];				// the traps placed
 			this.watched = new BlockIndex( world, 'the traps\' watched blocks' );	// { trap, part, over }: what a body there touches (js/blockIndex.js)
@@ -1066,7 +1067,7 @@ Module.add('traps',function() {
 			if( typeof Things == 'undefined' ) throw new Error( 'Traps: Plugs cover the Things one carries (js/play.js), which isn\'t loaded' );
 			for( let name in Things ) if( Plugs[name] === undefined ) throw new Error( 'Traps: a '+name+' (js/play.js, Things) isn\'t in Plugs (js/traps.js): say whether it plugs a trap\'s hole' );
 			this.lit = [];				// the plates burning now, each { x, y, z, flaming, litAt } (js/flame.js draws them), changed only as one lights or goes out
-			this.flames = new BlockIndex( world, 'the lit flames' );	// the same plates, each in the block over it, its flame's first (js/monsters.js flees them)
+			this.flames = new BlockIndex( world, 'the lit flames' );	// the same plates, each in the block over it, its flame's first (js/entities.js flees them)
 			this.bars = new BlockIndex( world, 'the extended spears' );	// blocks no body walks into: a wall spear's speared block while its spears are out
 			world.bars = this.bars;		// js/body.js keeps bodies out of them, and slows one in one
 			this.spears = [];			// the wall spears (js/flame.js draws their spears)
@@ -1080,8 +1081,8 @@ Module.add('traps',function() {
 			this.shakeAt = -1e9;		// when the player was last struck
 			this.shakes = 0;			// how many times so far
 			this.eyeShake = 0;			// blocks the view is off along its side now (index.html, drawGame)
-			// The monsters check themselves against lit (js/monsters.js, fireNear).
-			if( monsters ) monsters.traps = this;
+			// The entities check themselves against lit (js/entities.js, fireNear).
+			if( entities ) entities.traps = this;
 			// The way the player last moved before coming over a trap (unit, or 0,0 for none yet),
 			// for the recoil, where they were last step, and whether they were over one. A move of a
 			// block or more in a step is a teleport (a Test Box's), not a way they came.
@@ -1235,7 +1236,7 @@ Module.add('traps',function() {
 			this.lit.pop();
 			this.flames.remove( f.x, f.y, f.z+1, f );
 		}
-		// The traps in the block x,y,z, touched by body (m its monster, or null for the player).
+		// The traps in the block x,y,z, touched by body (m its entity, or null for the player).
 		touchAt(x,y,z,body,m,t) {
 			let list = this.watched.at( x, y, z );
 			for( let i=0 ; i<list.length ; ++i ) {
@@ -1265,15 +1266,15 @@ Module.add('traps',function() {
 			this.lastT = t;
 			++this.tick;
 			// The player touches only the traps of the area they're in (js/areas.js): in the one they
-			// left, the traps go on with the monsters alone (Ken, 3 Dec 2026: "the players last area keeps ticking").
+			// left, the traps go on with the entities alone (Ken, 3 Dec 2026: "the players last area keeps ticking").
 			if( this.player.areaUid === this.areaUid ) {
 				this.track();
 				this.over = false;
 				this.touchBody( this.player, null, t );
 				this.wasOver = this.over;
 			}
-			if( this.monsters ) {
-				let list = this.monsters.list;
+			if( this.entities ) {
+				let list = this.entities.list;
 				for( let i=0 ; i<list.length ; ++i ) if( !list[i].dead ) this.touchBody( list[i].body, list[i], t );
 			}
 			for( let i=0 ; i<this.list.length ; ++i ) this.list[i].kind.frame( this, this.list[i], t, dt );
@@ -1284,16 +1285,16 @@ Module.add('traps',function() {
 		}
 		// A plate clicked down under the player: the view dips.
 		dip(t) { this.dipAt = t; ++this.dips; }
-		// A trap's fire on body (m its monster, or null for the player) at once (a fireball's hit, a gout
+		// A trap's fire on body (m its entity, or null for the player) at once (a fireball's hit, a gout
 		// lighting): hurt hp, counted (Body.burns). The player is told and thrown back, along push if it's
 		// given, else the way they came, else away from fromX,fromY; but a shield held toward from (radians,
 		// as yaw, toward its source; null: a fire no shield meets, a gout's) meets it first: "Thud!", it
 		// shivers, and it takes its share (Bulky, takes: the door all, the lid half) of the harm and the throw.
-		// A monster burns (js/monsters.js, burned): anyone can see it, so no notice.
+		// An entity burns (js/entities.js, burned): anyone can see it, so no notice.
 		scorch(body,m,trap,t,hurt,fromX,fromY,pushX,pushY,from) {
 			if( !( hurt > 0 ) ) throw new Error( 'Traps.scorch: no hurt ('+hurt+') from the '+trap.kindName );
 			++body.burns;
-			if( m ) { this.monsters.burned( m, hurt, Math.atan2( body.pos.x-fromX, body.pos.y-fromY ), 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); return; }
+			if( m ) { this.entities.burned( m, hurt, Math.atan2( body.pos.x-fromX, body.pos.y-fromY ), 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); return; }
 			let shield = from === null ? null : this.play.shieldFor( from ), share = shield ? 1 - shield.takes : 1;
 			if( shield ) { this.play.sound( 'Thud' ); this.play.shieldStruck( hurt + 1 ); }
 			if( share <= 0 ) return;
@@ -1301,7 +1302,7 @@ Module.add('traps',function() {
 			this.recoil( trap, fromX, fromY, pushX, pushY, share );
 			this.play.hurt( hurt*share );
 		}
-		// A trap's fire burning body (m its monster, or null) while it's in it (a gout's flame): perSecond
+		// A trap's fire burning body (m its entity, or null) while it's in it (a gout's flame): perSecond
 		// hp, a piece each every s, from the moment it's in (Body.roastNext), counted each (Body.burns); no
 		// throw. Not while it's spared (Body.sparedUntil: thrown back by the fire lighting on it).
 		roast(body,m,trap,t,perSecond,every) {
@@ -1313,7 +1314,7 @@ Module.add('traps',function() {
 			while( t >= body.roastNext ) {
 				body.roastNext += every;
 				++body.burns;
-				if( m ) { if( !m.dead ) this.monsters.burned( m, perSecond*every, body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); }
+				if( m ) { if( !m.dead ) this.entities.burned( m, perSecond*every, body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); }
 				else this.play.hurt( perSecond*every );
 			}
 		}
@@ -1338,14 +1339,14 @@ Module.add('traps',function() {
 			}
 			return false;
 		}
-		// A flared plate's flame, twice as wide, burning the player and the monsters beside the plate
+		// A flared plate's flame, twice as wide, burning the player and the entities beside the plate
 		// too (those on it its touch burns).
 		nearFlare(trap,plate,t) {
 			let near = (b) => inBox( b, columnBox( plate, Flare.wide ) );	// its flared column (columnBox)
 			let onPlate = (b) => Math.floor( b.pos.x ) == plate.x && Math.floor( b.pos.y ) == plate.y;
 			let k = trap.kind, rate = k.burns.perSecond*Flare.times;
 			if( near( this.player ) && !onPlate( this.player ) ) this.roast( this.player, null, trap, t, rate, k.burns.every );
-			if( this.monsters ) for( let m of this.monsters.list ) if( !m.dead && near( m.body ) && !onPlate( m.body ) ) this.roast( m.body, m, trap, t, rate, k.burns.every );
+			if( this.entities ) for( let m of this.entities.list ) if( !m.dead && near( m.body ) && !onPlate( m.body ) ) this.roast( m.body, m, trap, t, rate, k.burns.every );
 		}
 		// Plug th, in a trap going off at point at: if it breaks (PlugBreaks), it's gone, glass flying,
 		// "Smash!", and this says how ({ flare, misfire }); else null, and it stays, stopping the trap.
@@ -1358,14 +1359,14 @@ Module.add('traps',function() {
 			this.play.save();
 			return how;
 		}
-		// Strikes body (m its monster, or null for the player), at most once every trap.kind.stabEvery
+		// Strikes body (m its entity, or null for the player), at most once every trap.kind.stabEvery
 		// seconds: counted (Body.stabs); the player's view shakes sideways, and no notice (Ken). No
 		// recoil: they're pinned.
 		strike(body,m,trap,t) {
 			if( t < body.stabbedAt + trap.kind.stabEvery ) return false;
 			body.stabbedAt = t; ++body.stabs;
 			if( !m ) { this.shakeAt = t; ++this.shakes; this.play.hurt( TrapHurt ); }
-			else this.monsters.burned( m, TrapHurt, m.body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.8 ] );
+			else this.entities.burned( m, TrapHurt, m.body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.8 ] );
 			return true;
 		}
 		// Throws the burned player back a standing leap: along push, or back the way they came, or

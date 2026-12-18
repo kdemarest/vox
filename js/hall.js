@@ -71,7 +71,7 @@ Module.add('hall',function() {
 	let FlightLeast = { worked: 3, natural: 2 };
 	// Add-ons (design.md, Step 2, Add-ons): % of halls that try for each, worked and natural; a ledge is
 	// a balcony BalconyShare in 100 where one fits. First guesses (h9, b24).
-	let AlcoveLight = 1;		// the strength of an alcove's light (js/carve.js, LightMat): candles on its floor
+	let AlcoveLight = 1;		// the strength of an alcove's light (js/carve.js, LightKinds): candles on its floor
 	let AddOnChance = { alcoves: { worked: 45, natural: 30 }, stub: { worked: 25, natural: 20 }, ledge: { worked: 12, natural: 8 } };
 	let BalconyShare = 40;
 	let Wants = [ 'alcoves', 'stub', 'loggia', 'balcony' ];
@@ -177,13 +177,41 @@ Module.add('hall',function() {
 			return [ p.x + A.x*t + C.x*o, p.y + A.y*t + C.y*o ];
 		}
 		sidesOf(i) { let d = this.line[i].dir; return [ (d+1)%4, (d+3)%4 ]; }
+		// Of row i's two sides, the one facing away from where light comes into the hall: its rooms, and the halls that
+		// branch off it (to their rooms), each taken as three blocks past its opening; the side whose facing points least
+		// toward them (by direction, so the nearer counts as much as the farther). Level, as a straight hall between two
+		// rooms ahead and behind: the first side. Never a branch's own side within 3 rows of it, where its opening is.
+		awayFrom(i) {
+			let { Compass } = parts(), p = this.line[i], sides = this.sidesOf(i);
+			let from = this.route.ends.map( (e,end) => {
+				let q = this.line[ end ? this.last : 0 ], I = Compass[e.into];
+				return [ q.x + 3*I.x, q.y + 3*I.y ];
+			} ).concat( this.branches.map( b => { let q = this.line[b.i], S = Compass[b.side]; return [ q.x + 3*S.x, q.y + 3*S.y ]; } ) );
+			let toward = (sd) => {
+				let C = Compass[sd], sum = 0;
+				for( let [x,y] of from ) {
+					let dx = x - p.x, dy = y - p.y, len = Math.hypot( dx, dy );
+					if( len ) sum += ( dx*C.x + dy*C.y ) / len;
+				}
+				return sum;
+			};
+			let open = (sd) => this.branches.some( b => b.side == sd && Math.abs( b.i - i ) <= 3 );
+			let a = toward( sides[0] ), b = toward( sides[1] );
+			let pick = b < a - 0.01 ? sides[1] : sides[0], other = pick == sides[0] ? sides[1] : sides[0];
+			if( !open(pick) ) return pick;
+			return open(other) ? null : other;
+		}
 		// Whether block i is straight and level with its neighbours along the line, its 3 by 3 of no
 		// turn's: a stretch's block, where forms, lights, niches, squeezes and add-ons go.
 		plainRow(i) {
+			if( this.nearBranch.has(i) ) return false;	// a branch's junction: kept plain
+			return this.levelRow(i);
+		}
+		// Whether block i is straight and level with its neighbours along the line, its 3 by 3 of no turn's.
+		levelRow(i) {
 			let l = this.line;
 			if( i < 1 || i > this.last-1 ) return false;
 			if( l[i].turn || l[i-1].turn || l[i+1].turn ) return false;
-			if( this.nearBranch.has(i) ) return false;	// a branch's junction: kept plain
 			return l[i].feet == l[i-1].feet && l[i].feet == l[i+1].feet;
 		}
 
@@ -434,6 +462,7 @@ Module.add('hall',function() {
 			if( !base ) throw new Error( 'Hall '+this.id+': RoomThemes.'+name+'.lighting.mood is '+lighting.mood+', not a LightMoods name (js/room.js)' );
 			let every = lighting.hallEvery[this.role];
 			if( !every ) throw new Error( 'Hall '+this.id+': RoomThemes.'+name+'.lighting.hallEvery has nothing for role '+this.role+' (js/room.js)' );
+			if( typeof lighting.hallLeast != 'number' ) throw new Error( 'Hall '+this.id+': RoomThemes.'+name+'.lighting.hallLeast is '+lighting.hallLeast+', not a number of blocks (js/room.js)' );
 			let rand = rng( this.seed, name, 'hall', this.id, 'dress' );
 			let dress = this.dress = { lights: [], niches: [], crawls: [], rough: new Map(), unlit: [] };
 			let strength0 = this.role == 'spur' ? Math.max( 1, base-1 ) : base;
@@ -454,19 +483,36 @@ Module.add('hall',function() {
 				want.set( foot, strength0 );
 			}
 			let side = 0, litSide = new Set();
+			// A light at row r on side sd, of a strength (purpose: stronger than the hall's own).
+			let hang = (r,sd,strength,purpose) => {
+				let out = this.ruined && rand.chance100( purpose ? lighting.out.purpose : lighting.out.plain );
+				// On a widened side the wall is a block further out, on dry floor. In flooded water a light
+				// that stands on the floor (candles, 1; a bowl, 4) is the nearest that hangs instead.
+				let off = this.wideAt( r, sd ) ? 2 : 1;
+				if( this.water == 'flooded' && this.wet.has(r) && off == 1 ) strength = strength == 1 ? 2 : strength == 4 ? 3 : strength;
+				dress.lights.push( { i: r, side: sd, strength, out, off } );
+				litSide.add( r+'|'+sd );
+			};
 			for( let i of [...want.keys()].sort( (a,b) => a-b ) ) {
 				let r = [ i, i+1, i-1, i+2, i-2 ].find( j => this.plainRow(j) && !dress.lights.some( q => q.i == j ) );
 				if( r === undefined ) { dress.unlit.push( this.id+': no plain wall near block '+i+' to hang a light on' ); continue; }
 				let sides = this.sidesOf(r);
 				if( side ) sides.reverse();
 				side ^= 1;
-				let out = this.ruined && rand.chance100( want.get(i) > strength0 ? lighting.out.purpose : lighting.out.plain );
-				// On a widened side the wall is a block further out, on dry floor. In flooded water a light
-				// that stands on the floor (candles, 1; a bowl, 4) is the nearest that hangs instead.
-				let off = this.wideAt( r, sides[0] ) ? 2 : 1, strength = want.get(i);
-				if( this.water == 'flooded' && this.wet.has(r) && off == 1 ) strength = strength == 1 ? 2 : strength == 4 ? 3 : strength;
-				dress.lights.push( { i: r, side: sides[0], strength, out, off } );
-				litSide.add( r+'|'+sides[0] );
+				hang( r, sides[0], want.get(i), want.get(i) > strength0 );
+			}
+			// A hall hallLeast blocks long or more with no light yet gets one (Ken, 15 Dec 2026, n15: "In the hallway we could
+			// use at least one light, and it should be on the wall opposite the rooms, because they already spilled a little
+			// bit of light out into the hallway"): on the plain row nearest its middle, on the side away from its rooms
+			// (awayFrom), where their doorways' light doesn't reach.
+			// A junction's rows will do, on the wall across from the branch's opening (where the branch's room's light
+			// comes in, as a room's does).
+			if( !dress.lights.length && this.last >= lighting.hallLeast ) {
+				let mid = this.last/2, rows = [];
+				for( let i=1 ; i<this.last ; ++i ) if( this.levelRow(i) && this.awayFrom(i) !== null ) rows.push(i);
+				rows.sort( (a,b) => Math.abs(a-mid) - Math.abs(b-mid) || a-b );
+				if( rows.length ) hang( rows[0], this.awayFrom( rows[0] ), strength0, false );
+				else dress.unlit.push( this.id+': no straight level row to hang its one light on (hallLeast)' );
 			}
 			// Niches: in a bay's wall (no widening or pit, its neighbours' not widened that side), where no light
 			// hangs in its three rows, a bay apart, the rock behind it (to 4 across, a row past it) no one's.

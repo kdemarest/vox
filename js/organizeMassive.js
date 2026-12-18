@@ -325,6 +325,7 @@ Module.add('organizeMassive',function() {
 			if( this.pieces.length > 250 ) throw new Error( 'Massive: '+this.pieces.length+' pieces, more than the owner index holds (a byte)' );
 			let c = this.carving = Object.create( Carving.prototype );
 			let g = c.grid = new BlockGrid( -Band, -Band, F-6, W+2*Band, D+2*Band, this.Top+3-(F-6) );
+			c.frames = new Uint8Array( g.mat.length );	// no doorway's lip framed the blu's way (Carving.hallDoorways): the kit's steps read it
 			this.owner = new Uint8Array( g.mat.length );
 			for( let p of this.pieces ) this.flatten( p );
 			for( let make of [ () => this.wrapPiece(), () => this.pocketsPiece(), () => this.wallLightsPiece() ] ) this.flatten( add( make() ) );
@@ -409,8 +410,8 @@ Module.add('organizeMassive',function() {
 				p.set( x+t.ring, y+t.ring, feet+dz, m );
 			}
 			for( let wp of b.waypoints ) p.mark( 'waypoint', wp.what, wp.at[0]+t.ring, wp.at[1]+t.ring, feet+wp.at[2] );
-			// Its monsters, spawned as a dungeon room's (ready: the carving's layout.rooms), and where one stands in it.
-			p.room = { purpose: t.room.purpose, monsters: b.monsters.map( q => ( { kind: q.kind, boss: q.boss, at: p.world( q.at[0]+t.ring, q.at[1]+t.ring, feet+q.at[2] ) } ) ),
+			// Its entities, spawned as a dungeon room's (ready: the carving's layout.rooms), and where one stands in it.
+			p.room = { purpose: t.room.purpose, entities: b.entities.map( q => ( { kind: q.kind, boss: q.boss, at: p.world( q.at[0]+t.ring, q.at[1]+t.ring, feet+q.at[2] ) } ) ),
 				standAt: p.world( b.waypoints[0].at[0]+t.ring, b.waypoints[0].at[1]+t.ring, feet+b.waypoints[0].at[2] ) };
 			// Each light whose wall was taken off: the way its wall was, in the world (ready: the carving's wallsGone).
 			p.wallsGone = b.walls.map( ([x,y,dz,dx,dy]) => {
@@ -457,12 +458,12 @@ Module.add('organizeMassive',function() {
 				blueprint: this,
 			} );
 			c.waypoints.push( { at: spawn[0].at, what: 'the entry, home' } );
-			// Its standing rooms (roomPiece), each a room of the layout with its monsters (js/monsters.js spawns them: each
+			// Its standing rooms (roomPiece), each a room of the layout with its entities (js/entities.js spawns them: each
 			// by its block column, here the column it stands on), as the mines' rooms are (js/organizeMine.js, columns).
 			for( let p of this.pieces ) if( p.room ) {
 				let id = p.name, cols = c.columns[id] = {};
-				let monsters = p.room.monsters.map( q => { cols[ q.at[0]+','+q.at[1] ] = { x: q.at[0], y: q.at[1], feet: q.at[2] }; return { kind: q.kind, boss: q.boss, bx: q.at[0], by: q.at[1] }; } );
-				c.layout.rooms[id] = { id: id, beat: { role: 'room', purpose: p.room.purpose, difficulty: 'M' }, z0: p.room.standAt[2], feet: p.room.standAt[2], dress: { monsters: monsters, loot: [], props: [] }, standAt: p.room.standAt };
+				let entities = p.room.entities.map( q => { cols[ q.at[0]+','+q.at[1] ] = { x: q.at[0], y: q.at[1], feet: q.at[2] }; return { kind: q.kind, boss: q.boss, bx: q.at[0], by: q.at[1] }; } );
+				c.layout.rooms[id] = { id: id, beat: { role: 'room', purpose: p.room.purpose, difficulty: 'M' }, z0: p.room.standAt[2], feet: p.room.standAt[2], dress: { entities: entities, loot: [], props: [] }, standAt: p.room.standAt };
 			}
 			c.standIn = (room) => room.standAt;
 			c.spaces = Object.values( this.districts ).filter( t => t.built ).map( t => t.built );	// the spaces of a kind it stands (spacePiece)
@@ -494,8 +495,10 @@ Module.add('organizeMassive',function() {
 
 		record(comp) {
 			let { W, D, F, Top } = this, d = this.districts;
-			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang', beyond: 'rock',
-				cuts: { chasm: null, river: null, why: 'no cut is written for the Massive\'s cavern yet' } } );
+			comp.volume( { id: 'cavern', kind: 'cavern', box: [ 0, 0, F, W, D, Top ], parent: null, literal: false, wallLights: 'hang', wallLightsUpTo: 8, beyond: 'rock',
+				cuts: { chasm: null, river: null, why: 'no cut is written for the Massive\'s cavern yet' },
+				// Its own: what no piece owns (the shell's rock, Massive's owner 0). All wild: no one lives here.
+				sites: Cavern.groundSites( () => this.carving.grid, [ 0, 0, F, W, D, Top ], (x,y,z) => { let g = this.carving.grid; return g.has(x,y,z) && this.owner[ g.index(x,y,z) ] == 0; }, 1 ) } );
 			let piece = (name) => { let p = this.pieces.find( q => q.name == name ); if( !p ) throw new Error( 'MassiveOrganizer: no piece '+name+' (Massive.compose)' ); return p; };
 			let id = (name) => name == 'main' ? 'hub' : name;
 			for( let name in d ) {
@@ -532,6 +535,7 @@ Module.add('organizeMassive',function() {
 		'way home':		'not yet (K2): its entry\'s teleporter to town is the way out',
 		'way to town':	'not yet (K2): its entry piece cuts its own (massive.js, entryPiece)',
 		spawn:			'not yet (K2): its entry piece marks its own',
+		'light spacing':	'not yet: its lights are laid by its own rules (js/massive.js), with no theme\'s lighting (js/room.js, RoomThemes) to space them by; the lighting pass is the dungeons\' rooms\' and halls\' (Ken, 16 Dec 2026, notes n12–n15)',
 		doors:			'not yet (K3): its districts are open, its doorways not connectors',
 		niches:			'not yet (K4): its pieces offer the kit no sites',
 		oil:			'not yet (K4): its pieces offer the kit no sites',
