@@ -231,18 +231,22 @@ Module.add('entities',function() {
 	// sated: what it does once it has fed: 'retire', home (a flock's member to its roost: flockStep) till its next time out
 	// (Ken, 16 Dec 2026: the night hawk "feeds for a normal duration and then retires for the night"); left out, it goes on
 	// (genuinely optional: most go on).
+	// people: for a kind that is one of the world's peoples (is 'people'), which (community's canonCore.js lineages, as
+	// js/community.js, Peoples, has them); a kind with one has a mind community rolls from that people's canon (its ages,
+	// kin, marriage, names and speech), a kind without one none (Ken, 18 Dec 2026, a1-a3: one source for each fact; the
+	// outlaws are humans; no mind yet for the undead or beasts).
 	let Natures = {
 		default:			{ is: [ 'beast' ], diet: 'omnivore', preys: [] },
-		'kobold miner':		{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		'kobold foreman':	{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		'goblin archer':	{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		goblin:				{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		cultist:			{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		smuggler:			{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		cutthroat:			{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		man:				{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		elf:				{ is: [ 'people' ], diet: 'omnivore', preys: [] },
-		dwarf:				{ is: [ 'people' ], diet: 'omnivore', preys: [] },
+		'kobold miner':		{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'kobolds' },
+		'kobold foreman':	{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'kobolds' },
+		'goblin archer':	{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'goblins' },
+		goblin:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'goblins' },
+		cultist:			{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'humans' },
+		smuggler:			{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'humans' },
+		cutthroat:			{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'humans' },
+		man:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'humans' },
+		elf:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'elves' },
+		dwarf:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'dwarves' },
 		skeleton:			{ is: [ 'undead' ], diet: 'none', preys: [] },
 		'skeleton warrior':	{ is: [ 'undead' ], diet: 'none', preys: [] },
 		'skeleton archer':	{ is: [ 'undead' ], diet: 'none', preys: [] },
@@ -276,6 +280,8 @@ Module.add('entities',function() {
 		if( !Array.isArray( r.is ) || !r.is.length || typeof r.diet != 'string' || !Array.isArray( r.preys ) ) throw new Error( 'Entities: Natures.'+k+' needs is (classes), diet and preys' );
 		if( r.preys.length && !( r.hunger > 0 ) ) throw new Error( 'Entities: Natures.'+k+' preys but has no hunger (game hours between meals)' );
 		if( r.sated !== undefined && r.sated != 'retire' ) throw new Error( 'Entities: Natures.'+k+'.sated is '+r.sated+'; only retire is known' );
+		if( ( r.people !== undefined ) != r.is.includes( 'people' ) ) throw new Error( 'Entities: Natures.'+k+( r.people === undefined ? ' is people but names no people (people)' : ' names a people but isn\'t people (is)' ) );
+		if( r.people !== undefined && !Community.Peoples[ r.people ] ) throw new Error( 'Entities: Natures.'+k+'.people is '+r.people+', none of community\'s peoples (js/community.js, Peoples)' );
 	}
 	let natureOf = (f) => f.you ? YouNature : Natures[f.kind] || Natures.default;
 	// How wanted f is as m's prey: its rank in m's preys, 0 most wanted; -1, not its prey (never its own kind).
@@ -5037,5 +5043,6 @@ Module.add('entities',function() {
 		WashFor: WashFor,			// seconds wholly under water that wash oil off, the player's too
 		Factions: Factions,			// who fights whom on sight (d2, 16 Dec 2026); FactionOf, each kind's
 		FactionOf: FactionOf,
+		Natures: Natures,			// what each kind is and eats, and its people: community rolls a mind for a kind with one (a1)
 	};
 });

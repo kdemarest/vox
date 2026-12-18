@@ -170,20 +170,21 @@ Module.add('play',function() {
 	let LanternAt = 0.75;
 
 	// What a held thing does to what it's used on (Use mode). reach: blocks from one's own, any way.
-	// act: Play's method that does it, given the block hit; on, if given, the blocks it works on
+	// act: the command that does it (js/commands.js, Acts: its verb, what play.verbLog records), and Play's method of
+	// that name, given the block hit (salt's, given the ray); on, if given, the blocks it works on
 	// (else act says why not itself), what it does saying so; meets, the tap's ray stops on a block
 	// on takes though one walks or swims through it (a vent's crack, oil: castRay's meets); or, a
-	// function, the blocks it says (the wrench: a gas lamp hung in the air, js/oilLights.js, Wrenched);
-	// verb, the verb doing it is (js/verbs.js: community's, or vox's own), what play.verbLog records (Play.act).
+	// function, the blocks it says (the wrench: a gas lamp hung in the air, js/oilLights.js, Wrenched).
+	// entity: true, a use aimed at entities (salt), tried before all else (js/commands.js, UseKinds).
 	// The bare hand (Ken, 3 Dec 2026: "if I tap the hand box when it is empty, it still should turn
 	// green, meaning that I'm going to use my hand to do something. make Hand an item in inventory,
-	// that doesn't show or require a slot"): what Use mode uses when nothing is held (Play.use). It
+	// that doesn't show or require a slot"): what Use mode uses when nothing is held (js/commands.js, UseKinds). It
 	// is never drawn, carried in a slot, saved or thrown; Uses says what it does (Uses.hand), and it punches (js/combat.js, Weapons.hand).
 	let Hand = { name: 'hand', count: 1, slot: null };
 	// A light held in Use mode (Ken: "touching one with your lit Use mode lantern lights it"; 14 Dec 2026: "lit light sources
 	// in my hand when tapped go into use mode as usual and touching World light sources will light them"): lit, it lights
 	// what can be lit, a lamp or a vent, oil only with air over it; out, held to a fire or a lit lamp, it catches (kindle).
-	let Kindle = { reach: 3, what: 'light a lamp, a vent or oil, or catch light from a fire or a lamp', on: (block) => !!( block.lightsTo || block.dousesTo || block.relightsTo || block.snuffsTo ), act: 'kindle', verb: 'tend', meets: true };
+	let Kindle = { reach: 3, what: 'light a lamp, a vent or oil, or catch light from a fire or a lamp', on: (block) => !!( block.lightsTo || block.dousesTo || block.relightsTo || block.snuffsTo ), act: 'kindle', meets: true };
 	let Uses = {
 		// The bare hand (Ken, 7 Dec 2026: "hitting one with your Used open hand douses it"): it puts out
 		// what burns (js/fire.js). A punch at an entity or a breakable block comes first (js/combat.js,
@@ -196,37 +197,33 @@ Module.add('play',function() {
 		// A pickaxe (Ken: "instantly makes any dirt block vanish"): digs out any plain block, in every area
 		// (Ken, 11 Dec 2026: "lets just make all plain blocks diggable"); stone gives a rock (Ken, 7 Dec 2026:
 		// a rock appears "when i hit a wall with a pick axe"; js/dataBlocks.js, DigKinds).
-		pickaxe: { reach: 2, what: 'dig out dirt, stone, brick, salt or ore', on: (block) => !!( block.digs && block.digs.tools.pickaxe ), act: 'dig', verb: 'mine' },
+		pickaxe: { reach: 2, what: 'dig out dirt, stone, brick, salt or ore', on: (block) => !!( block.digs && block.digs.tools.pickaxe ), act: 'dig' },
 		// A shovel (Ken, 10 Dec 2026: "dirt diggable with shovel. shovel doesnt work on rock"; "salt can
 		// definitely be mined, and shovel works"): dirt, sand, gravel and salt (js/dataBlocks.js, digs).
-		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig', verb: 'mine' },
-		'bone meal': { reach: 2, act: 'grow', verb: 'tend' },	// Vegetates; the pickaxe's reach
+		shovel: { reach: 2, what: 'dig dirt, sand, gravel or salt', on: (block) => !!( block.digs && block.digs.tools.shovel ), act: 'dig' },
+		'bone meal': { reach: 2, act: 'grow' },	// Vegetates; the pickaxe's reach
 		// An empty flask (Ken, 7 Dec 2026: "an item Empty Vial"; 8 Dec: "merge flasks and vials into glass
 		// flask only"): on naphtha, pitch or water (js/dataBlocks.js, fills), the block is taken up, and
 		// the flask is a flask of it.
-		'empty flask': { reach: 2, what: 'take up naphtha, pitch or water', on: (block) => !!block.fills, act: 'fill', verb: 'take', meets: true },
+		'empty flask': { reach: 2, what: 'take up naphtha, pitch or water', on: (block) => !!block.fills, act: 'fill', meets: true },
 		// The wrench (Ken, 7 Dec 2026: "using it on any trap disassembles it"; "The wrench can jam, or
 		// unjam, a portcullis"): a trap's part, or a portcullis.
-		wrench: { reach: 3, what: 'take a trap apart, jam or free a portcullis, take an open door off its hinges, or a chest\'s lid off, or a gas lamp off its pipe, or shut the pipe', act: 'wrench', verb: 'unlock', meets: (block) => !!block.wrenchTo },
+		wrench: { reach: 3, what: 'take a trap apart, jam or free a portcullis, take an open door off its hinges, or a chest\'s lid off, or a gas lamp off its pipe, or shut the pipe', act: 'wrench', meets: (block) => !!block.wrenchTo },
 		// The hammer (Ken, 8 Dec 2026: "if holding a hammer, not a warhammer, in use mode, and I tap a floor
 		// location, a grid of buildables shows up on screen"): on a floor's top, what can be built there (buildMenu).
-		hammer: { reach: 3, what: 'build on the floor', act: 'buildMenu', verb: 'build' },
+		hammer: { reach: 3, what: 'build on the floor', act: 'buildMenu' },
 		// Salt (Ken, 8 Dec 2026: "when holding salt in use mode, and you tap a slug or an ooze, the salt does
 		// three points of damage"): on an entity, not a block (entity): one salt on the one tapped, which
 		// it burns if salt does (js/entities.js, Conditions, salted).
 		// Since 8 Dec 2026 (Ken: "salt held in your hand and then thrown an enemy ... the salt goes in their eyes";
 		// "let the player draw symbols with salt just as well as with bone meal"): at any other entity within a
 		// throw (Hurled, salt), it's thrown; at none, a dot of salt, as bone meal's (js/floorPaint.js, Pens).
-		salt: { reach: 3, what: 'salt a slug or an ooze, throw it at another, or draw with it', act: 'salt', verb: 'strike', entity: true },
+		salt: { reach: 3, what: 'salt a slug or an ooze, throw it at another, or draw with it', act: 'salt', entity: true },
 	};
 	// Each block that affords something affords only Affordances (js/dataBlocks.js, affords; a piece's, js/dataPieces.js).
 	for( let name in BlockType ) {
 		let bt = BlockType[name];
 		if( bt && bt.affords ) for( let f of bt.affords ) if( !Activity.Affordances.includes( f ) ) throw new Error( 'Block '+name+' affords '+f+', none of Activity.Affordances (js/activities.js)' );
-	}
-	for( let name in Uses ) {	// each use's verb, one a control may run (js/verbs.js)
-		if( typeof Uses[name].verb != 'string' ) throw new Error( 'Uses.'+name+' (js/play.js) names no verb: the verb its act is, of js/verbs.js' );
-		Verbs.controllable( Uses[name].verb );
 	}
 	// What bone meal grows (Ken, 2 Dec 2026: "while held in Use mode, touching a block beside an
 	// existing mossy or green slimey or vegetative, spreads that block type. notably glowing moss.
@@ -4853,39 +4850,7 @@ Module.add('play',function() {
 		}
 
 		// ---------- using and throwing ----------
-		// Use mode: the held thing on what the ray hits.
-		use(o,d,x,y) {
-			let t = this.held || Hand, u = Uses[t.name];
-			if( u && u.entity ) { this.act( u.verb, () => this[u.act]( o, d, x, y ) ); return; }	// a use on an entity first (salt: by hand, or thrown), not a block
-			if( Hurled[t.name] ) { this.act( 'throw', () => this.hurl( o, d ) ); return; }	// a rock, thrown
-			// A weapon (js/combat.js), the bare hand's punch too, strikes the entity or breakable block tapped; none there,
-			// the tap goes on to the thing's use (Uses).
-			// The bare hand on a fixture that affords an activity the player can do (js/activities.js): it's done (perform).
-			if( t === Hand ) {
-				let f = castRay( this.world, o, d, Reach );
-				if( f && Activity.forPlayer( f.block ).length ) { this.act( 'perform', () => this.perform( f ) ); return; }
-			}
-			if( Weapons[t.name] && this.act( 'strike', () => this.combatNow().strike( t.name, o, d, x, y ) ) ) return;
-			// What's hidden in a block (Hidden) struck in reach, with a weapon or any tool: found, as a tap finds
-			// it (Ken, 8 Dec 2026: "striking the wall with any tool, or basically for any damage like a rock or
-			// thrown spear, also reveals whatever is hidden inside"; a throw's: wallMet).
-			let struck = castRay( this.world, o, d, Reach ), hid = struck && this.hiddenAt[ this.gridKey( struck ) ];
-			if( hid ) { this.act( 'search', () => this.reveal( hid ) ); return; }
-			if( !u && Weapons[t.name] ) { this.miss(x,y); return; }	// a weapon at nothing: a swing at the air
-			if( !u ) { this.miss(x,y); this.notice( t === Hand ? 'Your hand does nothing to that, yet' : 'A '+t.name+' does nothing to that, yet' ); return; }
-			let hit = castRay( this.world, o, d, 40, u.meets === true ? u.on : u.meets || null );	// meets genuinely optional: most uses meet only what one can't walk through
-			if( !hit ) { this.miss(x,y); return; }
-			let b = this.body, fx = Math.floor(b.pos.x), fy = Math.floor(b.pos.y), fz = Math.floor(b.pos.z);
-			let within = Math.abs(hit.x-fx) <= u.reach && Math.abs(hit.y-fy) <= u.reach && hit.z >= fz-u.reach && hit.z <= fz+1+u.reach;
-			// Bone meal (Ken, 3 Dec 2026: "tapping for moss also works, but those are taps on certain
-			// blocks only. otherwise tapping makes a dot on the wall"): on a block it can grow moss on,
-			// within reach, it grows it (grow); anywhere else on a floor or wall within the pen's
-			// reach, a dot of chalk (js/floorPaint.js, dot); else, as below, it says why not.
-			if( u.act == 'grow' && !( within && this.canGrow( hit ) ) && this.paint.dot( o, d ) ) return;
-			if( !within ) { this.miss(x,y); this.notice( 'Too far' ); return; }
-			if( u.on && !u.on(hit.block) ) { this.miss(x,y); this.notice( ( t === Hand ? 'Your hand' : 'A '+t.name )+' can only '+u.what ); return; }
-			this.act( u.verb, () => this[u.act]( hit, x, y ) );
-		}
+		// Use mode: the held thing on what the ray hits, is a command (js/commands.js, UseKinds: Uses, Weapons, Hurled).
 		// Salt held (Uses.salt), tapped at an entity within its reach: one salt spent on it, if salt burns
 		// its kind (the slug, the ooze: js/entities.js, salted); else it says so and keeps the salt.
 		salt(o,d,x,y) {
@@ -5681,6 +5646,8 @@ Module.add('play',function() {
 		SunHoistFoot: SunHoistFoot,
 		Lights: Lights,			// a light lying about is lit or put out by a long press (js/commands.js, ThingKinds)
 		Hand: Hand,				// the bare hand, a command's subject with nothing held (js/commands.js)
+		Uses: Uses,				// what each thing held does in Use mode, and Hurled what's thrown (js/commands.js, UseKinds)
+		Hurled: Hurled,
 		BagSlots: BagSlots,		// a Test Box flies a bag to its place (js/boxes.js, pack-kept)
 	};
 });

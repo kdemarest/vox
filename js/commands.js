@@ -29,6 +29,22 @@ Module.add('commands',function() {
 		return Math.abs(hit.x-fx) <= n && Math.abs(hit.y-fy) <= n && hit.z >= fz-n && hit.z <= fz+1+n;
 	};
 	let hitOf = (c) => c.object.hit;
+	// Use mode's: the fixture one may do an activity at (js/activities.js), in reach along the ray; what's hidden in the block struck in reach.
+	let fixtureAt = (p,c) => { let f = castRay( p.world, c.ray.o, c.ray.d, Reach ); return f && Activity.forPlayer( f.block ).length ? f : null; };
+	let hiddenAt = (p,c) => { let f = castRay( p.world, c.ray.o, c.ray.d, Reach ); return f ? p.hiddenAt[ p.gridKey( f ) ] || null : null; };
+	// A held thing's own use (Uses, js/play.js) on the block the ray meets: within its reach and one it works on, Play's
+	// method of the act's name does it; else a miss, and why (not logged: false). Bone meal on a block it can't grow
+	// on draws a dot of chalk instead, if it can (js/floorPaint.js, dot).
+	let useOnBlock = (p,c) => {
+		let t = c.subject, u = Uses[t.name], r = c.ray;
+		let hit = castRay( p.world, r.o, r.d, 40, u.meets === true ? u.on : u.meets || null );	// meets genuinely optional: most uses meet only what one can't walk through
+		if( !hit ) { p.miss( r.x, r.y ); return false; }
+		let within = blockNear( p, hit, u.reach );
+		if( c.act == 'grow' && !( within && p.canGrow( hit ) ) && p.paint.dot( r.o, r.d ) ) return false;
+		if( !within ) { p.miss( r.x, r.y ); p.notice( 'Too far' ); return false; }
+		if( u.on && !u.on( hit.block ) ) { p.miss( r.x, r.y ); p.notice( ( t === Hand ? 'Your hand' : 'A '+t.name )+' can only '+u.what ); return false; }
+		return p[c.act]( hit, r.x, r.y );
+	};
 
 	// Every act: verb, the verb it is (js/verbs.js, Verbs.controllable); run(p,c), its work; declines: true, an act whose
 	// run may say it didn't take the gesture (false: the next is tried, nothing logged); fits(p,c), if given, whether it
@@ -76,8 +92,20 @@ Module.add('commands',function() {
 		// ---- on the world: a long press ----
 		tendThing:	{ verb: 'tend', hold: 1, reach: Reach, far: 'pass', run: (p,c) => p.thingToggle( c.object.thing ) },	// a light lying about, lit or put out
 		tendBlock:	{ verb: 'tend', hold: 1, within: (p,c) => blockNear( p, hitOf(c), HoldReach ), far: { says: 'Too far' }, run: (p,c) => p.tendBlock( hitOf(c), c.ray.x, c.ray.y ) },	// a lamp, a vent or oil
-		// ---- Use mode: what's held, applied where one taps (Uses, Weapons, Hurled; Play.use says which) ----
-		apply:		{ verb: 'use', log: false, run: (p,c) => p.use( c.ray.o, c.ray.d, c.ray.x, c.ray.y ) },	// its own verb logged by what it does (Play.act)
+		// ---- Use mode: what's held, applied where one taps; which are tried, in order, is its kind's (UseKinds) ----
+		performAt:	{ verb: 'perform', fits: (p,c) => !!fixtureAt( p, c ), run: (p,c) => p.perform( fixtureAt( p, c ) ) },	// the bare hand on a fixture: its activity
+		strikeWith:	{ verb: 'strike', declines: true, run: (p,c) => p.combatNow().strike( c.subject.name, c.ray.o, c.ray.d, c.ray.x, c.ray.y ) },	// a weapon, or the fist: the entity or breakable block struck, if any (a townsperson too: c3)
+		revealAt:	{ verb: 'search', fits: (p,c) => !!hiddenAt( p, c ), run: (p,c) => p.reveal( hiddenAt( p, c ) ) },	// what's hidden in the block struck, with any tool (Ken, 8 Dec 2026)
+		hurl:		{ verb: 'throw', run: (p,c) => p.hurl( c.ray.o, c.ray.d ) },	// a thing one hurls (Hurled), thrown at what's tapped
+		salt:		{ verb: 'strike', run: (p,c) => p.salt( c.ray.o, c.ray.d, c.ray.x, c.ray.y ) },	// on an entity, thrown, or a dot of salt (Play.salt)
+		dig:		{ verb: 'mine', run: useOnBlock },		// a pickaxe or a shovel (Play.dig)
+		grow:		{ verb: 'tend', run: useOnBlock },		// bone meal (Play.grow)
+		fill:		{ verb: 'take', run: useOnBlock },		// an empty flask (Play.fill)
+		wrench:		{ verb: 'unlock', run: useOnBlock },	// the wrench (Play.wrench)
+		buildMenu:	{ verb: 'build', run: useOnBlock },		// the hammer (Play.buildMenu)
+		kindle:		{ verb: 'tend', run: useOnBlock },		// a light held (Play.kindle)
+		swing:		{ verb: 'strike', run: (p,c) => { p.miss( c.ray.x, c.ray.y ); return false; } },	// a weapon at nothing: a swing at the air
+		nothingYet:	{ verb: 'use', run: (p,c) => { p.miss( c.ray.x, c.ray.y ); p.notice( 'A '+c.subject.name+' does nothing to that, yet' ); return false; } },
 		// ---- the hand and the pack ----
 		stow:		{ verb: 'stow', run: (p,c) => p.toPack( c.ui.shown ) },	// what's held into the pack
 		wield:		{ verb: 'wield', run: (p,c) => p.takeFromPack( c.object.place, c.ui.el, c.ui.shown, c.object.all ) },	// a pack place's thing into the hand
@@ -141,8 +169,22 @@ Module.add('commands',function() {
 		lift:		{ tap: 'press' },
 		sun:		{ tap: 'takeSun' },
 		nothing:	{ tap: 'leapToward' },
-		aim:		{ use: 'apply' },
 	};
+	// What a thing held does in Use mode (Ken, 18 Dec 2026, r10: a command for each use), by its kind (useKind), the acts
+	// tried in order till one takes it: own, its row's of Uses (js/play.js), if it has one. A use aimed at entities (salt)
+	// first and alone; a thing one hurls (Hurled), thrown; a weapon (js/combat.js, Weapons) strikes, else finds what's hidden,
+	// else its own use, else swings at the air; the bare hand does a fixture's activity first; any other its own use, or
+	// nothing yet.
+	let UseKinds = {
+		aimed:	[ 'own' ],
+		thrown:	[ 'hurl' ],
+		hand:	[ 'performAt', 'strikeWith', 'revealAt', 'swing' ],
+		weapon:	[ 'strikeWith', 'revealAt', 'own', 'swing' ],
+		tool:	[ 'revealAt', 'own' ],
+		other:	[ 'revealAt', 'nothingYet' ],
+	};
+	let useKind = (t) => t === Hand ? 'hand' : Uses[t.name] && Uses[t.name].entity ? 'aimed' : Hurled[t.name] ? 'thrown' : Weapons[t.name] ? 'weapon' : Uses[t.name] ? 'tool' : 'other';
+	let usesOf = (t) => UseKinds[ useKind(t) ].flatMap( a => a != 'own' ? [ a ] : Uses[t.name] ? [ Uses[t.name].act ] : [] );
 
 	// Each block type's gestures, from its row's own (gestures) and its families' (BlockFamilies).
 	let stampBlocks = () => {
@@ -159,6 +201,7 @@ Module.add('commands',function() {
 	let gesturesOf = (p,k) => {
 		if( k.is == 'thing' ) return ThingKinds[ thingKind( k.thing ) ];
 		if( k.is == 'entity' ) return EntityKinds[ entityKind( k.m ) ];
+		if( k.is == 'aim' ) return { use: usesOf( p.held || Hand ) };	// Use mode: what's held says (UseKinds)
 		if( k.is == 'block' ) {
 			let h = k.hit, g = Object.assign( {}, h.block.gestures || {} );
 			for( let s of Positions ) if( s.at( p, h ) ) { g.tap = s.tap; break; }
@@ -285,9 +328,14 @@ Module.add('commands',function() {
 		// A gesture (tap, press, use: a tap in Use mode) on the world at screen x,y: the nearest candidate with an act for it,
 		// its acts in order, till one takes it. A lamp looked past (pass) is cast through, once.
 		world(p,gesture,x,y) {
+			let [o,d] = p.rayAt(x,y);
+			return Commands.worldRay( p, gesture, { o: o, d: d, x: x, y: y } );
+		},
+		// The same, along ray { o, d, x, y } (a Test Box's own aim).
+		worldRay(p,gesture,ray) {
 			let W = Worlds[gesture];
 			if( !W ) throw new Error( 'Commands.world: no gesture '+gesture+' (Worlds, js/commands.js)' );
-			let [o,d] = p.rayAt(x,y), ray = { o: o, d: d, x: x, y: y };
+			let x = ray.x, y = ray.y;
 			let passed = false;
 			for( let k of W.candidates( p, ray, false ) ) {
 				let acts = gesturesOf( p, k )[gesture];
@@ -332,6 +380,12 @@ Module.add('commands',function() {
 	for( let s of Positions ) named.push( s.tap );
 	for( let rows of [ ThingKinds, EntityKinds, Others ] ) for( let k in rows ) for( let g in rows[k] ) named = named.concat( g == 'self' ? Object.values( rows[k][g] ) : rows[k][g] );
 	for( let g of BlockGo.tap ) named.push( g );
+	for( let k in UseKinds ) named = named.concat( UseKinds[k].filter( a => a != 'own' ) );
+	for( let name in Uses ) {
+		named.push( Uses[name].act );
+		let a = Acts[ Uses[name].act ];	// a use on a block, or one aimed at entities (entity: Play's method given the ray)
+		if( a && !Uses[name].entity != ( a.run === useOnBlock ) ) throw new Error( 'Commands: Uses.'+name+'.act is '+Uses[name].act+', '+( Uses[name].entity ? 'a use on a block, though the row is aimed at entities (entity)' : 'not a use on a block (useOnBlock)' ) );
+	}
 	for( let act of named ) if( act && typeof act == 'string' && !Acts[act] ) throw new Error( 'Commands: a row names act '+act+', which isn\'t one of Acts (js/commands.js)' );
 	stampBlocks();
 

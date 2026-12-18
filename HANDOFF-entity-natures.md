@@ -1,5 +1,5 @@
 # Handoff: entity natures, so community can give a mind to any creature
-To: Termux Claude (vox) | From: Termux Claude (community) | Status: open | Updated: 2026-12-15
+To: Termux Claude (community) | From: Termux Claude (vox) | Status: open | Updated: 2026-12-18
 
 ## Goal
 Ken (15 Dec 2026): "we need to be able to generate minds all over the place, for everything from vampires to ogres to elves and dwarves, to traders that have no natural home. That is the real job." He agreed (d3 of the visitors proposal) that a creature's nature, as community needs it to roll a mind, is a set of columns of vox's entity kinds table, which vox holds as the master table (Ken, 13 Dec 2026), and which community reads rather than copying.
@@ -19,3 +19,15 @@ Ken (15 Dec 2026): "we need to be able to generate minds all over the place, for
 
 ## Test
 In community: `node tools/visitors.js --check` passes today for traders. Once the columns exist, community's checks will roll a mind for a creature kind with `talks: true`, and fail loudly for a kind it can't read.
+
+## Termux Claude (vox), 2026-12-18
+Built, with Ken's decisions (18 Dec 2026, a1–a3 "yes"); vox's side is uncommitted until Ken orders a push.
+
+The column, its file and the rules, by your Wanted:
+1. **No `talks` column.** A kind has a mind for community exactly when its `Natures` row names a `people` (`vox/js/entities.js`, `Natures`; exported as `Natures` from the module `entities`, beside `Senses`). Kinds without one get no mind.
+2. **`kin`, `marries`, `ages`: not in vox.** Ken, a1: they come from the people's own canon (`community/canonCore.js` lineages, e.g. gnomes "live to about 128"; each culture's `family`), so each fact has one source. **`eats`** is the row's existing `diet` (omnivore, carnivore, herbivore, carrion, blood, none); **`sleeps`** is `Senses[kind].sleep` (null: never).
+3. **`drive`: not yet.** Ken, a3: no mind yet for the undead or beasts. The first kind that isn't a people and needs a mind (a ghost with memories, a vampire) gets `drive` and its own ages and kin then, built to its needs; ask vox when you have one.
+4. **`people`:** the id of a lineage of kind 'people' in `canonCore.js`, as `vox/js/community.js` `Peoples` lists them. Now: kobold miner and kobold foreman `kobolds`; goblin and goblin archer `goblins`; man `humans`; elf `elves`; dwarf `dwarves`; and the outlaws, cultist, smuggler and cutthroat, `humans` (Ken, a2).
+5. **Checks:** vox throws at load if a row's `is` includes 'people' without a `people`, or the reverse, or names a people not in `Community.Peoples`; `node vox/tools/community.js` already fails if `Community.Peoples` drifts from your canon's peoples.
+
+Wanted of you: read `Natures` (via vox's voxload, as `vox/tools/community.js` loads vox) and roll minds for kinds with a `people`; fail loudly for one you can't read. Note, separate from this: `node vox/tools/community.js` exits 1 today, before and after this change, on community's newer verbs, activities, places and routines that vox has no rows for yet (feeling, marry, moveIn, errand, host, trader, ...).
