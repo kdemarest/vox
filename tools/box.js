@@ -25,6 +25,10 @@
 //                                       memory, not its cores, sets how many (Ken, 18 Dec 2026, n2). The
 //                                       pages past the first (vox-box-w2...) are closed when the run ends.
 //   node tools/box.js --list            the boxes' names
+//   --cover=<file>                      record which of vox's functions each box run in Node ran (V8's precise
+//                                       coverage), one JSON line a box, for the test picker (tools/testPicker.js)
+//   --in-node                           every box in Node, those that need the browser too (their shots skipped,
+//                                       their drawing unchecked): only for the picker's map of what each box runs
 //
 // Exits 0 if every box run passed, 1 if any failed or broke.
 const fs = require("fs");
@@ -45,13 +49,43 @@ const OUT = path.join(process.env.TMPDIR || "/tmp", "vox-box");
 const PREVIEW = "/sdcard/Download/preview.png";
 const TOOLS = path.join(process.env.HOME, ".local/share/devenv-tools/node_modules");
 // The modules a box needs, in index.html's order (none that need GL to load).
-const MODULES = ["utilities", "time", "perf", "dataPieces", "classical", "formations", "oilLights", "dataBlocks", "itemKinds", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "depths", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "atlas", "decor", "frost", "cast", "rift", "river", "bluLayout", "hall", "pit", "townVenues", "town", "community", "overview", "floorPaint", "verbContract", "tactics", "verbs", "activities", "happenings", "play", "quests", "entities", "combat", "commands", "fire", "gas", "blockIndex", "traps", "settle", "areas", "notes", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "organizePlaceholder", "box", "boxes", "sights"];
+const MODULES = ["utilities", "time", "perf", "madeLooks", "dataPieces", "classical", "formations", "oilLights", "dataBlocks", "itemKinds", "map2d", "map3d", "voxelLight", "world", "clock", "sun", "helpers", "render", "body", "story", "depths", "updates", "purposes", "tables", "room", "planner", "roomDistricts", "dress", "carve", "gates", "atlas", "decor", "frost", "cast", "rift", "river", "bluLayout", "hall", "pit", "townVenues", "town", "community", "overview", "floorPaint", "verbContract", "tactics", "verbs", "activities", "happenings", "play", "quests", "entities", "combat", "commands", "fire", "gas", "blockIndex", "traps", "settle", "areas", "notes", "compose", "spaceKinds", "finish", "organizers", "massive", "cavern", "organizeTown", "standingRoom", "organizeMassive", "organizeMine", "organizeRegion", "organizePlaceholder", "box", "boxes", "sights"];
 
 const args = process.argv.slice(2);
 const workersArg = args.find(a => a.startsWith("--workers="));
 const WORKERS = Number(workersArg ? workersArg.slice(10) : process.env.VOX_BOX_WORKERS || 3);	// 3: see the usage above
 if (!(Number.isInteger(WORKERS) && WORKERS >= 1 && WORKERS <= 6)) throw new Error(`box: --workers must be a whole number 1 to 6, not "${workersArg || process.env.VOX_BOX_WORKERS}"`);
 const forcePage = args.includes("--page");
+const inNode = args.includes("--in-node");
+const coverArg = args.find(a => a.startsWith("--cover="));
+const COVER = coverArg ? coverArg.slice(8) : null;
+if (inNode && forcePage) throw new Error("box: --in-node and --page ask for opposite things");
+
+// The coverage of vox's functions (--cover): V8's precise coverage, call counts by function, through Node's inspector
+// in this process (each box's alone: taken after each box, which starts the counts again).
+let coverSession = null;
+const coverPost = (method, params) => new Promise((resolve, reject) => coverSession.post(method, params || {}, (e, r) => e ? reject(e) : resolve(r)));
+async function coverStart() {
+    const inspector = require("inspector");
+    coverSession = new inspector.Session();
+    coverSession.connect();
+    await coverPost("Profiler.enable");
+    await coverPost("Profiler.startPreciseCoverage", { callCount: true, detailed: false });
+}
+// The functions run since the last take, in vox's js/ files: { file: [ [start, end] ] } (offsets in the file's text).
+const JS = path.join(VOX, "js") + path.sep;
+async function coverTake() {
+    const { result } = await coverPost("Profiler.takePreciseCoverage");
+    const out = {};
+    for (const sc of result) {
+        const file = sc.url.replace(/^file:\/\//, "");
+        if (!file.startsWith(JS)) continue;
+        const ran = sc.functions.filter(f => f.ranges[0].count > 0).map(f => [f.ranges[0].startOffset, f.ranges[0].endOffset]);
+        if (ran.length) out[path.basename(file)] = ran;
+    }
+    return out;
+}
+
 if (args.some(a => a.startsWith("--gen="))) throw new Error("box.js: --gen was retired with the old composition (M7, 9 Dec 2026): every box is composed (js/compose.js)");
 const arg = args.find(a => !a.startsWith("--"));
 if (!arg && !args.includes("--all") && !args.includes("--list")) { console.error("usage: node tools/box.js <name> | '<json>' [--page] | --all | --list"); process.exit(1); }
@@ -202,7 +236,9 @@ const pageOf = (w) => w == 0 ? PAGE : `${PAGE}-w${w + 1}`;
 
 (async () => {
     const t0 = Date.now();
+    if (COVER) { await coverStart(); fs.writeFileSync(COVER, ""); }
     const vox = loadVox();
+    if (COVER) await coverTake();	// loading vox: every box's alike, not any one box's (the picker treats load-time code by its own rule)
     const loaded = Date.now() - t0;
     if (args.includes("--list")) { print(Object.keys(vox.TestBoxes).join("\n")); return; }
     const all = args.includes("--all");
@@ -212,7 +248,7 @@ const pageOf = (w) => w == 0 ? PAGE : `${PAGE}-w${w + 1}`;
     const shots = !args.includes("--no-shots") && (args.includes("--shots") || (!all && raws.length == 1));
     const specs = raws.map(raw => {
         const spec = vox.TestBox.spec(raw), shotSteps = (spec.steps || []).filter(s => s.shot).length;
-        const onPage = forcePage || !!spec.page || (shots && shotSteps > 0);
+        const onPage = !inNode && (forcePage || !!spec.page || (shots && shotSteps > 0));
         return { raw, spec: onPage || !shotSteps ? spec : Object.assign({}, spec, { steps: spec.steps.filter(s => !s.shot) }), onPage, skipped: onPage ? 0 : shotSteps };
     });
     const runs = specs.filter(b => !all || !(args.includes("--node") && b.onPage) && !(args.includes("--pages") && !b.onPage));
@@ -235,7 +271,7 @@ const pageOf = (w) => w == 0 ? PAGE : `${PAGE}-w${w + 1}`;
     // Many Node boxes are shared round among NODE_WORKERS children (box i to child i mod their number, so slow and quick mix).
     const children = nodes.length && (queue.length || nodes.length > 10) && !args.includes("--child") ? Math.max(1, Math.min(NODE_WORKERS, Math.ceil(nodes.length / 10))) : 0;
     const childRun = (part) => new Promise((resolve, reject) => {
-            const c = require("child_process").spawn(process.execPath, [__filename, part.map(b => b.raw).join(","), "--no-shots", "--child"], { stdio: ["ignore", "pipe", "inherit"] });
+            const c = require("child_process").spawn(process.execPath, [__filename, part.map(b => b.raw).join(","), "--no-shots", "--child", ...(COVER ? [`--cover=${COVER}.${part[0].raw.replace(/[^a-z0-9-]/gi, "_")}`] : []), ...(inNode ? ["--in-node"] : [])], { stdio: ["ignore", "pipe", "inherit"] });
             let tally = null, rest = "";
             c.stdout.on("data", (d) => {
                 const lines = (rest + d).split("\n");
@@ -245,13 +281,19 @@ const pageOf = (w) => w == 0 ? PAGE : `${PAGE}-w${w + 1}`;
             c.on("error", reject);
             c.on("close", (code) => {
                 if (rest) print(rest);
+                if (COVER) { const f = `${COVER}.${part[0].raw.replace(/[^a-z0-9-]/gi, "_")}`; fs.appendFileSync(COVER, fs.readFileSync(f, "utf8")); fs.unlinkSync(f); }	// the child's lines into the run's file
                 if (!tally) { reject(new Error(`box: the Node boxes' child process ended (${code}) without its tally`)); return; }
                 passes += +tally[1]; n += +tally[2]; ok = ok && code === 0;
                 resolve();
             });
         });
     const child = children ? Promise.all(Array.from({ length: children }, (_, k) => childRun(nodes.filter((b, i) => i % children == k)))) : null;
-    if (!children) for (const b of nodes) { const t1 = Date.now(); report(b, await runNode(vox, b.spec), t1); }
+    if (!children) for (const b of nodes) {
+        const t1 = Date.now();
+        const r = await runNode(vox, b.spec);
+        if (COVER) fs.appendFileSync(COVER, JSON.stringify({ test: "box:" + b.spec.name, page: !!b.spec.page, ms: Date.now() - t1, passed: r.ok && !r.error, ran: await coverTake() }) + "\n");
+        report(b, r, t1);
+    }
     await Promise.all(Array.from({ length: workers }, async (_, w) => {
         for (let b; (b = queue.shift());) { const t1 = Date.now(); report(b, await runPage(b.spec, b.raw, pageOf(w), alone), t1); }
     }));

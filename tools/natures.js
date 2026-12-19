@@ -8,8 +8,8 @@
 // entities.js needs one this list lacks: add it here, in the page's order (index.html).
 const voxload = require('./voxload.js');
 
-const FILES = [ 'utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js',
-	'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js',
+const FILES = [ 'utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js',
+	'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'itemKinds.js', 'traps.js', 'pit.js',
 	'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js',
 	'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'dataBlocks.js', 'perf.js', 'entities.js' ];
 

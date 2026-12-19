@@ -40,7 +40,7 @@ const { hashCarving, diffHashes, dungeonConfigs } = require('./carvehash.js');
 // A worker builds and hashes the dungeons it is sent; the main thread deals them out and compares.
 const worker = () => {
 	const voxload = require('./voxload.js');
-	const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js']);
+	const vox = voxload(['utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'itemKinds.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js']);
 	const configs = dungeonConfigs(vox);	// the test's, as tools/layout.js --test builds them (tools/carvehash.js)
 	if (workerData.list) { parentPort.postMessage(Object.keys(configs)); return; }
 	const run = (config, seed) => {

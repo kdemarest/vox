@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+// STALE (Ken, 18 Dec 2026, o2): its route is WalkTest's own steps (js/walkTest.js, 3 Dec), which predate half steps, doors
+// and lifts; it fails crypt seeds 1 to 3 that the game's walk check (js/carve.js, walkAll) passes. Not in the test
+// picker's checks (tools/testPicker.js). Kept to drive a body by hand; for a verdict, read the walk check's.
+//
 // Walks vox's dungeon end to end in Ocular, for one or more seeds (Ken, 29 Nov 2026: the path must
 // be walkable). The layers' dungeon (index.html's default) is walked through its waypoints: each
 // main room in turn to the climax, then home to the start by the teleporter in the climax's spur room; its balconies' tops

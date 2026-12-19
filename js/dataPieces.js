@@ -579,6 +579,25 @@ Module.add('pieces',function() {
 					b( 0, 10, x ? 0 : 1, x ? 15 : 16, 1, 2, Stalk ) ] },					// the footboard
 			] ),
 		},
+		// A bunk bed a block wide and two long, two beds one over the other, its head against the wall (Ken, 18 Dec 2026, v3:
+		// a house keeps its size, "just making more beds or bunk beds" for a household bigger than it was made for): stalk
+		// posts at its corners through both, a frame, linen and a blanket on each.
+		bunkBed: {
+			what: [ 'bunk bed' ], affords: [ 'sleep' ],
+			cells: [ 0, 1 ].flatMap( z => [
+				{ at: [0,0,z], parts: [
+					b( 0, z ? 12 : 16, 1, 2.5, 13, 14.5, Post ), b( 0, z ? 12 : 16, 13.5, 15, 13, 14.5, Post ),	// the head's posts
+					b( z ? 2 : 3, z ? 10 : 12, 2.5, 13.5, 14, 15, Stalk ),					// the headboard
+					b( 3, 5, 2, 14, 0, 14, Stalk ), b( 5, 8, 2.5, 13.5, 0, 14, Linen ),
+					b( 8, 10, 4, 12, 10, 13.5, Linen ),									// the pillow
+					b( 8, 8.8, 2.3, 13.7, 0, 9, Blanket ) ] },
+				{ at: [0,-1,z], parts: [
+					b( 0, z ? 12 : 16, 1, 2.5, 1.5, 3, Post ), b( 0, z ? 12 : 16, 13.5, 15, 1.5, 3, Post ),		// the foot's posts
+					b( 3, 5, 2, 14, 2, 16, Stalk ), b( 5, 8, 2.5, 13.5, 2, 16, Linen ),
+					b( 8, 8.8, 2.3, 13.7, 2, 16, Blanket ),
+					b( 3, z ? 10 : 9, 2.5, 13.5, 1, 2, Stalk ) ] },					// the footboard
+			] ),
+		},
 		// A loom two blocks wide: its frame of posts, the warp strung down it, cloth wound on the beam.
 		loom: {
 			what: [ 'loom' ], affords: [ 'work' ],
@@ -779,6 +798,15 @@ Module.add('pieces',function() {
 				spire( 6, 4, 0.6, 5.5, 3.5, 0.3, -0.2, CaveTip ) ) ),
 		},
 	};
+
+	// The pieces the maker made for community's kinds that stand (js/madeLooks.js, tools/make.js): town pieces, each
+	// standing for its kind, its parts in this file's terms (b, its texture by name: T).
+	for( let id in MadeLooks.pieces ) {
+		let key = madeKey( id );
+		if( TownPieces[key] ) throw new Error( 'Pieces: the made piece of '+id+' is keyed '+key+', which TownPieces has already' );
+		TownPieces[key] = { what: [ id ], made: true, cells: MadeLooks.pieces[id].cells.map( c => ( { at: c.at,
+			parts: c.parts.map( ([z0,z1,x0,x1,y0,y1,tex,more]) => b( z0, z1, x0, x1, y0, y1, T(tex), more ) ) } ) ) };
+	}
 
 	for( let [registry,pieces] of [ [ 'TownPieces', TownPieces ], [ 'CavePieces', CavePieces ] ] ) for( let key in pieces ) {
 		let p = pieces[key];

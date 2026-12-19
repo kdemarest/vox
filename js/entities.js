@@ -33,7 +33,10 @@ Module.add('entities',function() {
 	let { atan2, sin, cos, tan, hypot, floor, abs, min, max, PI } = Math;
 
 	let ThinkEvery = 0.2;		// seconds between a mind's thoughts (staggered)
-	let ActiveRange = 48;		// blocks from the player an entity moves in; farther, it waits
+	let ActiveRange = 48;		// blocks from the player an entity moves in; farther, it waits (a flock's member flies on, slowly: farStep)
+	let FarEvery = 1;			// game s between a far flock member's steps (Entities.farStep)
+	let FarCheck = 0.4;			// blocks between the checks of its line, as traceAir's
+	let FlyPace = 1.5;			// a flier's pace, of its speed (flyStraight, farStep)
 	let PerfActive = Perf.section( '#entities' );	// entities that stepped this frame, in the performance log (js/perf.js)
 	// Its senses and nature, by kind (Ken, 1 Dec 2026, d1, after Flogue's: js/dataMonsters.js
 	// there): sight, blocks it sees in light; dark, blocks it sees in the dark (light under DarkLevel
@@ -284,6 +287,25 @@ Module.add('entities',function() {
 		if( r.people !== undefined && !Community.Peoples[ r.people ] ) throw new Error( 'Entities: Natures.'+k+'.people is '+r.people+', none of community\'s peoples (js/community.js, Peoples)' );
 	}
 	let natureOf = (f) => f.you ? YouNature : Natures[f.kind] || Natures.default;
+	// How big each kind is, for what it leaves when it dies (Ken, 18 Dec 2026, k1; js/play.js, Memorials): small, medium
+	// (a person's size) or large. Every kind of Natures; and the bosses that stand in on the default rows (js/dress.js,
+	// DressThemes' boss), which only ever die as bosses.
+	let Bulk = {
+		small:	[ 'kobold miner', 'kobold foreman', 'giant rat', 'rat swarm', 'sewer ooze', 'giant slug', 'chicken', 'giant frog', 'water snake', 'cave spider', 'giant bat', 'pale bat', 'night hawk', 'gar', 'cave lamprey' ],
+		medium:	[ 'goblin archer', 'goblin', 'cultist', 'smuggler', 'cutthroat', 'man', 'elf', 'dwarf', 'skeleton', 'skeleton warrior', 'skeleton archer', 'ghoul', 'ghost', 'wraith', 'drowned one' ],
+		large:	[ 'cave bear', 'barrow lord', 'rat king', 'troll', 'the thing beneath' ],
+	};
+	let BulkOf = {};
+	for( let b in Bulk ) for( let k of Bulk[b] ) { if( BulkOf[k] ) throw new Error( 'Entities: Bulk has '+k+' twice ('+BulkOf[k]+', '+b+')' ); BulkOf[k] = b; }
+	for( let k in Natures ) if( k != 'default' && !BulkOf[k] ) throw new Error( 'Entities: the '+k+' (Natures) has no size in Bulk: small, medium or large' );
+	// Who is important (Ken, 18 Dec 2026, c2: "townspeople, quest figures and bosses"): dying, they leave a memorial where
+	// they fell, as well as bursting (js/play.js, memorialFor). Each a field an entity has when it is one.
+	let Important = {
+		person:	'a person of a town (m.person: js/town.js)',
+		name:	'one of the cast, named (js/cast.js: quest figures)',
+		boss:	'a dungeon\'s boss, on its climax\'s dais (js/dress.js)',
+	};
+	let importantOf = (m) => Object.keys( Important ).some( f => !!m[f] );
 	// How wanted f is as m's prey: its rank in m's preys, 0 most wanted; -1, not its prey (never its own kind).
 	let preyRank = (m,f) => {
 		if( f.kind === m.kind ) return -1;
@@ -1702,6 +1724,7 @@ Module.add('entities',function() {
 					let route = sensesOf( d.kind ).patrols ? this.patrolNear( [ col.x, col.y, col.feet ] ) : null;
 					if( sensesOf( d.kind ).patrols && !route ) continue;	// nothing to guard: none there (Ken, 1 Dec 2026: "don't spawn if there is nothing to guard")
 					let m = this.add( d.kind, [ col.x, col.y, col.feet ], route ? 'patrol' : /guard|barrack/.test(purpose) || d.mine == 'foreman' ? 'guard' : 'wander', route );
+					if( d.boss ) m.boss = true;	// a dungeon's boss (js/dress.js): important (Important)
 					if( d.mine ) m.mine = d.mine;	// a mine's (js/organizeMine.js, dress): who it is there, for its words (js/play.js, mineTalk, mineFrame)
 					if( d.faction ) { if( !Factions[ d.faction ] ) throw new Error( 'Entities: '+id+'\'s '+d.kind+' is of faction '+d.faction+', none (Factions)' ); m.faction = d.faction; }	// what it is there, whatever its kind (Factions): a mine's wildcatters, raiders
 				}
@@ -2015,7 +2038,7 @@ Module.add('entities',function() {
 				areaUid: this.areaUid,	// its area's (js/areas.js, Areas.stamp): those made as the entities are, stamped once their area is known
 				mode: mode, ownMode: mode, leader: null, goTo: null, mem: null,	// ownMode: what resume() goes back to (js/verbs.js) want: freshWant(), path: null, pathGoal: -1, step: 0,
 				nextThink: Random.Play.randomFloat*ThinkEvery, seeing: false, seenAt: null, seenTime: -1e9, heardAt: null, heardTime: -1e9,
-				hang: null, flock: null, sweep: null, roost: null, level: null, flight: null, pend: null, climbTry: false, calmUntil: 0, fire: null, wokeUntil: -Infinity, lure: null, foodMem: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, dead: false, hp: hpOf( kind ), nextAttack: 0, falls: 0, perch: null, perchSpot: null, perchLooked: -1e9, hopArc: null, conditions: {}, armEase: null, stuck: [], bobbleAt: -1e9, lift: 0, liftFall: 0, lastBlow: 0, arrived: false, goalWas: null, lastPos: null, stuckSince: 0, pathAt: -1e9, noPath: false,
+				hang: null, flock: null, sweep: null, roost: null, level: null, flight: null, pend: null, farAt: null, farWarned: false, climbTry: false, calmUntil: 0, fire: null, wokeUntil: -Infinity, lure: null, foodMem: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, dead: false, hp: hpOf( kind ), nextAttack: 0, falls: 0, perch: null, perchSpot: null, perchLooked: -1e9, hopArc: null, conditions: {}, armEase: null, stuck: [], bobbleAt: -1e9, lift: 0, liftFall: 0, lastBlow: 0, arrived: false, goalWas: null, lastPos: null, stuckSince: 0, pathAt: -1e9, noPath: false,
 				saltSeen: 0, wet: null, bolt: null, washLook: 0, air: AirFor, drownAt: 0, lurkLook: 0,	// water and fire (toWater, alightWant, breathe, lurks)
 				bloodied: false,	// it has bitten one: its teeth are red (Mouths)
 				retreat: false,	// struck on land, back in the water waiting for one there (Senses, retreats; Entities.retreat)
@@ -2188,7 +2211,8 @@ Module.add('entities',function() {
 			let here = this.here = this.player.areaUid === this.areaUid;
 			let p = here ? this.player.pos : this.leftAt;	// what ActiveRange is from
 			for( let m of this.list ) {
-				if( hypot( m.pos.x-p.x, m.pos.y-p.y, m.pos.z-p.z ) > ActiveRange ) { m.body.forward = 0; m.body.lastUpdate = null; if( m.roost ) this.flockSettle( m ); continue; }
+				if( hypot( m.pos.x-p.x, m.pos.y-p.y, m.pos.z-p.z ) > ActiveRange ) { m.body.forward = 0; m.body.lastUpdate = null; if( m.roost ) this.farStep( m, t ); continue; }
+				m.farAt = null;	// in range: out again, its far steps start afresh (farStep)
 				Perf.count( PerfActive, 1 );	// the performance log (js/perf.js): how many stepped
 				if( m.hurting ) { this.hurtStep( m, t ); if( m.dead ) continue; }	// salt burning it (Conditions, hurts)
 				if( m.hang ) { if( here ) this.hangStep( m ); continue; }	// on the ceiling: still, till it drops
@@ -3073,6 +3097,12 @@ Module.add('entities',function() {
 			if( sn.leaves ) this.play.putDown( this.play.thing( sn.leaves.name, sn.leaves.count ), at );
 			this.play.dropStuckIn( m );	// spears stuck in it fall where it was (js/play.js, stickIn)
 			this.play.notice( 'The '+m.kind+' is dead' );
+			if( importantOf( m ) ) {	// it leaves a memorial where it fell, of its size (Important, Bulk; js/play.js, memorialFor)
+				if( !BulkOf[m.kind] ) throw new Error( 'Entities.die: the '+m.kind+' is important but has no size in Bulk (small, medium, large)' );
+				let job = m.person ? this.personOf( m ).job : null;	// an adult no venue hired has none (js/town.js, hire)
+				let who = m.name ? m.name : m.person ? ( job ? 'the '+job : 'a townsperson' ) : 'the '+m.kind;
+				this.play.memorialFor( BulkOf[m.kind], who, at );
+			}
 		}
 		// A fall's harm (its body's falls: js/body.js), as it lands.
 		fell(m) {
@@ -4207,7 +4237,7 @@ Module.add('entities',function() {
 				return null;
 			}
 			let f = this.flockIn( h.flock, map, spots.length, r ), hours = t.council.sunHours;
-			f.hunts = h.hunts;	// how far from its middle a hungry one hunts (flockStep, flockSettle)
+			f.hunts = h.hunts;	// how far from its middle a hungry one hunts (flockStep, farStep)
 			f.rests = () => clock.hours < hours.down && clock.hours >= hours.rise;	// the sun's not down (out: night)
 			f.resting = f.rests();
 			f.seed = carving.story.seed;	// its middle's each night (flockStep)
@@ -4260,37 +4290,55 @@ Module.add('entities',function() {
 		}
 		// Whether flock f rests now (f.rests: a happening's, by day); its night begun, a new middle (Ken, 17 Dec 2026: "re-
 		// choosing a new center for circling is possible and maybe desireable per night"), the same each time the town's
-		// that night is: by its seed and day. Each member's step asks, near or far (flockStep, flockSettle).
+		// that night is: by its seed and day. Each member's step asks, near or far (flockStep, farStep).
 		flockNight(f) {
 			let resting = !!( f.rests && f.rests() );	// genuinely optional: a room's flock never rests
 			if( f.resting && !resting ) { let q = new Random.PseudoGenerator(); q.seed( mixSeed( f.seed, 'flock middle', clock.day ) ); this.flockCenter( f, q ); }
 			f.resting = resting;
 			return resting;
 		}
-		// m of a flock with roosts, too far from one to move (past ActiveRange): put where it would be: on its roost, its
-		// flock resting or it fed; over its prey, hunting, out and hungry; else round with the rest.
-		flockSettle(m) {
+		// m of a flock with roosts, past ActiveRange (Ken, 18 Dec 2026, e2: flown, not put; no worker thread): every FarEvery s,
+		// what it wants (flockStep, as in range: to its roost by its gate and front, round with the rest, sent down over its
+		// prey) flown straight toward at its speed for the time since, its level want's on arriving. Unseen, it is checked
+		// only along that line, every FarCheck, never slid along anything; back in range, it flies on from where it is
+		// (flyTo: its level kept, no leg begun). A line through rock or water: it is put where it wants to be, as before,
+		// and the console says so, once for each (h4). One it hunted out of range with it, it gives up (Ken, 17 Dec 2026: "if
+		// the target gets out of range, the hawk goes back to the circle").
+		farStep(m,t) {
+			if( m.dead || m.down ) return;
+			if( m.farAt === null ) { m.farAt = t; return; }	// just gone out of range: its first step after FarEvery
+			let dt = t - m.farAt;
+			if( dt < FarEvery ) return;
+			m.farAt = t;
 			let f = m.flock, p = m.body.pos;
-			let rests = this.flockNight( f ) || m.retired;	// fed, it's on its roost (Natures, sated)
-			if( m.dead ) return;
-			// One it hunts out of range with it (Ken, 17 Dec 2026: "if the target gets out of range, the hawk goes back to the
-			// circle"): it gives up.
-			if( m.angry || m.seenAt ) { m.angry = null; m.seenAt = null; m.sweep = null; m.frontSince = null; if( f.away === m ) f.away = null; }
-			// Out and hungry, it's away hunting, over its prey (huntFor), unless it already is.
-			if( !rests && !m.down && !busyNow( m ) && !( m.sweep && m.sweep.hunt ) && !f.away ) {
-				let hunt = this.huntFor( m );
-				if( hunt ) {
-					let at = this.stopAt( f, hunt.stops[0] );
-					p.x = at[0]; p.y = at[1]; p.z = at[2];
-					m.level = 'low'; m.flight = null; m.pend = null; m.sweep = { phase: 'down', stops: hunt.stops, i: 0, hunt: hunt.prey, until: gameTime() + HuntFor }; f.away = m;
-					return;
-				}
+			if( m.angry || m.seenAt || m.seeing ) { m.angry = null; m.seenAt = null; m.seeing = false; m.sweep = null; m.frontSince = null; if( f.away === m ) f.away = null; }
+			m.pend = null;
+			// A leg (another level, or a checked stop: as flyTo's) flown to its end, as in range (m.flight); on its level,
+			// straight toward what it wants, this step.
+			let leg = m.flight;
+			if( !leg ) {
+				let want = this.flockStep( m, t );
+				if( !want ) throw new Error( 'Entities.farStep: the '+m.kind+' '+m.id+' wants nothing out of range (flockStep: null only for one that sees a foe)' );
+				leg = { to: want.at, then: want.level, speed: want.speed };
+				if( want.level != m.level || want.check ) m.flight = leg;
 			}
-			if( rests ? m.level == 'roost' : m.level == 'high' || !!m.sweep ) return;	// where it should be, or on its way
-			m.sweep = null; m.flight = null; m.pend = null;
-			let at = rests ? m.roost.at : [ f.mid[0] + sin( m.soarA )*m.flockR, f.mid[1] + cos( m.soarA )*m.flockR, f.high + m.flockDz ];
-			m.level = rests ? 'roost' : 'high';
-			p.x = at[0]; p.y = at[1]; p.z = at[2];
+			let a = leg.to, d = hypot( a[0]-p.x, a[1]-p.y, a[2]-p.z ), go = min( d, leg.speed*FlyPace*dt );
+			let arrive = () => { m.level = leg.then; m.flight = null; };
+			if( d < 1e-3 ) { arrive(); return; }
+			for( let s=FarCheck ; s<go ; s+=FarCheck ) {
+				if( this.airFree( p.x + (a[0]-p.x)*s/d, p.y + (a[1]-p.y)*s/d, p.z + (a[2]-p.z)*s/d ) ) continue;
+				// Its way blocked: as far as it got (in range, tryLeg's frustrated end), and next step what it wants then
+				// (climbing: straight up or to the ring, by turns); blocked at once, put there (h4).
+				let got = s - FarCheck;
+				m.flight = null;
+				if( got > 0 ) { p.x += (a[0]-p.x)*got/d; p.y += (a[1]-p.y)*got/d; p.z += (a[2]-p.z)*got/d; return; }
+				if( !m.farWarned ) { m.farWarned = true; console.warn( 'Entities.farStep: the '+m.kind+' '+m.id+' can\'t fly at all toward '+a.map( v => v.toFixed( 1 ) ).join( ',' )+' ('+leg.then+') out of range: put there' ); }
+				p.x = a[0]; p.y = a[1]; p.z = a[2]; arrive();
+				return;
+			}
+			m.body.yaw = atan2( a[0]-p.x, a[1]-p.y );
+			p.x += (a[0]-p.x)*go/d; p.y += (a[1]-p.y)*go/d; p.z += (a[2]-p.z)*go/d;
+			if( go >= d - 1e-6 ) arrive();
 		}
 		// What m of a flock (Flocks) wants now, not hunting: { level, at, speed, check } (flyTo): round with the rest at its
 		// height; or sent down, its sweep's stops at its low height, each a checked line (check); or back up; or to or off
@@ -4394,7 +4442,7 @@ Module.add('entities',function() {
 		}
 		// m straight toward at, at speed blocks a second, each axis on its own so it slides along what stops it.
 		flyStraight(m,at,speed,dt) {
-			let b = m.body, p = b.pos, dx = at[0]-p.x, dy = at[1]-p.y, dz = at[2]-p.z, d = hypot( dx, dy, dz ), step = min( d, speed*1.5*dt );
+			let b = m.body, p = b.pos, dx = at[0]-p.x, dy = at[1]-p.y, dz = at[2]-p.z, d = hypot( dx, dy, dz ), step = min( d, speed*FlyPace*dt );
 			if( d < 1e-3 ) return;
 			let h = 0.6, nx = p.x + dx/d*step, ny = p.y + dy/d*step, nz = p.z + dz/d*step;
 			if( b.boxFree( nx, p.y, p.z, h ) ) p.x = nx;
@@ -5043,6 +5091,7 @@ Module.add('entities',function() {
 		WashFor: WashFor,			// seconds wholly under water that wash oil off, the player's too
 		Factions: Factions,			// who fights whom on sight (d2, 16 Dec 2026); FactionOf, each kind's
 		FactionOf: FactionOf,
+		Bulk: BulkOf,		// each kind's size: small, medium or large (its memorial: js/play.js)
 		Natures: Natures,			// what each kind is and eats, and its people: community rolls a mind for a kind with one (a1)
 	};
 });

@@ -8,7 +8,8 @@
 //
 // Exits 1 if any layout broke.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'dress.js', 'bluLayout.js', 'hall.js']);
+// The modules layout.js loads, the blu's whole dungeon (the dressing reads the pieces, the oil lights' hives, the formations...).
+const vox = voxload(['utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'itemKinds.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js']);
 // Each layout's story, with its area's tables (js/tables.js), at play's level.
 const storyOf = (seed, plan) => new vox.Story(seed, vox.StoryPlans[plan], vox.Tables.forArea({ organizer: 'blu', areaKind: plan, seed, depth: vox.Depths.play })).build();
 

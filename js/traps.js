@@ -379,6 +379,8 @@ Module.add('traps',function() {
 	// saying why not. The one place to say it (Ken: "anything larger than a gold piece ... gold
 	// statues work, but tools are too big").
 	let Plugs = {
+		// The memorials (js/play.js, Memorials): stones, too big for a hole.
+		'small memorial': 'Too big', 'memorial': 'Too big',
 		// The golden statues (js/play.js, Treasures, golden): solid gold, statue sized.
 		'golden fish': true, 'golden spider': true, 'golden frog': true, 'golden cheetah': true,
 		'golden dolphin': true, 'golden mouse': true, 'golden owl': true,
@@ -409,6 +411,16 @@ Module.add('traps',function() {
 		// The mines' (js/organizeMine.js): a shovel, a tool; a lump of rock salt or gold ore, as a rock.
 		'shovel': 'Too big', 'rock salt': true, 'gold ore': true,
 	};
+	// The kinds the maker made a sprite for (js/madeLooks.js, tools/make.js): whether each plugs, as the worker said.
+	for( let id in MadeLooks.sprites ) {
+		if( Plugs[id] !== undefined ) throw new Error( 'Traps: '+id+' has a made sprite (js/madeLooks.js) and a row of Plugs already' );
+		Plugs[id] = MadeLooks.sprites[id].plugs;
+	}
+	// The carried placeholders with no sprite made yet, drawn as the unknown item (js/play.js, the same rule): none plugs.
+	for( let id in ItemKinds ) if( ItemKinds[id].carried && ItemKinds[id].placeholder && !MadeLooks.sprites[id] ) {
+		if( Plugs[id] !== undefined ) throw new Error( 'Traps: '+id+' is a placeholder with no sprite and a row of Plugs already' );
+		Plugs[id] = false;
+	}
 	// Plugs that break as their trap goes off (Ken, 8 Dec 2026, d4: flasks plug, "but always break when the
 	// trap triggers. naphtha and pitch plugs double the width and damage of the gout for 1 second when they
 	// so break. water flasks cause the trap to malfunction once"): flare, the trap's fire flares (Flare: a
@@ -1394,5 +1406,6 @@ Module.add('traps',function() {
 	return {
 		Traps: Traps,
 		TrapKinds: TrapKinds,
+		Plugs: Plugs,		// what plugs a hole: the item-kinds box reads it (js/boxes.js)
 	};
 });

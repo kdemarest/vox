@@ -32,7 +32,7 @@
 
 const voxload = require('./voxload.js');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js']);
+const vox = voxload(['utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'dress.js', 'carve.js', 'hall.js', 'decor.js', 'rift.js', 'river.js', 'itemKinds.js', 'traps.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js']);
 
 const args = process.argv.slice(2);
 let planName = 'crypt';
@@ -108,15 +108,21 @@ const shapes = {
 	deep: [Object.assign({}, storyPlan, { pacing: 'EEEEEEEEH', descend: 100, climb: 0 }), layoutPlan],
 	ruined: [Object.assign({}, storyPlan, { pacing: 'EMRMH', keyLocks: 2, treasureSpurs: 1, dilapidated: true }), layoutPlan],
 };
-for (const theme of Object.keys(vox.StoryPlans)) if (theme !== planName) shapes[theme] = [vox.StoryPlans[theme], vox.LayoutPlans[theme]];
+// The blu's themes, those LayoutPlans has (js/bluLayout.js): the mines are organizeMine's since 10 Dec 2026, checked by
+// tools/mine.js, and a theme the blu lays out has a story plan, or it's a loud error.
+const bluThemes = Object.keys(vox.LayoutPlans);
+for (const theme of bluThemes) if (!vox.StoryPlans[theme]) throw new Error(`layout.js: LayoutPlans.${theme} has no StoryPlans.${theme} (js/story.js)`);
+for (const theme of bluThemes) if (theme !== planName) shapes[theme] = [vox.StoryPlans[theme], vox.LayoutPlans[theme]];
 // One seed of one shape, built and summed up: what the test reports of it.
 const runSeed = (name, seed) => {
 	const [shape, lp] = shapes[name];
 	try {
+		const t0 = Date.now();
 		const carving = carve(seed, shape, lp);
+		const ms = Date.now() - t0;	// the whole area composed (its layers no longer time themselves)
 		const rooms = carving.interiors;
 		const layout = rooms.layout;
-		const r = { name, seed, backtracks: layout.backtracks, homeHall: layout.halls[layout.story.home.hall.id].line.length, ms: layout.ms + rooms.ms + carving.ms, blockMs: carving.ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
+		const r = { name, seed, backtracks: layout.backtracks, homeHall: layout.halls[layout.story.home.hall.id].line.length, ms, kinds: {}, purposes: {}, held: {}, dropped: {} };
 		const tally = (o, k) => { o[k] = (o[k] || 0) + 1; };
 		for (const id in layout.rooms) {
 			const room = layout.rooms[id];
@@ -189,7 +195,7 @@ else {
 		const held = {}, dropped = {}, kinds = {}, purposes = {};
 		const add = (to, from) => { for (const k in from) to[k] = (to[k] || 0) + from[k]; };
 		for (const name of Object.keys(shapes)) {
-			let backtracks = 0, homeHall = 0, worst = 0, worstSeed = 0, ms = [], blockMs = 0, work = 0;
+			let backtracks = 0, homeHall = 0, worst = 0, worstSeed = 0, ms = [], work = 0;
 			const addons = {}, traps = {};	// the hall pieces'
 			const dist = { rooms: 0, plain: 0, chanceless: 0, districts: 0, heights: {}, sunk: {}, stairs: {}, doors: {}, redraws: 0, chances: [] };	// the rooms' districts
 			const meta = { chasmRooms: 0, vined: 0, riverRooms: 0, rv: 0 };	// the chasm's and the river's
@@ -202,7 +208,6 @@ else {
 				}
 				backtracks += r.backtracks;
 				homeHall += r.homeHall;
-				blockMs += r.blockMs;
 				if (r.ms > worst) { worst = r.ms; worstSeed = seed; }
 				ms.push(r.ms);
 				work += r.ms;
@@ -213,7 +218,7 @@ else {
 				for (const k of ['heights', 'sunk', 'stairs', 'doors']) add(dist[k], r.dist[k]);
 			}
 			ms.sort((a, b) => a - b);
-			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; the way home's spur ${(homeHall / ms.length).toFixed(1)} blocks long on average; blocks ${Math.round(blockMs / ms.length)} ms each`);
+			console.log(`${name}: ${count} seeds, ${work} ms of work (median ${ms[ms.length >> 1]} ms, worst ${worst} ms, seed ${worstSeed}); ${backtracks} steps backed up in all; the way home's spur ${(homeHall / ms.length).toFixed(1)} blocks long on average`);
 			console.log(`  chasm: ${meta.chasmRooms} rooms crossed (${(meta.chasmRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), ${meta.vined} columns of vines; river: ${meta.riverRooms} rooms crossed (${(meta.riverRooms / Math.max(1, ms.length)).toFixed(1)} a dungeon), RV at its end in ${meta.rv} of ${ms.length}`);
 			console.log(`  hall pieces' add-ons: ${['alcoves', 'stub', 'loggia', 'balcony'].map((k) => `${k} ${addons[k] || 0}`).join(', ')}; traps placed: ${Object.entries(traps).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
 			{
@@ -235,7 +240,7 @@ else {
 		console.log('rooms by shape and recipe: ' + Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', '));
 		console.log('features held: ' + Object.entries(held).map(([k, n]) => `${k} ${n}`).join(', ') + '; dropped: ' + Object.entries(dropped).map(([k, n]) => `${k} ${n}`).join(', '));
 		console.log('rooms by purpose: ' + Object.entries(purposes).map(([k, n]) => `${k} ${n}`).join(', '));
-		for (const theme of Object.keys(vox.StoryPlans)) {
+		for (const theme of bluThemes) {
 			const twice = [0, 1].map(() => carve(42, vox.StoryPlans[theme], vox.LayoutPlans[theme], { lookAnyway: true }).text().replace(/\d+ ms/g, ''));	// a failed walk check is the other tests' to report; this only compares
 			if (twice[0] !== twice[1]) { failed++; console.log(`NOT DETERMINISTIC: ${theme} seed 42 built two ways`); }
 		}

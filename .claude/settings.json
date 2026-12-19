@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/tools/tests.js gate", "timeout": 10 } ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/tools/tests.js remind", "timeout": 10 } ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR\"/tools/tests.js stop", "timeout": 30 } ]
+      }
+    ]
+  }
+}

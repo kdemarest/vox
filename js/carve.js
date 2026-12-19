@@ -2916,15 +2916,9 @@ Module.add('carve',function() {
 					mat[ g.index( x, y, top+2 ) ] = Mat.CEILING;
 				}
 				if( !raised.length ) {
-					// No pocket: an air vent in the floor under it, down through the water to the rock under that;
-					// or, that had already (deep open water: a shaft's), in the rock of a wall beside it.
-					let [x,y] = far, z = far[2];
-					while( z > z0 && FluidOf[ mat[ g.index( x, y, z-1 ) ] ] ) --z;
-					let ventable = (u,v,w) => { let j = g.index(u,v,w); return !kept.has( u+','+v ) && rock( mat[j] ) && !( this.frames && this.frames[j] ); };
-					let at = ventable( x, y, z-1 ) ? [ x, y, z-1 ] : null;
-					for( let c of Compass ) if( !at && inBox( x+c.x, y+c.y ) && ventable( x+c.x, y+c.y, far[2] ) ) at = [ x+c.x, y+c.y, far[2] ];
-					if( at ) { mat[ g.index( ...at ) ] = Mat.AIR_VENT; vents.push( at ); continue; }
-					skipped.add( x+','+y );	// neither here: said below, if it stays far
+					let at = this.ventAt( far, vol.box, kept );
+					if( at ) { vents.push( at ); continue; }
+					skipped.add( far[0]+','+far[1] );	// neither here: said below, if it stays far
 					continue;
 				}
 				for( let [x,y,z] of raised ) for( let c of Compass ) if( g.get( x+c.x, y+c.y, z ) == Mat.VOID ) g.set( x+c.x, y+c.y, z, Mat.WALL );
@@ -2933,6 +2927,48 @@ Module.add('carve',function() {
 			// Water still too far from air where no pocket could rise.
 			let still = this.farthestUnder( vol.box, top, new Set(), made, before );
 			return still ? { far: still } : { top: top, pockets: pockets, vents: vents };
+		}
+		// An air vent for the water at far, too far from air (flood, airRiver): in the floor under it, down through the
+		// water to the rock under that; or, that had already (deep open water: a shaft's), in the rock of a wall beside it,
+		// within box. Never in a column of kept ("x,y": the doorways'), a doorway's frame, or anything but rock. Its
+		// place, made AIR_VENT, or null where there's none.
+		ventAt(far,box,kept) {
+			let g = this.grid, mat = g.mat, [x0,y0,z0,x1,y1] = box, [x,y] = far, z = far[2];
+			let rock = (m) => m == Mat.WALL || m == Mat.FLOOR || m == Mat.CEILING || m == Mat.VOID;
+			while( z > z0 && FluidOf[ mat[ g.index( x, y, z-1 ) ] ] ) --z;
+			let ventable = (u,v,w) => { if( !g.has(u,v,w) ) return false; let j = g.index(u,v,w); return !kept.has( u+','+v ) && rock( mat[j] ) && !( this.frames && this.frames[j] ); };
+			let at = ventable( x, y, z-1 ) ? [ x, y, z-1 ] : null;
+			for( let c of Compass ) if( !at && x+c.x >= x0 && x+c.x < x1 && y+c.y >= y0 && y+c.y < y1 && ventable( x+c.x, y+c.y, far[2] ) ) at = [ x+c.x, y+c.y, far[2] ];
+			if( at ) mat[ g.index( ...at ) ] = Mat.AIR_VENT;
+			return at;
+		}
+		// Air for the river's water (Ken, 18 Dec 2026, o1): wherever its water needs more than half a pocket's breath
+		// to reach air, by the walk check's own measure, currents and all (farthestUnder), the farthest first, an air
+		// vent (ventAt), as a flood has where no pocket can rise, till none does. The river spaces its own pockets for
+		// still water (js/river.js, PocketEvery); against its current a stretch between them could take more than a
+		// breath (sewer 3 and cave 9: 9 s, their river's end never reached). Where none can be had, it stays far, and
+		// the walk check says so. river: its cut (js/river.js: opened, x, y, z in threes); keep: the doorways' columns.
+		// The vents, [x,y,z] each.
+		airRiver(river,keep) {
+			let g = this.grid, mat = g.mat, o = river.opened;
+			if( !o || !o.length ) throw new Error( 'Carving.airRiver: the river has no opened blocks (js/river.js, opened)' );
+			let made = new Uint8Array( mat.length ), box = [ Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity ];
+			for( let k=0 ; k<o.length ; k += 3 ) {
+				let i = g.index( o[k], o[k+1], o[k+2] );
+				if( FluidOf[ mat[i] ] ) made[i] = 1;
+				for( let a=0 ; a<3 ; ++a ) { box[a] = Math.min( box[a], o[k+a] ); box[a+3] = Math.max( box[a+3], o[k+a]+1 ); }
+			}
+			let before = new Float32Array( mat.length ).fill( Infinity );	// the river's water is all its own: none was near air before it
+			let kept = new Set( keep.map( ([x,y]) => x+','+y ) ), skipped = new Set(), vents = [];
+			for( let t=0 ; ; ++t ) {
+				if( t > 500 ) throw new Error( 'Carving.airRiver: the river\'s water still too far from air after 500 vents' );
+				let far = this.farthestUnder( box, box[5]-1, skipped, made, before );
+				if( !far ) break;
+				let at = this.ventAt( far, box, kept );
+				if( at ) vents.push( at );
+				else skipped.add( far[0]+','+far[1] );
+			}
+			return vents;
 		}
 		// The place of box's water, of the water made (made, by grid index) and the water there before that
 		// was near enough air then (before: need then) but may not be now, up to top and not in a column of

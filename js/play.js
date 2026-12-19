@@ -157,7 +157,7 @@ Module.add('play',function() {
 	let MaxStep = 0.25;			// s: a longer frame (a hidden page) counts as this, so hunger and wet don't run on while nobody plays
 	let SaveKey = 'vox.play';
 	// An area's own, kept with it while the player is in another (Play.areaNew, areaLeave; js/areas.js).
-	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'hiddenAt', 'racks', 'searched', 'emptied', 'laid', 'swungDoors', 'portcullises', 'entities', 'traps', 'stuck', 'sun', 'pens', 'paint', 'saltPaint', 'gateTold', 'fires', 'dents' ];
+	let AreaFields = [ 'world', 'carving', 'things', 'treasureAt', 'hiddenAt', 'racks', 'searched', 'emptied', 'laid', 'memorials', 'swungDoors', 'portcullises', 'entities', 'traps', 'stuck', 'sun', 'pens', 'paint', 'saltPaint', 'gateTold', 'fires', 'dents' ];
 	let FallDown = 5;			// blocks one falls that drop one to a crawl (Ken, 7 Dec 2026)
 	let GateNear = 3;			// blocks from a town gate's front: its notice says where it leads (Play.frame)
 	let SunHoistFoot = 3;		// blocks from a magic sun's column one stands to take it down, whatever its height (takeSun): at its hoist's foot
@@ -279,6 +279,48 @@ Module.add('play',function() {
 		j: '#2f6b3a', J: '#5fa86c',		// a gas lantern's green glass
 	};
 	let Sprites = {
+		// A thing of community's whose look the maker hasn't made yet (Ken, 18 Dec 2026, HANDOFF-environs.md, Wanted 2:
+		// "the unknown item sprite is acceptable"): a cloth bundle, tied, a question mark on it. Its name is its own.
+		// The memorials (Memorials): a little stone, rounded at its top; a headstone on its foot.
+		smallMemorial: [
+			'............',
+			'............',
+			'............',
+			'............',
+			'....kkkk....',
+			'...kDDDDk...',
+			'...kDdddk...',
+			'...kDdDdk...',
+			'...kDdddk...',
+			'...kDdddk...',
+			'..kkkkkkkk..',
+			'............' ],
+		memorial: [
+			'....kkkk....',
+			'...kDDDDk...',
+			'..kDDddDDk..',
+			'..kDdddddk..',
+			'..kDdkkddk..',
+			'..kDddkddk..',
+			'..kDdkkddk..',
+			'..kDdddddk..',
+			'..kDdddddk..',
+			'.kkkkkkkkkk.',
+			'.keeeeeeeek.',
+			'.kkkkkkkkkk.' ],
+		unknownItem: [
+			'............',
+			'.....kk.....',
+			'....krrk....',
+			'...kkqqkk...',
+			'..kLLLLLLk..',
+			'.kLLlggllLk.',
+			'.kLLLlLglLk.',
+			'.kLLLLgLLLk.',
+			'.kLLLLLLLLk.',
+			'.kLLLLgLLLk.',
+			'..kLLLLLLk..',
+			'...kkkkkk...' ],
 		pack: [
 			'....kkkk....',
 			'...k....k...',
@@ -968,6 +1010,7 @@ Module.add('play',function() {
 		'gas lantern': 'gasLantern',	// a green gas lantern taken off its pipe by the wrench (unpipe): no gas, no light
 		'wrench': 'wrench',		// takes a trap apart, jams a portcullis (Uses.wrench): from chests, as the weapons
 		'spear': 'spear',		// thrown (Hurled): a wall spear's, taken apart by the wrench (js/traps.js, yields)
+		'small memorial': 'smallMemorial', 'memorial': 'memorial',	// what an important one who dies leaves (Memorials)
 		'door': 'door', 'chest lid': 'chestLid',	// carried only in the hand, shields (Bulky): a wrench takes them off
 		'empty flask': 'emptyFlask',	// fills from naphtha, pitch or water (Fills): from sacks (SackFlasks)
 		'flask of naphtha': 'flaskNaphtha', 'flask of pitch': 'flaskPitch', 'flask of water': 'flaskWater',	// a fire gout's or a fireball shooter's, taken apart, a flask of naphtha
@@ -1074,6 +1117,7 @@ Module.add('play',function() {
 	// Play.bulky gives js/combat.js an entry.
 	let Bulky = {
 		door: { shield: { arc: 80, left: 50, takes: 1 }, crawl: 'drops', blocks: [ 'OPEN_DOOR_LATCH_FRONT', 'OPEN_DOOR_FRONT' ], see: 0.7, at: [ -0.28, -0.5, -0.65 ], size: 0.55 },	// a wrench takes a door off its hinges (Play.wrench)
+		'memorial': { shield: null, crawl: 'drops', blocks: [ 'HEADSTONE' ], see: 1, at: [ -0.22, -0.4, -0.6 ], size: 0.5 },	// a headstone (Memorials): no shield
 		'chest lid': { shield: { arc: 70, left: 45, takes: 0.5 }, crawl: 'keeps', blocks: [ 'CHEST_LID' ], see: 0.7, at: [ -0.22, -0.36, -0.55 ], size: 0.5 },	// a chest's, the wrench took off (Play.wrench)
 	};
 	for( let name in Bulky ) {
@@ -1083,6 +1127,27 @@ Module.add('play',function() {
 		if( k.crawl !== 'drops' && k.crawl !== 'keeps' ) throw new Error( 'Play: the '+name+'\'s crawl (Bulky) is drops or keeps, not '+k.crawl );
 		for( let b of k.blocks ) if( !BlockType[b] ) throw new Error( 'Play: the '+name+' (Bulky) is drawn as '+b+', which is no block (js/dataBlocks.js)' );
 	}
+	// What an important one who dies leaves where they fell, by their size (Ken, 18 Dec 2026: "a kind of little memorial,
+	// you know a small one for a small creature a medium one for a humanoid size and a large for bigger things. and the
+	// large maybe takes up the block and a small takes up maybe a third of the block, but you can pick it up as
+	// described": "a haulable item in player hand if medium, packable if small, and neither if large"; js/entities.js,
+	// Important and Bulk; memorialFor). thing: a thing of that kind, put down there (the medium one Bulky, held only in the
+	// hand); block: a block of it stood in their block, read by a tap (readMemorial). Each says whom it remembers: its
+	// thing's of, its block's in memorials, { who, day }.
+	let Memorials = {
+		small:	{ thing: 'small memorial' },
+		medium:	{ thing: 'memorial' },
+		large:	{ block: 'MEMORIAL_STONE' },
+	};
+	for( let b in Memorials ) {
+		let k = Memorials[b];
+		if( k.thing && !ItemKinds[k.thing] ) throw new Error( 'Play: Memorials.'+b+' is a '+k.thing+', no item kind (js/itemKinds.js)' );
+		if( k.block && !( BlockType[k.block] && BlockType[k.block].memorial ) ) throw new Error( 'Play: Memorials.'+b+' is the block '+k.block+', which is no block with memorial: true (js/dataBlocks.js)' );
+		if( !!k.thing == !!k.block ) throw new Error( 'Play: Memorials.'+b+' is a thing or a block, one of them' );
+	}
+	// Where a large memorial's stone may stand: its block, else one round it, the nearest first, at that height or down to down.
+	let StoneNear = { round: [ [0,0], [1,0], [-1,0], [0,1], [0,-1], [1,1], [-1,1], [1,-1], [-1,-1] ], down: 3 };
+	let inscription = (of) => 'In memory of '+of.who+', who died on day '+of.day;
 	// Things whose sprite points a way (Ken, 8 Dec 2026: "spears stick at their thrown angle"): drawn
 	// stuck turned and tilted to point the way they flew (Play.posed): angle, degrees the sprite's art
 	// points up from its right (a spear's tip at its top right); sink, m its point goes in.
@@ -1133,19 +1198,44 @@ Module.add('play',function() {
 		'rock': 20, 'lantern': 1,	// Ken: rocks in "piles of 20"
 		'oil lamp': 1, 'large oil lamp': 1, 'candle': 10,	// candles taken three at once (js/oilLights.js, Takeable; Ken, 14 Dec 2026, d2)
 		'wrench': 1, 'spear': 10, 'door': 1, 'chest lid': 1,
+		'small memorial': 1, 'memorial': 1,	// each its own inscription (Memorials): never a pile
 		'empty flask': 10, 'flask of naphtha': 10, 'flask of pitch': 10, 'flask of water': 10,
 		'book': 5, 'salt': 20, 'stalk plank': 15,	// Ken, 8 Dec 2026: "planks pile to 15"; books and salt ours
 		'shovel': 1, 'rock salt': 1, 'gold ore': 1,	// Ken, 10 Dec 2026: rock salt "is heavy ... it stacks 1x in inventory. same with gold ore"
 	};
 	// Every thing's name an item kind (js/itemKinds.js; Ken, 18 Dec 2026, x1): each table of what things do, keyed by
-	// kind, names only kinds (the bare hand, Hand, is none: no thing, never carried in a slot); each kind carried, unless
-	// a placeholder vox can't draw yet, has a sprite (Things), and each kind that stands is a buildable's.
+	// kind, names only kinds (the bare hand, Hand, is none: no thing, never carried in a slot); each kind carried has a
+	// sprite (Things; a placeholder's the unknown item till one's made), and each kind that stands is a buildable's.
+	// The sprites the maker made for community's carried kinds (js/madeLooks.js, tools/make.js): each its kind's.
+	for( let id in MadeLooks.sprites ) {
+		let key = madeKey( id );
+		if( Sprites[key] || Things[id] ) throw new Error( 'Play: '+id+' has a made sprite (js/madeLooks.js) and '+( Things[id] ? 'a row of Things' : 'a sprite '+key )+' already' );
+		if( PileMax[id] ) throw new Error( 'Play: '+id+' has a made sprite (js/madeLooks.js) and a row of PileMax already' );
+		Sprites[key] = MadeLooks.sprites[id].rows;
+		Things[id] = key;
+		PileMax[id] = MadeLooks.sprites[id].pile;
+	}
+	// The carried placeholders with no sprite made yet: each drawn as the unknown item (Sprites.unknownItem), one to a
+	// pile, till the maker makes its own (tools/make.js). Not a fallback: Ken chose it (HANDOFF-environs.md, Wanted 2);
+	// node tools/make.js lists them. Their Plugs: js/traps.js, the same rule.
+	for( let id in ItemKinds ) if( ItemKinds[id].carried && ItemKinds[id].placeholder && !Things[id] ) {
+		if( PileMax[id] ) throw new Error( 'Play: '+id+' is a placeholder with no sprite and a row of PileMax already' );
+		Things[id] = 'unknownItem';
+		PileMax[id] = 1;
+	}
+	// Each made look a placeholder kind's (js/itemKinds.js): a sprite one carried, a piece one standing.
+	for( let [look,made] of [ [ 'sprite', MadeLooks.sprites ], [ 'piece', MadeLooks.pieces ] ] ) for( let id in made ) {
+		let k = ItemKinds[id];
+		if( !k || !k.placeholder ) throw new Error( 'Play: js/madeLooks.js has a '+look+' for '+id+', which is '+( k ? 'no placeholder item kind: vox made its own' : 'no item kind' )+' (js/itemKinds.js)' );
+		if( !( look == 'sprite' ? k.carried : k.stands ) ) throw new Error( 'Play: js/madeLooks.js has a '+look+' for '+id+', which isn\'t '+( look == 'sprite' ? 'carried' : 'standing' )+' (js/itemKinds.js)' );
+	}
 	let kindsCheck = (table,keys) => { for( let k of keys ) if( k !== 'hand' && !ItemKinds[k] ) throw new Error( 'Play: '+table+' (js/play.js) names '+k+', which is no item kind (ItemKinds, js/itemKinds.js): add its row there' ); };
 	for( let [name,table] of [ [ 'Things', Things ], [ 'PileMax', PileMax ], [ 'Lights', Lights ], [ 'Hurled', Hurled ], [ 'Bulky', Bulky ], [ 'Treasures', Treasures ], [ 'Bags', Bags ], [ 'Countable', Countable ], [ 'Uses', Uses ] ] ) kindsCheck( name, Object.keys( table ) );
 	for( let id in ItemKinds ) {
 		let k = ItemKinds[id];
-		if( k.carried && !k.placeholder && !Things[id] ) throw new Error( 'Play: the item kind '+id+' is carried but has no sprite (Things, js/play.js)' );
+		if( k.carried && !Things[id] ) throw new Error( 'Play: the item kind '+id+' is carried but has no sprite (Things, js/play.js)' );
 		if( !k.carried && Things[id] ) throw new Error( 'Play: '+id+' has a sprite (Things) but its item kind isn\'t carried (js/itemKinds.js)' );
+		if( k.stands && k.placeholder && !Buildables[id] ) continue;	// a placeholder that stands, with no piece made yet: not buildable till the maker makes one
 		if( k.stands != !!Buildables[id] ) throw new Error( 'Play: the item kind '+id+( k.stands ? ' stands but is no buildable' : ' is a buildable but doesn\'t stand' )+' (js/dataBlocks.js, Buildables; js/itemKinds.js)' );
 	}
 	for( let id in Buildables ) if( !ItemKinds[id] ) throw new Error( 'Play: the buildable '+id+' is no item kind (js/itemKinds.js)' );
@@ -1791,6 +1881,7 @@ Module.add('play',function() {
 			this.racks = this.racksOf( carving );
 			this.searched = {};		// bone piles searched, by grid block (search)
 			this.emptied = {};		// containers opened that don't vanish (Containers), by grid block (open)
+			this.memorials = {};	// the large memorials stood here, by grid block: { who, day } (memorialFor)
 			this.laid = {};			// bone piles a skeleton was laid back down as, by grid block (lay): gold in each
 			this.swungDoors = {};	// plain doors standing open, by world block "x,y,z" of each of their blocks: { cells: [ [x,y,z,shut block] ] } (swingOpen, shut)
 			this.portcullises = [];	// portcullises not shut: { cells: [ [x,y,z,shut block] ], portcullis: { state: rising, up or dropping, at: s it began, drawn } }; up, in swungDoors too (lift, risen, shut, liftOf)
@@ -1935,7 +2026,7 @@ Module.add('play',function() {
 		thing(name,count,at,slot) {
 			let k = ItemKinds[name];
 			if( !k ) throw new Error( 'Play.thing: a '+name+' is no item kind (ItemKinds, js/itemKinds.js)' );
-			if( k.placeholder ) throw new Error( 'Play.thing: a '+name+' is a placeholder item kind, community\'s: vox can\'t draw or make one yet (js/itemKinds.js)' );
+			if( !k.carried ) throw new Error( 'Play.thing: a '+name+' isn\'t carried (js/itemKinds.js): it stands, built, never a thing'+( k.placeholder ? ' (a placeholder: its piece, once tools/make.js makes one, is built)' : '' ) );
 			spriteOf(name);		// one with no sprite says so now
 			if( count > pileMax(name) ) throw new Error( 'Play: a pile of '+count+' '+name+', more than piles up ('+pileMax(name)+', PileMax in js/play.js)' );
 			let t = { name: name, count: count, slot: slot === undefined ? null : slot, at: at || null, phase: Random.True.randomFloat*Math.PI*2, id: this.nextId++ };	// the bob needn't repeat: true random
@@ -2055,7 +2146,7 @@ Module.add('play',function() {
 		// What's saved: the pack, the hand, the stomach, the ills, the game's clock (js/clock.js), and
 		// the suns moved (suns: the towns whose own was taken, and where each one put down lies).
 		toSave() {
-			let strip = (t) => t && Object.assign( { name: t.name, count: t.count, slot: t.slot, id: t.id }, Lights[t.name] ? { lit: t.lit } : {} );
+			let strip = (t) => t && Object.assign( { name: t.name, count: t.count, slot: t.slot, id: t.id }, Lights[t.name] ? { lit: t.lit } : {}, t.of ? { of: t.of } : {} );	// a memorial's whom (Memorials)
 			// The area: the one played now; on a page with none (a Test Box, the Massive), the one saved before.
 			let area = this.areas && this.areas.current.spec ? this.areas.current.spec : this.savedArea || null;
 			return { food: this.food, gold: this.gold, keys: this.keys, stomach: this.stomach, held: strip(this.held), slots: this.slots.map(strip), ills: this.illsLeft(), clock: clock.time, area: area, townSpot: this.townSpot, suns: this.suns, nextId: this.nextId, quest: this.quests.toSave(), hiveHoney: this.hiveHoney, lantern: false };	// lantern false: the lantern is a thing in a slot or the hand now (fromSave), none if it was thrown away
@@ -2797,6 +2888,7 @@ Module.add('play',function() {
 			if( t.name == 'gold' ) return t.count+' gold';
 			if( t.name == 'key' ) return n+': a key opens a locked door: tap the door';
 			if( Lights[t.name] ) return 'The '+t.name+', '+( t.lit ? 'lit' : 'out' )+': long press to light it or put it out, in your hand or the light slot';
+			if( t.of ) return 'A '+t.name+': '+inscription( t.of );	// a memorial (Memorials)
 			if( Bulky[t.name] ) return 'The '+t.name+': held, it shields you from blows ahead'+( Bulky[t.name].shield.takes < 1 ? ', taking '+Math.round( Bulky[t.name].shield.takes*100 )+'% of them' : '' )+'; too bulky for the pack, and you drop it to crawl';
 			if( Treasures[t.name] ) return 'The '+t.name+': '+Treasures[t.name].says;
 			if( SunModels[t.name] ) return 'The '+t.name+', '+SunModels[t.name].says+': put it down under a high ceiling and it hangs there, hoisted by day';
@@ -3733,6 +3825,7 @@ Module.add('play',function() {
 			}
 			this.glowOff( t );
 			this.things.splice( this.things.indexOf(t), 1 );
+			if( t.of ) this.notice( inscription( t.of ) );	// a memorial taken: whom it remembers (Memorials)
 			if( t.place ) { this.unplaceSun( t.place ); t.place = null; }	// a sun that lay dark (hang)
 			this.pickUp( t, from );
 		}
@@ -4055,6 +4148,36 @@ Module.add('play',function() {
 		// Thing t lying at at (none: nothing). A sun (SunModels) hangs there once it lands (hang). Another lying
 		// within LyingApart of it on the same floor, it's moved apart, within its own block (spotApart; Ken, 18 Dec
 		// 2026, n21: what a broken container leaves "needed to be spread out a little bit more within the square").
+		// An important one dead at at (world floats), of size bulk, who, as words ('Jagna', 'the baker'): its memorial
+		// (Memorials) where it fell: a thing of it put down there, or its stone stood in the nearest free block on the floor
+		// to it (StoneNear: its own, then those round it, then down, for one that died in the air).
+		memorialFor(bulk,who,at) {
+			let k = Memorials[bulk];
+			if( !k ) throw new Error( 'Play.memorialFor: no memorial for size '+bulk+' (Memorials: '+Object.keys( Memorials ).join( ', ' )+')' );
+			let of = { who: who, day: clock.day };
+			if( k.thing ) {
+				let t = this.thing( k.thing, 1 );
+				t.of = of;
+				this.putDown( t, at.slice() );
+				return t;
+			}
+			let w = this.world, x0 = Math.floor( at[0] ), y0 = Math.floor( at[1] ), z0 = Math.floor( at[2] + 0.01 );
+			let free = (x,y,z) => w.inside( x, y, z ) && w.inside( x, y, z-1 ) && w.getBlock( x, y, z ).id == 'AIR' && !w.getBlock( x, y, z-1 ).passable;
+			for( let dz=0 ; dz<=StoneNear.down ; ++dz ) for( let [dx,dy] of StoneNear.round ) {
+				let x = x0+dx, y = y0+dy, z = z0-dz;
+				if( !free( x, y, z ) ) continue;
+				w.setBlock( x, y, z, BlockType[k.block] );
+				this.memorials[ this.gridKey( { x: x, y: y, z: z } ) ] = of;
+				return [ x, y, z ];
+			}
+			throw new Error( 'Play.memorialFor: no free block on a floor near ('+at.map( v => v.toFixed(1) )+') for '+who+'\'s '+k.block+' (StoneNear)' );
+		}
+		// A large memorial's stone tapped: whom it remembers.
+		readMemorial(hit) {
+			let of = this.memorials[ this.gridKey( hit ) ];
+			if( !of ) throw new Error( 'Play.readMemorial: a '+hit.block.id+' at '+this.gridKey( hit )+' that memorials doesn\'t know (memorialFor stands each)' );
+			this.notice( inscription( of ) );
+		}
 		putDown(t,at) {
 			if( !t ) return;
 			t.at = SunModels[t.name] ? at : this.spotApart( at );
@@ -5699,6 +5822,9 @@ Module.add('play',function() {
 		castTap: castTap,		// what a tap names (Play.nameAt); a note's look too (js/notes.js)
 		Treasures: Treasures,	// the wall spear's button weighs the golden ones (js/traps.js)
 		Things: Things,			// the traps say which plug their holes (js/traps.js, Plugs)
+		PileMax: PileMax,
+		Memorials: Memorials,	// what an important one who dies leaves (js/boxes.js reads it)		// how many of each pile up: the item-kinds box reads it (js/boxes.js)
+		Sprites: Sprites, Palette: Palette,	// the maker draws by them and checks its sprites against them (tools/make.js)
 		Containers: Containers,	// a Test Box may fill one with more than fits (js/boxes.js, partial)
 		Reach: Reach,			// the verbs' reach (js/verbs.js: inReach, take; js/commands.js, Acts)
 		TalkReach: TalkReach,	// the commands' reaches (js/commands.js, Acts)

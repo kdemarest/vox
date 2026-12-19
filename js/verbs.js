@@ -161,6 +161,8 @@ Module.add('verbs',function() {
 		giveUpHabit: placeholder( Habits ),
 		joinGuild:	placeholder( Guilds ),
 		leaveGuild:	placeholder( Guilds ),
+		move:		placeholder( 'vox has no promised things, people or groups (community\'s Staging) yet' ),
+		meet:		placeholder( 'vox\'s talk (Play\'s talking to someone) doesn\'t tell the sim whom the traveller is with yet' ),
 		makePerson:	placeholder( 'vox brings no one new into an area yet: its townsfolk are its town\'s (js/town.js)' ),
 		say:		{ does: 'real', can: (p,a) => whoOf( p, a.who ) ? null : 'no one is '+a.who, run: (p,a) => p.notice( ( a.who === 'player' ? 'You' : need( p, a, 'who', 'say' ).name )+': "'+a.text+'"' ) },
 	};

@@ -96,6 +96,15 @@ Module.add('town',function() {
 		if( !Purposes.table[id] ) throw new Error( 'Town: no purpose for the venue '+id+' (js/townVenues.js): add one, with its furnishing (js/purposes.js)' );
 		if( !Purposes.table[id].envelopes.includes(e) ) throw new Error( 'Town: Purposes.'+id+' is a venue '+v.form+', '+e+', which its envelopes don\'t list (js/purposes.js)' );
 	}
+	// A visiting trader's venue (form traders) stands at a stall of the market (its purpose's stall: a kind of the market's
+	// placed districts, js/roomDistricts.js DistrictKinds), which the market's places hold (js/purposes.js). Checked as
+	// the traders take their stalls (roomsPlan), the stalls' kinds loaded by then whatever the order of loading.
+	let traderStall = (id) => {
+		let p = Purposes.table[id], places = Purposes.table.market.room.places;
+		if( !p || !p.stall ) throw new Error( 'Town: the traders\' venue '+id+' (js/townVenues.js) has no purpose with its stall (js/purposes.js, stall)' );
+		if( !DistrictKinds[p.stall] || !places[p.stall] ) throw new Error( 'Town: Purposes.'+id+'.stall is '+p.stall+', no kind of the market\'s places ('+Object.keys( places ).join( ', ' )+': js/purposes.js; js/roomDistricts.js, DistrictKinds)' );
+		return p.stall;
+	};
 	{
 		let seen = {};
 		for( let kind in Kinds ) {
@@ -369,13 +378,14 @@ Module.add('town',function() {
 		roomsPlan() {
 			let r = this.rng( 'rooms', this.attempt ), nth = {};
 			this.roomCache = this.roomCache || new Map();
+			let mustFor = (d) => Dressing.mustOf( this.tables.purpose( d.purpose ).dress || {}, { id: d.id, purpose: d.purpose, household: d.household ? d.household.people.length : null } );
 			if( !this.style ) throw new Error( 'Town: no builders\' style (TownOrganizer.styleRoll) for its rooms' );
 			for( let d of this.districts ) {
 				d.purpose = d.venue ? d.venue.type.id : d.purpose || d.kind;
 				d.envelope = d.k.shell ? 'built' : d.k.venue && d.k.venue.fence ? 'fenced' : 'open';
-				let n = nth[d.purpose] = ( nth[d.purpose] || 0 ) + 1, key = d.purpose+'|'+d.envelope+'|'+n;
+				let n = nth[d.purpose] = ( nth[d.purpose] || 0 ) + 1, key = d.purpose+'|'+d.envelope+'|'+n+'|'+mustFor( d ).length;	// a home's furnished for its household (mustOf): built again only when that changes it
 				if( !this.roomCache.has( key ) ) {
-					let o = StandingRoom.plan( { purpose: d.purpose, envelope: d.envelope, theme: this.plan, builders: this.style, seed: mixSeed( this.seed, 'town room', d.purpose, n ), tables: this.tables } );
+					let o = StandingRoom.plan( { purpose: d.purpose, envelope: d.envelope, theme: this.plan, builders: this.style, seed: mixSeed( this.seed, 'town room', d.purpose, n ), tables: this.tables, household: d.household ? d.household.people.length : null } );	// a home furnished for its household (js/dress.js, mustOf)
 					this.roomCache.set( key, StandingRoom.build( o ) );
 				}
 				d.built = this.roomCache.get( key );
@@ -386,7 +396,10 @@ Module.add('town',function() {
 			// Each visiting trader at a trader's stall of the market (its room's placed districts).
 			let stalls = this.market.built.places.filter( s => s.kind == 'trader' );
 			if( stalls.length != Traders ) throw new Error( 'Town: the market has '+stalls.length+' traders\' stalls, not one for each of the '+Traders+' traders (js/purposes.js, market\'s places)' );
-			this.traders.forEach( (t,k) => t.stall = stalls[k].name );
+			this.traders.forEach( (t,k) => {
+				if( traderStall( t.venue.id ) != stalls[k].kind ) throw new Error( 'Town: the '+t.venue.id+' stands at a '+traderStall( t.venue.id )+' stall, not the market\'s '+stalls[k].kind );
+				t.stall = stalls[k].name;
+			} );
 			// Each district's label (the overview's, the text's), its size its room's.
 			for( let d of this.districts ) {
 				let size = d.w+'×'+d.h, name = d.venue ? d.venue.type.name : d.k.name;

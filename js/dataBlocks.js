@@ -97,6 +97,7 @@ let BlockDataDefaults = {
 	lampName: null,			// what a tap on it calls it ('candles')
 	outOf: null,			// a lamp put out, made from the lit one: its key (js/oilLights.js, Lamps; js/dataPieces.js, buildPiece)
 	liftCall: false,
+	memorial: false,		// a large memorial's stone (js/play.js, Memorials): a tap reads who it remembers (Play.readMemorial)
 	reads: null,			// its written face, which a tap looks close at, a tactic written on it (js/tactics.js; js/play.js, readAt): a stele's; { lo, hi, out, wide, high } (js/dataPieces.js, readsOf)
 	refines: null,			// a key of Refines (js/play.js): a tap on it, carrying what that takes, refines it here (the saltworks' salt pan)		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
 	tapBox: null,			// [z0,z1,x0,x1,y0,y1] in blocks: where a tap meets it, one walks through it (js/play.js, castRay)
@@ -509,6 +510,28 @@ BlockData.CHEST_LID = {
 	transparent: true, passable: true, spawnable: false,
 	parts: [ w16( 1, 15, 1, 15, 6, 10, 'chest_top' ) ],
 	textureStem: ['block/chest_top.png'],
+};
+// The memorials an important one who dies leaves (Ken, 18 Dec 2026: "a kind of little memorial, you know a small one for
+// a small creature a medium one for a humanoid size and a large for bigger things. and the large maybe takes up the
+// block"; js/play.js, Memorials). The medium's headstone, carried in the hand (Bulky: drawn there, never laid in the grid).
+BlockData.HEADSTONE = {
+	transparent: true, passable: true, spawnable: false,
+	parts: [
+		w16( 0, 2, 3, 13, 5, 11, 'cobblestone' ),			// its foot
+		w16( 2, 12, 4, 12, 6.5, 9.5, 'polished_stone', [ 5, 11, 6.5, 9.5 ] ),	// the stone, narrowing to its top
+	],
+	textureStem: ['block/polished_stone.png'],
+};
+// The large memorial: a block-sized stone on a broad foot, where the one it remembers fell, read by a tap, walked through.
+BlockData.MEMORIAL_STONE = {
+	transparent: true, spawnable: false, memorial: true,
+	passable: true, tapBox: [ 0, 1, 3/16, 13/16, 3/16, 13/16 ],	// no one's stopped by it (Ken, 18 Dec 2026: "should not have collision"); a tap meets its stone
+	parts: [
+		w16( 0, 3, 0.5, 15.5, 0.5, 15.5, 'cobblestone' ),		// the foot
+		w16( 3, 15, 3, 13, 3, 13, 'polished_stone', [ 4, 12, 4, 12 ] ),	// the stone
+		w16( 15, 16, 5, 11, 5, 11, 'polished_stone' ),			// its cap
+	],
+	textureStem: ['block/polished_stone.png'],
 };
 BlockData.CHEST_TOPLESS = {
 	transparent: true,
@@ -1607,6 +1630,11 @@ let Buildables = {
 	'brewing vat':		{ planks: TradePlanks, piece: 'brewingVat', also: [] },	// a brewer's
 	'spinning wheel':	{ planks: TradePlanks, piece: 'spinningWheel', also: [] },	// a spinner's
 };
+// The made pieces (js/madeLooks.js, tools/make.js): each a buildable, its planks the maker's rule's, as the town pieces above.
+for( let id in MadeLooks.pieces ) {
+	if( Buildables[id] ) throw new Error( 'Buildables: '+id+' has a made piece (js/madeLooks.js) and a row here: one or the other' );
+	Buildables[id] = { planks: MadeLooks.pieces[id].planks, piece: madeKey( id ), also: [] };
+}
 // Each buildable's cells facing side (FRONT: toward y low, as the pieces): [ [dx,dy,dz,block id] ], from
 // the block it's built on top of's cell above.
 let pieceTurn = (side,[x,y,z]) => side == 'FRONT' ? [x,y,z] : side == 'BACK' ? [-x,-y,z] : side == 'LEFT' ? [y,-x,z] : [-y,x,z];	// as js/dataPieces.js turns a cell's place
@@ -1761,6 +1789,7 @@ return {
 	BlockDir: BlockDir,
 	FacingBlocks: FacingBlocks,	// the bookcases, built facing each way (js/carve.js, toWorld)
 	Buildables: Buildables,		// what a hammer builds (js/play.js, Build)
+	BuildPlanks: BuildPlanks, TradePlanks: TradePlanks,	// the maker's rule for a made piece's planks (tools/make.js)
 	buildCells: buildCells,
 }
 

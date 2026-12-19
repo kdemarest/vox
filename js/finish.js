@@ -74,6 +74,9 @@ Module.add('finish',function() {
 			c.rift = new Pull( c ).cut( river && river.leads );
 			comp.cut( { id: 'the chasm', kind: 'chasm', way: area.crossedBy('chasm'), crosses: crossing('chasm'), made: c.rift } );
 		}
+		// The river's air (Ken, 18 Dec 2026, o1): air vents where its water is more than half a breath from air, once the
+		// chasm is cut too (Carving.airRiver). A river that found no way (river.none) has no water of its own.
+		if( c.river && !c.river.none ) c.river.vents = c.airRiver( c.river, c.kit.doorways.flatMap( d => d.cols ) );
 		// The organizer's own cut (the pit's shaft, js/pit.js), into the finished blocks as the others: one at most,
 		// as the carving keeps one (organized; none for an ordinary dungeon).
 		let own = comp.cuts.filter( x => x.way == 'own' );

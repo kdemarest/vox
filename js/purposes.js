@@ -14,8 +14,13 @@ Module.add('purposes',function() {
 	//   dress      a dungeon room's dressing for it (js/dress.js): props, walls, kinds, runner; lives, { kind, n: [ least, most ] },
 	//              what lives in a space of it whatever the theme's creatures (a pasture's chickens: Ken, 16 Dec 2026, d5),
 	//              laid in a dungeon room's dressing (js/dress.js) and in a town's district of it (js/entities.js, livestock)
+	//              sleeps, a home's: { n, more, each }: its must sleeps n; a household past n gets a more (a piece) for each
+	//              each more of them (a house's bunk beds: Ken, 18 Dec 2026, v3; Dressing.mustOf, js/town.js passes the
+	//              household's size)
 	//   by         a theme's own room or dress, each in place of the purpose's whole (a cistern's shrine)
 	//   what       a word on it, where no table above says
+	//   stall      where it stands instead of a space of its own: a kind of the market's placed districts (js/roomDistricts.js,
+	//              DistrictKinds), furnished as that is (the visiting traders' caravans: js/town.js checks it names one)
 	//   sheathed   why a room of it is only ever carved (js/standingRoom.js; Ken, 12 Dec 2026: a Massive takes "nearly
 	//              any room without a sheath of wall"): every other purpose with a room plan may stand open or be a
 	//              building, and so its envelopes take open and built too (below)
@@ -336,6 +341,13 @@ Module.add('purposes',function() {
 		// Its stalls its placed districts (js/roomDistricts.js, DistrictKinds): a stall for each visiting trader (js/town.js,
 		// Traders), a small shop or two, small sellers.
 		market:		{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: Object.assign( townRoom( [12,12] ), { places: { trader: [3,3], shop: [1,2], small: [4,7] } } ), dress: { props: { CRATE: 2, BARREL: 2, SACK: 2 }, walls: 30 }, what: 'stalls packed on sand, crates and barrels round its edge' },
+		// The visiting traders' (Ken, 18 Dec 2026, v1: "no venue gaps"): community's caravans, of goods or of food, each at a
+		// trader's stall of the market (stall: a placed district's kind, js/roomDistricts.js, DistrictKinds), furnished as
+		// that stall is, so no room plan or dressing of their own.
+		caravan:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], stall: 'trader', what: 'a visiting trader\'s stall in the market: a counter, crates and barrels of goods' },
+		foodCaravan: { tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], stall: 'trader', what: 'a visiting food trader\'s stall in the market: a counter, crates and barrels of preserves' },
+		// The hunters' yard (v1), at the town's edge, by the way out to the caves they hunt in.
+		hunting:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [7,7] ), dress: { must: [ 'RACK', 'RACK', 'TABLE', 'BARREL' ], props: { SACK: 2, CRATE: 1, BARREL: 1 }, walls: 40 }, what: 'the hunters\' yard at the edge of town: racks of spears, a table where the catch is dressed, barrels of salted meat' },
 		gardens:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [6,6] ), dress: { props: { MUSHROOM: 3, BENCH: 1, URN: 1 }, walls: 50 }, what: 'mossy ground, glowing fungus along its edges' },
 		garden:		{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [6,6] ), dress: { rows: 'MUSHROOM', props: { SACK: 1, BARREL: 1 }, walls: 20 }, what: 'a gardener\'s gardens: rows of fungus' },
 		lot:		{ tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [6,6] ), dress: { props: { CRATE: 1, BARREL: 1, SACK: 1 }, walls: 15 }, what: 'an empty lot, some junk at its edges' },
@@ -346,7 +358,7 @@ Module.add('purposes',function() {
 		trainingGrounds: { tags: [ 'town', 'outdoors' ], envelopes: [ 'open' ], room: townRoom( [7,7] ), dress: { must: [ 'training dummy', 'training dummy', 'RACK' ], props: { RACK: 1, BARREL: 1 }, walls: 30 }, what: 'the watch\'s training grounds, by the barracks' },
 		pasture:	{ tags: [ 'town', 'outdoors' ], envelopes: [ 'fenced' ], room: townRoom( [8,8] ), dress: { lives: { kind: 'chicken', n: [ 5, 7 ] }, props: { BARREL: 1, SACK: 2 }, walls: 30 }, what: 'a pen, chickens in it, a trough and feed' },
 		shack:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [5,6] ), dress: { must: [ 'BED', 'TABLE', 'chair', 'hearth' ], props: { BARREL: 2, CRATE: 1, SACK: 2, cupboard: 1, 'wall shelf': 1 }, walls: 70 }, what: 'a plank shack for two: a bed, a table and chair, a hearth, their stores' },
-		house:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [7,8] ), dress: { must: [ 'double bed', 'BED', 'TABLE', 'chair', 'chair', 'BENCH', 'hearth', 'cupboard', 'rug' ], props: { BARREL: 2, CRATE: 1, SACK: 1, BOOKSHELF: 1, 'wall shelf': 2, RACK: 0.5 }, walls: 70 }, what: 'a brick house for four: the parents\' bed and the children\'s, a table, chairs and a bench, a hearth, a cupboard, a rug, their stores' },
+		house:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [7,8] ), dress: { must: [ 'double bed', 'BED', 'TABLE', 'chair', 'chair', 'BENCH', 'hearth', 'cupboard', 'rug' ], sleeps: { n: 4, more: 'bunk bed', each: 2 }, props: { BARREL: 2, CRATE: 1, SACK: 1, BOOKSHELF: 1, 'wall shelf': 2, RACK: 0.5 }, walls: 70 }, what: 'a brick house for four: the parents\' bed and the children\'s, a table, chairs and a bench, a hearth, a cupboard, a rug, their stores' },
 		mansion:	{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [10,12], 5 ), dress: { must: [ 'double bed', 'BED', 'BED', 'TABLE', 'TABLE', 'chair', 'chair', 'BENCH', 'BOOKSHELF', 'hearth', 'cupboard', 'rug' ], props: { URN: 2, BOOKSHELF: 1, chair: 1, 'wall shelf': 1, BARREL: 1 }, walls: 60 }, what: 'a stone mansion for six' },
 		palace:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [12,14], 6 ), dress: { must: [ 'statue', 'rug', 'writing desk', 'TABLE', 'TABLE', 'chair', 'chair', 'chair', 'BENCH', 'BOOKSHELF', 'hearth', 'double bed', 'BED', 'BED', 'cupboard' ], props: { URN: 3, BOOKSHELF: 1, RACK: 1, 'wall shelf': 1 }, walls: 60 }, what: 'the ruler\'s mansion: a hall with a statue and a rug, the planner\'s desk, a hearth, the household\'s beds' },
 		estate:		{ tags: [ 'town', 'home' ], envelopes: [ 'built' ], room: townRoom( [10,12], 5 ), dress: { must: [ 'writing desk', 'TABLE', 'chair', 'chair', 'BENCH', 'BOOKSHELF', 'hearth', 'double bed', 'BED', 'cupboard', 'rug' ], props: { URN: 2, BOOKSHELF: 1, BARREL: 1, 'wall shelf': 1 }, walls: 60 }, what: 'a noble\'s mansion' },
@@ -410,7 +422,7 @@ Module.add('purposes',function() {
 		region:		'a region\'s own',
 		test:		'a Test Box\'s own',
 	};
-	let Fields = [ 'tags', 'envelopes', 'room', 'dress', 'by', 'what', 'sheathed' ];
+	let Fields = [ 'tags', 'envelopes', 'room', 'dress', 'by', 'what', 'sheathed', 'stall' ];
 	let Envelopes = [ 'carved', 'built', 'open', 'fenced' ];	// as js/compose.js's
 	// A purpose's row checked: as loaded, and again as a table's updates leave it (js/tables.js).
 	let check = (name,p,where) => {

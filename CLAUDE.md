@@ -1,5 +1,13 @@
 # vox
 
+## Tests: Claude names them, tools/tests.js runs them
+**After a change to vox's code, name the tests it needs, and only those; the plan then runs** (Ken, 18 Dec 2026, g1–g4: "when you are forced to actually plan the tests, you do a good job"). Hooks in `.claude/settings.json` hold every Claude here to it:
+1. `node tools/tests.js candidates` lists each changed piece and the tests that ran it (the map, `tools/testPicker.js`).
+2. `node tools/tests.js plan <tests> --why "what each can catch"`: the fewest tests that can fail by this change. A test that ran none of it is refused. `plan none --why "…"` when none is needed.
+3. `node tools/tests.js run` runs exactly the plan, once, without waiting for Ken (g2); in the background when it's long. Report what ran and what failed.
+- The gate refuses any other way of running a test (Test Boxes, the check tools, Ocular, the picker's runs), and a turn can't end while code changed with no current plan, or a plan unrun.
+- The picker's own picking is off (g3), until Ken sees how this performs.
+
 Before making a new area, a new part of one (a room's purpose, a trap, decor, a block, a feature, a
 space of a new kind), or changing how areas are built: read `design.md`, "Kits: the objective", with
 its rules k1–k3 and its two checklists ("A new area type" and "A new part of an area"). In short:

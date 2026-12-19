@@ -676,6 +676,25 @@ Module.add('verbContract',function() {
 				"actor"
 			]
 		},
+		"meet": {
+			"kind": "action",
+			"summary": "The traveller is with someone now: the one they talk with (talk.html, or vox when the player talks to someone). The sim remembers whom, and since when, until they talk with another or travel (world.presence).",
+			"args": [
+				{
+					"id": "who",
+					"type": "person",
+					"optional": false
+				}
+			],
+			"refuses": [
+				"who is the player",
+				"who is dead",
+				"who is in another Area than the traveller"
+			],
+			"callers": [
+				"sim"
+			]
+		},
 		"follow": {
 			"kind": "action",
 			"summary": "Go along with the traveller: where they travel, who goes too, until resume().",
@@ -1408,6 +1427,40 @@ Module.add('verbContract',function() {
 				"neither or both of holder and area",
 				"the holder is dead",
 				"a quest makes a thing its makes doesn't list"
+			],
+			"callers": [
+				"sim",
+				"author"
+			]
+		},
+		"move": {
+			"kind": "action",
+			"summary": "Move something promised to another holder, or to an Area: a change of its parent (Staging.md). A thing staged or real moves to someone or to an Area beyond town, and is made real if that is where the traveller is; a staged person or group moves to an Area.",
+			"args": [
+				{
+					"id": "what",
+					"type": "promised",
+					"optional": false
+				},
+				{
+					"id": "holder",
+					"type": "person",
+					"optional": true
+				},
+				{
+					"id": "area",
+					"type": "area",
+					"optional": true
+				}
+			],
+			"refuses": [
+				"neither or both of holder and area",
+				"what is an Area",
+				"a holder for what isn't a thing",
+				"the holder is dead",
+				"what is a real person (they go by their own life) or a real group (vox's)",
+				"a thing to lie in town",
+				"a staged person into the traveller's Area (making a person real isn't built yet)"
 			],
 			"callers": [
 				"sim",

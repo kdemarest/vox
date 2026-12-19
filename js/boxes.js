@@ -1229,6 +1229,10 @@ Module.add('boxes',function() {
 				{ expect: '( (t,g) => play.quests.compassShown && t && Math.abs( t[0] - g[0] - 0.5 ) < 0.01 && Math.abs( t[1] - g[1] - 0.5 ) < 0.01 )( play.quests.target(), play.carving.worldPos( play.carving.town.gates.find( g => g.plan == "crypt" ).front ) )', say: 'the compass shows, pointing to the crypt gate' },
 				{ do: 'play.quests.talk( keep.o )' },
 				{ expect: '/errand already/.test( play.quests.line ) && play.quests.quest.giver[0] == keep.g.person.h', say: 'another has nothing more to give: one errand at a time' },
+				// one downed (Disables: brought to zero, lying) is still talked to by a tap (Ken, 18 Dec 2026, e3)
+				{ do: 'play.quests.choose( "OK" ), entities.disable( keep.o, null ), Object.assign( keep.o.body.pos, { x: P.pos.x + 2, y: P.pos.y, z: P.pos.z } ), aimAt( keep.o ), play.tap( 0, 0 )' },
+				{ expect: '!!keep.o.down && play.lastCommand.act == "talk" && play.lastCommand.object.m === keep.o && /errand already/.test( play.quests.line )', say: 'one lying downed: a tap still talks with them' },
+				{ do: 'keep.o.down = null, keep.o.hp = entities.hpOf( keep.o.kind )' },
 				{ do: 'play.quests.choose( "OK" ), play.quests.talk( keep.g )' },
 				{ expect: 'play.quests.line == "The "+keep.g.person.job+": \\"Do you have 3 honey?\\"" && play.quests.choices.map( c => c[0] ).join() == "Yes,No"', say: 'the giver again: "Do you have 3 honey?", Yes or No' },
 				{ do: 'play.quests.choose( "No" )' },
@@ -3544,6 +3548,36 @@ Module.add('boxes',function() {
 		],
 	};
 
+	// Memorials (Ken, 18 Dec 2026: an important one who dies leaves "a kind of little memorial ... a small one for a small
+	// creature a medium one for a humanoid size and a large for bigger things"; js/play.js, Memorials; js/entities.js,
+	// Important, Bulk): a named person a headstone, carried only in the hand; a boss cave bear a stone in its block, read by a
+	// tap; a small boss a little stone for the pack; a rat, being no one, nothing. Each says whom it remembers, saved too.
+	TestBoxes['memorials'] = {
+		size: [10,10,3], light: 15,
+		entities: [
+			{ kind: 'man', name: 'Jagna', at: [3,3], mode: 'wander', set: { name: 'Jagna' } },
+			{ kind: 'cave bear', name: 'bear', at: [6,3], mode: 'wander', set: { boss: true } },
+			{ kind: 'kobold foreman', name: 'foreman', at: [3,6], mode: 'wander', set: { boss: true } },
+			{ kind: 'giant rat', name: 'rat', at: [6,6], mode: 'wander' },
+		],
+		player: { at: [1,1], face: [5,5] },
+		steps: [
+			{ do: 'entities.die( Jagna, 0 )' },
+			{ expect: '( (t) => t.length == 1 && t[0].of.who == "Jagna" )( play.things.filter( t => t.name == "memorial" ) )', say: 'Jagna, a person: a memorial where she fell, a headstone, hers' },
+			{ do: 'entities.die( bear, 0 )' },
+			{ expect: '( () => { let g = play.carving.grid, keys = Object.keys( play.memorials ); if( keys.length != 1 ) return false; let [x,y,z] = keys[0].split( "," ).map( Number ); x -= g.x0; y -= g.y0; z -= g.z0; if( play.world.getBlock( x, y, z ).id != "MEMORIAL_STONE" ) return false; play.readMemorial( { x: x, y: y, z: z, block: play.world.getBlock( x, y, z ) } ); return /In memory of the cave bear, who died on day [0-9]+/.test( play.noticeEl.textContent ); } )()', say: 'the boss cave bear, large: its stone stands in a block, and a tap reads whom it remembers' },
+			{ do: 'entities.die( foreman, 0 )' },
+			{ expect: 'play.things.some( t => t.name == "small memorial" && t.of.who == "the kobold foreman" )', say: 'the kobold foreman, a small boss: a little memorial stone' },
+			{ do: 'entities.die( rat, 0 )' },
+			{ expect: 'play.things.filter( t => t.of ).length == 2 && Object.keys( play.memorials ).length == 1', say: 'a rat, no one: nothing left but its bits' },
+			{ do: 'play.take( play.things.find( t => t.name == "memorial" ), 0 )' },
+			{ expect: 'play.held && play.held.name == "memorial" && /In memory of Jagna, who died on day [0-9]+/.test( play.tells( play.held ) )', say: 'the headstone taken: in the hand, saying whom it remembers' },
+			{ do: 'play.take( play.things.find( t => t.name == "small memorial" ), 0 )' },
+			{ expect: 'play.slots.some( t => t && t.name == "small memorial" ) && play.held.name == "memorial"', say: 'the little stone taken: to the pack, the headstone still in the hand' },
+			{ expect: 'play.toSave().held.of.who == "Jagna" && play.toSave().slots.some( t => t && t.of && t.of.who == "the kobold foreman" )', say: 'saved with whom each remembers' },
+		],
+	};
+
 	// Item kinds (js/itemKinds.js, S4; Ken, 18 Dec 2026, x1-x4): every thing is of a kind; a name of none, or a placeholder
 	// kind of community's vox can't draw yet, is refused loudly; every carried kind but a placeholder makes a thing.
 	TestBoxes['item-kinds'] = {
@@ -3551,10 +3585,11 @@ Module.add('boxes',function() {
 		player: { at: [2,2], face: [4,4] },
 		steps: [
 			{ expect: '( () => { try { play.thing( "cyclotron", 1 ); return false; } catch( e ) { return /cyclotron is no item kind \\(ItemKinds/.test( e.message ); } } )()', say: 'a cyclotron: no item kind, refused, naming the table' },
-			{ do: 'ItemKinds[ "tin whistle" ] = { id: "tin whistle", name: "tin whistle", brief: "a small whistle", carried: true, stands: false, use: "instrument", placeholder: true, by: "traveller", said: [ "tin whistle" ] }' },
-			{ expect: '( () => { try { play.thing( "tin whistle", 1 ); return false; } catch( e ) { return /placeholder item kind/.test( e.message ); } } )()', say: 'a placeholder of community\'s: refused, vox can\'t draw one yet' },
-			{ do: 'delete ItemKinds[ "tin whistle" ]' },
-			{ expect: 'Object.values( ItemKinds ).filter( k => k.carried && !k.placeholder ).every( k => play.thing( k.id, 1 ).name === k.id )', say: 'every carried kind makes a thing, its name its kind\'s id' },
+			{ expect: 'Object.values( ItemKinds ).filter( k => k.carried ).every( k => play.thing( k.id, 1 ).name === k.id )', say: 'every carried kind makes a thing, its name its kind\'s id' },
+			// A placeholder of community's with no sprite made (Ken, 18 Dec 2026, Wanted 2 of HANDOFF-environs.md): drawn as the
+			// unknown item, one to a pile, plugging nothing. None while community proposes none: then it holds of none.
+			{ expect: 'Object.values( ItemKinds ).filter( k => k.carried && k.placeholder && !MadeLooks.sprites[ k.id ] ).every( k => Things[ k.id ] === "unknownItem" && PileMax[ k.id ] === 1 && Plugs[ k.id ] === false )', say: 'a placeholder carried with no look made: the unknown item, one to a pile, plugging nothing' },
+			{ expect: '( () => { try { let k = Object.values( ItemKinds ).find( k => !k.carried ); play.thing( k.id, 1 ); return false; } catch( e ) { return /isn\'t carried/.test( e.message ); } } )()', say: 'a kind that stands is never a thing: refused' },
 			{ expect: 'Object.values( ItemKinds ).filter( k => k.stands ).every( k => Buildables[ k.id ] ) && Object.keys( Buildables ).every( id => ItemKinds[ id ].stands )', say: 'the kinds that stand are the buildables, every one' },
 		],
 	};
@@ -4487,6 +4522,15 @@ Module.add('boxes',function() {
 			{ do: 'clock.set( 2, 9 )' },
 			{ run: 1 },
 			{ expect: 'keep.h.filter( m => Math.hypot( m.pos.x-P.pos.x, m.pos.y-P.pos.y, m.pos.z-P.pos.z ) < 48 ).some( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) > 2 )', say: 'by day, those near fly off to their roosts' },
+			// Those out of range fly too, slowly, never put on their roosts (Ken, 18 Dec 2026, e2: js/entities.js, farStep): the
+			// player away in another area (the entities' range from where they left: Entities.leftAt), all are out of it
+			{ do: 'keep.uid = P.areaUid, P.areaUid = "elsewhere", entities.leftAt.x = -1000, entities.leftAt.y = -1000, keep.rd = (m) => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ), keep.far = keep.h.filter( m => keep.rd( m ) > 6 ), keep.p0 = keep.far.map( m => [ m.pos.x, m.pos.y, m.pos.z ] )' },
+			{ run: 3 },
+			{ expect: 'keep.far.length > 0 && keep.far.every( (m,i) => keep.rd( m ) > 0.2 && Math.hypot( m.pos.x-keep.p0[i][0], m.pos.y-keep.p0[i][1], m.pos.z-keep.p0[i][2] ) > 1 && Math.hypot( m.pos.x-keep.p0[i][0], m.pos.y-keep.p0[i][1], m.pos.z-keep.p0[i][2] ) < 12 )', say: 'those out of range fly on, as far as their speed takes them, not on their roosts yet' },
+			// back in range, one flies on from where it is: nothing put
+			{ do: 'keep.b = keep.far.find( m => keep.rd( m ) > 2 ), keep.bp = [ keep.b.pos.x, keep.b.pos.y, keep.b.pos.z ], P.areaUid = keep.uid' },
+			{ run: 0.25 },
+			{ expect: 'Math.hypot( keep.b.pos.x-P.pos.x, keep.b.pos.y-P.pos.y, keep.b.pos.z-P.pos.z ) < 48 && Math.hypot( keep.b.pos.x-keep.bp[0], keep.b.pos.y-keep.bp[1], keep.b.pos.z-keep.bp[2] ) > 0.05 && Math.hypot( keep.b.pos.x-keep.bp[0], keep.b.pos.y-keep.bp[1], keep.b.pos.z-keep.bp[2] ) < 1.5', say: 'back in range, one flies on from where it was' },
 			{ until: 'keep.h.every( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 )', max: 40 },
 			{ expect: 'true', say: 'and each sits on its own' },
 			{ run: 2 },

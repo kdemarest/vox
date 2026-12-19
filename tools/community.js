@@ -45,7 +45,7 @@ const theirs = {
 	foes: keysOf(/\(\{ (role, .*?) \}\)/, 'foe built from its type'),
 };
 
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js', 'itemKinds.js']);
+const vox = voxload(['utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'organizeMine.js', 'cavern.js', 'organizeRegion.js', 'organizePlaceholder.js', 'townVenues.js', 'happenings.js', 'verbContract.js', 'verbs.js', 'activities.js', 'itemKinds.js']);
 const C = vox.Community;
 // What vox's placeholders take of each shape (js/community.js): an away place whole; a thing's is and with
 // (its at is the area itself, its town the town's: not an area's); a foe's role (at likewise).
@@ -207,6 +207,9 @@ console.log('  ' + vox.Verbs.text());
 	const untaken = proposed.filter(k => !vox.ItemKinds[k.id]).map(k => k.id);
 	if (untaken.length) drift.push(`item kinds: community proposed ${untaken.join(', ')} (itemKinds.json), not taken into js/itemKinds.js: add each as a row, placeholder: true, with its by and said`);
 	const kinds = Object.values(vox.ItemKinds);
+	// The placeholders' looks (S5, tools/make.js): each one carried wants a sprite, each standing a piece, till the maker makes it.
+	const lookless = kinds.filter(k => k.placeholder && ((k.carried && !vox.MadeLooks.sprites[k.id]) || (k.stands && !vox.MadeLooks.pieces[k.id]))).map(k => k.id);
+	console.log(`  looks: ${Object.keys(vox.MadeLooks.sprites).length} sprites and ${Object.keys(vox.MadeLooks.pieces).length} pieces made (js/madeLooks.js); ${lookless.length ? 'wanted for ' + lookless.join(', ') + ': node tools/make.js --run makes them' : 'none wanted'}`);
 	console.log(`  item kinds: ${kinds.length} in vox (${kinds.filter(k => k.carried).length} carried, ${kinds.filter(k => k.stands).length} built, ${kinds.filter(k => k.placeholder).length} community's placeholders); community proposed ${proposed.length}, ${untaken.length} not taken in`);
 }
 drift.push(...missing);

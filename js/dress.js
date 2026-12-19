@@ -139,32 +139,34 @@ Module.add('dress',function() {
 	// 'middle' (out on the floor, as near the middle as it fits: a well, a fountain). A thing of several blocks is
 	// a piece (js/dataPieces.js, TownPieces: an anvil, a forge, a well; a kept hive), its prop named as what it
 	// stands for (PieceOf), added below: piece, the piece; it faces into the room from its wall, or toward the room's first
-	// doorway out in the middle.
+	// doorway out in the middle. name: what people call it (Ken, 18 Dec 2026, v2: "a name for each block and piece as people
+	// say it", for community's people: tools/purposes.js prints them); a piece's its own.
 	let Props = {
-		BOOKSHELF:	{ tall: 2, row: true },
-		RACK:		{ tall: 2 },
-		BED:		{ tall: 1, row: true },
-		TABLE:		{ tall: 1 },
-		BENCH:		{ tall: 1, row: true },
-		BARREL:		{ tall: 1 },
-		CRATE:		{ tall: 1 },
-		SACK:		{ tall: 1 },
-		URN:		{ tall: 1 },
-		ALTAR:		{ tall: 1 },
-		BONEPILE:	{ tall: 1 },
-		NEST:		{ tall: 1 },
-		WHEEL:		{ tall: 2 },
-		MUSHROOM:	{ tall: 1 },
-		ORE:		{ tall: 2 },
+		BOOKSHELF:	{ tall: 2, row: true, name: 'bookshelf' },
+		RACK:		{ tall: 2, name: 'rack' },
+		BED:		{ tall: 1, row: true, name: 'bed' },
+		TABLE:		{ tall: 1, name: 'table' },
+		BENCH:		{ tall: 1, row: true, name: 'bench' },
+		BARREL:		{ tall: 1, name: 'barrel' },
+		CRATE:		{ tall: 1, name: 'crate' },
+		SACK:		{ tall: 1, name: 'sack' },
+		URN:		{ tall: 1, name: 'urn' },
+		ALTAR:		{ tall: 1, name: 'altar' },
+		BONEPILE:	{ tall: 1, name: 'bone pile' },
+		NEST:		{ tall: 1, name: 'nest' },
+		WHEEL:		{ tall: 2, name: 'valve wheel' },
+		MUSHROOM:	{ tall: 1, name: 'glowing mushrooms' },
+		ORE:		{ tall: 2, name: 'ore' },
 	};
 	// Where a piece stands, if not against a wall.
 	let PieceStands = { well: 'middle', fountain: 'middle', statue: 'middle', 'training dummy': 'middle', 'peddler\'s wagon': 'middle', 'kept hive': 'middle', rug: 'middle' };
 	let pieceProp = (what,p) => {
 		if( Props[what] ) throw new Error( 'Props: '+what+' is a prop and a piece (PieceOf, js/dataPieces.js)' );
-		Props[what] = { piece: p, tall: Math.max( ...p.cells.map( c => c.at[2] ) ) + 1, stands: PieceStands[what] || 'wall', sticks: !!p.sticks };	// sticks: a piece that says so (a wall shelf)
+		Props[what] = { name: what, piece: p, tall: Math.max( ...p.cells.map( c => c.at[2] ) ) + 1, stands: PieceStands[what] || 'wall', sticks: !!p.sticks };	// sticks: a piece that says so (a wall shelf)
 	};
 	for( let what in PieceOf ) pieceProp( what, PieceOf[what] );
 	pieceProp( 'kept hive', KeptHive );	// a park's (js/oilLights.js; Ken, 7 Dec 2026: "make the bees")
+	for( let name in Props ) if( typeof Props[name].name != 'string' || !Props[name].name ) throw new Error( 'Props.'+name+' has no name, what people call it (js/dress.js, Props)' );
 	for( let what in PieceStands ) if( !Props[what] ) throw new Error( 'PieceStands names '+what+', no piece (PieceOf, js/dataPieces.js)' );
 	for( let name in Props ) if( Props[name].stands && Props[name].stands != 'wall' && Props[name].stands != 'middle' ) throw new Error( 'Props.'+name+'.stands is '+Props[name].stands+', not wall or middle' );
 
@@ -391,7 +393,7 @@ Module.add('dress',function() {
 				let within = new Set( s.blocks.map( b => ck(...b) ) );
 				for( let name of s.dress.must ) this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand, within, district: s.name } );
 			}
-			for( let name of purpose.must || [] ) this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand } );
+			for( let name of Dressing.mustOf( purpose, beat ) ) this.placeThing( room, name, { runs, used, take, open, cornered, entry, rand } );
 			if( purpose.rows ) this.placeRows( room, purpose.rows, { used, take, open } );
 			for( let r of runs ) {
 				for( let i=0 ; i<r.blocks.length ; ++i ) {
@@ -462,6 +464,18 @@ Module.add('dress',function() {
 		// What things (Props names) need of a room, for its plan to grow till they fit (js/room.js, lacks): wall,
 		// blocks along its walls (each as wide as it is, and a block clear); middle, blocks of its floor (each with a
 		// block all round it).
+		// What a room of a purpose (its dress) must have: its must, and in a home whose household is past what it sleeps
+		// (dress.sleeps: { n, more, each }; Ken, 18 Dec 2026, v3: "just making more beds or bunk beds"), a more for each
+		// each more of them. beat.household: the household's size, a home's only (js/standingRoom.js; js/town.js gives
+		// it); a purpose that says nothing of sleeping (no sleeps) is furnished as it is, whoever lives there.
+		static mustOf(dress,beat) {
+			let must = dress.must || [], n = beat.household, sl = dress.sleeps;
+			if( n === undefined || n === null || !sl ) return must;
+			if( !Number.isInteger(n) || n < 1 ) throw new Error( 'Dressing.mustOf: the '+beat.id+'\'s household is '+n+', not a count of people' );
+			if( !( Number.isInteger( sl.n ) && sl.n > 0 && Number.isInteger( sl.each ) && sl.each > 0 && Props[sl.more] ) ) throw new Error( 'Dressing.mustOf: the '+beat.purpose+'\'s dress.sleeps is '+JSON.stringify( sl )+', not { n, more (a Props name), each } (js/purposes.js)' );
+			let past = n - sl.n;
+			return past > 0 ? must.concat( Array( Math.ceil( past/sl.each ) ).fill( sl.more ) ) : must;
+		}
 		static needs(names) {
 			let out = { wall: 0, middle: 0 };
 			for( let name of names ) {
@@ -675,6 +689,7 @@ Module.add('dress',function() {
 	return {
 		DressThemes: DressThemes,
 		Props: Props,
+		StubKinds: StubKinds,	// what a stub is for: tools/purposes.js prints it for community
 		Dressing: Dressing,
 	};
 });

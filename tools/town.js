@@ -17,7 +17,7 @@
 //
 // Exits 1 if any broke or failed a check.
 const voxload = require('./voxload.js');
-const vox = voxload(['utilities.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'dataBlocks.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
+const vox = voxload(['utilities.js', 'madeLooks.js', 'dataPieces.js', 'classical.js', 'formations.js', 'oilLights.js', 'dataBlocks.js', 'clock.js', 'sun.js', 'story.js', 'depths.js', 'updates.js', 'purposes.js', 'tables.js', 'room.js', 'dress.js', 'carve.js', 'gates.js', 'atlas.js', 'rift.js', 'river.js', 'townVenues.js', 'happenings.js', 'town.js', 'planner.js', 'roomDistricts.js', 'bluLayout.js', 'hall.js', 'decor.js', 'itemKinds.js', 'traps.js', 'pit.js', 'community.js', 'compose.js', 'spaceKinds.js', 'frost.js', 'cast.js', 'finish.js', 'organizers.js', 'cavern.js', 'standingRoom.js', 'organizeTown.js']);
 
 const args = process.argv.slice(2);
 let plan = 'crypt', brief = false, depth = null;
@@ -114,7 +114,22 @@ function sunCheck(town) {
 	return { at, problems, night };
 }
 
-let failed = 0;
+// A house keeps its size, furnished for its household (Ken, 18 Dec 2026, v3; js/dress.js, Dressing.mustOf): built as the
+// town builds one (js/town.js, roomsPlan), for households of 4, 6 and 8, it holds no bunk bed, one and two. problems: what's wrong.
+function bunksCheck(town) {
+	const problems = [], sl = town.tables.purpose('house').dress.sleeps;
+	for (const n of [4, 6, 8]) {
+		const want = Math.max(0, Math.ceil((n - sl.n) / sl.each));
+		let room;
+		try { room = vox.StandingRoom.build(vox.StandingRoom.plan({ purpose: 'house', envelope: 'built', theme: town.plan, builders: town.style, seed: 7, tables: town.tables, household: n })); }
+		catch (e) { problems.push(`a house for ${n} broke: ${e.message}`); continue; }
+		const got = room.pieces.filter(q => q.what === sl.more).length;
+		if (got !== want) problems.push(`a house for ${n} has ${got} ${sl.more}s, not ${want}`);
+	}
+	return problems;
+}
+
+let failed = 0, bunks = null;
 for (const seed of seeds) {
 	let town;
 	try { town = vox.Compose.area({ organizer: 'town', areaKind: plan, seed, depth: depth === null ? vox.Depths.play : depth }, { lookAnyway: true }).organizer; }
@@ -122,6 +137,11 @@ for (const seed of seeds) {
 	const c = town.carving;
 	const sun = town.sun ? sunCheck(town) : null;
 	const venues = venueCheck(town), lamps = lampsCheck(town);
+	if (bunks === null) {	// once a run: the house's growth doesn't depend on the seed
+		bunks = bunksCheck(town);
+		if (bunks.length) failed += 1;
+		console.log(`houses for big households (bunks check): ${bunks.length ? 'FAILED: ' + bunks.join('; ') : 'passed: for 4, 6 and 8, none, one and two bunk beds'}`);
+	}
 	if (c.problems || (sun && sun.problems.length) || venues.length || lamps.length) failed += 1;
 	console.log(`town ${plan} ${seed}: lamps check: ${lamps.length ? 'FAILED: ' + lamps.join('; ') : 'passed: nothing in it burns'}`);
 	const venuesBrief = venues.length ? 'venues FAILED: ' + venues.join('; ') : `${town.districts.filter(d => d.k.shell).length} buildings, ${town.pieces.length} pieces, ${town.standIns.length} stand-ins, ${town.venues.length} venues`;

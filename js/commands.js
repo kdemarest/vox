@@ -74,6 +74,7 @@ Module.add('commands',function() {
 		searchBones: { verb: 'search', reach: Reach, far: 'leapBeside', run: (p,c) => p.search( hitOf(c) ) },
 		reveal:		{ verb: 'search', reach: Reach, far: 'leapToward', run: (p,c) => p.reveal( p.hiddenAt[ p.gridKey( hitOf(c) ) ] ) },
 		read:		{ verb: 'read', reach: Reach, far: 'leapToward', run: (p,c) => p.readAt( hitOf(c) ) },
+		readMemorial: { verb: 'read', reach: Reach, far: 'leapToward', run: (p,c) => p.readMemorial( hitOf(c) ) },
 		refine:		{ verb: 'refine', reach: Reach, far: 'leapToward', run: (p,c) => p.refine( hitOf(c) ) },
 		takeComb:	{ verb: 'take', reach: Reach, far: 'leapToward', run: (p,c) => p.takeComb( hitOf(c) ) },
 		takeHoney:	{ verb: 'take', reach: Reach, far: 'leapToward', run: (p,c) => p.takeHoney( hitOf(c) ) },
@@ -130,7 +131,8 @@ Module.add('commands',function() {
 		{ of: (b) => b.id == 'WEAPON_RACK',		tap: 'takeFromRack' },
 		{ of: (b) => !!Containers[b.id],		tap: 'open' },		// a chest, barrel, crate, sack or urn (Containers, js/play.js)
 		{ of: (b) => !!b.bones,					tap: 'searchBones' },	// a bone pile, a niche's bones or skull
-		{ of: (b) => !!b.reads,					tap: 'read' },		// a stele (js/dataPieces.js, readsOf)
+		{ of: (b) => !!b.reads,					tap: 'read' },
+		{ of: (b) => b.memorial,				tap: 'readMemorial' },	// a large memorial's stone (js/play.js, Memorials)		// a stele (js/dataPieces.js, readsOf)
 		{ of: (b) => !!b.refines,				tap: 'refine' },	// the saltworks' salt pan (js/dataPieces.js, refines)
 		{ of: (b) => b.combs != null,			tap: 'takeComb' },	// a wild hive's block (js/oilLights.js)
 		{ of: (b) => !!b.honey,					tap: 'takeHoney' },	// a kept hive's block (js/oilLights.js, KeptHoney)
@@ -217,7 +219,7 @@ Module.add('commands',function() {
 	// sun before that, the entity before all; a blow being struck and a lift's button before everything.
 	let Worlds = {
 		tap: {
-			meets: (b) => !!( b.snuffsTo || b.relightsTo ),	// a lamp, though one walks through it (castRay's meets)
+			meets: (b) => !!( b.snuffsTo || b.relightsTo || b.memorial ),	// a lamp or a large memorial, though one walks through it (castRay's meets)
 			candidates: (p,ray,pass) => {
 				let far = 40, o = ray.o, d = ray.d;
 				let hit = castRay( p.world, o, d, far, pass ? null : Worlds.tap.meets );

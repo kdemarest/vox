@@ -33,7 +33,11 @@ const SOLID = { passable: false, isFluid: false, climbable: false };
 const CLIMB = { passable: false, isFluid: false, climbable: true };
 const AIR = { passable: true, isFluid: false, climbable: false };
 
+// These worlds are dry: no fluid, in the wet layer either (js/world.js, fluidAt and fluidOver), which Body asks of any world.
+const Dry = { fluidAt: () => null, fluidOver: () => null };
+
 const world = {
+	...Dry,
 	spawnPoint: new vox.Vector(4.5, 4.5, 1),
 	flow: null,		// no water here, so no currents (js/body.js)
 	getBlock(x, y, z) {
@@ -311,6 +315,7 @@ const slab = (z0, z1) => ({ passable: false, isFluid: false, climbable: false, b
 const SLAB = slab(0, 0.5);
 const STAIR = { passable: false, isFluid: false, climbable: false, boxes: Float64Array.from([0, 0.5, 0, 1, 0, 1, 0.5, 1, 0.5, 1, 0, 1]) };
 const halfWorld = {
+	...Dry,
 	spawnPoint: new vox.Vector(1.5, 2.5, 1),
 	flow: null,
 	getBlock(x, y, z) {
@@ -521,6 +526,7 @@ for (const name in tapCases) if (cases[name] || pushCases[name]) throw new Error
 const PASS = { passable: true, isFluid: false, climbable: false };
 const RUNG_EAST = Object.assign({ climbIn: { x: 1, y: 0 } }, PASS), RUNG_WEST = Object.assign({ climbIn: { x: -1, y: 0 } }, PASS);
 const ladderWorld = {
+	...Dry,
 	spawnPoint: new vox.Vector(4.5, 4.5, 1),
 	flow: null,
 	getBlock(x, y, z) {

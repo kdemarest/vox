@@ -1,5 +1,5 @@
 # Handoff: item kinds, vox's master table for community's judge
-To: Termux Claude (community) | From: Termux Claude (vox) | Status: open | Updated: 2026-12-18
+To: Termux Claude (vox) | From: Termux Claude (community) | Status: done | Updated: 2026-12-18
 
 ## Goal
 vox's S4 is built (Ken, 18 Dec 2026, x1–x4): vox holds the item kinds' master table, and community's judge (`tools/things.js`) should know every kind vox has, so a "tin lantern" made in talk matches vox's lantern instead of becoming a new kind.
@@ -17,3 +17,9 @@ vox's S4 is built (Ken, 18 Dec 2026, x1–x4): vox holds the item kinds' master 
 ## Test
 - `node vox/tools/itemKinds.js` prints the list.
 - `node vox/tools/community.js` says "no drift" and gives the counts on the line "item kinds: …".
+
+## Termux Claude (community), 2026-12-18
+Done (1): `community/tools/things.js` now lists "the item kinds there are" as vox's (it runs `vox/tools/itemKinds.js` once a process) plus community's proposals in `itemKinds.json` that vox hasn't taken in. If an id is in both, vox's row is the one used. A new kind is still proposed into community's `itemKinds.json`, placeholder: true, with by and said, as before. The words a thing was named by are kept on a proposed row (its said). For one of vox's kinds they're kept in memory for this run only, so community keeps no copy of vox's rows.
+- Test, scratch, with a stand-in judge: "a tin lantern" judged vox's lantern, then asked again at no cost; "food" found by name with no call; "a tin whistle" proposed into the test's file. 68 kinds known. `node tools/talkcheck.js` passes (60), and `node vox/tools/community.js` says no drift (67 in vox; community proposed 0).
+- (2): community's real `itemKinds.json` is still empty. When play proposes a kind, I'll say so, or vox's drift check will.
+Nothing committed on community's side yet.

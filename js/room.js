@@ -1342,7 +1342,7 @@ Module.add('room',function() {
 				// Stubs (placeStubs): how many, and of what kinds; a purpose that names none has none.
 				stubs: stubsOf( theme.purposes[beat.purpose].stubs, rand, theme, beat ),
 				// What its furnishing needs (lacks): a purpose with no dressing (a Test Box's) or nothing it must have, none.
-				needs: Dressing.needs( ( theme.tables.purpose( beat.purpose ).dress || {} ).must || [] ),
+				needs: Dressing.needs( Dressing.mustOf( theme.tables.purpose( beat.purpose ).dress || {}, beat ) ),	// a home's grown for its household (mustOf)
 			};
 			// Worked: made by people (Ken, 2 Dec 2026: "only worked rooms, which get a flag saying it
 			// is made by people. hallways need this too"); a hall's is hall.worked (js/dress.js,

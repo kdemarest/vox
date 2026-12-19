@@ -84,14 +84,17 @@ Module.add('standingRoom',function() {
 		// The purposes that may stand in an envelope.
 		purposes: (envelope) => Object.keys( Purposes.table ).filter( n => Purposes.table[n].room && Purposes.table[n].envelopes.includes( envelope ) ),
 		// Planned (planRoom): its shape, size and features. spec: { purpose, envelope, theme (a dungeon theme),
-		// builders (a style), seed, tables (the area's, js/tables.js) }.
+		// builders (a style), seed, tables (the area's, js/tables.js), and household for a home (how many live in it) }.
 		plan(spec) {
 			for( let f of [ 'purpose', 'envelope', 'theme', 'builders', 'seed', 'tables' ] ) if( spec[f] === undefined ) throw new Error( 'StandingRoom.plan: no '+f );
 			let { purpose, envelope, theme, builders, seed, tables } = spec, p = tables.purpose( purpose ), e = Envelopes[envelope];
 			if( !p || !p.room ) throw new Error( 'StandingRoom: '+purpose+' has no room plan (js/purposes.js)' );
 			if( !e ) throw new Error( 'StandingRoom: envelope '+envelope+', not one of '+Object.keys(Envelopes).join(', ') );
 			if( !p.envelopes.includes( envelope ) ) throw new Error( 'StandingRoom: a '+purpose+' is never '+envelope+( p.sheathed ? ' ('+p.sheathed+')' : '' )+' (js/purposes.js)' );
-			let beat = { id: 'the '+purpose, kind: 'room', role: 'main', difficulty: Role, level: 0, holds: [], seed: seed, feet: 0, purpose: purpose };
+			// household: a home's, how many live in it, its furnishing grown for them (js/dress.js, Dressing.mustOf); only a
+			// home has one, so it's genuinely optional (null: no one's home).
+			let household = spec.household === undefined ? null : spec.household;
+			let beat = { id: 'the '+purpose, kind: 'room', role: 'main', difficulty: Role, level: 0, holds: [], seed: seed, feet: 0, purpose: purpose, household: household };
 			let r = new Random.PseudoGenerator(); r.seed( mixSeed( seed, 'standing room', purpose ) );
 			let plan = planRoom( beat, themeOf( theme, builders, envelope, tables ), r, e.openings == 'front' ? 1 : 4 );
 			for( let f of plan.program.features ) if( e.drops.includes(f) ) throw new Error( 'StandingRoom: the '+envelope+' '+purpose+' has a '+f+', which it never has (Envelopes.'+envelope+'.drops)' );

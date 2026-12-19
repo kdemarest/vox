@@ -64,7 +64,8 @@ Module.add('river',function() {
 	// Steps of tunnel between air pockets, by its air: now one drowns (js/play.js, DrownEvery), never
 	// farther apart than a flood's pockets may be, what Breath.flood of a breath swims in still water
 	// (js/carve.js; Ken, 12 Dec 2026: "15 blocks is your air pocket distance"). A river of no air has one
-	// only where a breath would run out; a river of pockets, one every so often within that.
+	// only where a breath would run out; a river of pockets, one every so often within that. In still water: against
+	// the current a stretch can take longer, and the Finish adds air vents there (js/carve.js, airRiver; o1).
 	let PocketMost = floor( Breath.seconds*Breath.flood*Breath.swim );
 	let PocketEvery = { none: [ PocketMost, PocketMost ], pockets: [ 10, PocketMost ] };
 	let NoneAir = 2;				// blocks high a river of no air's pockets are

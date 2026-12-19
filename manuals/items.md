@@ -17,7 +17,7 @@ Keyed by its id: lowercase words, never renamed. `{ name, brief, carried, stands
 - `brief`: what it is, in a few words. Community's judge matches what's named in talk against these, so make it say what the thing is.
 - `carried`, `stands`: true or false, at least one true.
 - `use`: one of `ItemUses`, which is community's list (`tools/things.js`, USES).
-- `placeholder: true`: a kind community proposed that vox can't draw or make yet. `by` and `said` are as community gave them. `play.thing` refuses one, saying so.
+- `placeholder: true`: a kind community proposed, taken in. `by` and `said` are as community gave them. Until it has a look, one carried is drawn as the unknown item (a tied bundle with a question mark; Ken, 18 Dec 2026), one to a pile, plugging nothing, and one that stands isn't buildable. The maker (`node tools/make.js --run`; manuals/make.md) makes its look: a sprite if it's carried, a piece if it stands (S5, m3).
 
 ## To add a kind vox has
 1. Add its row to `ItemKinds`.
@@ -30,4 +30,4 @@ Keyed by its id: lowercase words, never renamed. `{ name, brief, carried, stands
 `node tools/community.js` reports it as drift: "community proposed <id> (itemKinds.json), not taken into js/itemKinds.js".
 1. Copy its row into ItemKinds, below the line for community's proposals: `{ name, brief, carried, stands, use, placeholder: true, by, said }`. Write `stands: false` if community's row leaves it out, and `carried: false` likewise.
 2. Run `node tools/community.js` again: no drift.
-3. When vox can draw and make it, give it a sprite and its tables, and remove `placeholder`, `by` and `said`.
+3. Its look comes from the maker (`node tools/make.js --run`). When vox makes it its own, with its tables (Uses, Weapons...), remove `placeholder`, `by` and `said`, and move its made look by hand into Sprites or the pieces.

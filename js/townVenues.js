@@ -13,7 +13,7 @@ Module.add('townVenues',function() {
 	//           the estate), 'inn' (the tavern is the inn, where the traders lodge), 'traders' (the 3
 	//           visiting traders' stalls in the market), 'gardens' (one of the town's gardens), 'lot'
 	//           (a wagon in an empty lot), 'gate' (they work beyond a gate: the miners through the
-	//           mines', the hunters through the cave's), or null: not in a cavern town (no river, lake
+	//           mines'), or null: not in a cavern town (no river, lake
 	//           or fishing; vox needs.md, in community, asks for a cavern town's list);
 	//   w, h:   its footprint in blocks, walls included (turned at random); the smallest, 6×6, leaves
 	//           4×4 inside, room for an entity 2.8×2.8 through its doorway (3 wide, 3 high);
@@ -40,7 +40,8 @@ Module.add('townVenues',function() {
 			jobs: { farmer: { onePerVenue: true, useIfSingular: true, mustPickFirst: true }, farmHand: {} } },
 		pasture:     { aspect: 'food', chance: 1, workforceMax: 20, form: 'open', w: 10, h: 10, floor: 'GRAVEL', letter: 'N', near: 'outlier', fence: 'COBBLESTONE', name: 'pen', standIns: [],
 			jobs: { shepherd: {}, cowboy: {} } },
-		hunting:     { aspect: 'food', chance: 1, workforceMax: 3, form: 'gate', gate: 'cave', jobs: { hunter: {} } },
+		// the hunters' yard at the town's edge (Ken, 18 Dec 2026, v1: "no venue gaps"); they hunt beyond its gates.
+		hunting:     { aspect: 'food', chance: 1, workforceMax: 3, form: 'open', w: 8, h: 8, floor: 'GRAVEL', letter: 'U', near: 'outlier', name: 'hunters\' yard', standIns: [], jobs: { hunter: {} } },
 		fishing:     { aspect: 'food', form: null, jobs: { fisher: {} } },
 		foodCaravan: { aspect: 'food', form: 'traders', jobs: { foodTrader: {} } },
 		garden:      { aspect: 'food', chance: 1, workforceMax: 5, form: 'gardens', neverPickFirst: true, jobs: { botanist: {}, beeKeeper: {} } },

@@ -55,6 +55,9 @@ Module.add('itemKinds',function() {
 		'flask of water':	carried( 'drink', 'a flask of water' ),
 		'salt':				carried( 'trade good', 'salt, the world\'s money; it burns slugs and oozes' ),
 		'chest lid':		carried( 'armour', 'a chest\'s lid, held up as a shield' ),
+		// ---- the memorials an important one who dies leaves (js/play.js, Memorials), each its own inscription ----
+		'small memorial':	carried( 'ritual', 'a little memorial stone, in memory of someone small' ),
+		'memorial':			carried( 'ritual', 'a headstone in memory of someone, carried in the hand' ),
 		// ---- lights ----
 		'lantern':			carried( 'light', 'a lantern one carries' ),
 		'oil lamp':			carried( 'light', 'a small oil lamp taken down from its place' ),

@@ -59,7 +59,7 @@ Every entity has one core (Ken, 16 Dec 2026: "being a Town's person is an aspect
 
 - **Hunting, feeding, retiring and fleeing are shared** (P4, Ken, 16 Dec 2026: "the hawks behavior should NOT be a one off"). Any kind gets them from its row:
   - **Prowl** (Intents `prowl`): a hungry walker that perceives no prey goes to the prey it knows of (`preyKnown`, within 30 blocks).
-  - **A flock's hunt** (`huntFor`, `flockStep`): a hungry member is sent down first. Its sweep goes to its prey wherever the prey is, stays over it up to 3 s, then circles round it. Out of the player's range, it is put there already hunting (`flockSettle`). How far a happening's flock goes hunting is its row's `hunts`.
+  - **A flock's hunt** (`huntFor`, `flockStep`): a hungry member is sent down first. Its sweep goes to its prey wherever the prey is, stays over it up to 3 s, then circles round it. Out of the player's range, it flies there too, slowly (`farStep`). How far a happening's flock goes hunting is its row's `hunts`.
   - **Feeding** (`disable`): a hunter that brings its prey down eats beside it. A flier comes down to it first (`alight`).
   - **Retiring** (Natures `sated: 'retire'`): fed, a flock's member flies to its roost (up to its flock's height first), and a walker goes home, until its next time out. The night hawk's meal lasts the night.
   - **Fleeing** (Intents `afraid`): a hunted one with a home, a town's person, runs home (`refugeOf`). Others run away.
@@ -75,6 +75,16 @@ Every entity has one core (Ken, 16 Dec 2026: "being a Town's person is an aspect
 The moods stay as they are, each a field of its own (`angry`, `panic`, `warned`; the kind's `hostile`). Each one says whom it's about: the foe, or `fear.of`.
 
 All four phases (P1–P4, approved 16 Dec 2026) are built.
+
+## Memorials: who is important, and how big each kind is
+When someone important dies, they burst into bits as every creature does, and a memorial is also left where they fell (Ken, 18 Dec 2026).
+- **Who is important** is `Important` in `js/entities.js`: any entity with one of its fields. That is a person of a town (`person`), one of the cast with a name (`name`: the quest figures), or a dungeon's boss (`boss`, set from its room's dressing). Anything else, a rat or a ghoul, leaves only its bits.
+- **How big each kind is** is `Bulk`: `small`, `medium` (a person's size) or `large`. Every kind of `Natures` is listed, and so are the bosses that use the default rows (the troll, the barrow lord). A new kind needs its size, or vox won't load.
+- **What each size leaves** is `Memorials` in `js/play.js`:
+  - small: a little memorial stone, which goes in the pack;
+  - medium: a headstone, carried only in the hand (`Bulky`);
+  - large: a stone that fills its block (`MEMORIAL_STONE`), which can't be moved, and is read by a tap.
+- Each memorial says whom it remembers and the day they died ("In memory of the baker, who died on day 3"). A thing keeps it in its `of` field, which is saved; a stone keeps it in the area's `memorials`. Community keeps only the area someone died in (`diedAt`).
 
 ## Segments
 
@@ -100,7 +110,7 @@ How every flock flies (Ken, 17 Dec 2026), in js/entities.js:
 - **Checked lines** (`flyTo`, `tryLeg`, `traceAir`): every change of height (down to sweep, back up), every far stop, every flight to or from a roost, is one straight line traced from where it goes back toward the flier. One trace a frame; blocked, it tries again next frame, meanwhile going on with its own level; blocked `Frustrate` (3) s, it goes to the nearest point the trace reached and flies the rest. Within `Near` (2) blocks on its own level it flies straight on, sliding round what is in its way (pillars).
 - **Up first**: nothing flies roost to prey or prey to roost; it goes back to the flock's height first. A roost is reached from its gate.
 - **The swoop** comes back up the way it went down (`swoopStep`, its `rise`).
-- **Out of range**: one it hunts off the map (out of the room, the cavern), it goes back to the circle; back on it, it hunts again. A flock member past `ActiveRange` gives up any hunt and is put where it would be (`flockSettle`): on its roost, round its middle, or, hungry and out, over its prey.
+- **Out of range**: one it hunts off the map (out of the room, the cavern), it goes back to the circle; back on it, it hunts again. A flock member past `ActiveRange` gives up any hunt it had begun, and flies on unseen (`farStep`; Ken, 18 Dec 2026, e2): once a game second it does what it would in range (`flockStep`: to its roost by its gate and front, round its middle, sent down over its prey), flown straight at its pace for the time since, and checked only along that line. Blocked, it goes as far as it got and asks again; blocked at once, it is put there and the console says so. Back in range, it flies on from where it is.
 
 ## Knocked from the sky
 
