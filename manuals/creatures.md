@@ -119,3 +119,147 @@ A thrown thing's `grounds` (Hurled, js/play.js) is the condition a hit anywhere 
 ## Testing
 
 A box per behaviour in `js/boxes.js` (`bat-flock` and `hawk-flock` (`flockBox(kind)`: circling high, one sent down yellow, red once it finds one, swooping; it still dives at one two blocks under, deeper it gives up), `alarm-marks` (laid flat seen from under), `bat-flock-water` (one under water is never found), `bat-flock-cistern` (a cistern's pale bats are flocks), `town-night-hawks` (the home town's flock: each roost's gate a clear line from the flock's height, circling at it at night, each to its roost by day and still, one hit hunts, out again at night), `town-hawk-hunts` (a hungry one takes one, feeds, retires to its roost; with no chickens it hunts a townsperson, who runs home; nothing burns), `hawk-front-wait`, `fliers-downed` (a spear knocks a night hawk and a giant bat from the sky), `town-gouges` (four gouges, sized, vines to their lips; a shot), `gar`, `gar-poise` (it swims round to before one, waits there with its tail beating and its body straight behind, then darts), `lamprey`, `pale-bat`, `drowned-grab`, `drowned-land`, `drowned-lurk`, `drowned-retreat`, `ghoul-grab`, `frog-leap`), `water-creatures` to see them (shots), and `two-arms` (both arms hanging, one swinging, both grabbing; the frog's body). A creature that starts in water skips the walk check's reach test in a box (`glides`).
+
+## Creatures to come (Ken's designs, not built yet)
+
+Ken's brainstorm, 20 Dec 2026. "Today" says what the code has already; check it again before building. The player has 5 hp, so a tenth of one's health is 0.5 and a third about 1.7.
+
+### Grades
+
+The same monster at a higher level of capability, in Roman numerals: an antlion IV (Ken). "Level" is a Legacy's word, "class" is a nature's (`Natures`, `is`), and "difficulty" is how hard a fight is for the player as they are.
+
+### Damage types
+
+Every blow has a type, and every kind says which types it shrugs off, by data (Ken, 20 Dec 2026), as Flogue had it (`flogue/src/data.js`, `DamageType`; the lists by class in `dataMonsters.js`, a copy of which is `reference/dataMonsters.flogue.js`; `entity.js`, `assessVIR`).
+
+- **Flogue's types:**
+  - physical: cut, stab, bite, claw, chop, bash;
+  - elemental: burn, freeze, shock, water;
+  - divine: smite, rot;
+  - others: corrode, poison, light, suffocate.
+- **What a kind is to a type:** immune (no harm), resistant (half), vulnerable (double), or none of them. Flogue asked in the order vulnerable, immune, resistant, and took the first.
+- **Flogue's lists,** the physical types and fire only:
+
+| Class | Immune | Resistant | Vulnerable |
+|---|---|---|---|
+| Undead | | cut, stab | burn |
+| Skeletons | cut, stab | | burn |
+| Oozes | stab, bash | cut | |
+| Plants | stab, bash | cut | chop, burn |
+
+- **Flogue's weapons:** sword cut; dagger, spear, pickaxe and pitchfork stab; axe chop; club, mace and hammer bash.
+- **Spears pierce** (stab); they never cut (Ken).
+- **Living vines** are plants, except that a cut does them its full harm (Ken: a cutting weapon or fire). Their strangling is suffocate.
+- **The player sees it:** any hit on a resistant or immune creature, in any way, shows the four dots round where it landed: yellow, resistant; red, immune (design.md, "Where a dragged item will go"). It must be plain to the player that what they're doing doesn't work.
+
+Today: no types. Three one-off flags stand in for them: the ooze's `shrugs`, the spear's `passes: 'bones'`, and salt's `saltBane`. New: a type on each weapon, thrown thing, attack, condition and trap, and the lists, by the classes of `Natures` (`is`) with a kind's own over them.
+
+### Getting hold of the player
+
+**The word by the finger:** a player who is held and tries to move sees a word above the finger they're moving with, so they know why they can't. One word to a way of holding, never shared:
+
+| Word | Creature | What it means |
+|---|---|---|
+| Held | drowned one | all the way |
+| Gripped | ghoul | |
+| Clamped | antlion | in its mandibles, pulled into its hole |
+| Lifted | pale bat, from grade II | carried up into the air |
+| Entangled | webs, living vines, the net trap | hands tied and no pack, till one struggles free |
+
+Spare, for creatures to come: grappled, grabbed.
+
+**A status effect:** being got hold of, in any form, is one, typically with no time limit. It shows with the others at the top of the screen, left of the hand (design.md, "Status effects and quick slots").
+
+**Entangled:** the player can use neither their hands nor their pack, and a red X is over the hand block as well as the pack. They **struggle** out by rapidly changing their movement, forward to back or left to right:
+- Each sharp turn of the movement finger, 90 degrees or more, is a tug. Circling slowly or pushing one way does nothing.
+- Each tug must come within about half a second of the last, or one starts slipping back.
+- The word "Entangled" by the finger shakes and breaks up a little at each tug.
+- The camera shifts a little the way one pushes, each time, so the player knows they're getting somewhere.
+- Higher grades take more tugs, but few enough that escaping works reasonably well: 4 at grade I, 8 at grade V.
+
+**Fire burns a web, vines or a net away** (Ken): a finger held on a lit light, in the hand or in the pack, burns it off at once, at a cost of half a point (Claude's number). A light that is out is lit by such a hold first; a second hold then burns it off. This works though the hands are tied and the pack is shut.
+
+**A pack open when one is got hold of** is rewarded: the player can still take exactly one thing from it, and only then do the red Xs cover it all. It puts the player under the pressure of choosing.
+
+**Behind the word,** what a hold does is a few settings of the creature's, never of the word:
+- whether the creature goes everywhere the player does;
+- how much it slows the player (today `slows`);
+- whether the player can swim up (today `drags`, set against their swimming);
+- whether it moves the player, their own movement counting for nothing;
+- whether it keeps them from their pack. Ghouls and drowned ones probably do; the antlion only at grade V. A big red X is drawn over the pack. It can still be tapped open, but then an X is over every item in it;
+- whether it ties their hands, so they can't strike or use what they hold (entangled);
+- what harm it does as it goes on (today `bite`);
+- what frees one (today `breaks`, `crawl`, `fall`, `water`, and killing it; new, struggling).
+
+Today: `Attacks.grab` (the ghoul, the drowned one) has the settings named above, and shows only the sound "Gripping" as it takes hold. The hand put out of use is built (`HandOffs` in js/play.js, one mechanism for any cause). New: the words, the pack, struggling free, and being moved.
+
+### Shields
+
+| Size | What | Takes of a blow | Slows one's movement by |
+|---|---|---|---|
+| Large | the door | all | 30% |
+| Medium | the chest lid | half | 15% |
+| Small | the barrel lid | a quarter | nothing |
+
+As a rule the small one lessens a blow's harm but doesn't stop a knock down. (The slowing is a hint from Valheim, Ken.)
+
+Today: the door and the chest lid (`Bulky` in `js/play.js`); neither slows one, and any shield stops a knock down. New: the barrel lid, the slowing, and the small one's rule.
+
+### Ogre
+
+Two attacks:
+- **Underhand sweep:** a sweeping underhand blow that knocks the player up at about 20° and back, five blocks at grade I. Hitting a wall sooner hurts: each block short of the full throw costs a tenth of one's health.
+- **Overhead slam:** its fist comes straight down. It crushes the player to the crawling position, knocks shields and weapons out of their hands, and does about a third of their health. A medium or large shield raised against it is knocked away, but saves the player that once; a small one only lessens the harm.
+- **Grades** are mainly its strength: the sweep throws 5 blocks at grade I and 9 at grade V, so 5, 6, 7, 8, 9 evenly spread (Claude's reading). At grade V, a wall one block behind is eight short: eight tenths of one's health, 4 hp. At grades IV and V the slam knocks away what's in all three of the player's slots (design.md, "Status effects and quick slots").
+
+Today: a blow can already put one down to a crawl (`downs`), and being forced to crawl already drops whatever is held, shield included (`Play.forceCrawl`); but a blow a shield meets never knocks one down. New: a throw upward, and harm from hitting a wall.
+
+### Antlion
+
+Named for the real one, the desert insect whose big-jawed larva waits at the bottom of a pit in the sand. A spider-like creature with big mandibles that lives in a hole in the floor, 1 by 1 and perhaps 3 deep. It has 3 hp, like all monsters.
+- **Strike:** when the player comes within one block of the hole, it shoots out ultra fast, grips them in its pincers and pulls them into the hole.
+- **Grip:** being gripped does 1 point, and 1 more every two seconds after.
+- **Killing it from inside:** looking down, the gripped player can attack and kill it, striking the mandibles (below). They are then no longer gripped, and fall to the bottom of the hole.
+- **Mandibles:** very tough; they resist about half the damage.
+- **Soft body:** takes triple damage, so a 1-point blow kills it.
+- **Food as bait:** food tossed on any square it can target brings it out to grab the food.
+  - The player can then walk to the edge of the hole, look down and attack it, against the mandibles.
+  - Food tossed to the left or right of the hole, with the player up top and the blow timed just right, lets them hit the soft body and kill it in one blow.
+- **Instead of fantastic timing:** slowing time, or ultra reflexes. Both will be part of certain Legacies.
+- **Rooms:** some have a ton of them, a minefield of holes.
+- **Shield:** held in its blocking position toward the strike, a shield is taken instead of the player. A door-sized one can't be brought into the hole, so the antlion is stuck outside, clamped onto it and vulnerable, for 4 seconds. Any smaller one goes down with it, and lies at the bottom of the hole, to be had back by killing the antlion.
+- **Grades** (above), each keeping what the ones under it have:
+  - Every grade crushes a bit harder; grade V does twice grade I's damage. Evenly spread (Claude's reading): 1, 1.25, 1.5, 1.75, 2 at the grip and at each two seconds after.
+  - Grade II strikes from two blocks away.
+  - Grade III has a cover over the hole.
+  - Grade IV strikes so hard that the player drops their weapon, where they stood when they were grabbed. They can take something else from their pack.
+  - Grade V has more mandibles, three or four in all, and clamped in them the player can't get into their pack.
+
+Today: a grab that holds and bites at intervals (`Attacks.grab`, `bite`), and creatures drawn to food (Senses `likes`). New: a hole as a lair, a strike out of it, harm that depends on the part struck, a shield taken from the hand, and grades.
+
+### Pale bat
+
+The one in the game already (its swoop: `Attacks.swoop`), given grades:
+- **I** strikes the player and flies away, as today.
+- **II** can lift a small creature: a player of a small race, such as a dwarf or a halfling.
+- **III** can lift a medium one.
+- **IV** sometimes strikes and sometimes lifts, up to medium.
+- **V** can lift a large one.
+
+**Carrying one:** it does no harm while it carries the player. The drop is a hard fall, as any of five blocks or more: it costs the player no health, but puts them in the crawling position and knocks away the green slot's item. (Falls hurt monsters, not the player: Ken, 7 Dec 2026.)
+- It may drop them as soon as they are five blocks up or more over a hard surface.
+- It may choose to wait and go higher, up to the height it usually flies at.
+- After 10 seconds it drops them wherever they happen to be.
+- Hit while it carries one, it lets go once it has taken a full point of damage in all.
+
+New: the lift (Lifted, above), and sizes for the player's races.
+
+### Living vines
+
+They look almost identical to regular vines, but a few pixels off. They wait for the player to come near the middle of their block (higher grades reach farther, below), then grab them (Entangled, above) and begin to strangle: half a point a second at grade I, two and a half at grade V (0.5, 1, 1.5, 2, 2.5 evenly spread, Claude's reading). They drag the player toward them, at every grade; the player can't move normally at all. The vines show over the camera, as if over one's face. Grade V kills a player new to the game in 2 seconds, and that is meant (Ken): the higher levels will have some damage reduction.
+
+Only fire or a cutting weapon hurts them. They can be cut before they grab. Grades I and II grab only in their own block, so one can step near and cut them; grades III and IV grab from two blocks away, and grade V from three.
+
+A shield of any size, even the smallest, that covers the middle of the vines when they grab is grabbed instead of the player.
+
+Today: vines to climb (`VINE_*` in js/dataBlocks.js), harmless. New: all of the rest.
