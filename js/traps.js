@@ -129,6 +129,7 @@ Module.add('traps',function() {
 	// first that isn't air, and its own light, an unseen block (GOUT_LIGHT) just over it while it
 	// burns. The flame is drawn (js/flame.js).
 	let FireGout = {
+		type: 'burn',			// its harm's damage type (js/itemKinds.js, DamageTypes)
 		plate: 'PLATE',	plateDown: 'PLATE_DOWN',	// js/dataBlocks.js
 		click: 'Click',			// the sound as a plate goes down (play.sound adds the "!")
 		light: 'GOUT_LIGHT',	// a flame's light, a block just over its plate
@@ -501,6 +502,7 @@ Module.add('traps',function() {
 	// hand or the pack as any pickup (Play.pickUp), and the shooter wakes again for whoever is in
 	// its lane. A fireball already in flight flies on.
 	let FireballShooter = {
+		type: 'burn',			// its harm's damage type (js/itemKinds.js, DamageTypes)
 		nozzle: 'NOZZLE',		// js/dataBlocks.js: the gout plate's vent, on a wall block
 		sound: 'Pow',			// as it fires (Ken, 2 Dec 2026)
 		plugSize: 0.35,			// m across, the plug drawn in the nozzle's face (a thing lying about is 0.5: js/play.js, ThingSize)
@@ -735,6 +737,7 @@ Module.add('traps',function() {
 	// shoot out, they still do, and push every plug out: each drops to the floor near the wall, a
 	// thing lying about (push).
 	let WallSpear = {
+		type: 'stab',			// its harm's damage type (js/itemKinds.js, DamageTypes)
 		button: 'SPEAR_BUTTON', buttonDown: 'SPEAR_BUTTON_DOWN', wall: 'SPEAR_WALL',	// js/dataBlocks.js
 		click: 'Click',			// the button going down
 		sound: 'Shing',			// the spears shooting out
@@ -1002,6 +1005,7 @@ Module.add('traps',function() {
 		'fireball shooter': FireballShooter,
 		'wall spear': WallSpear,
 	};
+	for( let name in TrapKinds ) damageType( TrapKinds[name].type, 'Traps: the '+name+' (TrapKinds, js/traps.js)' );
 
 	class Traps {
 		// The kind, or a loud error naming the kinds.
@@ -1306,13 +1310,12 @@ Module.add('traps',function() {
 		scorch(body,m,trap,t,hurt,fromX,fromY,pushX,pushY,from) {
 			if( !( hurt > 0 ) ) throw new Error( 'Traps.scorch: no hurt ('+hurt+') from the '+trap.kindName );
 			++body.burns;
-			if( m ) { this.entities.burned( m, hurt, Math.atan2( body.pos.x-fromX, body.pos.y-fromY ), 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); return; }
+			if( m ) { this.entities.burned( m, hurt, Math.atan2( body.pos.x-fromX, body.pos.y-fromY ), 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ], trap.kind.type ); return; }
 			let shield = from === null ? null : this.play.shieldFor( from ), share = shield ? 1 - shield.takes : 1;
 			if( shield ) { this.play.sound( 'Thud' ); this.play.shieldStruck( hurt + 1 ); }
 			if( share <= 0 ) return;
-			this.play.notice( 'Burned!' );
 			this.recoil( trap, fromX, fromY, pushX, pushY, share );
-			this.play.hurt( hurt*share );
+			this.play.burned( hurt*share, t, 'Burned!' );
 		}
 		// A trap's fire burning body (m its entity, or null) while it's in it (a gout's flame): perSecond
 		// hp, a piece each every s, from the moment it's in (Body.roastNext), counted each (Body.burns); no
@@ -1326,8 +1329,8 @@ Module.add('traps',function() {
 			while( t >= body.roastNext ) {
 				body.roastNext += every;
 				++body.burns;
-				if( m ) { if( !m.dead ) this.entities.burned( m, perSecond*every, body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ] ); }
-				else this.play.hurt( perSecond*every );
+				if( m ) { if( !m.dead ) this.entities.burned( m, perSecond*every, body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.5 ], trap.kind.type ); }
+				else this.play.burned( perSecond*every, t, null );
 			}
 		}
 		// Whether plate is flared now (Flare: a flask of oil broke on it), and how much wider its flame is drawn (js/flame.js).
@@ -1377,8 +1380,8 @@ Module.add('traps',function() {
 		strike(body,m,trap,t) {
 			if( t < body.stabbedAt + trap.kind.stabEvery ) return false;
 			body.stabbedAt = t; ++body.stabs;
-			if( !m ) { this.shakeAt = t; ++this.shakes; this.play.hurt( TrapHurt ); }
-			else this.entities.burned( m, TrapHurt, m.body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.8 ] );
+			if( !m ) { this.shakeAt = t; ++this.shakes; this.play.hurt( TrapHurt ); this.play.inflicted( trap.kind.type ); }
+			else this.entities.burned( m, TrapHurt, m.body.yaw + Math.PI, 0, [ body.pos.x, body.pos.y, body.pos.z+0.8 ], trap.kind.type );
 			return true;
 		}
 		// Throws the burned player back a standing leap: along push, or back the way they came, or

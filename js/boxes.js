@@ -310,7 +310,7 @@ Module.add('boxes',function() {
 				{ expect: '!entities.afflict( { kind: "ghoul", conditions: {} }, "stunned" ) && !entities.afflict( { kind: "skeleton", conditions: {} }, "stunned" ) && !entities.afflict( { kind: "skeleton warrior", conditions: {} }, "stunned" )', say: 'ghouls and skeletons can\'t be stunned' },
 				{ expect: 'ooze.nav.climbs === "any" && ooze.body.perks.climbAny && Array.from( ooze.nav.wallSide ).filter( k => k >= 0 ).length > 20', say: 'the ooze\'s routes hold to any wall: many holds up the walls\' faces' },
 				{ until: 'sp.perch && sp.perch.phase == "wait"', max: 20 },
-				{ do: 'entities.struck( sp, 0.01, 0, [ sp.pos.x, sp.pos.y, sp.pos.z + 0.1 ], entities.you )' }, { run: 0.1 },
+				{ do: 'entities.struck( sp, 0.01, 0, [ sp.pos.x, sp.pos.y, sp.pos.z + 0.1 ], entities.you, "bash" )' }, { run: 0.1 },
 				{ expect: '!sp.perch', say: 'a blow anywhere on the spider, up its wall, knocks it off' },
 				{ do: 'keep.rocks0 = ooze.stuck.filter( t => t.name == "rock" ).length' },
 				{ do: 'play.held = play.thing( "rock", 2 ), play.setUse( true ), keep.aim = (m,dz) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ m.pos.x-e[0], m.pos.y-e[1], m.pos.z+dz-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, P.pos.x = ooze.pos.x, P.pos.y = ooze.pos.y - 3, keep.aim( ooze, 0.2 ), play.tap( 0, 0 )' }, { run: 1.5 },
@@ -330,9 +330,9 @@ Module.add('boxes',function() {
 				{ do: 'keep.oz = entities.list.filter( m => m.kind == "sewer ooze" ), keep.with = keep.oz.filter( m => m.stuck.length )' },
 				{ expect: 'keep.with.length >= 3 && keep.with.length <= 9 && keep.oz.every( m => m.stuck.length <= 1 )', say: 'about half are made with something stuck in them, one thing each' },
 				{ expect: 'keep.with.every( m => { let s = m.stuck[0].stuck; return s.in.local[2] >= 0.12 - 1e-9 && play.stuck.includes( m.stuck[0] ) && [ "rock", "gold", "wrench", "pickaxe", "hammer", "crowbar" ].includes( m.stuck[0].name ); } )', say: 'a rock, gold or a tool, in its top half (the blob is 0.24 high)' },
-				{ do: 'keep.m = keep.with[0], keep.t = keep.m.stuck[0], keep.pack = play.slots.filter( x => x ).length, entities.burned( keep.m, 100, 0, 0, [ keep.m.pos.x, keep.m.pos.y, keep.m.pos.z ] )' }, { run: 1 },
+				{ do: 'keep.m = keep.with[0], keep.t = keep.m.stuck[0], keep.pack = play.slots.filter( x => x ).length, entities.burned( keep.m, 100, 0, 0, [ keep.m.pos.x, keep.m.pos.y, keep.m.pos.z ], "burn" )' }, { run: 1 },
 				{ expect: 'keep.m.dead && !play.stuck.includes( keep.t ) && play.things.includes( keep.t ) && !keep.t.flight && Math.hypot( keep.t.at[0] - keep.m.pos.x, keep.t.at[1] - keep.m.pos.y ) < 0.6 && play.slots.filter( x => x ).length == keep.pack', say: 'killed, what was stuck in it falls where it died, lying about, not into the pack' },
-				{ do: '( () => { keep.w = keep.oz.find( m => !m.dead ); keep.w.body.climb = { x: 1, y: 0 }; keep.n = 0; while( keep.w.body.climb && keep.n < 30 ) { entities.struck( keep.w, 1, 0, [ keep.w.pos.x, keep.w.pos.y, keep.w.pos.z+0.1 ], entities.you ); ++keep.n; } } )()' },
+				{ do: '( () => { keep.w = keep.oz.find( m => !m.dead ); keep.w.body.climb = { x: 1, y: 0 }; keep.n = 0; while( keep.w.body.climb && keep.n < 30 ) { entities.struck( keep.w, 1, 0, [ keep.w.pos.x, keep.w.pos.y, keep.w.pos.z+0.1 ], entities.you, "bash" ); ++keep.n; } } )()' },
 				{ expect: '!keep.w.body.climb && keep.n < 30', say: 'up a wall, struck, it lets go (half the time)' },
 				{ do: 'entities.afflict( bear, "stunned" ), keep.t0 = gameTime()' },
 				{ until: '!entities.under( bear, "stunned", gameTime() )', max: 3 },
@@ -471,7 +471,7 @@ Module.add('boxes',function() {
 		},
 		// Struck on its ceiling, it may drop (Ken, 8 Dec 2026, d9: "50% chance"; Senses ceiling.struckDrops),
 		// though no weapon hurts it (Ken, 7 Dec 2026: "no weapon hurts ooze, nor hands. it's response is to
-		// bobble its top a bit, and it is never knocked back"; Senses shrugs): struck till it drops, it
+		// bobble its top a bit, and it is never knocked back"; ClassDefences): struck till it drops, it
 		// does within a few blows, unharmed by any.
 		'ooze-ceiling-struck': {
 			player: { at: [8,8], holding: 'club' },
@@ -480,8 +480,47 @@ Module.add('boxes',function() {
 				{ run: 0.2 },
 				{ do: 'P.pos.y = ooze.pos.y - 1.2, play.setUse(true), aimAt(ooze), play.tap( 0, 0 ), keep.blows = 1' },
 				{ expect: 'ooze.hp == 3 && ooze.bobbleAt > 0', say: 'struck, unharmed, its top bobbling' },
-				{ do: '( () => { while( ooze.hang && keep.blows < 20 ) { entities.struck( ooze, 1, 0, [ ooze.pos.x, ooze.pos.y, ooze.pos.z ], entities.you ); keep.blows += 1; } } )()' },
+				{ do: '( () => { while( ooze.hang && keep.blows < 20 ) { entities.struck( ooze, 1, 0, [ ooze.pos.x, ooze.pos.y, ooze.pos.z ], entities.you, "bash" ); keep.blows += 1; } } )()' },
 				{ expect: 'ooze.hp == 3 && !ooze.hang && keep.blows < 20', say: 'struck again till it drops, it drops within 20 blows (half of them, on the whole), still unharmed' },
+			],
+		},
+		// What a blow's type is to who it hits (Ken, 20 Dec 2026; manuals/creatures.md, "Damage types"): the hp lost, and the four
+		// dots round where it landed, each of its colour.
+		'damage-types': {
+			player: { at: [8,8] },
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,10], mode: 'stand' }, { name: 'ooze', kind: 'sewer ooze', at: [11,10], mode: 'stand', hang: false }, { name: 'rat', kind: 'giant rat', at: [5,10], mode: 'stand' }, { name: 'skel', kind: 'skeleton', at: [2,10], mode: 'stand' } ],
+			steps: [
+				{ do: 'window.blow = (m,type) => { play.combat.bits = []; let was = m.hp = 8; entities.struck( m, 1, 0, [ m.pos.x, m.pos.y - 0.3, m.pos.z + 0.2 ], entities.you, type ); return [ was - m.hp, play.combat.bits.filter( q => q.dot ).map( q => q.color.map( c => c > 0.5 ? 1 : 0 ).join( "" ) ).join( " " ) ].join( ": " ); }' },
+				{ expect: 'blow( ghoul, "stab" ) == "0.5: 110 110 110 110"', say: 'a stab at a ghoul: resisted, half its harm, four yellow dots' },
+				{ expect: 'blow( ooze, "bash" ) == "0: 100 100 100 100"', say: 'a bash at the ooze: immune, no harm, four red dots' },
+				{ expect: 'blow( ooze, "burn" ) == "0.5: 110 110 110 110"', say: 'fire on the ooze: resisted' },
+				{ expect: 'blow( rat, "bash" ) == "1: "', say: 'a bash at a rat: its harm, no dots' },
+				{ expect: 'blow( ghoul, "burn" ) == "2: 111 111 111 111"', say: 'fire on the ghoul: vulnerable, double, four white dots' },
+				{ expect: 'blow( skel, "stab" ) == "0: 100 100 100 100" && !( skel.bobbleAt > 0 )', say: 'a stab at a skeleton: immune, by its class, and it doesn\'t bobble' },
+				// Damp, it takes one fire whole: dry, unharmed, the dots blue, vulnerable to fire or not; the next finds it dry.
+				{ do: 'entities.afflict( ghoul, "oiled" ), entities.afflict( ghoul, "damp" )' },
+				{ expect: '!( "oiled" in ghoul.conditions ) && blow( ghoul, "burn" ) == "0: 001 001 001 001" && entities.soakedIn( ghoul, gameTime() ) === null && blow( ghoul, "burn" ).slice( 0, 2 ) == "2:"', say: 'water in the oil\'s place; damp, the ghoul is spared one fire, and not the next' },
+				// A stab bleeds, 0.15 a second for five (Ken); the dead, resisting stabs, half that; a skeleton never.
+				{ expect: 'entities.under( ghoul, "bleeding", gameTime() ) && !( "bleeding" in skel.conditions )', say: 'stabbed, the ghoul bleeds, the skeleton doesn\'t' },
+				{ do: 'rat.hp = 8, entities.struck( rat, 1, 0, [ rat.pos.x, rat.pos.y, rat.pos.z + 0.2 ], entities.you, "stab" ), play.hp = keep.hp = 8, play.healNext = Infinity, play.inflicted( "stab" )' }, { run: 1.1 },
+				{ expect: 'Math.abs( play.hp - 7.85 ) < 1e-9 && play.hurting.bleeding.left == 4', say: 'the player too: 0.15 after a second, four more to come' },
+				{ run: 4.1 },
+				{ expect: 'Math.abs( rat.hp - 6.25 ) < 1e-9 && !( "bleeding" in rat.conditions && entities.under( rat, "bleeding", gameTime() ) )', say: 'a rat stabbed: a point, then 0.15 a second, five seconds' },
+				{ expect: 'TacticById[ "undead-vulnerable" ].text == "The dead suffer doubly from fire." && TacticById[ "skeleton-immune" ].text == "Skeletons take no harm from blades or spear points." && Tactics.includes( TacticById[ "ooze-immune" ] )', say: 'the steles teach the classes\' lists' },
+			],
+		},
+		// The dots, and the droplets off one damp, oiled and pitched, as they show (shots).
+		'damage-look': {
+			page: true,	// it checks what's drawn: Node draws nothing (tools/box.js)
+			light: 12, player: { at: [8,7], face: 0 },
+			entities: [ { name: 'ghoul', kind: 'ghoul', at: [8,11], mode: 'stand' }, { name: 'skel', kind: 'skeleton', at: [7,12], mode: 'stand' }, { name: 'man', kind: 'cutthroat', at: [9,12], mode: 'stand' } ],
+			steps: [
+				{ do: 'window.hit = (m,type) => entities.struck( m, 0.1, 0, [ m.pos.x, m.pos.y - 0.3, m.pos.z + 1.1 ], entities.you, type ), entities.afflict( ghoul, "damp" ), entities.afflict( skel, "oiled" ), entities.afflict( man, "pitched" ), play.soak( "pitched", gameTime() ), play.ignite( gameTime() ), play.soak( "damp", gameTime() ), play.inflicted( "stab" ), entities.inflict( man, entities.you, "stab" )' }, { run: 1 },
+				{ shot: 'drips' },
+				{ do: 'hit( ghoul, "burn" ), hit( skel, "stab" )' }, { run: 0.1 },
+				{ shot: 'blue-red' },
+				{ do: 'play.combat.bits = [], hit( ghoul, "burn" ), hit( skel, "burn" )' }, { run: 0.1 },
+				{ shot: 'white' },
 			],
 		},
 		'rat-cornered': {
@@ -1679,11 +1718,11 @@ Module.add('boxes',function() {
 				{ do: 'rat.pos.x -= 4, rat.home = [ rat.home[0]-4, rat.home[1], rat.home[2] ]' },
 				{ do: 'ghoul.pos.x = traps.list[0].x + 0.5, ghoul.pos.y = traps.list[0].y + 0.5, ghoul.home = [ traps.list[0].x, traps.list[0].y, traps.list[0].z+1 ], ghoul.hp = 8' },
 				{ until: 'traps.list[0].clicks == 2', max: 0.5 }, 
-				{ expect: 'traps.on( traps.list[0], ghoul.body ) && traps.list[0].pressed && traps.list[0].flaming && ghoul.hp == 7.5 && ghoul.body.burns == 1', say: 'the ghoul, tall, fires it: Click!, the flame; half a point as it lights' },
+				{ expect: 'traps.on( traps.list[0], ghoul.body ) && traps.list[0].pressed && traps.list[0].flaming && ghoul.hp == 7 && ghoul.body.burns == 1', say: 'the ghoul, tall, fires it: Click!, the flame; half a point as it lights, double to the undead' },
 				{ run: 0.5 },
-				{ expect: 'ghoul.hp == 7.5', say: 'spared its burning a moment, as one thrown back would be' },
+				{ expect: 'ghoul.hp == 7', say: 'spared its burning a moment, as one thrown back would be' },
 				{ do: 'ghoul.hp = 1000, keep.hp = ghoul.hp' }, { run: 1 },	// it would die in under a second: hardy, to watch the rate and keep the plate down
-				{ expect: 'Math.abs( keep.hp - ghoul.hp - 10 ) <= 0.5 && traps.inFlame( traps.list[0], ghoul.body ) && traps.list[0].flaming && traps.recoils == 1', say: 'the ghoul stays in the flame and burns, 10 hp a second; it is not thrown back' },
+				{ expect: 'Math.abs( keep.hp - ghoul.hp - 20 ) <= 1 && traps.inFlame( traps.list[0], ghoul.body ) && traps.list[0].flaming && traps.recoils == 1', say: 'the ghoul stays in the flame and burns, 10 hp a second, double to the undead; it is not thrown back' },
 				{ shot: 'ghoul' },
 				{ expect: 'traps.dips == 1', say: 'the ghoul\'s Click doesn\'t dip the player\'s view' },
 				// The rat has a mind (Ken, 2 Dec 2026: "creatures with minds prioritize the flame and run from it").
@@ -2677,12 +2716,12 @@ Module.add('boxes',function() {
 			{ do: 'keep.hp = r1.hp, play.fire.gout( play.world, ( c => [ c[0]+0.5, c[1]+0.5, c[2]+0.3 ] )( at( 4, 7, 0 ) ), [ 1, 0, 0 ] )' }, { run: 0.6 },
 			{ expect: 'r1.hp == keep.hp - 0.5 && !play.fire.goutsLive', say: 'a gout passing through a rat burns it once, as burning oil does; half a second, and it\'s gone' },
 			{ do: 'stand( 9, 1 ), play.held = play.thing( "flask of pitch", 2 ), keep.hp2 = r2.hp, keep.col = entities.boxesOf( r2 )[0].color[0], aimAt( r2 ), play.tap( 0, 0 )' }, { run: 0.8 },
-			{ expect: 'r2.conditions.oiled !== undefined && r2.hp == keep.hp2 && play.held.count == 1 && /soaking it/.test( play.noticeEl.textContent )', say: 'pitch on a rat: it\'s soaked, unharmed' },
-			{ expect: '( u => { delete r2.conditions.oiled; let c = entities.boxesOf( r2 )[0].color[0]; r2.conditions.oiled = u; return entities.boxesOf( r2 )[0].color[0] < 0.6 * c; } )( r2.conditions.oiled )', say: 'and drawn darker' },
+			{ expect: 'r2.conditions.pitched !== undefined && r2.hp == keep.hp2 && play.held.count == 1 && /soaking it/.test( play.noticeEl.textContent )', say: 'pitch on a rat: it\'s soaked, unharmed' },
+			{ expect: '( u => { delete r2.conditions.pitched; let c = entities.boxesOf( r2 )[0].color[0]; r2.conditions.pitched = u; return entities.boxesOf( r2 )[0].color[0] < 0.6 * c; } )( r2.conditions.pitched )', say: 'and drawn darker' },
 			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) )' }, { run: 0.2 },
-			{ expect: 'r2.conditions.burning !== undefined && r2.conditions.oiled === undefined && entities.aflame.includes( r2 ) && /catches fire/.test( play.noticeEl.textContent )', say: 'soaked, at the bowl\'s flame: it catches' },
-			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 10, 3, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 6.3 },
-			{ expect: 'Math.abs( r2.hp - ( keep.hp2 - 2 ) ) < 1e-9 && entities.aflameNow( gameTime() ).length == 0', say: 'six seconds burning: two points, then out' },
+			{ expect: 'r2.conditions.burning !== undefined && r2.conditions.pitched === undefined && entities.aflame.includes( r2 ) && /catches fire/.test( play.noticeEl.textContent )', say: 'soaked, at the bowl\'s flame: it catches' },
+			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 10, 3, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 9.3 },
+			{ expect: 'Math.abs( r2.hp - ( keep.hp2 - 2.25 ) ) < 1e-9 && entities.aflameNow( gameTime() ).length == 0', say: 'nine seconds of pitch burning: two points and a quarter, then out' },
 			{ do: 'r2.body.pos = new Vector( ...( c => [ c[0]+0.5, c[1]+0.5, c[2] ] )( at( 8, 6, 0 ) ) ), keep.hp2 = r2.hp' }, { run: 1 },
 			{ expect: 'r2.conditions.burning === undefined || gameTime() > r2.conditions.burning', say: 'unsoaked, a flame doesn\'t light it again' },
 			// The lantern: its flame behind glass. Thrown at by hand (a drag), the flask lands whole.
@@ -2811,7 +2850,7 @@ Module.add('boxes',function() {
 	};
 
 	// Fire and water (Ken, 8 Dec 2026; 9 Dec: "go build it all"): a rat alight runs to the pool, gets under
-	// and is put out, and climbs out; a cultist oiled goes to wash it off, four seconds under, and out; a goblin
+	// and is put out, and climbs out; a cultist oiled goes to wash it off, and out; a goblin
 	// oiled doesn't bother, and lit with no water near, comes for one faster; a kobold lit with no water near
 	// rolls, stopped, burning at half; a skeleton just burns. A spider in a deep pit can't get out: its
 	// breath runs out, bubbles rise, it drowns. A blow on a slug under water knocks its breath to 5 s, ten
@@ -2834,7 +2873,7 @@ Module.add('boxes',function() {
 			{ do: 'entities.afflict( cult, "oiled" ), keep.t0 = now()' }, { run: 0.5 },
 			{ expect: 'cult.wet && cult.wet.why == "oil"', say: 'a cultist oiled goes to wash it off' },
 			{ until: 'cult.conditions.oiled === undefined', max: 14 },
-			{ expect: 'now() - keep.t0 >= 4 && cult.wet && cult.wet.phase == "out" && cult.body.crawl', say: 'the oil washed off, four seconds under, crawling in the shallow pool' },
+			{ expect: 'entities.soakedIn( cult, now() ) == "damp" && cult.wet && cult.wet.phase == "out"', say: 'in the water, the oil is off it: damp in its place, and getting out' },
 			{ until: '!cult.wet', max: 8 },
 			{ expect: '!cult.body.inFluid && !cult.body.crawl', say: 'out, and standing again' },
 			{ do: 'entities.afflict( gob, "oiled" )' }, { run: 1 },
@@ -2844,7 +2883,7 @@ Module.add('boxes',function() {
 			{ do: 'entities.burnOut( gob ), gob.angry = null, gob.seenAt = null, gob.body.pos = new Vector( gob.home[0]+0.5, gob.home[1]+0.5, gob.home[2] ), keep.khp = kob.hp, entities.afflict( kob, "oiled" ), entities.ignite( kob )' },
 			{ expect: '!kob.wet && entities.under( kob, "rolling", now() ) && entities.stopped( kob, now() )', say: 'a kobold lit with no water within reach: it drops and rolls, stopped' },
 			{ run: 6.5 },
-			{ expect: 'Math.abs( kob.hp - ( keep.khp - 1 ) ) < 1e-9 && !entities.under( kob, "rolling", now() ) && !entities.under( kob, "burning", now() )', say: 'six seconds rolling: half the burning\'s harm, a point, then up' },
+			{ expect: 'Math.abs( kob.hp - ( keep.khp - 0.75 ) ) < 1e-9 && !entities.under( kob, "rolling", now() ) && !entities.under( kob, "burning", now() )', say: 'six seconds rolling: half the burning\'s harm, three quarters of a point, then up' },
 			{ do: 'entities.afflict( skel, "oiled" ), entities.ignite( skel )' }, { run: 0.5 },
 			{ expect: '!skel.wet && !entities.under( skel, "rolling", now() ) && skel.want.doing != "Running about, alight"', say: 'a skeleton alight just burns' },
 			{ do: 'play.held = play.thing( "flask of water", 1 ), play.setUse( true ), P.pos = new Vector( skel.pos.x, skel.pos.y + 3, skel.pos.z ), aimAt( skel ), play.tap( 0, 0 )' }, { run: 0.8 },
@@ -2858,9 +2897,9 @@ Module.add('boxes',function() {
 			{ expect: '/drowned/.test( play.noticeEl.textContent )', say: 'with none left, it drowns' },
 			{ do: 'entities.afflict( slug, "salted" ), put( slug, 16, 10, -3 ), slug.air = 15' }, { run: 0.3 },
 			{ expect: 'slug.conditions.salted === undefined', say: 'a salted slug in water: the salt washed off' },
-			{ do: 'keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, keep.air = slug.air, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you )' },
+			{ do: 'keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, keep.air = slug.air, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you, "bash" )' },
 			{ expect: 'Math.abs( slug.air - 5 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == Math.round( keep.air - 5 )', say: 'struck under water: its breath down to 5 s, a bubble for each second lost' },
-			{ do: 'slug.air = 3, keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you )' },
+			{ do: 'slug.air = 3, keep.bits = play.combat.bits.filter( q => q.top !== undefined ).length, entities.struck( slug, 0.1, 0, [ slug.pos.x, slug.pos.y, slug.pos.z+0.2 ], entities.you, "bash" )' },
 			{ expect: 'Math.abs( slug.air - 2 ) < 1e-9 && play.combat.bits.filter( q => q.top !== undefined ).length - keep.bits == 1', say: 'with less than 5, it loses one, one bubble' },
 			{ do: 'slug.air = 10, keep.n = 0, keep.was = entities.bubbles, entities.bubbles = (m,n) => { if( m === slug ) keep.n += n; keep.was.call( entities, m, n ); }' }, { run: 3.5 },
 			{ expect: 'keep.n == 3 && Math.abs( slug.air - 6.5 ) < 0.1', say: 'under water, a bubble for each second of breath let go: three in 3.5 s' },
@@ -2945,7 +2984,7 @@ Module.add('boxes',function() {
 	// seems like it will then spray out in a fan across perhaps 3 blocks distance. anyone in the spray gets covered
 	// in oil"): a naphtha vent put out sprays; a rat in its fan is soaked, one beyond its reach and one off to its
 	// side aren't; a gas vent put out only goes cold; lit again, it stops. The player, in a pitch vent's spray, is
-	// soaked; touching fire, catches and burns 2 hp over 6 s; under water, the fire's out at once, the oil off in 4 s.
+	// soaked; touching fire, catches and burns 9 s; under water, the fire's out at once, and the oil off; damp, it's spared one fire.
 	// A floor's crack sprays all round, a block and a half.
 	TestBoxes['vent-spray'] = {
 		size: [16,12,5], light: 15, entitySpeed: 0.01,
@@ -2959,7 +2998,7 @@ Module.add('boxes',function() {
 		entities: [ { name: 'rat', kind: 'giant rat', at: [4,7], mode: 'stand' }, { name: 'far', kind: 'giant rat', at: [4,4], mode: 'stand' },
 			{ name: 'side', kind: 'giant rat', at: [1,8], mode: 'stand' }, { name: 'by', kind: 'giant rat', at: [4,2], mode: 'stand' }, { name: 'off', kind: 'giant rat', at: [6,2], mode: 'stand' } ],
 		steps: [
-			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), window.oiled = (m) => entities.under( m, "oiled", now() ), window.drops = () => play.combatNow().bits.filter( q => q.splat ).length' },
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), window.put = (x,y,z) => { let [wx,wy,wz] = at( x, y, z ); P.pos = new Vector( wx+0.5, wy+0.5, wz ); P.velocity = new Vector( 0, 0, 0 ); }, window.now = () => gameTime(), window.oiled = (m) => entities.oilOn( m, now() ) !== null, window.drops = () => play.combatNow().bits.filter( q => q.splat && !q.drip ).length' },
 			{ do: 'play.fire.douse( ...at( 4, 9, 0 ) )' }, { run: 0.5 },
 			{ expect: 'play.fires.sprays.size == 1 && drops() > 5', say: 'a naphtha vent put out: its oil sprays, drops flying' },
 			{ expect: 'oiled( rat ) && !oiled( far ) && !oiled( side )', say: 'a rat two blocks before it soaked; one four off, and one off to its side, not' },
@@ -2968,16 +3007,19 @@ Module.add('boxes',function() {
 			{ do: 'play.fire.light( ...at( 4, 9, 0 ) ), play.combatNow().bits = []' }, { run: 0.3 },
 			{ expect: 'play.fires.sprays.size == 0 && drops() == 0', say: 'lit again, it burns its oil: no spray' },
 			{ do: 'play.fire.douse( ...at( 11, 9, 0 ) ), put( 11, 7, 0 )' }, { run: 0.3 },
-			{ expect: 'play.oiledNow( now() ) && /soaked in oil/.test( play.noticeEl.textContent ) && play.skinEl.className == "oiled"', say: 'the player in a pitch vent\'s spray: soaked, the view\'s edges dark' },
+			{ expect: 'play.oiledNow( now() ) && play.soakedIn( now() ) == "pitched" && /You.re pitched/.test( play.noticeEl.textContent ) && play.skinEl.className == "oiled"', say: 'the player in a pitch vent\'s spray: soaked, the view\'s edges dark' },
 			{ do: 'put( 4, 9, 0 )' }, { run: 0.3 },
 			{ expect: 'play.burningNow( now() ) && !play.oiledNow( now() ) && play.skinEl.className == "burning"', say: 'soaked, touching a vent\'s flame: one catches fire' },
-			{ do: 'put( 8, 4, 0 ), keep.hp = play.hp, keep.left = play.burnsLeft' }, { run: 6.5 },
-			{ expect: 'Math.abs( keep.hp - play.hp - keep.left*0.25 ) < 1e-6 && keep.left >= 7 && play.burnsLeft == 0 && !play.burningNow( now() ) && play.skinEl.className == ""', say: 'burning, a quarter point each three quarters of a second, till its six seconds are out (2 in all)' },
-			{ do: 'play.oil( now() ), play.ignite( now() ), put( 13, 2, -3 )' }, { run: 0.3 },
+			{ do: 'put( 8, 4, 0 ), keep.hp = play.hp, keep.left = play.hurting.burning.left' }, { run: 9.5 },
+			{ expect: 'Math.abs( keep.hp - play.hp - keep.left*0.25 ) < 1e-6 && keep.left >= 8 && !play.burningNow( now() ) && play.skinEl.className == ""', say: 'burning, a quarter point a second, till the pitch\'s nine seconds are out' },
+			{ do: 'play.soak( "oiled", now() ), play.ignite( now() ), put( 13, 2, -3 )' }, { run: 0.3 },
 			{ expect: '!play.burningNow( now() ) && /puts you out/.test( play.noticeEl.textContent )', say: 'burning, wholly under water: put out at once' },
-			{ do: 'play.oil( now() ), keep.t0 = now()' },
-			{ until: '!play.oiledNow( now() )', max: 6 },
-			{ expect: 'now() - keep.t0 >= 4 && /washes off/.test( play.noticeEl.textContent )', say: 'soaked, four seconds under: the oil washed off' },
+			{ do: 'play.soak( "oiled", now() ), put( 13, 2, -1 )' }, { run: 0.05 },
+			{ expect: 'P.inFluid && P.coatedBy() === null && play.soakedIn( now() ) == "oiled"', say: 'oiled, in water short of the chest: still oiled' },
+			{ do: 'put( 13, 2, -3 )' }, { run: 0.1 },
+			{ expect: 'play.soakedIn( now() ) == "damp" && /washes off/.test( play.noticeEl.textContent )', say: 'in it past the chest: it takes the oil\'s place' },
+			{ do: 'put( 8, 4, 0 ), keep.hp = play.hp, play.burned( 0.5, now(), "Burned!" )' },
+			{ expect: 'play.hp == keep.hp && play.soakedIn( now() ) === null', say: 'damp, a fire only dries one' },
 			{ do: 'play.fire.douse( ...at( 3, 2, 0 ) )' }, { run: 0.5 },
 			{ expect: 'oiled( by ) && !oiled( off ) && drops() > 5', say: 'a floor\'s crack put out sprays all round: a rat beside it soaked, one three off not' },
 		],
@@ -3961,12 +4003,12 @@ Module.add('boxes',function() {
 			{ do: 'window.aimCell = (x,y,z,h=0.3) => { let [wx,wy,wz] = at( x, y, z ); play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ wx+0.5-e[0], wy+0.5-e[1], wz+h-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.aimPoint = (w) => { play.debugName = () => {}; play.rayAt = () => { let e = [ P.pos.x, P.pos.y, P.pos.z + P.getEyeHeight() ], d = [ w[0]-e[0], w[1]-e[1], w[2]-e[2] ], n = Math.hypot( ...d ); return [ e, d.map( v => v/n ) ]; }; }, window.hit = (x,y,z,h) => { aimCell( x, y, z, h ); play.tap( 0, 0 ); }, window.has = (name) => play.carried().filter( t => t.name == name ).reduce( (n,t) => n + t.count, 0 ), window.trap = (kind) => traps.list.find( t => t.kindName == kind ), play.setUse( true )' },
 			{ do: 'play.held = play.thing( "spear", 5 ), keep.hp = cult.hp, keep.sk = sk.hp, keep.knocks = 0, keep.knock = entities.knock, entities.knock = function(...a) { keep.knocks += 1; return keep.knock.apply( this, a ); }' }, { run: 0.1 },
 			{ do: 'aimAt( cult ), play.tap( 0, 0 )' }, { run: 1.5 },
-			{ expect: 'cult.hp == keep.hp - 1 && play.held.count == 4', say: 'a spear hurts the cultist for 1' },
+			{ expect: 'cult.hp <= keep.hp - 1 && cult.hp > keep.hp - 1.5 && entities.under( cult, "bleeding", gameTime() ) && play.held.count == 4', say: 'a spear hurts the cultist for 1, and it bleeds' },
 			{ expect: 'play.stuck.some( t => t.name == "spear" && t.stuck.in && t.stuck.in.m === cult ) && !play.things.some( t => t.name == "spear" )', say: 'and sticks in it' },
 			{ expect: 'keep.knocks == 0 && !cult.conditions.stunned', say: 'no knock back, no stun' },
 			{ do: 'keep.c0 = play.stuck.find( t => t.stuck.in ).stuck.c[0], keep.x0 = cult.pos.x, cult.pos.x += 1' }, { run: 0.1 },
 			{ expect: 'Math.abs( play.stuck.find( t => t.stuck.in ).stuck.c[0] - keep.c0 - ( cult.pos.x - keep.x0 ) ) < 0.1 && cult.pos.x - keep.x0 > 0.9', say: 'it goes where the cultist goes' },
-			{ do: 'entities.struck( cult, 10, 0, [ cult.pos.x, cult.pos.y, cult.pos.z + 1 ], entities.you )' }, { run: 1 },
+			{ do: 'entities.struck( cult, 10, 0, [ cult.pos.x, cult.pos.y, cult.pos.z + 1 ], entities.you, "bash" )' }, { run: 1 },
 			{ expect: 'cult.dead && !play.stuck.some( t => t.stuck.in ) && play.things.some( t => t.name == "spear" && !t.flight )', say: 'dead, the spear falls where it was' },
 			{ do: 'aimAt( sk ), play.tap( 0, 0 )' }, { run: 1.5 },
 			{ expect: 'sk.hp == keep.sk && play.things.filter( t => t.name == "spear" && !t.flight ).length == 2 && !play.stuck.some( t => t.stuck.in )', say: 'one at the skeleton passes through it as if it weren\'t there, unharmed, onto the floor beyond (Hurled, passes)' },
@@ -4535,7 +4577,7 @@ Module.add('boxes',function() {
 			{ expect: 'true', say: 'and each sits on its own' },
 			{ run: 2 },
 			{ expect: 'keep.h.every( m => Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 && !m.angry )', say: 'still there, none hunting' },
-			{ do: 'keep.o = keep.h.reduce( (a,m) => Math.hypot( m.pos.x-P.pos.x, m.pos.y-P.pos.y ) < Math.hypot( a.pos.x-P.pos.x, a.pos.y-P.pos.y ) ? m : a ), entities.struck( keep.o, 0.01, 0, [ keep.o.pos.x, keep.o.pos.y, keep.o.pos.z + 0.2 ], entities.you ), entities.angerOf( keep.o, gameTime(), entities.you ), keep.o.angry.calm = 1e3' },	// (calm: as if one stood near it, not over the plaza)
+			{ do: 'keep.o = keep.h.reduce( (a,m) => Math.hypot( m.pos.x-P.pos.x, m.pos.y-P.pos.y ) < Math.hypot( a.pos.x-P.pos.x, a.pos.y-P.pos.y ) ? m : a ), entities.struck( keep.o, 0.01, 0, [ keep.o.pos.x, keep.o.pos.y, keep.o.pos.z + 0.2 ], entities.you, "bash" ), entities.angerOf( keep.o, gameTime(), entities.you, "bash" ), keep.o.angry.calm = 1e3' },	// (calm: as if one stood near it, not over the plaza)
 			{ run: 1 },
 			{ expect: 'keep.o.angry && keep.o.seenAt && keep.h.filter( m => m !== keep.o ).every( m => !m.angry && Math.hypot( m.pos.x - m.roost.at[0], m.pos.y - m.roost.at[1], m.pos.z - m.roost.at[2] ) < 0.2 )', say: 'hit, one hunts; the rest sit on' },
 			{ do: 'keep.n = keep.h.find( m => m !== keep.o ), P.pos.x = keep.n.roost.front[0], P.pos.y = keep.n.roost.front[1], clock.set( 2, 23 )' },
@@ -4619,7 +4661,7 @@ Module.add('boxes',function() {
 			{ expect: '!bear.seeing && !bear.angry', say: 'asleep, it doesn\'t see the player four blocks in front of it' },
 			{ expect: '!skel.doing', say: 'the skeleton stands awake' },
 			{ shot: 'asleep' },
-			{ do: 'entities.harm( bear, 1, 0, 0, [ bear.pos.x, bear.pos.y, bear.pos.z ], entities.you )' },
+			{ do: 'entities.harm( bear, 1, 0, 0, [ bear.pos.x, bear.pos.y, bear.pos.z ], entities.you, "bash" )' },
 			{ run: 0.5 },
 			{ expect: '!bear.doing && bear.wokeUntil > clock.time && !entities.sleepyNow( bear )', say: 'a blow wakes it, and it stays awake a while' },
 			{ do: 'window.cot = [ ...play.carving.worldPos( play.carving.boxCell( [ 10, 1, 0 ], "at" ) ) ], Object.assign( P.pos, { x: cot[0] - 1 + 0.5, y: cot[1] + 0.5, z: cot[2] } ), clock.set( 1, 22 ), play.perform( { block: play.world.getBlock( ...cot ), x: cot[0], y: cot[1], z: cot[2] } )' },
@@ -4823,7 +4865,7 @@ Module.add('boxes',function() {
 			{ expect: '!man.dead && man.down.row.least == 30', say: 'the follower is down, for 30 s at least' },
 			{ do: 'play.hurt = () => {}' }, { run: 31 },	// the goblin comes for the player now: the player takes no harm here
 			{ expect: '!!man.down && entities.dangerNow()', say: '31 s on, the goblin still about: it stays down' },
-			{ do: 'entities.harm( gob, 99, 0, 0, null, entities.you )' }, { run: 0.3 },
+			{ do: 'entities.harm( gob, 99, 0, 0, null, entities.you, "bash" )' }, { run: 0.3 },
 			{ expect: '!man.down && man.hp == 0', say: 'the danger past, it gets up, at no hp' },
 			{ run: 3 },
 			{ expect: 'man.hp > 0 && man.hp < entities.hpOf( man.kind )', say: 'and heals, a fifth every 2 s' },
@@ -4850,7 +4892,7 @@ Module.add('boxes',function() {
 			{ expect: 'P.pos.z < keep.z - 0.2 || !P.boxFree( P.pos.x, P.pos.y, P.pos.z - 0.05, P.getHeadHeight() )', say: 'swimming up, still dragged down (or on the bottom)' },
 			{ do: 'P.jump = false, P.forward = -1, play.air = 1' }, { run: 2.5 },
 			{ expect: '!!P.held && drowned.strike.phase == "hold"', say: 'in water, pulling away doesn\'t free one' },
-			{ do: 'P.forward = 0, entities.harm( drowned, 99, 0, 0, null, entities.you ), play.air = 1' }, { run: 0.1 },
+			{ do: 'P.forward = 0, entities.harm( drowned, 99, 0, 0, null, entities.you, "bash" ), play.air = 1' }, { run: 0.1 },
 			{ expect: '!P.held', say: 'killed, it lets go' },
 		],
 	};
@@ -4885,7 +4927,7 @@ Module.add('boxes',function() {
 		steps: [
 			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), drowned.seenAt = [ P.pos.x, P.pos.y, P.pos.z ], drowned.seenTime = gameTime()' },
 			{ until: '!!P.held', max: 12 },
-			{ do: 'entities.harm( drowned, 0.5, Math.atan2( drowned.pos.x - P.pos.x, drowned.pos.y - P.pos.y ), 0, null, entities.you )' }, { run: 0.05 },
+			{ do: 'entities.harm( drowned, 0.5, Math.atan2( drowned.pos.x - P.pos.x, drowned.pos.y - P.pos.y ), 0, null, entities.you, "bash" )' }, { run: 0.05 },
 			{ expect: '!P.held && drowned.retreat && !drowned.seenAt && drowned.wet && drowned.wet.why == "lurk"', say: 'struck on land, it lets go, forgets one, and makes for the deep water' },
 			{ until: 'drowned.body.inFluid', max: 8 },
 			{ run: 3 },
@@ -5065,7 +5107,7 @@ Module.add('boxes',function() {
 			{ expect: '( e => Math.hypot( lamprey.pos.x - P.pos.x, lamprey.pos.y - P.pos.y, lamprey.pos.z - e ) < 0.8 )( P.pos.z + P.getEyeHeight() )', say: 'fastened before one\'s eyes' },
 			{ do: 'keep.hp = play.hp, P.yaw += 1' }, { run: 3.2 },
 			{ expect: 'play.hp < keep.hp && lamprey.strike && lamprey.strike.phase == "on"', say: 'it drinks, and holds on as one turns' },
-			{ do: 'entities.harm( lamprey, 99, 0, 0, null, entities.you )' }, { run: 0.1 },
+			{ do: 'entities.harm( lamprey, 99, 0, 0, null, entities.you, "bash" )' }, { run: 0.1 },
 			{ expect: 'lamprey.dead', say: 'killed, it falls away' },
 		],
 	};
@@ -5224,6 +5266,25 @@ Module.add('boxes',function() {
 	// The flooded room's three, to see (Ken, 14 Dec 2026, n1): the gar under water, its segments trailing; the cave lamprey
 	// hung from the ceiling like an inverted question mark; the pale bat; the water snake slithering (segments too); then
 	// the lamprey fastened on one's face.
+	// Flogue's creatures as placeholders (Ken, 21 Dec 2026: "pull over the data"; js/entities.js, FlogueKinds): every one
+	// made, still, each drawn in its own shape and colour, four at a time to a shot, two before and two behind.
+	let FlogueRows = Object.keys( FlogueKinds ), FlogueGroups = Math.ceil( FlogueRows.length/4 );
+	let flogueSpot = (g) => [ 6 + (g%4)*11, 9 + Math.floor(g/4)*11 ];	// a group's middle front, box blocks
+	TestBoxes['flogue-lineup'] = {
+		size: [46,52,9], light: 15, page: true,	// its shots are what it's for: Node draws nothing (tools/box.js)
+		player: { at: [6,2], face: 0 },
+		entities: FlogueRows.map( (k,i) => { let [x,y] = flogueSpot( Math.floor(i/4) ), n = i%4; return { name: 'f'+i, kind: k, at: [ x - 1 + (n%2)*2, y + Math.floor(n/2)*3 ], mode: 'stand' }; } ),
+		steps: [
+			{ do: 'window.at = (x,y,z) => play.carving.worldPos( play.carving.boxCell( [ x, y, z ], \'at\' ) ), entities.list.forEach( m => { m.calmUntil = 1e9; m.body.yaw = Math.PI; } )' },
+			{ run: 0.2 },
+			{ expect: 'entities.list.length == '+FlogueRows.length+' && entities.list.every( m => entities.boxesOf( m ).length > 0 )', say: 'every placeholder made, and drawn' },
+		].concat( ...Array.from( { length: FlogueGroups }, (u,g) => { let [x,y] = flogueSpot( g ); return [
+			{ do: '( ([wx,wy,wz]) => { P.pos = new Vector( wx+0.5, wy+0.5, wz + 1.6 ); P.velocity = new Vector( 0, 0, 0 ); P.yaw = 0; P.pitch = -10*Math.PI/180; P.collide = false; } )( at( '+x+', '+(y-7)+', 0 ) )' },
+			{ run: 0.05 },
+			{ shot: 'g'+g },
+		]; } ) ),
+	};
+
 	TestBoxes['water-creatures'] = {
 		size: [16,16,5], light: 15,
 		terrain: [ { from: [1,1,-4], to: [14,7,-1], mat: 'WATER' } ],
@@ -5263,7 +5324,7 @@ Module.add('boxes',function() {
 		entities: [],
 		steps: [
 			{ do: 'window.W = play.world, W.setBlock( 7, 7, 4, BlockType.TABLE ), W.setBlock( 13, 7, 5, BlockType.TABLE ), W.setBlock( 8, 7, 3, BlockType.TABLE )' },
-			{ expect: 'BlockType.TABLE.soaks && !BlockType.ICE.wets && W.fluidAt( 7, 7, 4 ) === BlockType.WATER && W.fluidAt( 8, 7, 3 ) === BlockType.WATER', say: 'tables in the pool, at its top and under it, are filled with water' },
+			{ expect: 'BlockType.TABLE.soaks && !BlockType.ICE.wets && !BlockType.NAPHTHA.wets && W.fluidAt( 7, 7, 4 ) === BlockType.WATER && W.fluidAt( 8, 7, 3 ) === BlockType.WATER', say: 'tables in the pool, at its top and under it, are filled with water' },
 			{ expect: 'W.fluidAt( 13, 7, 5 ) === null', say: 'a table on dry floor is dry' },
 			{ expect: 'W.fluidOver( 7.5, 7.5, 4.5 ) === BlockType.WATER && !W.fluidOver( 7.5, 7.5, 4.9 ) && W.fluidOver( 8.5, 7.5, 3.9 )', say: 'its top drawn as the water\'s (0.8 up), with none over it' },
 			{ shot: 'wet' },

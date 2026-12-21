@@ -132,27 +132,39 @@ The same monster at a higher level of capability, in Roman numerals: an antlion 
 
 Every blow has a type, and every kind says which types it shrugs off, by data (Ken, 20 Dec 2026), as Flogue had it (`flogue/src/data.js`, `DamageType`; the lists by class in `dataMonsters.js`, a copy of which is `reference/dataMonsters.flogue.js`; `entity.js`, `assessVIR`).
 
-- **Flogue's types:**
-  - physical: cut, stab, bite, claw, chop, bash;
-  - elemental: burn, freeze, shock, water;
+- **The types,** Flogue's, each a verb (Ken renamed its water and light):
+  - physical: cut (knives, swords), chop (axes), stab (spears, daggers, pickaxes), bash (clubs, hammers, a fist, a thrown rock), bite, claw;
+  - elemental: burn, freeze, shock, moisten;
   - divine: smite, rot;
-  - others: corrode, poison, light, suffocate.
+  - others: corrode, poison, illumine, suffocate.
 - **What a kind is to a type:** immune (no harm), resistant (half), vulnerable (double), or none of them. Flogue asked in the order vulnerable, immune, resistant, and took the first.
-- **Flogue's lists,** the physical types and fire only:
+- **The lists,** the physical types and fire only:
 
 | Class | Immune | Resistant | Vulnerable |
 |---|---|---|---|
 | Undead | | cut, stab | burn |
 | Skeletons | cut, stab | | burn |
-| Oozes | stab, bash | cut | |
+| Oozes | cut, chop, stab, bash, bite, claw | burn | |
 | Plants | stab, bash | cut | chop, burn |
+| Wooden and stalk things (doors, chests, crates...) | | | chop |
 
-- **Flogue's weapons:** sword cut; dagger, spear, pickaxe and pitchfork stab; axe chop; club, mace and hammer bash.
-- **Spears pierce** (stab); they never cut (Ken).
+  Undead, skeletons and plants are Flogue's. Oozes are Ken's: no weapon hurts one, nor hands (7 Dec 2026), it resists fire, and salt does it full harm.
 - **Living vines** are plants, except that a cut does them its full harm (Ken: a cutting weapon or fire). Their strangling is suffocate.
-- **The player sees it:** any hit on a resistant or immune creature, in any way, shows the four dots round where it landed: yellow, resistant; red, immune (design.md, "Where a dragged item will go"). It must be plain to the player that what they're doing doesn't work.
+- **The player sees it:** any hit on a creature that isn't simply harmed, in any way, shows four dots round where it landed, upper left and right, lower left and right: yellow, resistant; red, immune; bright white and a little bigger, vulnerable. It must be plain to the player that what they're doing doesn't work, or works splendidly.
+- **Weapons to come** (Ken): a knife and a sword (cut; the sword with the normal reach), and an axe (chop).
 
-Today: no types. Three one-off flags stand in for them: the ooze's `shrugs`, the spear's `passes: 'bones'`, and salt's `saltBane`. New: a type on each weapon, thrown thing, attack, condition and trap, and the lists, by the classes of `Natures` (`is`) with a kind's own over them.
+**Built** (20 Dec 2026):
+- The types in use are `DamageTypes` (`js/itemKinds.js`). Each row that harms names one: `Weapons`, `Hurled`, `Attacks` (or a kind's `attackWith`), `Conditions`' `hurts`, `TrapKinds`, a block's `fire`, the gas's blast. One missing or unknown throws as vox loads.
+- The lists are `ClassDefences` (`js/entities.js`): the undead, skeletons and oozes so far; `KindDefences`, over them, is for a kind that differs from its classes (none yet). `Entities.defence(kind, type)` says which a blow is; `Outcomes` holds each one's multiplier and dots (`Combat.dots`).
+- A kind immune to a blow shrugs it off, unharmed and not angered (`Entities.shrug`): the ooze's top bobbles and it may let go.
+- **Status conditions** (Ken, 20 Dec 2026: "burning is a status condition. damp, oiled, and pitched are as well"; `Conditions`, the player's too, each a status left of the hand):
+  - **Bleeding** (Ken: "stabbing weapons inflict bleeding, doing 0.15 per second, typically for five seconds"): what a stab leaves on one it harms (`Inflicts`), a wall spear's too. Its harm is a stab's, so the dead bleed half and skeletons and oozes not at all; nor do the incorporeal.
+  - **Burning:** a quarter point a second, 6 s lit by naphtha, 9 s by pitch. A fire gout's own 10 a second is apart from it.
+  - **Damp** (water, 60 s), **oiled** (naphtha, 180 s) and **pitched** (pitch, 180 s): one at a time, the newest liquid in place of the last, from a flask, a vent's spray, or standing in it to the chest (Ken: "chest deep is enough to change liquid coverage state"; `Body.coatedBy`), each by its own height as it stands or crawls. So water to the chest takes oil off at once; shallower changes nothing.
+  - Damp, one is spared one fire whole, and is dry: the dots are blue, and nothing catches. It comes before the lists.
+  - Each shows on a creature as droplets of its colour falling from its top (`drips`): water, naphtha, pitch, blood.
+- **Steles teach the classes' lists** by rows made from them as vox loads (`teachDefences`, `js/tactics.js`). Never write one by hand: a new class or type needs only its words there.
+- Not yet: plants (none is an entity) and wooden things (no axe). The spear still passes through skeletons (`passes: 'bones'`).
 
 ### Getting hold of the player
 
@@ -263,3 +275,70 @@ Only fire or a cutting weapon hurts them. They can be cut before they grab. Grad
 A shield of any size, even the smallest, that covers the middle of the vines when they grab is grabbed instead of the player.
 
 Today: vines to climb (`VINE_*` in js/dataBlocks.js), harmless. New: all of the rest.
+
+### Placeholders from Flogue
+
+Ken, 20 Dec 2026: stand-ins for Flogue's creatures, with generic shapes ("humanoid, quadruped, and a few others could be quite generic with just some color, and transform"). 21 Dec: "pull over the data, but all the monsters prefixed dai are demons. their SHAPE might vary, like a spider." The source is `flogue/src/dataMonsters.js`, its pictures `flogue/tiles/mon/`.
+
+**Built** (21 Dec 2026): one table, `FlogueKinds` in `js/entities.js`, a row per creature, which makes its rows in Senses, Natures, Looks, Pauses, Bulk, FactionOf and ScaledShapes. Each has Flogue's blow type and classes, a shape near its Flogue picture's, and none of its own tricks yet. Test Box `flogue-lineup` shows them all, four to a shot.
+- `ScaledShapes`' `by` takes `[ wide, long, tall ]` as well as one number, and a scaled shape's arms scale with it.
+- Two new shapes: **winged** (upright, a flat wing behind each shoulder) and **face** (a head alone in the air: Flogue's skulls, masks and faces).
+- New damage types `rot`, `freeze` and `shock`; new classes `demon`, `construct`, `plant` and `lunar`, each with Flogue's list of the types vox has (`ClassDefences`), so the steles teach them; new factions `demons` and `lunars`.
+- Every dai creature is a demon, the hound too, each shaped from its picture: daispine, daikay, daibozle, daisteria and daiffury are faces; daifahng and daileesh grubs; daicolasp and dailess many-legged; daimaul, daitraum and daishulk hulks; dairain a serpent; daibelade winged; the rest upright.
+- Two corrected from the first list: the ethermite is a mite (many-legged), not a slug; the lunar reaper walks (Flogue's `travelType` was a typo, so it never flew).
+- Minds: ogres, trolls and the goblin mutant are of their peoples. Demons and lunars have no row in community's peoples yet, so they have no minds there; community adds those.
+- The cave's boss was a stand-in named troll; it is now the troll.
+- Not yet: flying (Flogue's fliers walk), Flogue's levels (grades), any one creature's trick (below), placing any of them in a theme.
+
+| Kind | Shape | Blow | Flogue level |
+|---|---|---|---|
+| imp, demon, avatar of Balgur | winged, upright, upright ×2.5 | claw, burn, burn | 39, 49, 99 |
+| shade, shadow | thin, incorporeal | rot | 4, 79 |
+| goblin mutant, ogre child, ogre, troll | squat, upright, upright, thin | cut, bash, bash, claw | 79, 39, 69, 49 |
+| ogre skeleton, crawler | thin, squat low | claw, bite | 59, 1 |
+| arborian | upright | bash | 69 |
+| lunar one, lunar reaper, lunar moth | thin, thin, bat | freeze | 12, 9, 4 |
+| solar centurion, tinnamaton, brassamaton | winged, upright small, upright big | stab, bash, bash | 44, 29, 59 |
+| dog, mastiff, sheep, spiny frog | four, four, four, frog | bite, bite, bash, stab | 1, 69, 1, 39 |
+| soldier ant, ghost scorpion, deep spider, deep centipede, ambligryp | spider shapes | bite, stab, stab, stab, bash | 1, 39, 59, 24, 29 |
+| red, blue, green fiddler; red, blue scarab; ethermite | spider shapes | burn, freeze, corrode; burn, shock; bite | 29, 39, 49; 19, 59; 59 |
+| viper, giant snail, red ooze | snake, slug, blob | bite, rot, corrode | 44, 59, 19 |
+| the 19 demons | each its own (above) | each its own | 4 to 94 |
+
+### What made each of Flogue's creatures itself
+
+Read from `dataMonsters.js`, its handlers at the end, and `entity.js` (21 Dec 2026), for Ken to talk over. "Vox" is a thought on what a 3D world with finger movement could make of it; none is built.
+
+**What Flogue gave every creature** (its systems; most of them vox has a start on):
+- **Mindsets:** `pack` (bunch up, flee to the pack), `alert` (wake friends it can see), `fleeWhenHurt`, `fleeWhenAttacked`, `lep` (go to where the foe was last seen), `greedy` (go for one kind of thing on the floor: goblins gems, ants ant food, ghouls corpses), `ravenous` (always hungry), `hivemind`.
+- **Attitudes:** hunt, wander, fearful, hesitant (40% of the time hangs back), await (sits still till one comes within its `tooClose`: the deep spider 7, the centipede 9, the constructs 2), worship (the goblin priest at its altar).
+- **Senses:** sight, dark vision (the sun's children have none), smell of a trail (`senseSmell`, and `scentReduce`: the demon hound leaves none, the snail's covers all others), sensing the living through walls, seeing the invisible, stink (others smell it coming).
+- **Blows that leave something:** a chance on each hit of poison, mortal poison (forever), stun, shove, confusion, panic, rage, slow, blindness, drain, leech.
+- **Light harms demons** (`lightHarms` 8): they keep out of bright places, and are hurt standing in them.
+- **Bodies:** matter (flesh, chitin, metal, crystal, energy) changes how far a shove carries; blood by species (the dead white, the moon's blue, demons black); parts for crafting (eye, heart, gland, chitin, icor...).
+
+**Each creature's own:**
+- **Demons, the dai ones.** Each was built round one thing its blow does to one (the comment beside each says which): daispine stabs, daibelade cuts, daifahng bites, daicolasp claws, daimaul bashes, daiskorsh burns (and is put out by water and ice), daileesh leeches health into itself, dailectra shocks (and lights up the room, light 12), daiacrid spits acid from 6 off and leaves an acid trail (and flings acid all round when it dies), daitox breathes a poison cloud round itself every moment, daikay's rot lasts 30 s, daitraum stuns, daishulk shoves one away, daibozle confuses, daisteria panics, daiffury enrages (one strikes friend and foe), daiphant slows, dailess blinds, dairain drains magic charges. Levels 4 to 94, a new trick every five.
+  - Vox: their shapes, read from the pictures, are as varied as their tricks, and in 3D each trick can be a thing one sees and dodges. Daishulk's shove can throw one off a ledge or into water. Daitox's cloud can be marsh gas that pools in the low places. Daisteria's face can panic one who looks at it, which only a 3D camera can ask. Dairain could drain one's lights of their oil. Dailectra lights a room around it. And light harming demons makes the lantern a weapon and a shield.
+- **Demon hound (daihundt):** hunts by smell, leaves no trail of its own, always hungry, nimble.
+- **Imp:** flies, nimble, hangs back, sees the invisible, throws darts that blind.
+- **Demon:** carries darts that slow; prays to Balgur. **Avatar of Balgur:** the one boss, three times the size, casts fire, rot and poison, can't be shoved.
+- **Shade:** invisible, incorporeal, its stab from unseen does triple. **Shadow:** wraps itself in darkness (dark 12), harmed by little but silver and smiting.
+- **Goblins:** greedy for gems on the floor, carry a fire flask, often don't take a clear shot (70%), pray to Thagzog; the priest worships at its altar and casts rot. The mutant is nimble with an axe.
+- **Ogre:** half speed in moving and striking, clumsy, throws rocks, stinks, rich in coin. Its child throws rocks too.
+  - Vox: a thrown rock's arc is something one sidesteps with a finger, and the ogre's slowness gives the time.
+- **Troll:** regenerates a tenth of its health each moment, hurt doubly by fire, always hungry. Vox: oil and fire are already built for it.
+- **Ogre skeleton:** big, may cast rot. **Crawler:** a dead thing dragging itself at half speed.
+- **Arborian:** a walking tree; water heals it, axes and fire hurt it doubly. Vox: a flask of water thrown at it helps it.
+- **Lunar ones:** the moon's people, a team of their own; they freeze, carry frost flasks, and fire and solarium are their bane. The reaper casts frost.
+- **Solar centurion:** summoned, flying, mindless, reach 2. **Tinnamaton, brassamaton:** stand still as statues till one comes within 2, mindless; water and lightning hurt them. Vox: they can stand in niches as the dress's statues, and wake.
+- **Dog, mastiff:** pets, a pack, keen noses.
+- **Sheep:** a herd that runs when attacked.
+- **Spiny frog:** its spines would stab whoever strikes it close (written, then commented out).
+- **Soldier ant:** a hive mind, fast, greedy for ant food. **Deep centipede:** nearly blind, hunts by smell, wakes from 9 off, poisons. **Deep spider:** waits, senses the living, its sting's poison never ends. **Ghost scorpion:** waits, poisons; Flogue's note: "make it so this goes insubstantial from time to time".
+- **Ambligryp:** a quarter of its hits grip one fast till it moves; resists nearly everything. Vox: the grab, with its escapes, is built.
+- **Fiddlers:** spit from 5 or 6 off: red a fire gel that burns on, blue ice, green a sticky acid. **Scarabs:** fly; a red one's bite leaves one vulnerable to fire, a blue one's to frost, so they set one up for the fiddlers.
+- **Viper:** twice as fast as anything, hard to hit, hangs back.
+- **Giant snail:** slow, struck it pulls into its shell for 10 s, immune to nearly all, and leaves a slime trail. **Ethermite:** invisible, glowing, a pack, its stab from unseen does four times. **Lunar moth:** a weak frost-biter of the moon.
+- **Red ooze:** eats corpses it crosses, healing and growing up to three times its size (drawn bigger); regenerates; hit, it is drawn bigger or smaller with its health.
+- **Bat** (vox has it): hit one, and every bat near takes up the fight.

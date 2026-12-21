@@ -47,7 +47,8 @@ let BlockDataDefaults = {
 	fillsCell: null,		// whether it fills its cell, solid to its edges; null, as its shape has it (parts or an indent: no): what an ooze seeps through (seepable, at the end)
 	hides: false,			// one in it is seen by no one: standing or crouching, feet and head in it; crawling, feet (pitch: js/play.js, hiddenNow)
 	floats: false,			// a fluid a thing thrown into floats on, rather than sinking (pitch: Ken, 8 Dec 2026, "pitch is so dense"; js/play.js, arc)
-	washes: false,			// water: it puts out an entity alight under it, washes oil off one under it a while, salt off one in it (js/entities.js, toWater, breathe)
+	washes: false,			// water: it puts out an entity alight under it, salt off one in it (js/entities.js, toWater, breathe)
+	coats: null,			// a fluid's: the wetness one in it to the chest gets (js/body.js, coatedBy; js/entities.js, Conditions with a wetness); null, none (burning oil and lava burn instead)
 	muffles: false,			// a fluid that muffles one in it (feet and head) to MuffledHear blocks, heard only moving (pitch, water: js/entities.js, sense)
 	gloss: null,			// 'strong' (the oils) or 'subtle' (water): a sheen on its top (js/world.js, js/render.js)
 	fog: null,				// a fluid's fog with the eye in it (Renderer.fluidFogs); none: water's
@@ -102,7 +103,7 @@ let BlockDataDefaults = {
 	refines: null,			// a key of Refines (js/play.js): a tap on it, carrying what that takes, refines it here (the saltworks' salt pan)		// true: a tap on it calls a mine's lift to it (js/play.js, liftTap)
 	tapBox: null,			// [z0,z1,x0,x1,y0,y1] in blocks: where a tap meets it, one walks through it (js/play.js, castRay)
 	flameAt: null,			// [x,y,z] in its cell, 0..1: the middle of its open fire, which oil thrown on it bursts from (a
-							// gout: js/fire.js) and which lights an oiled entity touching it (js/entities.js, oiled); from
+							// gout: js/fire.js) and which lights one in oil touching it (js/entities.js, oilOn); from
 							// its flames, or said (a forge, lava: FlameAt, below). A lantern's is behind glass: none
 	kindleNeedsAir: false,	// it lights only with air over it (oil: Ken, "if there is air like space above it")
 	burnable: false,		// fire beside it may spread to it (spreads), lighting it (lightsTo)
@@ -900,6 +901,7 @@ BlockData.MOSSY_ROCK = {
 BlockData.SEWER_WATER = {
 	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
+	coats: 'damp',
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
@@ -911,6 +913,7 @@ BlockData.SEWER_WATER = {
 BlockData.CISTERN_WATER = {
 	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
+	coats: 'damp',
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
@@ -1000,10 +1003,11 @@ BlockData.NAPHTHA = {
 	hasTranslucentTextures: true,
 	isFluid: true,
 	fog: 'naphtha',
+	coats: 'oiled',
 	gloss: 'strong',
 	textureStem: ['block/naphtha.png'],
 };
-BlockData.NAPHTHA_BURNING = Object.assign( {}, BlockData.NAPHTHA, { light: [ 15, 11, 5 ], flames: oilFlames( 'amber', 0.75 ) } );
+BlockData.NAPHTHA_BURNING = Object.assign( {}, BlockData.NAPHTHA, { coats: null, light: [ 15, 11, 5 ], flames: oilFlames( 'amber', 0.75 ) } );
 BlockData.PITCH = {
 	transparent: true,	// drawn as water is, its top a block's 0.8 (World.pushVertices); light it stops (blocksLight)
 	blocksLight: true,
@@ -1012,10 +1016,11 @@ BlockData.PITCH = {
 	muffles: true,	// Ken, 8 Dec 2026, d8: "sound is muffled to 1 block, and only when moving. same with water"
 	isFluid: true,
 	fog: 'pitch',
+	coats: 'pitched',
 	gloss: 'strong',
 	textureStem: ['block/pitch.png'],
 };
-BlockData.PITCH_BURNING = Object.assign( {}, BlockData.PITCH, { hides: false, light: [ 8, 7, 5 ], flames: oilFlames( 'pale', 0.5 ) } );	// lit, it hides no one
+BlockData.PITCH_BURNING = Object.assign( {}, BlockData.PITCH, { hides: false, coats: null, light: [ 8, 7, 5 ], flames: oilFlames( 'pale', 0.5 ) } );	// lit, it hides no one
 
 // What freezes in the cold (js/frost.js; Ken, 13 Dec 2026: "obviously [water] freezes over"; pitch sets solid
 // where water does, naphtha only on the mountain tops; guidance/Core Canon.md, "What freezes"). Ice: plain and
@@ -1324,6 +1329,7 @@ BlockData.SPONGE = {
 BlockData.WATER = {
 	wets: true,		// fills round what soaks beside it (js/world.js, wet)
 	washes: true,
+	coats: 'damp',
 	transparent: true,
 	hasTranslucentTextures: true,
 	isFluid: true,
@@ -1522,7 +1528,7 @@ for( let [glow,model,light] of [ [ 'OIL_LAMP_GLOW', 'OIL_CUP_SMALL', [ 7, 6, 3 ]
 // put out to, facing the same way; KindleFamilies: each cold one's and what a lantern lights it to
 // (an amber jet, or what it burned with before it was put out: js/fire.js, doused). The oils: lit
 // (burning, range 3: its light's brightest 3), put out, spreading, as data on their blocks.
-let Burn = { hurt: 0.5, knock: 0.3 };
+let Burn = { hurt: 0.5, knock: 0.3, type: 'burn' };	// type: its damage type (js/itemKinds.js, DamageTypes; js/fire.js checks it)
 let FireFamilies = {
 	VENT_AMBER_UP: 'VENT_DRY', VENT_AMBER_OUT: 'VENT_DRY', VENT_PALE_UP: 'VENT_DRY', VENT_BLUE_UP: 'VENT_DRY', VENT_BLUE_OUT: 'VENT_DRY',
 	VENT_GREEN_UP: 'VENT_DRY', VENT_PITCH: 'VENT_PITCH_DRY', FLOOR_VENT_AMBER: 'FLOOR_VENT_DRY', FLOOR_VENT_BLUE: 'FLOOR_VENT_DRY', FLOOR_VENT_GREEN: 'FLOOR_VENT_DRY' };
@@ -1540,8 +1546,8 @@ for( let [table,field] of [ [ FireFamilies, 'dousesTo' ], [ KindleFamilies, 'lig
 // covered in oil"): the oil that fed its flame, burned no longer, sprays from its crack till it's lit again
 // (js/fire.js, sprays). The naphtha vents (amber and pale) and the pitch vent; a gas vent (blue, green) only
 // goes cold. A wall's crack sprays out from the wall, long blocks at most, in a fan fan degrees across; a
-// floor's, straight up, falls all round it within long. color: its drops'.
-let NaphthaSpray = { long: 3, fan: 70, color: [ 0.62, 0.4, 0.1 ] }, PitchSpray = { long: 3, fan: 70, color: [ 0.07, 0.06, 0.05 ] };
+// floor's, straight up, falls all round it within long. color: its drops'; coats: the wetness it gives.
+let NaphthaSpray = { coats: 'oiled', long: 3, fan: 70, color: [ 0.62, 0.4, 0.1 ] }, PitchSpray = { coats: 'pitched', long: 3, fan: 70, color: [ 0.07, 0.06, 0.05 ] };
 let Sprays = { VENT_AMBER_UP: NaphthaSpray, VENT_AMBER_OUT: NaphthaSpray, VENT_PALE_UP: NaphthaSpray, VENT_PITCH: PitchSpray,
 	FLOOR_VENT_AMBER: { ...NaphthaSpray, long: 1.5, fan: 360 } };
 for( let from in Sprays ) {
@@ -1779,6 +1785,8 @@ for( let b of BlockList ) {
 	b.seepable = !b.passable && !b.isFluid && !b.fillsCell && !b.half && !b.stairOf;
 	if( b.soaks !== true && b.soaks !== false && b.soaks !== null ) throw new Error( 'BlockData.'+b.id+': soaks must be true, false, or null (unsaid: every block not filling its cell, no fluid nor air), not '+b.soaks );
 	if( b.soaks === null ) b.soaks = !b.fillsCell && !b.isFluid && !b.neverRender && !b.isUnknown;
+	if( typeof b.wets != 'boolean' ) throw new Error( 'BlockData.'+b.id+'.wets is '+JSON.stringify( b.wets )+', not true or false (the wetness a fluid gives is its coats)' );
+	if( b.coats && !b.isFluid ) throw new Error( 'BlockData.'+b.id+' coats but is no fluid' );
 	if( b.wets && !b.isFluid ) throw new Error( 'BlockData.'+b.id+' wets but is no fluid' );
 }
 

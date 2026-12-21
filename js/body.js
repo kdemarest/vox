@@ -49,6 +49,7 @@ Module.add('body',function(){
 	// How far a jump carries one along the ground at a speed: up at jumpSpeed and down again under
 	// gravity, moving the while.
 	let jumpReach = (speed) => speed * 2 * Physics.jumpSpeed / -Physics.gravity;
+	let ChestAt = 0.75;	// of the eye's height: one's chest (coatedBy)
 	// What Body.meets is asked.
 	let Meet = { any: 0, top: 1, flush: 2 };
 	// The four ways into a wall.
@@ -225,6 +226,14 @@ Module.add('body',function(){
 		// The speed one moves at, walking or sprinting: a golden cheetah sprints faster (perks).
 		walkSpeed() { return Physics.walk; }
 		sprintSpeed() { return Physics.sprint + this.perks.sprintMore; }
+
+		// The wetness (js/entities.js, Conditions) the fluid at one's chest gives, or null: none there, or one that gives none
+		// (burning oil). Ken, 20 Dec 2026: "chest deep is enough to change liquid coverage state"; so shallower changes
+		// nothing. The chest is as high as one stands, crouches or crawls now.
+		coatedBy() {
+			let f = this.world.fluidOver( this.pos.x, this.pos.y, this.pos.z + this.getEyeHeight()*ChestAt );
+			return f && f.coats;
+		}
 
 		getHeadHeight(forceStand) {
 			return this.getEyeHeight(forceStand)+0.1;

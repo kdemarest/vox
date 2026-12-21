@@ -30,14 +30,15 @@ Module.add('combat',function() {
 	// punches for 1 point"; "hitting entities with your hand ... should do damage"): no block, nothing
 	// drawn in the hand. found: in chests and on a rack (js/play.js, chestTreasures; js/dress.js, racks).
 	let Weapons = {
-		hand:			{ ...Standard, damage: 1, block: null, found: false, says: 'punches for 1' },
-		club:			{ ...Standard, damage: 1.2, block: 'WEAPON_CLUB', found: true, says: 'strikes for 1.2' },
-		'war hammer':	{ ...Standard, damage: 1.5, block: 'WEAPON_WAR_HAMMER', found: true, says: 'strikes for 1.5' },
+		hand:			{ ...Standard, damage: 1, type: 'bash', block: null, found: false, says: 'punches for 1' },
+		club:			{ ...Standard, damage: 1.2, type: 'bash', block: 'WEAPON_CLUB', found: true, says: 'strikes for 1.2' },
+		'war hammer':	{ ...Standard, damage: 1.5, type: 'bash', block: 'WEAPON_WAR_HAMMER', found: true, says: 'strikes for 1.5' },
 	};
 	for( let k in Weapons ) if( k !== 'hand' && !ItemKinds[k] ) throw new Error( 'Combat: Weapons (js/combat.js) names '+k+', which is no item kind (ItemKinds, js/itemKinds.js)' );	// the bare hand punches, and is no thing
 	for( let name in Weapons ) {
 		let w = Weapons[name];
 		for( let f of [ 'damage', 'reach', 'every', 'block', 'found', 'says' ] ) if( w[f] === undefined ) throw new Error( 'Combat: the '+name+' has no '+f+' (Weapons, js/combat.js)' );
+		damageType( w.type, 'Combat: the '+name+' (Weapons, js/combat.js)' );
 		if( w.block !== null && !BlockType[ w.block ] ) throw new Error( 'Combat: the '+name+'\'s block '+w.block+' isn\'t in BlockData (js/dataBlocks.js)' );
 	}
 	let CrawlSlower = 2;		// crawling, strikes come half as often (Ken: "fighting while crawling makes your strikes half as fast")
@@ -66,6 +67,12 @@ Module.add('combat',function() {
 	// seconds, shrinking away (popping) at the last.
 	let BubbleSize = 0.035, BubbleRise = [ 1.4, 2 ], BubbleSpread = 0.12, BubbleOver = 0.06, BubbleSits = [ 0.25, 0.45 ];
 	let BubbleColor = [ 0.82, 0.92, 1 ];
+	// The dots round a hit that doesn't simply harm (Ken, 20 Dec 2026: "four dots round where it landed, upper left and right,
+	// lower left and right"; js/entities.js, Outcomes: their colour and size): DotsOut to each side, up and down of the spot as
+	// one sees it, DotsNear toward the eye, so the body never hides them; as big and as far apart to the eye at any distance past
+	// DotsFrom. Unlit, they show in the dark.
+	let DripOut = [ 0.6, 1.1 ], DripSize = 0.02;	// a droplet's way out from the body, blocks a second, and half its side (drip)
+	let DotsOut = 0.16, DotsNear = 0.4, DotsFrom = 2.5, DotsLife = 0.6;
 	let FlashSize = [ 0.08, 0.16 ], FlashLife = [ 0.25, 0.55 ];	// a cube of burning gas's half size and life (flash)
 	let FlashColours = [ [ 1, 0.85, 0.3 ], [ 1, 0.55, 0.12 ], [ 1, 0.35, 0.08 ], [ 0.6, 1, 0.5 ] ];	// yellow, orange, red, and a little of the gas's green
 	let WispSize = [ 0.025, 0.05 ], WispLife = [ 0.9, 1.6 ], WispRise = [ 0.5, 0.9 ];	// a wisp of marsh gas's half size, life (s) and rise (blocks a second): wisp
@@ -130,7 +137,7 @@ Module.add('combat',function() {
 				return true;
 			}
 			let at = [ o[0]+d[0]*on.t, o[1]+d[1]*on.t, o[2]+d[2]*on.t ];
-			entities.struck( on.m, w.damage*( air ? JumpTimes : 1 ), air ? JumpShove : Shove, at, entities.you );
+			entities.struck( on.m, w.damage*( air ? JumpTimes : 1 ), air ? JumpShove : Shove, at, entities.you, w.type );
 			return true;
 		}
 		// When the next strike may come, in seconds from now (0: now).
@@ -193,6 +200,13 @@ Module.add('combat',function() {
 			this.bits.push( { x: at[0], y: at[1], z: at[2], vx: sin(a)*h, vy: cos(a)*h, vz: v*sin(e), h: [ k, k, k ], yaw: 0, pitch: 0, roll: 0, spin: [ 0, 0, 0 ],
 				splat: true, color: color, born: t, dies: t + DropLife, sinks: Infinity, lying: false } );
 		}
+		// A droplet off one wet (js/entities.js, soakStep), from world point at on its top, thrown a little out from its middle p
+		// so it's seen past the body, falling; gone where it meets a block or a fluid.
+		drip(at,p,color) {
+			let t = gameTime(), a = Math.atan2( at[0]-p.x, at[1]-p.y ) + rand( -0.5, 0.5 ), s = rand( DripOut[0], DripOut[1] ), k = DripSize*rand( 0.7, 1.2 );
+			this.bits.push( { x: at[0], y: at[1], z: at[2], vx: sin(a)*s, vy: cos(a)*s, vz: 0.6, h: [ k, k, k*1.5 ], yaw: 0, pitch: 0, roll: 0, spin: [ 0, 0, 0 ],
+				splat: true, drip: true, color: color, born: t, dies: t + DropLife, sinks: Infinity, lying: false } );
+		}
 		// Marsh gas burning (js/gas.js, burn): n cubes of flame from world point at, rising and gone in a moment.
 		flash(at,n) {
 			let t = gameTime();
@@ -211,6 +225,19 @@ Module.add('combat',function() {
 				this.bits.push( { x: at[0] + rand( -0.15, 0.15 ), y: at[1] + rand( -0.15, 0.15 ), z: at[2], vx: sin(a)*s, vy: cos(a)*s, vz: rand( WispRise[0], WispRise[1] ),
 					h: [ k, k, k ], yaw: rand( 0, PI ), pitch: 0, roll: 0, spin: [ 0, 0, rand( -2, 2 ) ], rise: true,
 					color: WispColours[ floor( rand( 0, WispColours.length ) ) ], born: t, dies: t + rand( WispLife[0], WispLife[1] ), sinks: Infinity, lying: false } );
+			}
+		}
+		// Four dots of colour round world point at, half a side size (DotsOut...): what a hit there is to who it hit (Outcomes).
+		dots(at,color,size) {
+			let t = gameTime(), b = this.body, ex = b.pos.x - at[0], ey = b.pos.y - at[1], ez = b.pos.z + b.getHeadHeight() - at[2];
+			let far = max( 0.01, Math.hypot( ex, ey, ez ) ), flat = max( 0.01, Math.hypot( ex, ey ) ), near = min( DotsNear, far/2 )/far;
+			let k = max( 1, far/DotsFrom ), out = DotsOut*k, h = size*k;
+			let r = [ -ey/flat, ex/flat, 0 ], u = [ -ex*ez/( flat*far ), -ey*ez/( flat*far ), flat/far ];	// across and up, as one sees it
+			for( let i=0 ; i<4 ; ++i ) {
+				let a = i & 1 ? out : -out, c = i & 2 ? out : -out;
+				this.bits.push( { x: at[0] + ex*near + r[0]*a + u[0]*c, y: at[1] + ey*near + r[1]*a + u[1]*c, z: at[2] + ez*near + u[2]*c, vx: 0, vy: 0, vz: 0,
+					h: [ h, h, h ], yaw: Math.atan2( ex, ey ), pitch: 0, roll: 0, spin: [ 0, 0, 0 ], rise: true, bright: true, dot: true,
+					color: color, born: t, dies: t + DotsLife, sinks: Infinity, lying: false } );
 			}
 		}
 		// The same from world point at, still: a block struck (js/play.js, blow).
@@ -424,8 +451,9 @@ Module.add('combat',function() {
 				let cy = cos(q.yaw), sy = sin(q.yaw), cp = cos(q.pitch), sp = sin(q.pitch), cr = cos(q.roll), sr = sin(q.roll);
 				// Lit as an entity is (js/entities.js, entityLight): the flood's brightest channel, never quite dark.
 				let fx = floor(q.x), fy = floor(q.y), fz = floor(cz);
-				let lit = world.inside( fx, fy, fz ) ? ( i => lightAt( max( world.levelAtIndex( 0, i ), world.levelAtIndex( 1, i ), world.levelAtIndex( 2, i ) ) ) )( world.index( fx, fy, fz ) )*0.85 + 0.15 : 1;
-				for( let [a,b,c,e,shade] of Faces ) {
+				let lit = q.bright ? 1 : world.inside( fx, fy, fz ) ? ( i => lightAt( max( world.levelAtIndex( 0, i ), world.levelAtIndex( 1, i ), world.levelAtIndex( 2, i ) ) ) )( world.index( fx, fy, fz ) )*0.85 + 0.15 : 1;
+				for( let [a,b,c,e,faceShade] of Faces ) {
+					let shade = q.bright ? 1 : faceShade;	// bright: a hit's dots, unlit (dots)
 					for( let v of [ a, b, c, a, c, e ] ) {
 						let x = v[0]*hx, y = v[1]*hy, z = v[2]*hz;
 						let y1 = y*cr - z*sr, z1 = y*sr + z*cr;			// roll

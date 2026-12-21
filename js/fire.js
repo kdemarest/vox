@@ -27,11 +27,11 @@ Module.add('fire',function() {
 	//   gout(world,at,dir)		a gout of flame out of an open fire, a flask of oil broken on it (js/play.js,
 	//							flameMet): from at along dir, a unit vector, for Gout.seconds; drawn by
 	//							js/flame.js (gouts), burning who it passes through once, as burning oil does,
-	//							and lighting one soaked in oil (js/entities.js, oiled)
+	//							and lighting one soaked in oil (js/entities.js, oilOn)
 	//
-	// Oil on an entity (js/entities.js, Conditions: oiled, burning; Ken, 8 Dec 2026: "if I throw oil on the
-	// entity, oil of either type, and then that entity touches a flame, it gets lit for probably 6 seconds,
-	// losing a total of 2 HP"): one soaked whose body is in a block of open fire (flameAt: a candle, a font, a
+	// Oil on an entity (js/entities.js, Conditions: oiled, pitched, burning; Ken, 8 Dec 2026: "if I throw oil on the
+	// entity, oil of either type, and then that entity touches a flame, it gets lit"; 20 Dec 2026: a quarter
+	// point a second, 6 s of naphtha, 9 of pitch): one soaked whose body is in a block of open fire (flameAt: a candle, a font, a
 	// bowl, lava) or of fire (burned, as any fire's touch, a trap's too) catches (Entities.ignite).
 
 	// Flames (Ken, 10 Dec 2026: "once you have a box ... for each of these flame types, it kind of feels to me
@@ -79,6 +79,7 @@ Module.add('fire',function() {
 	let Leaks = new Float32Array( BlockList.length );	// blocks of marsh gas a second it leaks (js/gas.js): a gas pipe left open
 	for( let b of BlockList ) { Flames[b.index] = b.fire ? FlameBurns|FlameOil|FlameGas : b.flameAt ? FlameOil|FlameGas : 0; Spreads[b.index] = b.spreads; Leaks[b.index] = b.leaks; }
 	// What a gout burns one with: burning oil's touch (js/dataBlocks.js, Burn).
+	for( let id in BlockType ) if( BlockType[id].fire ) damageType( BlockType[id].fire.type, 'Fire: the block '+id+'\'s fire (js/dataBlocks.js, Burn)' );
 	let GoutBurn = BlockType.NAPHTHA_BURNING.fire;
 	if( !GoutBurn ) throw new Error( 'Fire: burning naphtha has no fire (js/dataBlocks.js, Burn): a gout burns as it does' );
 	// Where fire spreads from a block (Ken: "any burnable ... block adjacent up or down one"): beside
@@ -212,11 +213,11 @@ Module.add('fire',function() {
 		sprayOf(b,x,y,z) {
 			let s = b.sprays, f = b.flames[0], [dx,dy,dz] = f.dir, flat = hypot( dx, dy );
 			return { at: [ x + f.at[0]/16, y + f.at[1]/16, z + f.at[2]/16 ], yaw: flat > 0.05 ? atan2( dx, dy ) : null,
-				up: Math.max( SprayUp, atan2( dz, flat ) ), long: s.long, half: s.fan*Math.PI/360, color: s.color, next: 0 };
+				up: Math.max( SprayUp, atan2( dz, flat ) ), long: s.long, half: s.fan*Math.PI/360, color: s.color, coats: s.coats, next: 0 };
 		}
 		// Each spray of the area, at time t: its drops flying (js/combat.js, drop), SprayEvery apart, while one is
-		// within SprayDrawn of it; and anyone in it soaked (inSpray): an entity oiled (js/entities.js, oiled), the
-		// player too (js/play.js, oil).
+		// within SprayDrawn of it; and anyone in it soaked (inSpray): an entity (js/entities.js, Conditions wetness), the
+		// player too (js/play.js, soak).
 		spraysFrame(f,t) {
 			let play = this.play, me = play.body.pos;
 			for( let s of f.sprays.values() ) {
@@ -230,8 +231,8 @@ Module.add('fire',function() {
 						combat.drop( s.at, a, up, Math.max( 0.05, d ), SprayDrop*( 0.7 + 0.6*Random.True.randomFloat ), s.color );
 					}
 				}
-				if( !play.elsewhere && this.inSpray( s, play.body ) ) play.oil( t );
-				if( play.entities ) for( let m of play.entities.list ) if( !m.dead && !m.hang && this.inSpray( s, m.body ) && !play.entities.under( m, 'oiled', t ) ) play.entities.afflict( m, 'oiled' );
+				if( !play.elsewhere && this.inSpray( s, play.body ) ) play.soak( s.coats, t );
+				if( play.entities ) for( let m of play.entities.list ) if( !m.dead && !m.hang && this.inSpray( s, m.body ) ) play.entities.afflict( m, s.coats );
 			}
 		}
 		// Whether body is in spray s: within its reach and its fan (its width counted), between a little below
@@ -295,13 +296,11 @@ Module.add('fire',function() {
 				if( !this.bodyIn( body, x-GoutHalf, y-GoutHalf, z-GoutHalf, x+GoutHalf, y+GoutHalf, z+GoutHalf ) ) continue;	// its box (flamesTouch's)
 				g.burned[g.n++] = who;
 				let way = hypot( g.dx, g.dy ) > 0.05 ? atan2( g.dx, g.dy ) : body.yaw + Math.PI;
-				if( m ) { this.play.entities.burned( m, GoutBurn.hurt, way, GoutBurn.knock, [ x, y, z ] ); return; }
+				if( m ) { this.play.entities.burned( m, GoutBurn.hurt, way, GoutBurn.knock, [ x, y, z ], GoutBurn.type ); return; }
 				who.burnAt = t;
 				this.play.combatNow().struck();
 				if( !body.climb ) body.hop( sin(way)*GoutBurn.knock, cos(way)*GoutBurn.knock, BurnRise );
-				this.play.notice( 'Burned!' );
-				this.play.ignite( t );	// soaked in oil, one catches (js/play.js, oil)
-				this.play.hurt( GoutBurn.hurt );
+				this.play.burned( GoutBurn.hurt, t, 'Burned!' );
 				return;
 			}
 		}
@@ -313,9 +312,7 @@ Module.add('fire',function() {
 			body.burnAt = t;
 			this.play.combatNow().struck();
 			if( !body.climb ) body.hop( sin(way)*GoutBurn.knock, cos(way)*GoutBurn.knock, BurnRise );
-			this.play.notice( 'Burned!' );
-			this.play.ignite( t );	// soaked in oil, one catches (js/play.js, oil)
-			this.play.hurt( GoutBurn.hurt );
+			this.play.burned( GoutBurn.hurt, t, 'Burned!' );
 		}
 		frame(t) {
 			let f = this.fires(), play = this.play;
@@ -335,15 +332,15 @@ Module.add('fire',function() {
 			if( play.entities ) for( let m of play.entities.list ) {
 				if( m.dead || m.hang ) continue;
 				this.touch( m.body, m, t );
-				if( !m.dead && m.conditions.oiled !== undefined && play.entities.under( m, 'oiled', t ) ) this.catches( m, t );
+				if( !m.dead && play.entities.oilOn( m, t ) ) this.catches( m, t );
 			}
 		}
-		// Entity m, soaked in oil (js/entities.js, oiled): its body in a block's flame that lights oil (blockFlame:
+		// Entity m, soaked in oil (js/entities.js, oilOn): its body in a block's flame that lights oil (blockFlame:
 		// a candle's, a bowl's, a forge's mouth, lava's top, a fire), it catches (Entities.ignite).
 		catches(m,t) {
 			if( this.inFlame( m.body ) ) this.play.entities.ignite( m, t );
 		}
-		// Whether body is in a block's flame that lights oil (catches; the player soaked: js/play.js, oil). The
+		// Whether body is in a block's flame that lights oil (catches; the player soaked: js/play.js, soak). The
 		// moving ones (gouts, a trap's) light it as they burn it.
 		inFlame(body) { return this.blockFlameAt( this.play.world, body, FlameOil, this.at ); }
 		// A tick's spreading: each burning block that can spread rolls; at most SpreadMost catch.
@@ -375,12 +372,10 @@ Module.add('fire',function() {
 				let burn = w.getBlock(x,y,z).fire, dx = p.x - (x+0.5), dy = p.y - (y+0.5);
 				// Away from the block's middle; from right over it, back the way one faces.
 				let way = hypot( dx, dy ) > 0.05 ? atan2( dx, dy ) : body.yaw + Math.PI;
-				if( m ) { this.play.entities.burned( m, burn.hurt, way, burn.knock, [ p.x, p.y, p.z + h/2 ] ); return; }
+				if( m ) { this.play.entities.burned( m, burn.hurt, way, burn.knock, [ p.x, p.y, p.z + h/2 ], burn.type ); return; }
 				this.play.combatNow().struck();
 				if( !body.climb ) body.hop( sin(way)*burn.knock, cos(way)*burn.knock, BurnRise );
-				this.play.notice( 'Burned!' );
-				this.play.ignite( t );	// soaked in oil, one catches (js/play.js, oil)
-				this.play.hurt( burn.hurt );	// its hurt off one's hp (js/play.js; Ken, 8 Dec 2026)
+				this.play.burned( burn.hurt, t, 'Burned!' );	// its hurt off one's hp (js/play.js; Ken, 8 Dec 2026)
 				return;
 			}
 		}

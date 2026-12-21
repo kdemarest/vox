@@ -120,5 +120,17 @@ Module.add('itemKinds',function() {
 		if( k.placeholder && ( typeof k.by != 'string' || !Array.isArray( k.said ) ) ) throw bad( 'a placeholder says by (who named it) and said (its words), as community proposed it' );
 	}
 
-	return { ItemKinds: ItemKinds, ItemUses: ItemUses };
+	// ---- Damage types (Ken, 20 Dec 2026; manuals/creatures.md, "Damage types") ----
+	// What a blow does its harm by, each a verb. Every row that harms names one (type): Weapons (js/combat.js), Hurled
+	// (js/play.js), Attacks and Conditions (js/entities.js), TrapKinds (js/traps.js), a block's fire (js/dataBlocks.js). What a
+	// kind is to each is js/entities.js's (ClassDefences, KindDefences). Here, as every table with a type loads after this one.
+	// Only what something uses: a blow, or a list of what a kind shrugs off.
+	let DamageTypes = [ 'cut', 'chop', 'stab', 'bash', 'bite', 'claw', 'burn', 'corrode', 'suffocate', 'rot', 'freeze', 'shock' ];	// rot, freeze, shock: Flogue's, its creatures' (js/entities.js, FlogueKinds)
+	// type, or a loud error naming whose it is.
+	let damageType = (type,whose) => {
+		if( !DamageTypes.includes( type ) ) throw new Error( whose+' has the damage type '+type+', not one of '+DamageTypes.join( ', ' )+' (js/itemKinds.js, DamageTypes)' );
+		return type;
+	};
+
+	return { ItemKinds: ItemKinds, ItemUses: ItemUses, DamageTypes: DamageTypes, damageType: damageType };
 });

@@ -64,6 +64,7 @@ Module.add('gas',function() {
 	let BlastSpeed = 24;		// blocks a second the burning goes out from the spark
 	let BlastHurt = 2;			// the player's hp a full blast burns away, its head in it (a quarter of it at least)
 	let BlastHarm = 3;			// an entity's, likewise
+	let BlastType = damageType( 'burn', 'Gas: its blast (BlastType, js/gas.js)' );	// one's head in the burning gas
 	let BlastKnock = 1;			// blocks one is knocked away from the spark
 	let BlastBlow = 8;			// a blow's damage to what breaks in and beside the gas, a full blast (a crate 1.5, a door 5)
 	// A blast seen (within BlastNear blocks of its spark, the eye's): time slows to BlastSlow of itself till its last block
@@ -675,7 +676,7 @@ Module.add('gas',function() {
 				if( !q.burned.has( head ) ) return;
 				q.hit.add( who );
 				let inner = max( 0, 1 - hypot( at[0]-q.mid[0], at[1]-q.mid[1], at[2]-q.mid[2] )/q.wide );
-				if( m ) this.play.entities.burned( m, BlastHarm*f, way, BlastKnock, at );
+				if( m ) this.play.entities.burned( m, BlastHarm*f, way, BlastKnock, at, BlastType );
 				else this.play.blasted( BlastHurt*f, way, BlastKnock, t );
 				this.ring( m, edge + ( middle - edge )*inner, t );
 				return;

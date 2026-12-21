@@ -99,7 +99,7 @@ Module.add('entities',function() {
 		wraith:				{ sleep: null, mind: false, hands: true, incorporeal: true, unstunned: true, flies: true, size: 'tall', sight: 14, dark: 14, hear: 0.5, smell: 0, onFire: 'heedless', breathes: false, unblinded: true },
 		'giant rat':		Rat,
 		'rat swarm':		Object.assign( {}, Rat, { sight: 5, dark: 5 } ),
-		'sewer ooze':		{ sleep: null, saltBane: true, mind: false, size: 'small', shape: 'blob', sight: 0, dark: 0, hear: 1, smell: 6, likes: [ 'food' ], blind: true, keep: 0, speed: 0.35, attack: 'touch', knock: 0, shrugs: true, seeps: true, engulfs: true, climbs: 'any', letsGo: 0.5,
+		'sewer ooze':		{ sleep: null, saltBane: true, mind: false, size: 'small', shape: 'blob', sight: 0, dark: 0, hear: 1, smell: 6, likes: [ 'food' ], blind: true, keep: 0, speed: 0.35, attack: 'touch', knock: 0, bobbles: true, seeps: true, engulfs: true, climbs: 'any', letsGo: 0.5,
 								carries: { chance: 0.5, things: [ { names: [ 'rock' ], count: [ 1, 1 ], weight: 6 }, { names: [ 'gold' ], count: [ 2, 6 ], weight: 3 }, { names: [ 'wrench', 'pickaxe', 'hammer', 'crowbar' ], count: [ 1, 1 ], weight: 1 } ] },
 								ceiling: { near: 6, ahead: 2, look: 35, says: 'Squelch' }, belly: true, falls: { from: Infinity, every: 1 }, gloss: 'strong', onFire: 'heedless', breathes: false, unblinded: true },
 		cultist:			{ sleep: { awake: 16, asleep: 8 }, mind: true, hands: true, size: 'tall', sight: 14, dark: 0, hear: 1, smell: 0, onFire: 'roll', douses: 'oil', swims: true },
@@ -133,7 +133,7 @@ Module.add('entities',function() {
 		gar:				{ sleep: { awake: 12, asleep: 6 }, mind: true, size: 'small', shape: 'gar', segments: 'gar', sight: 10, dark: 8, hear: 1, smell: 6, hostile: true, attack: 'lunge', glides: 'water', habitat: 'water', breathes: false, swims: true, onFire: 'heedless', hp: 3 },
 		'cave lamprey':		{ sleep: null, mind: false, size: 'small', shape: 'lamprey', segments: 'lamprey', sight: 0, dark: 0, hear: 1, smell: 4, life: 4, blind: true, hostile: true, attack: 'latch', ceiling: { near: 1, ahead: 1.2, look: 180, says: 'Slap', onto: true }, breathes: false, onFire: 'heedless', hp: 2 },
 		'pale bat':			{ sleep: null, mind: true, size: 'small', shape: 'great bat', flies: true, soars: { radius: 3, over: 1.6, speed: 3 }, flock: 'vultures', waterHides: 2, stunnedAnywhere: true, floats: true, lasts: { stunned: 3 }, sight: 10, dark: 10, hear: 2, smell: 0, attack: 'swoop', onFire: 'bolt', hp: 3 },
-		'night hawk':		{ sleep: null, mind: true, size: 'small', shape: 'hawk', flies: true, soars: { radius: 3, over: 1.6, speed: 3 }, flock: 'vultures', waterHides: 2, stunnedAnywhere: true, floats: true, lasts: { stunned: 3 }, sight: 10, dark: 10, hear: 2, smell: 0, attack: 'swoop', onFire: 'bolt', hp: 3 },
+		'night hawk':		{ sleep: null, mind: true, size: 'small', shape: 'hawk', flies: true, soars: { radius: 3, over: 1.6, speed: 3 }, flock: 'vultures', waterHides: 2, stunnedAnywhere: true, floats: true, lasts: { stunned: 3 }, sight: 10, dark: 10, hear: 2, smell: 0, attack: 'swoop', attackWith: { type: 'claw' }, onFire: 'bolt', hp: 3 },
 		// The chicken (Ken, 16 Dec 2026, d5: "chickens are more likely than goats"; "yes": they live in the town's pasture,
 		// fenced, and the night hawks take them before people): livestock of the settlers (FactionOf), small and quick, a
 		// peck if cornered or struck; it sleeps the night through, and runs from a hunter (fears).
@@ -149,6 +149,89 @@ Module.add('entities',function() {
 		elf:				{ sleep: { awake: 16, asleep: 8 }, mind: true, hands: true, folk: true, size: 'tall', shape: 'elf', sight: 16, dark: 3, hear: 1.5, smell: 0, climbs: true, onFire: 'roll', douses: 'oil', swims: true },
 		dwarf:				{ sleep: { awake: 16, asleep: 8 }, mind: true, hands: true, folk: true, size: 'tall', shape: 'dwarf', sight: 12, dark: 8, hear: 1, smell: 0, climbs: true, onFire: 'roll', douses: 'oil', swims: true },
 	};
+	// Placeholders for Flogue's creatures (Ken, 20 Dec 2026: "humanoid, quadruped, and a few others could be quite generic
+	// with just some color, and transform"; 21 Dec: "pull over the data, but all the monsters prefixed dai are demons. their
+	// SHAPE might vary, like a spider"; manuals/creatures.md, "Placeholders from Flogue", says what made each one itself).
+	// Each is a stand-in: Flogue's blow type and classes, a shape near its Flogue picture's, none of its own tricks yet.
+	// Each row: shape (Shapes), by (ScaledShapes: one number, or wide, long, tall; 1 the shape as it is), color (Looks),
+	// attack (Attacks) and type (its blow's damage type: js/itemKinds.js), is (Natures: its classes), and, where not as
+	// FlogueDefault, diet (Natures; left out, none for the undead and the made, else carnivore), people (Natures), faction (FactionOf), hostile or beast (Senses), size (Senses), bulk (Bulk), and
+	// senses, any more Senses fields. Each makes its rows in those tables (below), so it is written once.
+	let FlogueDefault = { diet: undefined, hostile: true, beast: false, size: 'tall', bulk: 'medium', people: undefined, faction: undefined, senses: {} };
+	let FlogueKinds = {
+		// Upright
+		imp:				{ shape: 'winged', by: 0.8, color: [ 0.62, 0.2, 0.14 ], attack: 'swing', type: 'claw', is: [ 'demon' ], faction: 'demons' },
+		demon:				{ shape: 'upright', by: 1.2, color: [ 0.45, 0.08, 0.06 ], attack: 'swing', type: 'burn', is: [ 'demon' ], faction: 'demons' },
+		'avatar of Balgur':	{ shape: 'upright', by: 2.5, color: [ 0.9, 0.4, 0.12 ], attack: 'swing', type: 'burn', is: [ 'demon' ], faction: 'demons', bulk: 'large' },
+		shade:				{ shape: 'thin', by: 1, color: [ 0.18, 0.18, 0.2 ], attack: 'swing', type: 'rot', is: [ 'undead' ], faction: 'dead', senses: { incorporeal: true } },
+		shadow:				{ shape: 'thin', by: 1.2, color: [ 0.06, 0.06, 0.08 ], attack: 'swing', type: 'rot', is: [ 'undead' ], faction: 'dead', senses: { incorporeal: true } },
+		'goblin mutant':	{ shape: 'squat', by: 1.4, color: [ 0.55, 0.62, 0.22 ], attack: 'swing', type: 'cut', is: [ 'people' ], people: 'goblins', faction: 'raiders' },
+		'ogre child':		{ shape: 'upright', by: 1.1, color: [ 0.55, 0.47, 0.38 ], attack: 'swing', type: 'bash', is: [ 'people' ], people: 'ogres' },
+		ogre:				{ shape: 'upright', by: 1.7, color: [ 0.55, 0.47, 0.38 ], attack: 'swing', type: 'bash', is: [ 'people' ], people: 'ogres', bulk: 'large' },
+		'ogre skeleton':	{ shape: 'thin', by: 1.7, color: [ 0.86, 0.84, 0.76 ], attack: 'swing', type: 'claw', is: [ 'undead', 'skeleton' ], faction: 'dead', bulk: 'large' },
+		troll:				{ shape: 'thin', by: 1.6, color: [ 0.36, 0.45, 0.28 ], attack: 'swing', type: 'claw', is: [ 'people' ], people: 'trolls', bulk: 'large' },
+		arborian:			{ shape: 'upright', by: 1.5, color: [ 0.4, 0.28, 0.16 ], attack: 'swing', type: 'bash', is: [ 'plant' ], diet: 'none', bulk: 'large' },
+		crawler:			{ shape: 'squat', by: [ 1, 1.4, 0.5 ], color: [ 0.62, 0.6, 0.5 ], attack: 'swing', type: 'bite', is: [ 'undead', 'skeleton' ], faction: 'dead', size: 'small' },
+		'lunar one':		{ shape: 'thin', by: 1, color: [ 0.6, 0.72, 0.9 ], attack: 'swing', type: 'freeze', is: [ 'lunar' ], faction: 'lunars' },
+		'lunar reaper':		{ shape: 'thin', by: 1.1, color: [ 0.42, 0.55, 0.85 ], attack: 'swing', type: 'freeze', is: [ 'lunar' ], faction: 'lunars' },
+		'solar centurion':	{ shape: 'winged', by: 1.2, color: [ 0.85, 0.68, 0.25 ], attack: 'swing', type: 'stab', is: [ 'construct' ], faction: 'settlers', hostile: false },
+		tinnamaton:			{ shape: 'upright', by: 0.45, color: [ 0.62, 0.64, 0.66 ], attack: 'swing', type: 'bash', is: [ 'construct' ], size: 'small', bulk: 'small' },
+		brassamaton:		{ shape: 'upright', by: 1.7, color: [ 0.72, 0.58, 0.26 ], attack: 'swing', type: 'bash', is: [ 'construct' ], bulk: 'large' },
+		// Four legs
+		dog:				{ shape: 'four', by: 0.5, color: [ 0.72, 0.58, 0.4 ], attack: 'leap', type: 'bite', is: [ 'beast' ], hostile: false, beast: true, size: 'small', bulk: 'small' },
+		mastiff:			{ shape: 'four', by: 0.75, color: [ 0.35, 0.24, 0.16 ], attack: 'leap', type: 'bite', is: [ 'beast' ], hostile: false, beast: true },
+		sheep:				{ shape: 'four', by: 0.55, color: [ 0.9, 0.87, 0.78 ], attack: 'charge', type: 'bash', is: [ 'beast', 'livestock' ], diet: 'herbivore', hostile: false, beast: true, size: 'small' },
+		'spiny frog':		{ shape: 'frog', by: 1, color: [ 0.45, 0.25, 0.55 ], attack: 'leap', type: 'stab', is: [ 'amphibian', 'beast' ], hostile: false, beast: true },
+		// Many legs
+		'soldier ant':		{ shape: 'spider', by: 0.8, color: [ 0.12, 0.1, 0.1 ], attack: 'leap', type: 'bite', is: [ 'vermin' ], size: 'small', bulk: 'small' },
+		'ghost scorpion':	{ shape: 'spider', by: 1.3, color: [ 0.82, 0.82, 0.8 ], attack: 'leap', type: 'stab', is: [ 'vermin' ], size: 'small' },
+		'deep spider':		{ shape: 'spider', by: 1.8, color: [ 0.14, 0.16, 0.3 ], attack: 'leap', type: 'stab', is: [ 'vermin' ], size: 'small' },
+		'deep centipede':	{ shape: 'spider', by: [ 0.8, 3, 0.8 ], color: [ 0.6, 0.3, 0.15 ], attack: 'leap', type: 'stab', is: [ 'vermin' ], size: 'small' },
+		ambligryp:			{ shape: 'spider', by: [ 1.5, 1, 1 ], color: [ 0.45, 0.32, 0.2 ], attack: 'leap', type: 'bash', is: [ 'vermin' ], size: 'small' },
+		'red fiddler':		{ shape: 'spider', by: [ 1.4, 1, 1 ], color: [ 0.75, 0.2, 0.3 ], attack: 'leap', type: 'burn', is: [ 'vermin' ], size: 'small' },
+		'blue fiddler':		{ shape: 'spider', by: [ 1.4, 1, 1 ], color: [ 0.2, 0.45, 0.8 ], attack: 'leap', type: 'freeze', is: [ 'vermin' ], size: 'small' },
+		'green fiddler':	{ shape: 'spider', by: [ 1.4, 1, 1 ], color: [ 0.35, 0.7, 0.25 ], attack: 'leap', type: 'corrode', is: [ 'vermin' ], size: 'small' },
+		'red scarab':		{ shape: 'spider', by: 0.6, color: [ 0.8, 0.25, 0.35 ], attack: 'leap', type: 'burn', is: [ 'vermin' ], size: 'small', bulk: 'small' },
+		'blue scarab':		{ shape: 'spider', by: 0.6, color: [ 0.2, 0.5, 0.7 ], attack: 'leap', type: 'shock', is: [ 'vermin' ], size: 'small', bulk: 'small' },
+		ethermite:			{ shape: 'spider', by: 0.8, color: [ 0.6, 0.3, 0.6 ], attack: 'leap', type: 'bite', is: [ 'vermin' ], size: 'small', bulk: 'small' },
+		// No legs
+		viper:				{ shape: 'snake', by: 1, color: [ 0.55, 0.62, 0.25 ], attack: 'chomp', type: 'bite', is: [ 'reptile', 'beast' ], hostile: false, beast: true, size: 'small', bulk: 'small', senses: { segments: 'snake' } },
+		'giant snail':		{ shape: 'slug', by: 1.6, color: [ 0.5, 0.36, 0.22 ], attack: 'chomp', type: 'rot', is: [ 'slime' ], diet: 'herbivore', hostile: false, beast: true, size: 'small' },
+		'lunar moth':		{ shape: 'bat', by: 1, color: [ 0.6, 0.8, 0.95 ], attack: 'chomp', type: 'freeze', is: [ 'lunar', 'beast' ], faction: 'lunars', size: 'small', bulk: 'small' },
+		'red ooze':			{ shape: 'blob', by: 1.5, color: [ 0.75, 0.1, 0.08 ], attack: 'touch', type: 'corrode', is: [ 'slime', 'ooze' ], size: 'small' },
+		// The demons, every dai one (Ken), each shaped as its Flogue picture is
+		daihundt:			{ shape: 'four', by: 0.7, color: [ 0.5, 0.1, 0.08 ], attack: 'leap', type: 'bite', is: [ 'demon' ], faction: 'demons' },
+		daispine:			{ shape: 'face', by: 1.2, color: [ 0.6, 0.52, 0.45 ], attack: 'chomp', type: 'stab', is: [ 'demon' ], faction: 'demons' },	// a horned skull, spines out
+		daibelade:			{ shape: 'winged', by: 1.4, color: [ 0.25, 0.06, 0.05 ], attack: 'swing', type: 'cut', is: [ 'demon' ], faction: 'demons' },
+		daifahng:			{ shape: 'slug', by: [ 1.2, 1.8, 2.5 ], color: [ 0.78, 0.36, 0.3 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a fanged grub
+		daicolasp:			{ shape: 'spider', by: 1.3, color: [ 0.75, 0.72, 0.72 ], attack: 'leap', type: 'claw', is: [ 'demon' ], faction: 'demons', size: 'small' },	// all claws
+		daimaul:			{ shape: 'squat', by: 1.5, color: [ 0.4, 0.36, 0.32 ], attack: 'swing', type: 'bash', is: [ 'demon' ], faction: 'demons', bulk: 'large' },
+		daiskorsh:			{ shape: 'upright', by: 1, color: [ 0.55, 0.25, 0.1 ], attack: 'swing', type: 'burn', is: [ 'demon' ], faction: 'demons' },	// alight
+		daileesh:			{ shape: 'slug', by: [ 1.2, 1.5, 3 ], color: [ 0.6, 0.1, 0.12 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a leech, its mouth up
+		dailectra:			{ shape: 'thin', by: 1, color: [ 0.35, 0.55, 1 ], attack: 'swing', type: 'shock', is: [ 'demon' ], faction: 'demons' },	// a ghost of lightning
+		daiacrid:			{ shape: 'four', by: 0.9, color: [ 0.78, 0.72, 0.2 ], attack: 'leap', type: 'corrode', is: [ 'demon' ], faction: 'demons' },
+		daitox:				{ shape: 'blob', by: 1.3, color: [ 0.72, 0.55, 0.4 ], attack: 'touch', type: 'stab', is: [ 'demon' ], faction: 'demons', size: 'small' },	// a spotted star, puffing
+		daikay:				{ shape: 'face', by: 1, color: [ 0.7, 0.62, 0.5 ], attack: 'chomp', type: 'rot', is: [ 'demon' ], faction: 'demons' },	// a skull with bat wings
+		daitraum:			{ shape: 'squat', by: 1.9, color: [ 0.3, 0.27, 0.24 ], attack: 'swing', type: 'bash', is: [ 'demon' ], faction: 'demons', bulk: 'large' },
+		daishulk:			{ shape: 'squat', by: 1.4, color: [ 0.45, 0.42, 0.2 ], attack: 'swing', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a ram-horned hulk
+		daibozle:			{ shape: 'face', by: 1, color: [ 0.75, 0.72, 0.66 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a pentacle of eyes
+		daisteria:			{ shape: 'face', by: 1.1, color: [ 0.85, 0.72, 0.62 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a face
+		daiffury:			{ shape: 'face', by: 1.1, color: [ 0.88, 0.88, 0.9 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// a jester's mask
+		daiphant:			{ shape: 'thin', by: 1.3, color: [ 0.55, 0.42, 0.55 ], attack: 'swing', type: 'bite', is: [ 'demon' ], faction: 'demons' },	// hunched, shaggy
+		dailess:			{ shape: 'spider', by: 1.5, color: [ 0.4, 0.6, 0.3 ], attack: 'leap', type: 'bite', is: [ 'demon' ], faction: 'demons', size: 'small' },	// an eye on tentacles
+		dairain:			{ shape: 'snake', by: 1, color: [ 0.45, 0.2, 0.45 ], attack: 'chomp', type: 'bite', is: [ 'demon' ], faction: 'demons', size: 'small', senses: { segments: 'snake' } },	// a wraith of a serpent
+	};
+	for( let k in FlogueKinds ) {
+		if( Senses[k] ) throw new Error( 'Entities: FlogueKinds.'+k+' is a kind already (Senses): one row or the other' );
+		let r = FlogueKinds[k] = Object.assign( {}, FlogueDefault, FlogueKinds[k] );
+		for( let f of [ 'shape', 'by', 'color', 'attack', 'type', 'is' ] ) if( r[f] === undefined ) throw new Error( 'Entities: FlogueKinds.'+k+' has no '+f );
+		damageType( r.type, 'FlogueKinds.'+k );
+		// Its shape: its own, scaled (ScaledShapes, below), or the one named, as it is.
+		r.drawn = r.by === 1 ? r.shape : k;
+		Senses[k] = Object.assign( { sleep: null, mind: !r.is.includes( 'vermin' ), hands: r.attack == 'swing', size: r.size, shape: r.drawn, sight: 12, dark: 8, hear: 1, smell: 0,
+			attack: r.attack, attackWith: { type: r.type }, onFire: 'heedless', legs: { four: 4, spider: 8 }[r.shape] }, r.hostile ? { hostile: true } : {}, r.beast ? { beast: true } : {}, r.senses );
+		if( Senses[k].legs === undefined ) delete Senses[k].legs;
+	}
 	// Combat's (Ken, 7 Dec 2026; design.md, "Combat"): hostile, it chases and strikes one on sight
 	// (Ken, d1: goblins, kobolds, spiders, skeleton warriors); beast, a natural animal, which acts
 	// as a rat does (Ken: "as a rule natural animals act like the rat in terms of aggression"): calm,
@@ -166,9 +249,9 @@ Module.add('entities',function() {
 	// where it would land (within look degrees), at least ahead blocks off, so one sees it fall; says,
 	// its sound as it drops. Harmed in any way, it drops. gloss, a sheen on it as on the fluids'
 	// tops (js/dataBlocks.js gloss: strong, the oils'; subtle, water's; EntityDraw).
-	// shrugs (Ken, 7 Dec 2026: "no weapon hurts ooze, nor hands. it's response is to bobble its top a
-	// bit, and it is never knocked back"): the player's blows, struck or thrown, do it no harm; its top
-	// bobbles (EntityDraw, Bobble). Fire still burns it (burned). unstunned: a blow to its head never
+	// bobbles: a blow its kind is immune to (ClassDefences; Ken, 7 Dec 2026: "no weapon hurts ooze, nor hands. it's response is to bobble its top a
+	// bit, and it is never knocked back"): no harm, but its top
+	// bobbles (EntityDraw, Bobble; Entities.shrug). unstunned: a blow to its head never
 	// stuns it (the incorporeal: no skull to ring); a shape with no head (Heads) never is either.
 	// seeps (Ken, 7 Dec 2026: "oozes go right through any closed portcullis ... things that do not
 	// actually fully fill their space as a block are basically walkable by ooze"): its body meets no
@@ -211,6 +294,8 @@ Module.add('entities',function() {
 		dead:		{ foes: [], kin: true, one: 'undead', sign: null },
 		raiders:	{ foes: [ 'settlers' ], kin: true, one: 'raider', sign: { color: [ 0.85, 0.2, 0.1 ] } },
 		outlaws:	{ foes: [], kin: true, one: 'outlaw', sign: { color: [ 0.08, 0.07, 0.07 ] } },
+		demons:		{ foes: [], kin: true, one: 'demon', sign: null },	// Balgur's (FlogueKinds): their look says it
+		lunars:		{ foes: [], kin: true, one: 'lunar', sign: null },	// the moon's children (FlogueKinds), Flogue's own team
 	};
 	for( let f in Factions ) { let r = Factions[f]; if( typeof r.kin != 'boolean' || typeof r.one != 'string' || r.sign === undefined || ( r.sign && r.sign.color.length != 3 ) ) throw new Error( 'Entities: Factions.'+f+' needs kin (true or false), one (a member\'s name) and sign ({ color: [r,g,b] }, or null)' ); }
 	for( let f in Factions ) for( let o of Factions[f].foes ) if( !Factions[o] ) throw new Error( 'Entities: Factions.'+f+' fights '+o+', no faction' );
@@ -220,6 +305,7 @@ Module.add('entities',function() {
 		skeleton: 'dead', 'skeleton warrior': 'dead', 'skeleton archer': 'dead', ghoul: 'dead', ghost: 'dead', wraith: 'dead', 'drowned one': 'dead',
 		cultist: 'outlaws', smuggler: 'outlaws', cutthroat: 'outlaws',
 	};
+	for( let k in FlogueKinds ) if( FlogueKinds[k].faction !== undefined ) FactionOf[k] = FlogueKinds[k].faction;
 	// Its faction's name: its own (m.faction), else its kind's; every other kind, a creature of the deep, wild.
 	let factionOf = (m) => m.faction || FactionOf[m.kind] || 'wild';
 	for( let k in FactionOf ) { if( !Senses[k] ) throw new Error( 'Entities: FactionOf names '+k+', no kind (Senses)' ); if( !Factions[ FactionOf[k] ] ) throw new Error( 'Entities: FactionOf.'+k+' is '+FactionOf[k]+', no faction (Factions)' ); }
@@ -250,16 +336,16 @@ Module.add('entities',function() {
 		man:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'humans' },
 		elf:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'elves' },
 		dwarf:				{ is: [ 'people' ], diet: 'omnivore', preys: [], people: 'dwarves' },
-		skeleton:			{ is: [ 'undead' ], diet: 'none', preys: [] },
-		'skeleton warrior':	{ is: [ 'undead' ], diet: 'none', preys: [] },
-		'skeleton archer':	{ is: [ 'undead' ], diet: 'none', preys: [] },
+		skeleton:			{ is: [ 'undead', 'skeleton' ], diet: 'none', preys: [] },
+		'skeleton warrior':	{ is: [ 'undead', 'skeleton' ], diet: 'none', preys: [] },
+		'skeleton archer':	{ is: [ 'undead', 'skeleton' ], diet: 'none', preys: [] },
 		ghoul:				{ is: [ 'undead' ], diet: 'carrion', preys: [] },
 		ghost:				{ is: [ 'undead' ], diet: 'none', preys: [] },
 		wraith:				{ is: [ 'undead' ], diet: 'none', preys: [] },
 		'drowned one':		{ is: [ 'undead' ], diet: 'none', preys: [] },
 		'giant rat':		{ is: [ 'vermin', 'beast' ], diet: 'omnivore', preys: [] },
 		'rat swarm':		{ is: [ 'vermin', 'beast' ], diet: 'omnivore', preys: [] },
-		'sewer ooze':		{ is: [ 'slime' ], diet: 'carrion', preys: [] },
+		'sewer ooze':		{ is: [ 'slime', 'ooze' ], diet: 'carrion', preys: [] },
 		'giant slug':		{ is: [ 'slime' ], diet: 'herbivore', preys: [], might: 0.5 },
 		chicken:			{ is: [ 'fowl', 'livestock' ], diet: 'herbivore', preys: [], might: 0.3 },
 		'giant frog':		{ is: [ 'amphibian', 'beast' ], diet: 'carnivore', preys: [] },	// insects, none of which are entities
@@ -274,6 +360,7 @@ Module.add('entities',function() {
 	};
 	// might: times its blow's damage on an entity (hit), its heft among beasts: a bear's paw is no rat's bite. The player
 	// takes one damage a blow whoever deals it (Ken, 8 Dec 2026). Genuinely optional: 1, as most are.
+	for( let k in FlogueKinds ) { let r = FlogueKinds[k]; Natures[k] = Object.assign( { is: r.is, diet: r.diet !== undefined ? r.diet : r.is.includes( 'construct' ) || r.is.includes( 'undead' ) ? 'none' : 'carnivore', preys: [] }, r.people !== undefined ? { people: r.people } : {} ); }
 	let mightOf = (m) => { let k = natureOf( m ).might; return k === undefined ? 1 : k; };
 	let YouNature = { is: [ 'people' ], diet: 'omnivore', preys: [] };	// the player's, as prey
 	for( let k in Senses ) if( !Natures[k] ) throw new Error( 'Entities: the '+k+' has no Natures row (js/entities.js): what it is, and eats' );
@@ -293,8 +380,9 @@ Module.add('entities',function() {
 	let Bulk = {
 		small:	[ 'kobold miner', 'kobold foreman', 'giant rat', 'rat swarm', 'sewer ooze', 'giant slug', 'chicken', 'giant frog', 'water snake', 'cave spider', 'giant bat', 'pale bat', 'night hawk', 'gar', 'cave lamprey' ],
 		medium:	[ 'goblin archer', 'goblin', 'cultist', 'smuggler', 'cutthroat', 'man', 'elf', 'dwarf', 'skeleton', 'skeleton warrior', 'skeleton archer', 'ghoul', 'ghost', 'wraith', 'drowned one' ],
-		large:	[ 'cave bear', 'barrow lord', 'rat king', 'troll', 'the thing beneath' ],
+		large:	[ 'cave bear', 'barrow lord', 'rat king', 'the thing beneath' ],	// the troll, a boss, is a kind now (FlogueKinds)
 	};
+	for( let k in FlogueKinds ) { let b = Bulk[ FlogueKinds[k].bulk ]; if( !b ) throw new Error( 'Entities: FlogueKinds.'+k+'.bulk is '+FlogueKinds[k].bulk+', not small, medium or large' ); b.push( k ); }
 	let BulkOf = {};
 	for( let b in Bulk ) for( let k of Bulk[b] ) { if( BulkOf[k] ) throw new Error( 'Entities: Bulk has '+k+' twice ('+BulkOf[k]+', '+b+')' ); BulkOf[k] = b; }
 	for( let k in Natures ) if( k != 'default' && !BulkOf[k] ) throw new Error( 'Entities: the '+k+' (Natures) has no size in Bulk: small, medium or large' );
@@ -306,6 +394,52 @@ Module.add('entities',function() {
 		boss:	'a dungeon\'s boss, on its climax\'s dais (js/dress.js)',
 	};
 	let importantOf = (m) => Object.keys( Important ).some( f => !!m[f] );
+	// What each is to each damage type (Ken, 20 Dec 2026; manuals/creatures.md, "Damage types"; the types, js/itemKinds.js): by its
+	// classes (Natures, is), a kind's own over them, type by type. What none names simply harms. Two classes at odds: vulnerable
+	// first, then immune, then resistant, as Flogue asks (assessVIR).
+	// The steles teach the classes' (js/tactics.js, teachDefences), so a class's list is written nowhere else.
+	let ClassDefences = {
+		undead:		{ immune: [], resistant: [ 'cut', 'stab' ], vulnerable: [ 'burn' ] },	// Flogue's
+		skeleton:	{ immune: [ 'cut', 'stab' ], resistant: [], vulnerable: [] },			// Flogue's (Ken, 20 Dec 2026: "as flogue"); fire, as the undead they are
+		ooze:		{ immune: [ 'cut', 'chop', 'stab', 'bash', 'bite', 'claw' ], resistant: [ 'burn' ], vulnerable: [] },	// Ken: no weapon hurts one, nor hands; it resists fire
+		// Flogue's (FlogueKinds), of the types vox has (js/itemKinds.js): poison, smite, light, silver and the minds' are to come.
+		demon:		{ immune: [ 'burn' ], resistant: [ 'stab', 'rot' ], vulnerable: [ 'freeze' ] },
+		construct:	{ immune: [ 'rot' ], resistant: [ 'cut', 'chop', 'stab', 'bash', 'bite', 'claw' ], vulnerable: [ 'shock', 'freeze', 'corrode' ] },
+		plant:		{ immune: [ 'stab', 'bash', 'corrode' ], resistant: [ 'cut' ], vulnerable: [ 'chop', 'burn' ] },
+		lunar:		{ immune: [ 'freeze' ], resistant: [], vulnerable: [ 'burn' ] },
+	};
+	let KindDefences = {};	// a kind's own, where it differs from its classes' (none yet)
+	// Each outcome: what it makes of the harm (times), and the dots a hit shows round where it landed (js/combat.js, dots:
+	// colour, half a side in blocks), or null.
+	let Outcomes = {
+		vulnerable:	{ times: 2, dots: { color: [ 1, 1, 1 ], size: 0.032 } },
+		immune:		{ times: 0, dots: { color: [ 1, 0.08, 0.04 ], size: 0.022 } },
+		resistant:	{ times: 0.5, dots: { color: [ 1, 0.88, 0.1 ], size: 0.022 } },
+		plain:		{ times: 1, dots: null },
+	};
+	let DriedDots = { color: [ 0.2, 0.5, 1 ], size: 0.022 };	// a hit a wetness took (Conditions, wetness spares): blue (Ken: "blue for water")
+	for( let cls in ClassDefences ) if( !Object.keys( Natures ).some( k => Natures[k].is.includes( cls ) ) ) throw new Error( 'Entities: ClassDefences.'+cls+' is no class of any kind (Natures, is)' );
+	for( let kind in KindDefences ) if( !Natures[kind] ) throw new Error( 'Entities: KindDefences has '+kind+', no kind of Natures' );
+	for( let [where,table] of [ [ 'ClassDefences', ClassDefences ], [ 'KindDefences', KindDefences ] ] ) for( let who in table ) {
+		let seen = {};
+		for( let o in table[who] ) if( o == 'plain' || !Outcomes[o] ) throw new Error( 'Entities: '+where+'.'+who+' has '+o+', not immune, resistant or vulnerable' );
+		for( let o of [ 'vulnerable', 'immune', 'resistant' ] ) {
+			if( !Array.isArray( table[who][o] ) ) throw new Error( 'Entities: '+where+'.'+who+' has no list '+o+' ([] for none)' );
+			for( let type of table[who][o] ) {
+				damageType( type, 'Entities: '+where+'.'+who+'.'+o );
+				if( seen[type] ) throw new Error( 'Entities: '+where+'.'+who+' is both '+seen[type]+' and '+o+' to '+type );
+				seen[type] = o;
+			}
+		}
+	}
+	teachDefences( ClassDefences );
+	// The one check: what a blow of that type is to that kind, a name of Outcomes.
+	let defenceOf = (kind,type) => {
+		damageType( type, 'Entities.defenceOf: a blow on the '+kind );
+		for( let rows of [ KindDefences[kind] ? [ KindDefences[kind] ] : [], natureOf( { kind: kind } ).is.filter( c => ClassDefences[c] ).map( c => ClassDefences[c] ) ] )
+			for( let o of [ 'vulnerable', 'immune', 'resistant' ] ) if( rows.some( r => r[o].includes( type ) ) ) return o;
+		return 'plain';
+	};
 	// How wanted f is as m's prey: its rank in m's preys, 0 most wanted; -1, not its prey (never its own kind).
 	let preyRank = (m,f) => {
 		if( f.kind === m.kind ) return -1;
@@ -332,12 +466,12 @@ Module.add('entities',function() {
 	// Fire and water (Ken, 8 Dec 2026: "brainless entities who are on fire just do what they're going to
 	// do, but Smart ones will run to nearby water and get in it, then crouch to crawl if they can";
 	// "really smart entities, once they have been covered in oil, jump into water to wash it off them
-	// before anything bad happens. such washing takes about four seconds"; "goblins will not wash"; 9 Dec:
+	// before anything bad happens" (in it to the chest, at once: js/body.js, coatedBy); "goblins will not wash"; 9 Dec:
 	// "go build it all"). Each kind says, in Senses:
 	//   onFire, what it does burning with no water in reach (OnFire): heedless, it carries on; bolt, it
 	//     runs about in blind panic; rage, it comes straight for one; roll, it drops and rolls.
 	//   douses: 'fire', burning, it makes for water in reach (WaterReach) and gets under; 'oil', that, and
-	//     soaked in oil it goes to wash it off (WashFor under) before anything lights it; genuinely
+	//     soaked in oil it goes to wash it off before anything lights it; genuinely
 	//     optional, none (the mindless, the bat).
 	//   swims: it swims (floats, and swims up and out); else in water it sinks and walks the bottom, out
 	//     only where a step takes it (js/body.js, sinks). Genuinely optional: false.
@@ -377,7 +511,6 @@ Module.add('entities',function() {
 	// retreats (Senses): struck by one while it's out of the water, it lets go, forgets one, makes for deep water (lurks) and
 	// waits there, sensing nothing of one till one is in the water (Entities.retreat, sense). Genuinely optional: false.
 	for( let kind in Senses ) if( Senses[kind].retreats && !Senses[kind].lurks ) throw new Error( 'Entities: the '+kind+' retreats (Senses) to deep water, but has no lurks: how deep' );
-	let WashFor = 4;		// seconds wholly under that wash oil off (Ken: "such washing takes about four seconds")
 	let UnderGiveUp = 6;	// seconds in the water trying to get under before it gives up and gets out
 	let ToWaterFor = 12;	// seconds making for water before it gives up (its way blocked meanwhile)
 	let WashLook = 3;		// seconds between looks for water to wash in, oiled, with none in reach
@@ -524,7 +657,7 @@ Module.add('entities',function() {
 	let MarkIn = 0.07, MarkOut = 0.17, MarkThick = 0.028, MarkOver = 0.05, AlarmBelow = 1, AlarmSteep = 35;
 	let alarmMarkOf = (m) => hostileNow(m) ? AlarmMarks.hostile : m.warned ? AlarmMarks.warned : null;
 	// Its colour as drawn now (EntityDraw), its bits too (struck, die): its kind's, times a condition's tint
-	// (Conditions, look: oiled, darker), in its own array (m.tinted, made once).
+	// (Conditions, look: in oil, darker), in its own array (m.tinted, made once).
 	let LookNames = null;	// the conditions with a look, found at the first look (Conditions is made below)
 	let lookOf = (m) => {
 		if( !LookNames ) LookNames = Object.keys( Conditions ).filter( name => Conditions[name].look );
@@ -654,42 +787,73 @@ Module.add('entities',function() {
 	// hurts, harm over its time: { every seconds, damage each }, no knock (hurtStep); fizz, the colour of
 	// the little cubes that rise off it meanwhile, as acid smokes (js/combat.js, fizz). m.conditions: name
 	// → when it ends (afflict); m.hurting: name → { next, left } its hurts to come.
+	// drips: the colour of the droplets that fall from its top meanwhile (Ken: "like valheim does it": soakStep), or null.
+	// wetness: what it is soaked in, one at a time, the newest liquid in place of the last (Ken, 20 Dec 2026): { burns, seconds it burns once lit (oil),
+	// or null; spares, the damage type one blow of which it takes whole, gone with it, or null (Ken: "a creature with the wet
+	// from water condition, attacked with fire, becomes dry and takes no damage") }; null, no wetness. One in a fluid to the chest (its
+	// coats: js/dataBlocks.js; js/body.js, coatedBy), a flask broken on it (js/play.js, Hurled splash) or a vent's spray gives it.
+	let WetFor = 60;			// s one stays damp with water once out of it, at room temperature (Ken); nothing else sets a temperature yet
 	let Conditions = {
-		stunned: { for: 2, stops: true, says: 'is stunned', head: true, spares: 'unstunned', only: null, hurts: null, fizz: null, look: null, aflame: false },	// Ken: "stuns eligible monsters for two seconds, when ch basically means they don't act"
-		staggered: { for: null, stops: true, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false },		// its blow blocked (tap), or bounced off a shield (leapStep): its form's stagger and recover
+		stunned: { for: 2, stops: true, says: 'is stunned', head: true, spares: 'unstunned', only: null, hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },	// Ken: "stuns eligible monsters for two seconds, when ch basically means they don't act"
+		staggered: { for: null, stops: true, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },		// its blow blocked (tap), or bounced off a shield (leapStep): its form's stagger and recover
 		// Salt on a slug or an ooze (Ken, 8 Dec 2026: "when holding salt in use mode, and you tap a slug or
 		// an ooze, the salt does three points of damage. so it doesn't do any knockback, but for those
 		// creatures it does cause little blocks to rise up kind of like smoking acid ... half a point every
 		// half second for 3 seconds"; js/play.js, salt).
-		salted: { for: 3, stops: false, says: null, head: false, spares: null, only: 'saltBane', hurts: { every: 0.5, damage: 0.5 }, fizz: [ 0.94, 0.95, 0.86 ], look: null, aflame: false },
+		salted: { for: 3, stops: false, says: null, head: false, spares: null, only: 'saltBane', hurts: { every: 0.5, damage: 0.5, type: 'corrode' }, fizz: [ 0.94, 0.95, 0.86 ], look: null, aflame: false, drips: null, wetness: null },
+		// What's on one (Ken, 20 Dec 2026: "burning is a status condition. damp, oiled, and pitched are as well"), the player's
+		// statuses too (js/play.js, ConditionStatuses): damp with water, WetFor (Ken: 60 s at room temperature); oiled with
+		// naphtha, pitched with pitch; burning.
+		damp: { for: WetFor, stops: false, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false, drips: [ 0.45, 0.68, 0.95 ], wetness: { burns: null, spares: 'burn' } },
 		// Oil on it (Ken, 8 Dec 2026: "if I throw oil on the entity, oil of either type, and then that entity
-		// touches a flame, it gets lit for probably 6 seconds, losing a total of 2 HP"): a flask of naphtha or
-		// pitch broken on it (js/play.js, Hurled splash) soaks it, darker and shining (look), till it catches
-		// (ignite: js/fire.js, catches; burned) or OiledFor passes; then it burns (burning), a flame on it
-		// (aflame: js/flame.js) and embers rising, a quarter point every three quarters of a second, 2 in all.
-		oiled: { for: 30, stops: false, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: { tint: 0.5, gloss: 1 }, aflame: false },
-		burning: { for: 6, stops: false, says: 'catches fire', head: false, spares: null, only: null, hurts: { every: 0.75, damage: 0.25 }, fizz: [ 1, 0.55, 0.12 ], look: null, aflame: true },
+		// touches a flame, it gets lit"; 20 Dec 2026: "a different wet condition than water, and lasts thrice as long"):
+		// darker and shining (look), till it catches (ignite: js/fire.js, catches; burned), water takes its place, or it dries.
+		// Then it burns (burning), a flame on it (aflame: js/flame.js) and embers rising, as long as its oil burns: a quarter
+		// point a second (Ken, 20 Dec 2026: "like 0.25 damage per second"), 6 s of naphtha, 9 of pitch.
+		oiled: { for: 3*WetFor, stops: false, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: { tint: 0.7, gloss: 1 }, aflame: false, drips: [ 0.62, 0.4, 0.1 ], wetness: { burns: 6, spares: null } },
+		pitched: { for: 3*WetFor, stops: false, says: null, head: false, spares: null, only: null, hurts: null, fizz: null, look: { tint: 0.5, gloss: 1 }, aflame: false, drips: [ 0.07, 0.06, 0.05 ], wetness: { burns: 9, spares: null } },
+		burning: { for: null, stops: false, says: 'catches fire', head: false, spares: null, only: null, hurts: { every: 1, damage: 0.25, type: 'burn' }, fizz: [ 1, 0.55, 0.12 ], look: null, aflame: true, drips: null, wetness: null },
+		// A stab's wound (Inflicts; Ken, 20 Dec 2026: "stabbing weapons inflict bleeding, doing 0.15 per second, typically for five
+		// seconds"): a stab itself, so one that resists those bleeds half, and one immune never. The incorporeal have no blood.
+		bleeding: { for: 5, stops: false, says: 'is bleeding', head: false, spares: 'incorporeal', only: null, hurts: { every: 1, damage: 0.15, type: 'stab' }, fizz: null, look: null, aflame: false, drips: [ 0.6, 0.04, 0.03 ], wetness: null },
 		// Burning with no water in reach, one that rolls (OnFire, roll) drops and rolls it out, stopped the
 		// while, drawn rolling (basisOf), for as long as its burning has left (alight: Ken, 9 Dec 2026, "I think
 		// rolling out fire takes 6 seconds", its burning's own 6), at half its harm (OnFire, roll: burns).
-		rolling: { for: null, stops: true, says: 'drops and rolls', head: false, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false },
+		rolling: { for: null, stops: true, says: 'drops and rolls', head: false, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },
 		// Salt thrown in its eyes (Ken, 8 Dec 2026: "if you hit them in the head, the salt goes in their eyes
 		// and they are blinded. maybe turn their bright glowing eyes into little red X's ... they might even
 		// drop weapons and hold their hands over their eyes, assuming they have weapons and hands"): it sees
 		// nothing, going by ear and nose (sense), its eyes drawn as X's (EntityDraw); one with hands first
 		// stands holding them over its eyes (clutching, stopped), then stumbles about. None carries a weapon.
-		blinded: { for: 5, stops: false, says: 'is blinded', head: true, spares: 'unblinded', only: null, hurts: null, fizz: null, look: null, aflame: false },
+		blinded: { for: 5, stops: false, says: 'is blinded', head: true, spares: 'unblinded', only: null, hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },
 		// Ears ringing from a blast of marsh gas (js/gas.js, ring: Ken, 9 Dec 2026, "everyone should get ringing
 		// ears ... duration tuned to the force of the explosion"): hearing no one (sense), as long as the blast says.
-		deafened: { for: null, stops: false, says: null, head: true, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false },
-		clutching: { for: 2, stops: true, says: null, head: true, spares: 'unblinded', only: 'hands', hurts: null, fizz: null, look: null, aflame: false },
+		deafened: { for: null, stops: false, says: null, head: true, spares: null, only: null, hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },
+		clutching: { for: 2, stops: true, says: null, head: true, spares: 'unblinded', only: 'hands', hurts: null, fizz: null, look: null, aflame: false, drips: null, wetness: null },
 	};
 	for( let name in Conditions ) {
 		let c = Conditions[name];
-		for( let f of [ 'for', 'stops', 'says', 'head', 'spares', 'only', 'hurts', 'fizz', 'look', 'aflame' ] ) if( c[f] === undefined ) throw new Error( 'Entities: Conditions.'+name+' has no '+f+' (null for none)' );
+		for( let f of [ 'for', 'stops', 'says', 'head', 'spares', 'only', 'hurts', 'fizz', 'look', 'aflame', 'drips', 'wetness' ] ) if( c[f] === undefined ) throw new Error( 'Entities: Conditions.'+name+' has no '+f+' (null for none)' );
 		if( c.look && !( c.look.tint > 0 && c.look.gloss >= 0 ) ) throw new Error( 'Entities: Conditions.'+name+'.look is { tint: times its colour, gloss: its sheen at least }, not '+JSON.stringify( c.look ) );
-		if( c.hurts && !( c.hurts.every > 0 && c.hurts.damage > 0 && c.for > 0 ) ) throw new Error( 'Entities: Conditions.'+name+'.hurts is { every, damage } over its own time (for), not '+JSON.stringify( c.hurts )+' for '+c.for );
+		if( c.hurts && !( c.hurts.every > 0 && c.hurts.damage > 0 && ( c.for === null || c.for > 0 ) ) ) throw new Error( 'Entities: Conditions.'+name+'.hurts is { every, damage, type } over its own time (for), not '+JSON.stringify( c.hurts )+' for '+c.for );
 	}
+	let Wetnesses = Object.keys( Conditions ).filter( name => Conditions[name].wetness );
+	for( let name of Wetnesses ) {
+		let w = Conditions[name].wetness;
+		if( !( w.burns === null || w.burns > 0 ) || w.spares === undefined ) throw new Error( 'Entities: Conditions.'+name+'.wetness is { burns: seconds or null, spares: a damage type or null }, not '+JSON.stringify( w ) );
+		if( w.spares !== null ) damageType( w.spares, 'Entities: Conditions.'+name+'.wetness.spares' );
+	}
+	for( let id in BlockType ) if( BlockType[id].coats && !Wetnesses.includes( BlockType[id].coats ) ) throw new Error( 'Entities: the block '+id+' coats one '+BlockType[id].coats+' (js/dataBlocks.js), no wetness of Conditions: '+Wetnesses.join( ', ' ) );
+	let Dripping = Object.keys( Conditions ).filter( name => Conditions[name].drips );
+	// What a blow of a type leaves on one it harms, over and above its harm: a condition (Entities.inflict; the player's:
+	// js/play.js, inflicted).
+	let Inflicts = { stab: 'bleeding' };
+	for( let type in Inflicts ) {
+		damageType( type, 'Entities: Inflicts' );
+		if( !Conditions[ Inflicts[type] ] ) throw new Error( 'Entities: Inflicts.'+type+' is '+Inflicts[type]+', no condition in Conditions' );
+	}
+	let DripEvery = 0.1, DripSeen = 14;	// seconds between the droplets off one that drips, out of any fluid, and blocks from the player they show within
+	for( let name in Conditions ) if( Conditions[name].hurts ) damageType( Conditions[name].hurts.type, 'Entities: Conditions.'+name+'.hurts' );
 	for( let kind in Senses ) for( let name in Senses[kind].lasts || {} ) {
 		if( !Conditions[name] ) throw new Error( 'Entities: the '+kind+'\'s lasts (Senses) names '+name+', no condition in Conditions' );
 		if( !( Senses[kind].lasts[name] > 0 ) ) throw new Error( 'Entities: the '+kind+'\'s lasts.'+name+' (Senses) is '+Senses[kind].lasts[name]+', not a share over 0' );
@@ -700,7 +864,7 @@ Module.add('entities',function() {
 		if( !( c.chance > 0 && c.chance <= 1 ) || !c.things.length ) throw new Error( 'Entities: the '+kind+'\'s carries (Senses) is { chance: 0..1, things: [ ... ] }' );
 		for( let w of c.things ) if( !( w.weight > 0 ) || !w.names.length || !( w.count[0] >= 1 && w.count[1] >= w.count[0] ) ) throw new Error( 'Entities: the '+kind+'\'s carries (Senses) has a draw '+JSON.stringify( w )+', not { names, count: [ least, most ], weight }' );
 	}
-	let Bobble = { len: 0.6, hz: 9, amp: 0.06, squash: 0.25 };	// a shrug's bobble (shrugs): seconds, wobbles a second, blocks its top sways, how much it squashes
+	let Bobble = { len: 0.6, hz: 9, amp: 0.06, squash: 0.25 };	// a shrug's bobble (Entities.shrug): seconds, wobbles a second, blocks its top sways, how much it squashes
 	// The blows, each form wholly by its data (Ken, 7 Dec 2026: "data driven systems need to be the
 	// rule not the exception"). A kind names its form (Senses, attack) and may change any number
 	// of it (Senses, attackWith: the spider's leap from 4); blowOf merges the two. Seconds and blocks
@@ -736,11 +900,11 @@ Module.add('entities',function() {
 	// hold (grab, latch) works the player's body and view, and an ooze's touch is its frame's, so those are the player's only
 	// for now: one whose blow isn't fights no entity (fightsOnSight).
 	let Attacks = {
-		swing:	{ near: StrikeReach - 0.5, ready: 0.7, sweep: 1.1, recover: 0.6, stagger: 1.2, arms: 1, says: 'Struck by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
-		leap:	{ from: 2.8, short: 0.6, ready: 0.8, crouch: 0.45, flight: 0.7, knocked: 0.35, stagger: 1, recover: 0.5, hop: 0.5, knockHop: 0.3, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0.5, onEntities: true },
-		chomp:	{ from: 1.9, short: 0.4, shiver: 0.7, jitter: 0.05, dart: 0.18, hop: 0.15, bite: 0.35, back: 0.25, stagger: 1.2, recover: 0.5, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
-		charge:	{ from: 7, least: 1.5, near: 4, turn: 30, halt: 0.4, feint: [ 0.3, 0.4, 0.2 ], times: 2, past: 2, most: 3, stuck: 0.3, bite: 0.25, recover: 0.8, arms: 0, says: 'Charged by', downs: { tall: true }, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
-		touch:	{ near: 0.3, arms: 0, says: 'Touched by', downs: {}, rumble: true, damage: 1, knock: 0, bounce: 0, onEntities: false },
+		swing:	{ type: 'bash', near: StrikeReach - 0.5, ready: 0.7, sweep: 1.1, recover: 0.6, stagger: 1.2, arms: 1, says: 'Struck by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
+		leap:	{ type: 'bite', from: 2.8, short: 0.6, ready: 0.8, crouch: 0.45, flight: 0.7, knocked: 0.35, stagger: 1, recover: 0.5, hop: 0.5, knockHop: 0.3, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0.5, onEntities: true },
+		chomp:	{ type: 'bite', from: 1.9, short: 0.4, shiver: 0.7, jitter: 0.05, dart: 0.18, hop: 0.15, bite: 0.35, back: 0.25, stagger: 1.2, recover: 0.5, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
+		charge:	{ type: 'bash', from: 7, least: 1.5, near: 4, turn: 30, halt: 0.4, feint: [ 0.3, 0.4, 0.2 ], times: 2, past: 2, most: 3, stuck: 0.3, bite: 0.25, recover: 0.8, arms: 0, says: 'Charged by', downs: { tall: true }, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
+		touch:	{ type: 'corrode', near: 0.3, arms: 0, says: 'Touched by', downs: {}, rumble: true, damage: 1, knock: 0, bounce: 0, onEntities: false },
 		// grab (Ken, 14 Dec 2026, n9, the drowned ones: "When they hit you, they don't do damage. Instead their arm stays straight
 		// out grabbing you, and then the players movement controls are reduced to about a fifth ... the drowned one stays with
 		// you. You must kill it ... in order to be let go. Also it drags you downward ... more strongly than the player can swim
@@ -770,23 +934,26 @@ Module.add('entities',function() {
 		// it should position in front of me somewhere and then charge"): a spot in the water poise blocks from one's chest
 		// (or a little nearer or farther), within fromFront less poiseMargin degrees of one's look, its way to one's chest clear,
 		// the nearest to it, looked for again every poiseEvery s; one turning, it swims round to the new front (poiseSpot).
-		lunge:	{ from: 7, least: 1.5, near: 2, fromFront: 180, wait: 5, times: 3, past: 2, most: 2.5, bite: 0.5, recover: 1.2, poise: 4, poiseMargin: 50, poiseEvery: 0.5, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
+		lunge:	{ type: 'bite', from: 7, least: 1.5, near: 2, fromFront: 180, wait: 5, times: 3, past: 2, most: 2.5, bite: 0.5, recover: 1.2, poise: 4, poiseMargin: 50, poiseEvery: 0.5, arms: 0, says: 'Bitten by', downs: {}, rumble: false, damage: 1, knock: 1, bounce: 0, onEntities: true },
 		// latch (the cave lamprey's): within from blocks (3D) it readies ready s, then flies at one's face over flight s and
 		// fastens there, drawn at blocks before one's eyes, below them, its mouth to one, the rest hanging limp (Ken: "drawn
 		// just a bit in front of the camera with its mouth part toward us, and the rest of it hanging limp"); it drinks
 		// damage every every s till it dies (a tap at it: it is right before one).
-		latch:	{ near: 0.6, from: 2.2, ready: 0.35, flight: 0.3, at: 0.55, below: 0.2, every: 3, arms: 0, says: 'A cave lamprey fastens on your face! Kill it', downs: {}, rumble: false, damage: 1, knock: 0, bounce: 0, onEntities: false },
+		latch:	{ type: 'bite', near: 0.6, from: 2.2, ready: 0.35, flight: 0.3, at: 0.55, below: 0.2, every: 3, arms: 0, says: 'A cave lamprey fastens on your face! Kill it', downs: {}, rumble: false, damage: 1, knock: 0, bounce: 0, onEntities: false },
 		// swoop (the pale bat's: Ken, n1: "it always does it from within about 120° in front of you ... otherwise you won't know
 		// it's coming. And then if you tap it that's like a Parry. And if you tap it close enough then you knock it out of the
 		// sky into the water. Where it should remain stunned at the surface until it recovers, and then it can fly up and away
 		// again"): circling (soars), before one (fromFront) within from blocks, it dives at one's head over dive s; one within
 		// bite of it then is struck; rest s before the next. A tap on it diving parries it (it breaks off, rest*2 before the
 		// next); within close blocks of one, it is knocked out of the air, stunned (lasts), and falls.
-		swoop:	{ near: 3, from: 7, fromFront: 120, frontWait: 6, dive: 0.6, bite: 0.7, close: 2.2, rest: 2.5, arms: 0, says: 'Swooped by', downs: {}, rumble: false, damage: 1, knock: 0.5, bounce: 0, onEntities: true },
-		grab:	{ near: StrikeReach - 0.5, ready: 2, reach: StrikeReach + 0.3, recover: 0.8, wave: { up: 25, hz: 1.6 }, lurch: 0.45, lurchFor: 0.12, holdLeast: 0.7, sound: 'Gripping', breaks: 2, away: 0.2, crawl: true, fall: false, water: false, bite: null, slows: 0.2, drags: 4, arms: 2, says: 'Seized by', downs: {}, rumble: false, damage: 0, knock: 0, bounce: 0, onEntities: false },
+		swoop:	{ type: 'bite', near: 3, from: 7, fromFront: 120, frontWait: 6, dive: 0.6, bite: 0.7, close: 2.2, rest: 2.5, arms: 0, says: 'Swooped by', downs: {}, rumble: false, damage: 1, knock: 0.5, bounce: 0, onEntities: true },
+		grab:	{ type: 'bite', near: StrikeReach - 0.5, ready: 2, reach: StrikeReach + 0.3, recover: 0.8, wave: { up: 25, hz: 1.6 }, lurch: 0.45, lurchFor: 0.12, holdLeast: 0.7, sound: 'Gripping', breaks: 2, away: 0.2, crawl: true, fall: false, water: false, bite: null, slows: 0.2, drags: 4, arms: 2, says: 'Seized by', downs: {}, rumble: false, damage: 0, knock: 0, bounce: 0, onEntities: false },
 	};
+	// type: its harm's damage type (js/itemKinds.js, DamageTypes); a hold's is its bite's. A kind's own in its attackWith.
+	for( let f in Attacks ) damageType( Attacks[f].type, 'Entities: the '+f+' blow (Attacks, js/entities.js)' );
+	for( let kind in Senses ) if( Senses[kind].attackWith && Senses[kind].attackWith.type !== undefined ) damageType( Senses[kind].attackWith.type, 'Entities: the '+kind+'\'s attackWith (Senses, js/entities.js)' );
 	let FallFree = 2;		// blocks a second falling, at least, that a fall frees one held (Attacks.grab, fall)
-	for( let f in Attacks ) for( let k of [ 'arms', 'says', 'downs', 'rumble', 'damage', 'knock', 'bounce', 'onEntities' ] ) if( Attacks[f][k] === undefined ) throw new Error( 'Entities: the '+f+' blow (Attacks, js/entities.js) has no '+k );
+	for( let f in Attacks ) for( let k of [ 'type', 'arms', 'says', 'downs', 'rumble', 'damage', 'knock', 'bounce', 'onEntities' ] ) if( Attacks[f][k] === undefined ) throw new Error( 'Entities: the '+f+' blow (Attacks, js/entities.js) has no '+k );
 	// A spider's perch (Senses, perch; Ken: "spiders can climb ... and prefer to wait four blocks up
 	// then jump at a range of 4 horizontal blocks"; d5: up walls only, from the floor): up blocks up
 	// a wall within look of it, looked for each every s, climbed at climb of its walk. Its underside
@@ -802,6 +969,7 @@ Module.add('entities',function() {
 	// clear of the floor; the thin kobold's sits narrower and higher.
 	let Arms = {
 		upright: { shoulder: [ 0.34, 0, 1.15 ], length: 0.8 },
+		winged: { shoulder: [ 0.34, 0, 1.15 ], length: 0.8 },
 		thin: { shoulder: [ 0.22, 0, 1.32 ], length: 0.85 },
 		squat: { shoulder: [ 0.36, 0, 0.64 ], length: 0.55 },
 		man: { shoulder: [ 0.28, 0, 1.14 ], length: 0.62 },
@@ -833,6 +1001,7 @@ Module.add('entities',function() {
 	// least, rises to it, climb blocks a second, as it moves; above, it keeps its height. Always under
 	// the ceiling (room: blocks clear over its drawn top); stunned, it falls, fall blocks a second a second.
 	let Flight = { climb: 1, fall: 9.8, room: 0.05 };
+	for( let k in FlogueKinds ) Pauses[k] = Pauses.default;
 	for( let k in Senses ) if( Pauses[k] === undefined ) throw new Error( 'Entities: the '+k+' has no pause (Pauses, js/entities.js): [ least, most ] seconds, or null for one that never pauses' );
 	for( let k in Pauses ) {
 		if( !Senses[k] ) throw new Error( 'Entities: Pauses names '+k+', which is no kind (Senses)' );
@@ -850,6 +1019,7 @@ Module.add('entities',function() {
 		// the dwarves' ruddy (their dirty brown now their clothes').
 		elf: [ 0.95, 0.87, 0.8 ], man: [ 0.76, 0.56, 0.4 ], dwarf: [ 0.8, 0.58, 0.46 ],
 		'cave bear': [ 0.42, 0.3, 0.2 ], 'giant frog': [ 0.34, 0.46, 0.24 ],	// a frog's mottled olive (Ken, 15 Dec 2026: its own body)
+		...Object.fromEntries( Object.keys( FlogueKinds ).map( k => [ k, FlogueKinds[k].color ] ) ),
 		gar: [ 0.4, 0.48, 0.3 ], 'cave lamprey': [ 0.48, 0.42, 0.46 ], 'pale bat': [ 0.86, 0.86, 0.84 ], 'night hawk': [ 0.4, 0.29, 0.19 ], chicken: [ 0.9, 0.86, 0.76 ],	// Ken, 14 Dec 2026: "a pale grey- white bat"
 	};
 
@@ -2038,7 +2208,7 @@ Module.add('entities',function() {
 				areaUid: this.areaUid,	// its area's (js/areas.js, Areas.stamp): those made as the entities are, stamped once their area is known
 				mode: mode, ownMode: mode, leader: null, goTo: null, mem: null,	// ownMode: what resume() goes back to (js/verbs.js) want: freshWant(), path: null, pathGoal: -1, step: 0,
 				nextThink: Random.Play.randomFloat*ThinkEvery, seeing: false, seenAt: null, seenTime: -1e9, heardAt: null, heardTime: -1e9,
-				hang: null, flock: null, sweep: null, roost: null, level: null, flight: null, pend: null, farAt: null, farWarned: false, climbTry: false, calmUntil: 0, fire: null, wokeUntil: -Infinity, lure: null, foodMem: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, dead: false, hp: hpOf( kind ), nextAttack: 0, falls: 0, perch: null, perchSpot: null, perchLooked: -1e9, hopArc: null, conditions: {}, armEase: null, stuck: [], bobbleAt: -1e9, lift: 0, liftFall: 0, lastBlow: 0, arrived: false, goalWas: null, lastPos: null, stuckSince: 0, pathAt: -1e9, noPath: false,
+				dripNext: 0, hang: null, flock: null, sweep: null, roost: null, level: null, flight: null, pend: null, farAt: null, farWarned: false, climbTry: false, calmUntil: 0, fire: null, wokeUntil: -Infinity, lure: null, foodMem: null, ring: null, flee: null, warned: false, warnedSound: -1e9, dart: null, haunt: null, angry: null, panic: null, hurt: false, dead: false, hp: hpOf( kind ), nextAttack: 0, falls: 0, perch: null, perchSpot: null, perchLooked: -1e9, hopArc: null, conditions: {}, armEase: null, stuck: [], bobbleAt: -1e9, lift: 0, liftFall: 0, lastBlow: 0, arrived: false, goalWas: null, lastPos: null, stuckSince: 0, pathAt: -1e9, noPath: false,
 				saltSeen: 0, wet: null, bolt: null, washLook: 0, air: AirFor, drownAt: 0, lurkLook: 0,	// water and fire (toWater, alightWant, breathe, lurks)
 				bloodied: false,	// it has bitten one: its teeth are red (Mouths)
 				retreat: false,	// struck on land, back in the water waiting for one there (Senses, retreats; Entities.retreat)
@@ -2214,6 +2384,7 @@ Module.add('entities',function() {
 				if( hypot( m.pos.x-p.x, m.pos.y-p.y, m.pos.z-p.z ) > ActiveRange ) { m.body.forward = 0; m.body.lastUpdate = null; if( m.roost ) this.farStep( m, t ); continue; }
 				m.farAt = null;	// in range: out again, its far steps start afresh (farStep)
 				Perf.count( PerfActive, 1 );	// the performance log (js/perf.js): how many stepped
+				this.soakStep( m, t, here );
 				if( m.hurting ) { this.hurtStep( m, t ); if( m.dead ) continue; }	// salt burning it (Conditions, hurts)
 				if( m.hang ) { if( here ) this.hangStep( m ); continue; }	// on the ceiling: still, till it drops
 				if( m.down ) { this.downStep( m, dt, t ); continue; }	// disabled: lying still, not healing (Disables)
@@ -2259,7 +2430,7 @@ Module.add('entities',function() {
 					// in, or fell): out of it. Its breath, under water (breathe).
 					let wt = m.wet;
 					if( wt && wt.phase == 'to' && ( m.body.inFluid || ( hypot( wt.shore[0]-m.pos.x, wt.shore[1]-m.pos.y ) < 0.45 && abs( wt.shore[2]-m.pos.z ) < 0.6 ) ) ) { wt.phase = 'in'; wt.since = t; }
-					if( !wt && m.body.inFluid && !glides ) m.wet = { why: 'out', phase: 'out', shore: null, water: null, since: t, under: 0, look: 0 };
+					if( !wt && m.body.inFluid && !glides ) m.wet = { why: 'out', phase: 'out', shore: null, water: null, since: t, look: 0 };
 					this.breathe( m, dt, t );
 					if( m.dead ) continue;
 					// Burning, one that scorches (OnFire: bolting, raging) burns one it touches (js/fire.js, scorch).
@@ -2310,7 +2481,7 @@ Module.add('entities',function() {
 			let want = freshWant();
 			// Oiled, one that washes it off (Senses, douses 'oil') goes to water now and then, before anything lights it.
 			let burning = this.under( m, 'burning', t );
-			if( !m.wet && !burning && dousesOf( m.kind ) == 'oil' && this.under( m, 'oiled', t ) && t >= m.washLook && !this.toWater( m, 'oil' ) ) m.washLook = t + WashLook;
+			if( !m.wet && !burning && dousesOf( m.kind ) == 'oil' && this.oilOn( m, t ) && t >= m.washLook && !this.toWater( m, 'oil' ) ) m.washLook = t + WashLook;
 			// One that lurks (Senses, lurks), hunting no one, on dry land: to deep water within reach.
 			let lurks = sensesOf( m.kind ).lurks;
 			if( lurks && !m.wet && !m.body.inFluid && !holding( m ) && !( hostileNow( m ) && m.seenAt ) && t >= m.lurkLook && !this.toWater( m, 'lurk', lurks ) ) m.lurkLook = t + LurkLook;
@@ -2662,23 +2833,34 @@ Module.add('entities',function() {
 		// mind (Factions; Ken, d2: "tapping townsfolk doesn't inflict damage but the other effects do happen");
 		// a beast is hurt, and panics (moods); any other is angered, till one is HitCalm off. Its own
 		// blow under way is broken off.
-		// Returns whether it was harmed: one that shrugs blows off (Senses, shrugs: the ooze) only bobbles.
-		struck(m,damage,shove,at,by) {
+		// type: its damage type (js/itemKinds.js). Returns whether it was harmed: a kind immune to it only shrugs (harm).
+		struck(m,damage,shove,at,by,type) {
 			if( !by ) throw new Error( 'Entities.struck: the '+m.kind+' struck by no one: say who (a fighter: Entities.you, an entity)' );
 			let p = by.pos;
 			this.winded( m );	// holding its breath under water, a blow knocks it out of it
+			if( this.dried( m, at, type ) ) return false;
 			let sn = sensesOf( m.kind );
 			if( m.perch && sn.perch.struckOff ) this.perchOff( m );	// any blow knocks it off its wall (a spider)
-			if( sn.shrugs ) {
-				m.bobbleAt = gameTime();
-				// Unharmed, struck on its ceiling or up a wall, it may let go all the same (letsGo).
-				if( ( m.hang || m.body.climb ) && !( sn.letsGo >= 0 ) ) throw new Error( 'Entities: the '+m.kind+' holds a ceiling or a wall but has no letsGo (Senses), the chance a blow it shrugs off makes it let go' );
-				if( m.hang && Random.Play.randomFloat < sn.letsGo ) this.drop( m );
-				else if( m.body.climb && Random.Play.randomFloat < sn.letsGo ) { m.body.leaveWall( m.body.pos, false ); m.path = null; }
-				return false;
-			}
-			this.harm( m, damage, atan2( m.pos.x-p.x, m.pos.y-p.y ), shove, at, by );	// away from the one who struck it
-			return true;
+			this.harm( m, damage, atan2( m.pos.x-p.x, m.pos.y-p.y ), shove, at, by, type );	// away from the one who struck it
+			this.inflict( m, by, type );
+			return defenceOf( m.kind, type ) != 'immune';
+		}
+		// What a blow of that type by by (or null) leaves on m (Inflicts), if it harmed it.
+		inflict(m,by,type) {
+			let name = Inflicts[type];
+			if( !name || m.dead || m.down || ( by && allies( m, by ) ) || defenceOf( m.kind, type ) == 'immune' ) return;
+			this.afflict( m, name, null, by );
+		}
+		// What a blow of that type is to a kind: vulnerable, immune, resistant or plain (defenceOf; Outcomes).
+		defence(kind,type) { return defenceOf( kind, type ); }
+		// m shrugs off a blow its kind is immune to: one that bobbles (Senses) bobbles its top, and one with a letsGo, unharmed
+		// on its ceiling or up a wall, may let go all the same (both genuinely optional: the ooze's; a skeleton just stands it).
+		shrug(m) {
+			let sn = sensesOf( m.kind );
+			if( sn.bobbles ) m.bobbleAt = gameTime();
+			if( !sn.letsGo ) return;
+			if( m.hang && Random.Play.randomFloat < sn.letsGo ) this.drop( m );
+			else if( m.body.climb && Random.Play.randomFloat < sn.letsGo ) { m.body.leaveWall( m.body.pos, false ); m.path = null; }
 		}
 		// m's kind's Senses field f (a thrown spear spares bones: js/play.js, Hurled).
 		trait(m,f) { return sensesOf( m.kind )[f]; }
@@ -2724,7 +2906,8 @@ Module.add('entities',function() {
 		// m under condition name (Conditions) for its time from now (seconds, if its cause gives it: a
 		// stagger's), times its kind's share (Senses, lasts), if its kind can be: stunned only with a head
 		// (Heads) and not unstunned. Returns whether it took.
-		afflict(m,name,seconds) {
+		// by: who gave it, if it harms (a fighter, or null, no one: a trap); left out, the player, whose salt and fire it was.
+		afflict(m,name,seconds,by) {
 			let c = Conditions[name];
 			if( !c ) throw new Error( 'Entities.afflict: no condition "'+name+'" in Conditions (js/entities.js)' );
 			let len = c.for === null ? seconds : c.for;
@@ -2732,10 +2915,12 @@ Module.add('entities',function() {
 			if( ( c.head && Heads[ shapeOf( m.kind ) ] === null ) || ( c.spares && sensesOf( m.kind )[c.spares] ) || ( c.only && !sensesOf( m.kind )[c.only] ) ) return false;
 			let lasts = sensesOf( m.kind ).lasts, share = lasts && lasts[name] ? lasts[name] : 1;	// genuinely optional: most kinds take each its full time
 			let now = gameTime();
+			if( c.wetness ) for( let i=0 ; i<Wetnesses.length ; ++i ) if( m.conditions[ Wetnesses[i] ] !== undefined ) delete m.conditions[ Wetnesses[i] ];	// the newest in place of the last
 			m.conditions[name] = now + len*share;
-			if( c.hurts ) {	// its harm to come, every so often over its time (hurtStep); again, it starts over
+			if( c.hurts ) {	// its harm to come, every so often over its time (hurtStep); again, it starts over, but for the hurt due next, so giving it again and again never puts that off
 				m.hurting = m.hurting || {};
-				m.hurting[name] = { next: now + c.hurts.every, left: Math.round( len*share / c.hurts.every ) };
+				let was = m.hurting[name];
+				m.hurting[name] = { next: was ? was.next : now + c.hurts.every, left: Math.round( len*share / c.hurts.every ), by: by === undefined ? this.you : by };
 			}
 			if( c.fizz ) this.combatOf().fizz( m, len*share, c.fizz );
 			if( c.aflame && !this.aflame.includes( m ) ) this.aflame.push( m );	// a flame drawn on it (js/flame.js), till it's out (aflameNow)
@@ -2743,13 +2928,13 @@ Module.add('entities',function() {
 			if( c.says ) this.play.notice( 'The '+m.kind+' '+c.says );
 			return true;
 		}
-		// The harm a condition does over its time (Conditions, hurts), due by t: each by the player (it was
-		// their salt), no knock, no burst (its fizz shows it).
+		// The harm a condition does over its time (Conditions, hurts), due by t: each by who gave it
+		// (afflict), no knock, no burst (its fizz shows it).
 		hurtStep(m,t) {
 			for( let name in m.hurting ) {
 				let h = m.hurting[name], c = Conditions[name];
 				while( h.left > 0 && t >= h.next && !m.dead ) {
-					this.harm( m, c.hurts.damage, atan2( m.pos.x-this.player.pos.x, m.pos.y-this.player.pos.y ), 0, null, this.you );
+					this.harm( m, c.hurts.damage, atan2( m.pos.x-this.player.pos.x, m.pos.y-this.player.pos.y ), 0, null, h.by, c.hurts.type );
 					h.left -= 1; h.next += c.hurts.every;
 				}
 				if( h.left <= 0 ) delete m.hurting[name];
@@ -2778,15 +2963,52 @@ Module.add('entities',function() {
 		}
 		// m touching fire (js/fire.js): harmed and hopped away along way, as a blow is, but by no one:
 		// a beast panics, nothing grows angry.
-		burned(m,damage,way,shove,at) {
-			this.harm( m, damage, way, shove, at, null );
-			if( !m.dead && this.under( m, 'oiled', gameTime() ) ) this.ignite( m );	// soaked in oil, it catches
+		// type: what harmed it so (a trap's spears stab: js/traps.js).
+		burned(m,damage,way,shove,at,type) {
+			if( this.dried( m, at, type ) ) { if( shove && !m.hang ) this.knock( m, way, shove ); return; }	// thrown back all the same
+			this.harm( m, damage, way, shove, at, null, type );
+			this.inflict( m, null, type );
+			if( type == 'burn' && !m.dead && this.oilOn( m, gameTime() ) ) this.ignite( m );	// soaked in oil, it catches
 		}
-		// m, soaked in oil (Conditions, oiled), touching fire (burned; js/fire.js, catches): it burns
+		// The wetness m is soaked in now (Conditions, wetness), or null.
+		soakedIn(m,t) {
+			for( let i=0 ; i<Wetnesses.length ; ++i ) if( m.conditions[ Wetnesses[i] ] !== undefined && this.under( m, Wetnesses[i], t ) ) return Wetnesses[i];
+			return null;
+		}
+		// The oil m is soaked in now, one that burns, or null.
+		oilOn(m,t) { let name = this.soakedIn( m, t ); return name !== null && Conditions[name].wetness.burns !== null ? name : null; }
+		// Whether m's wetness took this blow of that type whole (Conditions, wetness spares): then it's gone, and the hit's
+		// dots are its own (DriedDots). It comes before what m's kind is to it (defenceOf).
+		dried(m,at,type) {
+			let name = this.soakedIn( m, gameTime() );
+			if( name === null || Conditions[name].wetness.spares !== type ) return false;
+			delete m.conditions[name];
+			if( at ) this.combatOf().dots( at, DriedDots.color, DriedDots.size );
+			return true;
+		}
+		// Each frame: m in a fluid to its chest is soaked in it (js/body.js, coatedBy); else of it, droplets fall from its top, of each
+		// condition on it that drips (Conditions, drips).
+		soakStep(m,t,here) {
+			if( m.body.inFluid && !incorporealOf( m.kind ) ) {
+				let coats = m.body.coatedBy();
+				if( coats ) { this.afflict( m, coats ); return; }
+			}
+			if( !here || t < m.dripNext ) return;
+			m.dripNext = t + DripEvery;
+			let p = this.player.pos;
+			if( hypot( m.pos.x-p.x, m.pos.y-p.y, m.pos.z-p.z ) > DripSeen ) return;
+			for( let i=0 ; i<Dripping.length ; ++i ) {
+				let name = Dripping[i];
+				if( m.conditions[name] !== undefined && this.under( m, name, t ) ) this.combatOf().drip( this.topPoint( m ), m.pos, Conditions[name].drips );
+			}
+		}
+		// m, soaked in oil (oilOn), touching fire (burned; js/fire.js, catches): it burns
 		// (burning), the oil burnt off it.
 		ignite(m) {
-			if( !this.afflict( m, 'burning' ) ) return false;
-			delete m.conditions.oiled;
+			let oil = this.oilOn( m, gameTime() );
+			if( oil === null ) throw new Error( 'Entities.ignite: the '+m.kind+' is soaked in no oil to burn (Conditions, wetness)' );
+			if( !this.afflict( m, 'burning', Conditions[oil].wetness.burns ) ) return false;
+			delete m.conditions[oil];
 			m.washLook = 0;
 			if( m.wet && m.wet.why == 'oil' ) m.wet.why = 'fire';	// on its way to wash, lit: still to the water, to put it out
 			// One that douses (Senses, douses) makes for water in reach; with none, it does as its kind does (OnFire).
@@ -2843,13 +3065,13 @@ Module.add('entities',function() {
 		washesAt(x,y,z) { return !!this.world.getBlock( floor(x), floor(y), floor(z) ).washes; }
 		// m makes for water to get under, why 'fire' (to put it out) or 'oil' (to wash it off): the nearest
 		// in reach (waterFor), m.wet its errand: { why, phase: to (walking to its shore), in (in it, getting
-		// under), out (getting out to a shore), shore, water, since, under (s wholly under), look }. Whether there was any.
+		// in), out (getting out to a shore), shore, water, since, look }. Whether there was any.
 		// deep: blocks deep it must be, at least (lurks), or undefined, any.
 		toWater(m,why,deep) {
 			if( incorporealOf( m.kind ) || m.hang || m.perch ) return false;
 			let found = this.waterFor( m, deep );
 			if( !found ) return false;
-			m.wet = { why: why, phase: 'to', shore: found.shore, water: found.water, since: gameTime(), under: 0, look: 0 };
+			m.wet = { why: why, phase: 'to', shore: found.shore, water: found.water, since: gameTime(), look: 0 };
 			m.path = null;
 			return true;
 		}
@@ -2937,7 +3159,7 @@ Module.add('entities',function() {
 		}
 		// m in the water on its errand (m.wet, past walking to it): in, it goes to the middle of the water
 		// and gets wholly under, crawling (one tall: Ken, "crouch to crawl if they can"), a swimmer diving;
-		// wholly under, its fire is out, or after WashFor its oil is washed off; then out, to the nearest
+		// wholly under, its fire is out; its oil is off once the water is at its chest (soakStep); then out, to the nearest
 		// place out of the water, a swimmer swimming up and out, one that sinks walking the bottom.
 		waterStep(m,dt,t) {
 			let b = m.body, wt = m.wet, swims = swimsOf( m.kind ), tall = sizeOf( m.kind ) == 'tall';
@@ -2954,10 +3176,7 @@ Module.add('entities',function() {
 				}
 				let whole = b.inFluid && this.washesAt( m.pos.x, m.pos.y, m.pos.z + b.getHeadHeight() - 0.02 );
 				if( whole && wt.why == 'fire' ) { if( burning ) this.wash( m, [ 'burning' ] ); this.outOf( m, t ); }
-				else if( whole && wt.why == 'oil' ) {
-					wt.under += dt;
-					if( wt.under >= WashFor ) { delete m.conditions.oiled; this.outOf( m, t ); }
-				}
+				else if( wt.why == 'oil' && !this.oilOn( m, t ) ) this.outOf( m, t );	// the water in its place (soakStep)
 				else if( wt.why == 'fire' && !burning ) this.outOf( m, t );	// burnt out meanwhile
 				else if( t > wt.since + UnderGiveUp ) { this.outOf( m, t ); if( burning ) this.alight( m ); }
 				return;
@@ -2999,7 +3218,7 @@ Module.add('entities',function() {
 			if( Math.ceil( m.air ) < Math.ceil( was ) ) this.bubbles( m, Math.ceil( was ) - Math.ceil( m.air ) );
 			if( m.air <= 0 && t >= m.drownAt ) {
 				m.drownAt = t + DrownEvery;
-				this.harm( m, DrownHarm, Random.Play.randomFloat*2*PI, 0, null, null );
+				this.harm( m, DrownHarm, Random.Play.randomFloat*2*PI, 0, null, null, 'suffocate' );
 				if( m.dead ) this.play.notice( 'The '+m.kind+' drowned' );
 			}
 		}
@@ -3033,8 +3252,14 @@ Module.add('entities',function() {
 		// none, a harm that shows itself another way: salt's fizz);
 		// by, who did it (a fighter: Entities.you, an entity), or null (drowning): one with a mind grows angry at it, and it's
 		// seen; an ally's harm does no harm and angers not (Factions: the player's tap on a townsperson).
-		harm(m,damage,way,shove,at,by) {
+		// type, its damage type (js/itemKinds.js): what it is to m's kind says how much of it harms (defenceOf, Outcomes), and the dots
+		// shown round at; one immune shrugs it off (shrug), neither hurt, woken nor angered.
+		harm(m,damage,way,shove,at,by,type) {
 			let sn = sensesOf( m.kind ), t = gameTime(), ally = !!by && allies( m, by ), byPlayer = !!by && !!by.you;	// byPlayer: the retreat's (Senses, retreats)
+			let is = Outcomes[ defenceOf( m.kind, type ) ];
+			if( at && is.dots && !ally ) this.combatOf().dots( at, is.dots.color, is.dots.size );
+			if( !is.times ) { this.shrug( m ); return; }
+			damage *= is.times;
 			this.wake( m, 'blow' );	// asleep or eating, a blow breaks it off (Activities' wakes)
 			m.lastBlow = way;
 			if( !ally ) { m.hp -= damage; m.healNext = t + Healing.pause; }
@@ -3043,7 +3268,7 @@ Module.add('entities',function() {
 			if( m.hp <= 1e-9 && by && !by.you ) { if( at ) this.combatOf().burst( m, at, shownColorOf( m ) ); this.disable( m, by ); return; }	// an entity's blow: nobody dies
 			if( m.hp <= 1e-9 ) { if( at ) this.combatOf().burst( m, at, shownColorOf( m ) ); this.die( m, way ); return; }
 			if( m.hang ) { this.drop( m ); shove = 0; }	// harmed on its ceiling, it drops (Ken: "if harmed in any way it always drops"), straight down
-			if( m.strike && !( m.strike.leap && m.strike.phase == 'knocked' ) && !holding( m ) ) m.strike = null;	// a hold holds (Attacks.grab: "You must kill it")
+			if( at && m.strike && !( m.strike.leap && m.strike.phase == 'knocked' ) && !holding( m ) ) m.strike = null;	// a blow breaks its own off, a condition's harm (at null) doesn't; a hold holds (Attacks.grab: "You must kill it")
 			let retreats = byPlayer && sn.retreats && !m.body.inFluid;	// struck on land, back to the water (Senses, retreats)
 			if( retreats ) this.retreat( m );
 			if( shove ) this.knock( m, way, shove );
@@ -3124,7 +3349,7 @@ Module.add('entities',function() {
 		hit(m,way) {
 			if( !m.foe.you ) {	// an entity: struck as by the player's weapon, its knock the blow's (Ken: "any entity can fight any other")
 				let f = m.foe, blow = blowOf( m.kind );
-				this.struck( f, blow.damage*mightOf( m ), blow.knock*PlayerKnock, [ f.pos.x, f.pos.y, f.pos.z + ShapeTop[ shapeOf( f.kind ) ]*f.stature*0.6 ], m );
+				this.struck( f, blow.damage*mightOf( m ), blow.knock*PlayerKnock, [ f.pos.x, f.pos.y, f.pos.z + ShapeTop[ shapeOf( f.kind ) ]*f.stature*0.6 ], m, blow.type );
 				return null;
 			}
 			let pb = m.foe.body, blow = blowOf( m.kind ), shield = this.play.shieldFor( way + PI );	// the blow comes from the far side of way
@@ -3136,6 +3361,7 @@ Module.add('entities',function() {
 			if( down ) this.play.forceCrawl( 'Knocked down by the '+m.kind+'!' );	// what's held dropped
 			else this.play.notice( blow.says+' the '+m.kind+'!' );
 			this.play.hurt( blow.damage*share );
+			this.play.inflicted( blow.type );
 			if( m.conditions.burning > gameTime() && onFireOf( m.kind ).scorches ) this.play.fire.scorch( way );	// its blow, alight, burns too
 			return shield;
 		}
@@ -3271,7 +3497,7 @@ Module.add('entities',function() {
 		// m's foe harmed by damage, with no blow (a hold's bites, a latch's drinking): the player's hp (js/play.js, hurt), or an
 		// entity's (harm, by m).
 		hurtFoe(m,damage) {
-			if( !m.foe.you ) { this.harm( m.foe, damage, atan2( m.foe.pos.x-m.pos.x, m.foe.pos.y-m.pos.y ), 0, null, m ); return; }
+			if( !m.foe.you ) { this.harm( m.foe, damage, atan2( m.foe.pos.x-m.pos.x, m.foe.pos.y-m.pos.y ), 0, null, m, blowOf( m.kind ).type ); return; }
 			this.play.hurt( damage );
 		}
 		// Its boxes as drawn now, in the world: [ { c, h, yaw, color } ], each box's middle, half its
@@ -4757,22 +4983,34 @@ Module.add('entities',function() {
 		// The hen: a round body, its tail up behind, a head forward with a red comb (colour 1), dark eyes (6) and beak, two legs.
 		hen: [ [ -0.12, -0.16, 0.14, 0.24, 0.32, 0.2, 0 ], [ -0.08, -0.25, 0.24, 0.16, 0.1, 0.16, 2 ], [ -0.065, 0.12, 0.3, 0.13, 0.12, 0.13, 0 ], [ -0.02, 0.15, 0.43, 0.04, 0.09, 0.05, 1 ],
 			[ -0.07, 0.2, 0.37, 0.02, 0.02, 0.02, 6 ], [ 0.05, 0.2, 0.37, 0.02, 0.02, 0.02, 6 ], [ -0.02, 0.24, 0.33, 0.04, 0.05, 0.03, 2 ], [ -0.07, -0.02, 0, 0.03, 0.03, 0.14, 2 ], [ 0.04, -0.02, 0, 0.03, 0.03, 0.14, 2 ] ],
+		// Flogue's winged ones (FlogueKinds): upright, a flat wing held out behind each shoulder.
+		winged: [ [ -0.28, -0.18, 0, 0.56, 0.36, 1.25, 0 ], [ -0.2, -0.2, 1.25, 0.4, 0.4, 0.4, 0 ], [ -0.14, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ], [ 0.06, 0.2, 1.45, 0.08, 0.03, 0.08, 1 ],
+			[ -0.95, -0.3, 0.75, 0.7, 0.06, 0.65, 2 ], [ 0.25, -0.3, 0.75, 0.7, 0.06, 0.65, 2 ] ],
+		// A head and nothing else, hanging in the air (Flogue's skulls, masks and faces: FlogueKinds): broad and flat, two red
+		// eyes, a dark mouth under them.
+		face: [ [ -0.3, -0.1, 0.9, 0.6, 0.2, 0.7, 0 ], [ -0.18, 0.1, 1.32, 0.1, 0.03, 0.1, 1 ], [ 0.08, 0.1, 1.32, 0.1, 0.03, 0.1, 1 ], [ -0.15, 0.1, 1.04, 0.3, 0.03, 0.08, 2 ] ],
 		// The water snake's head: its body is its segments (Segmented).
 		snake: [ [ -0.09, -0.1, 0, 0.18, 0.2, 0.12, 0 ], [ -0.07, 0.1, 0.06, 0.04, 0.02, 0.04, 1 ], [ 0.03, 0.1, 0.06, 0.04, 0.02, 0.04, 1 ] ],
 	};
-	// Shapes that are another's, bigger (by times in every way): the great bat, the pale bat's (Ken, 16 Dec 2026: "make them
-	// big"). Each takes its head from the other's (Heads, below).
+	// Shapes that are another's, bigger (by times in every way, or [ wide, long, tall ] times): the great bat, the pale bat's
+	// (Ken, 16 Dec 2026: "make them big"); each of Flogue's placeholders not drawn as its shape is (FlogueKinds), named for it.
+	// Each takes its head from the other's (Heads, below), and its arms, scaled as it is (Arms).
 	let ScaledShapes = { 'great bat': { of: 'bat', by: 2.2 } };
+	for( let k in FlogueKinds ) if( FlogueKinds[k].drawn === k ) ScaledShapes[k] = { of: FlogueKinds[k].shape, by: FlogueKinds[k].by };
+	let scaleBy = (by) => typeof by == 'number' ? [ by, by, by ] : by;
 	for( let name in ScaledShapes ) {
-		let sc = ScaledShapes[name];
+		let sc = ScaledShapes[name], [ bw, bl, bt ] = scaleBy( sc.by );
 		if( !Shapes[sc.of] ) throw new Error( 'Entities: ScaledShapes.'+name+' is of '+sc.of+', not one of Shapes' );
+		if( !( bw > 0 && bl > 0 && bt > 0 ) ) throw new Error( 'Entities: ScaledShapes.'+name+'.by is '+JSON.stringify( sc.by )+', not a number over 0 or [ wide, long, tall ]' );
 		let lo = min( ...Shapes[sc.of].map( b => b[2] ) );	// its lowest stays where it is: bigger upward from there, not lifted
-		Shapes[name] = Shapes[sc.of].map( ([x,y,z,sx,sy,sz,c]) => [ x*sc.by, y*sc.by, lo + ( z-lo )*sc.by, sx*sc.by, sy*sc.by, sz*sc.by, c ] );
+		Shapes[name] = Shapes[sc.of].map( ([x,y,z,sx,sy,sz,c]) => [ x*bw, y*bl, lo + ( z-lo )*bt, sx*bw, sy*bl, sz*bt, c ] );
+		let arm = Arms[sc.of];
+		if( arm ) Arms[name] = { shoulder: [ arm.shoulder[0]*bw, arm.shoulder[1]*bl, lo + ( arm.shoulder[2]-lo )*bt ], length: arm.length*bt };
 	}
 	// Each shape's head (Ken, 7 Dec 2026: a rock's "hit on the 'head' (selected by you) stuns eligible
 	// entities"): the index of its head's box in Shapes, its eyes (colour 1) counting too (onHead); null,
 	// no head to stun (the blob, the slug's eyes on stalks).
-	let Heads = { man: 3, elf: 3, dwarf: 3, upright: 1, thin: 1, squat: 1, beast: 1, blob: null, slug: null, spider: 1, bat: 1, hawk: 1, hen: 2, four: 1, frog: 1, snake: 0, gar: 0, lamprey: 0 };
+	let Heads = { winged: 1, face: 0, man: 3, elf: 3, dwarf: 3, upright: 1, thin: 1, squat: 1, beast: 1, blob: null, slug: null, spider: 1, bat: 1, hawk: 1, hen: 2, four: 1, frog: 1, snake: 0, gar: 0, lamprey: 0 };
 	for( let name in ScaledShapes ) Heads[name] = Heads[ ScaledShapes[name].of ];
 	let HeadNear = 0.06;		// blocks round the head a blow still counts on it
 	for( let name in Shapes ) if( Heads[name] === undefined ) throw new Error( 'Entities: the shape '+name+' has no entry in Heads (js/entities.js)' );
@@ -4791,7 +5029,7 @@ Module.add('entities',function() {
 		// Its face, in its own frame: its head box's front middle, or, headless, its front's middle at its marks' height.
 		let h = Heads[name], hb = h === null ? null : Shapes[name][h];
 		MarkFace[name] = hb ? [ hb[0]+hb[3]/2, hb[1]+hb[4], hb[2]+hb[5]/2 ] : [ MarkAt[name][0], max( ...Shapes[name].map( b => b[1]+b[4] ) ), MarkAt[name][2]*0.75 ];
-		MarkSize[name] = ScaledShapes[name] ? ScaledShapes[name].by : 1;
+		MarkSize[name] = ScaledShapes[name] ? max( ...scaleBy( ScaledShapes[name].by ) ) : 1;
 		let wide = 0; for( let [bx,by,,sx,sy] of Shapes[name] ) wide = max( wide, abs( bx ), abs( bx+sx ), abs( by ), abs( by+sy ) );
 		MarkFront[name] = wide;
 	}
@@ -5086,9 +5324,11 @@ Module.add('entities',function() {
 		Entities: Entities,
 		Nav: Nav,
 		Senses: Senses,		// the kinds (js/box.js names one)
+		FlogueKinds: FlogueKinds,	// Flogue's placeholders (js/boxes.js, flogue-lineup)
 		EntitySpeed: EntitySpeed,	// every entity's speed, times its kind's (js/settings.js, Entity speed)
-		Conditions: Conditions,		// oiled and burning, the player's too (js/play.js, oil)
-		WashFor: WashFor,			// seconds wholly under water that wash oil off, the player's too
+		Conditions: Conditions,		// the wetnesses and burning, the player's too (js/play.js, soak, ignite)
+		Inflicts: Inflicts,			// what a blow of a type leaves on one (js/play.js, inflicted)
+		Wetnesses: Wetnesses,		// those of them one is soaked in, the player's too (js/play.js, soak)
 		Factions: Factions,			// who fights whom on sight (d2, 16 Dec 2026); FactionOf, each kind's
 		FactionOf: FactionOf,
 		Bulk: BulkOf,		// each kind's size: small, medium or large (its memorial: js/play.js)

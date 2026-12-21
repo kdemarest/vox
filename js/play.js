@@ -48,8 +48,8 @@ Module.add('play',function() {
 	//   - The stomach holds StomachFull food and empties in StomachEmptiesIn seconds; empty, all
 	//     movement is half speed (js/body.js, pace). No food bar (Ken).
 	//   - Statuses, left of the hand: hunger (the food icon with how full one is inside, at
-	//     HungryBelow or less; a red X when empty), and wet (in water a block deep or more, then
-	//     WetFor seconds), whose clock counts down, its red rim shrinking.
+	//     HungryBelow or less; a red X when empty), and what one is soaked in (in water or
+	//     oil, then its Conditions time: js/entities.js), whose clock counts down, its red rim shrinking.
 	//   - Things lying about draw as Minecraft draws dropped things: a flat sprite, spinning and
 	//     bobbing, lit by the light where it is. The sprites are pixel art in this file (Sprites).
 	//   - Food, gold, the hand and the pack carry from one dungeon to the next (the browser's
@@ -152,7 +152,16 @@ Module.add('play',function() {
 	let Diseases = {
 		'rat bite': { onset: 5*60, lasts: 10*60, sprite: 'ratBite', title: 'Rat Bite', awry: 0.5, does: 'half your leaps go awry' },
 	};
-	let WetFor = 60;			// s one stays wet out of the water, at room temperature (Ken); nothing else sets a temperature yet
+	// The conditions shown as one's statuses (Ken, 20 Dec 2026: "burning is a status condition. damp, oiled, and pitched are as
+	// well"; js/entities.js, Conditions), left of the hand, each a clock of what's left of it: sprite (Sprites), and says, for a
+	// tap, the time left after it. Every wetness has one.
+	let ConditionStatuses = {
+		damp: { sprite: 'wet', says: 'Damp with water: you dry off in ' },
+		oiled: { sprite: 'naphthaDrop', says: 'Oiled with naphtha, which burns: it dries in ' },
+		pitched: { sprite: 'pitchDrop', says: 'Pitched, covered in pitch, which burns: it dries in ' },
+		burning: { sprite: 'burning', says: 'Burning: it burns out in ' },
+		bleeding: { sprite: 'bleeding', says: 'Bleeding: it stops in ' },
+	};
 	let FlySeconds = 0.5;		// a thing's flight to the hand box, or the pack
 	let MaxStep = 0.25;			// s: a longer frame (a hidden page) counts as this, so hunger and wet don't run on while nobody plays
 	let SaveKey = 'vox.play';
@@ -259,7 +268,7 @@ Module.add('play',function() {
 		k: '#1c1c1c',	// outline
 		I: '#e0e0e0', i: '#9a9a9a',		// iron
 		w: '#8a5a2b', W: '#b07d45',		// wood
-		R: '#c0392b',					// a lever's red knob
+		R: '#c0392b', j: '#7e1710',		// a lever's red knob; blood (R its glint)
 		F: '#ffe25a', f: '#ff8a1c',		// flame
 		r: '#b89466', q: '#8c6c44',		// rope
 		l: '#7a4a26', L: '#a8743f',		// leather
@@ -397,6 +406,58 @@ Module.add('play',function() {
 			'..kUuuuuuuk.',
 			'..kuuuuuuuk.',
 			'...kuuuuuk..',
+			'....kkkkk...',
+			'............' ],
+		burning: [
+			'.....k......',
+			'....kfk.....',
+			'....kffk....',
+			'...kffffk...',
+			'..kffFfffk..',
+			'.kffFFfffk..',
+			'.kffFFFfffk.',
+			'.kfFFFFFffk.',
+			'.kffFFFFffk.',
+			'..kffFFffk..',
+			'...kkkkkk...',
+			'............' ],
+		naphthaDrop: [
+			'......k.....',
+			'.....kAk....',
+			'.....kAk....',
+			'....kAaak...',
+			'...kAaaaak..',
+			'..kAaaaaaak.',
+			'..kAaaaaaak.',
+			'..kAaaaaaak.',
+			'..kaaaaaaak.',
+			'...kaaaaak..',
+			'....kkkkk...',
+			'............' ],
+		pitchDrop: [
+			'......k.....',
+			'.....kdk....',
+			'.....kdk....',
+			'....kdppk...',
+			'...kdppppk..',
+			'..kdppppppk.',
+			'..kdppppppk.',
+			'..kdppppppk.',
+			'..kpppppppk.',
+			'...kpppppk..',
+			'....kkkkk...',
+			'............' ],
+		bleeding: [
+			'......k.....',
+			'.....kRk....',
+			'.....kRk....',
+			'....kRjjk...',
+			'...kRjjjjk..',
+			'..kRjjjjjjk.',
+			'..kRjjjjjjk.',
+			'..kRjjjjjjk.',
+			'..kjjjjjjjk.',
+			'...kjjjjjk..',
 			'....kkkkk...',
 			'............' ],
 		key: [
@@ -1074,8 +1135,8 @@ Module.add('play',function() {
 	// entity pieces do ... any head shot is a hard surface, and suffers the 50% break chance. otherwise
 	// entity strikes are a 10% break chance"): hard, a wall's face or a head; soft, the rest of an entity.
 	// bits: their colour. says: what it is, found (foundSays), or null. splash: a flask's, which breaks on
-	// what it strikes (breaks 100): the condition it gives an entity it strikes (js/entities.js, Conditions:
-	// oiled), harming none; and on an open fire, thrown in Use mode or not, it bursts out in a gout (Ken, 8 Dec
+	// what it strikes (breaks 100): the condition it gives an entity it strikes (js/entities.js, Conditions: a
+	// wetness, or salted), harming none; and on an open fire, thrown in Use mode or not, it bursts out in a gout (Ken, 8 Dec
 	// 2026: "throwing a vial of either form of oil onto any lit thing ... needs to cause a gout of fire";
 	// flameMet; js/fire.js, gout). null for none. gouts: on an open fire it bursts out in a gout (oil). washes:
 	// the conditions water broken on an entity takes off it (Entities.wash: a flask of water's, its burning
@@ -1083,22 +1144,23 @@ Module.add('play',function() {
 	// short of an entity, gone (salt: Ken, 8 Dec 2026, d5), or null. A splash, a washes or an onHead
 	// with no damage (a flask, salt) harms none: hurtFlight says what it did instead.
 	let Glass = [ 0.75, 0.88, 0.92 ];	// a flask's bits, as js/traps.js's GlassBits
-	let NoHarm = { damage: 0, shove: 0, grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 100, soft: 100 } };
-	let OilFlask = { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it soaks it in oil, which catches from any flame; on any open fire it bursts out in a gout of flame', splash: 'oiled', gouts: true, washes: null, spills: null };
+	let NoHarm = { damage: 0, type: null, shove: 0, grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 100, soft: 100 } };
+	let oilFlask = (oil) => ( { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it soaks it in oil, which catches from any flame; on any open fire it bursts out in a gout of flame', splash: oil, gouts: true, washes: null, spills: null } );
 	let Hurled = {
-		rock: { damage: 1, reach: 10, shove: 0, onHead: 'stunned', grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 50, soft: 10 }, bits: [ 0.42, 0.42, 0.46 ], says: null, splash: null, gouts: false, washes: null, spills: null },
-		spear: { damage: 1, reach: 10, shove: 0, onHead: null, grounds: 'stunned', sticks: true, passes: 'bones', lodges: true, breaks: { hard: 50, soft: 10 }, bits: [ 0.45, 0.31, 0.18 ], says: 'thrown, it sticks in what it strikes', splash: null, gouts: false, washes: null, spills: null },	// "like rocks but they just look different"
-		'flask of naphtha': OilFlask, 'flask of pitch': OilFlask,	// "oil of either type"
+		rock: { damage: 1, type: 'bash', reach: 10, shove: 0, onHead: 'stunned', grounds: null, sticks: false, passes: null, lodges: false, breaks: { hard: 50, soft: 10 }, bits: [ 0.42, 0.42, 0.46 ], says: null, splash: null, gouts: false, washes: null, spills: null },
+		spear: { damage: 1, type: 'stab', reach: 10, shove: 0, onHead: null, grounds: 'stunned', sticks: true, passes: 'bones', lodges: true, breaks: { hard: 50, soft: 10 }, bits: [ 0.45, 0.31, 0.18 ], says: 'thrown, it sticks in what it strikes', splash: null, gouts: false, washes: null, spills: null },	// "like rocks but they just look different"
+		'flask of naphtha': oilFlask( 'oiled' ), 'flask of pitch': oilFlask( 'pitched' ),	// "oil of either type"
 		// Water (Ken, 8 Dec 2026: "if water were to wash upon them the salt would be removed"): an entity
-		// alight put out, salt washed off a slug or an ooze.
-		'flask of water': { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it puts out its fire, and washes off salt', splash: null, gouts: false, washes: [ 'burning', 'salted' ], spills: null },
+		// alight put out, salt washed off a slug or an ooze; and wet with it (Ken, 20 Dec 2026), so spared one fire.
+		'flask of water': { ...NoHarm, reach: 10, onHead: null, bits: Glass, says: 'thrown, it breaks: on an entity it puts out its fire, and washes off salt', splash: 'damp', gouts: false, washes: [ 'burning', 'salted' ], spills: null },
 		// A handful of salt (Ken, 8 Dec 2026: "salt held in your hand and then thrown an enemy, if you hit them
 		// in the head, the salt goes in their eyes and they are blinded"): on the head, blinded (Conditions);
 		// on a slug or an ooze anywhere, it burns it (salted); short of an entity, a patch on the floor (spills),
 		// which bars slugs and oozes. A handful doesn't go far.
 		salt: { ...NoHarm, reach: 5, onHead: 'blinded', bits: [ 0.93, 0.95, 0.98 ], says: 'thrown, in the eyes it blinds; on a slug or an ooze it burns; on the floor it bars them', splash: 'salted', gouts: false, washes: null, spills: 'salt' },
 	};
-	for( let name in Hurled ) for( let f of [ 'damage', 'reach', 'shove', 'onHead', 'grounds', 'sticks', 'passes', 'lodges', 'breaks', 'bits', 'says', 'splash', 'gouts', 'washes', 'spills' ] ) if( Hurled[name][f] === undefined ) throw new Error( 'Play: the '+name+' (Hurled, js/play.js) has no '+f );
+	for( let name in Hurled ) for( let f of [ 'damage', 'type', 'reach', 'shove', 'onHead', 'grounds', 'sticks', 'passes', 'lodges', 'breaks', 'bits', 'says', 'splash', 'gouts', 'washes', 'spills' ] ) if( Hurled[name][f] === undefined ) throw new Error( 'Play: the '+name+' (Hurled, js/play.js) has no '+f );
+	for( let name in Hurled ) if( Hurled[name].damage ) damageType( Hurled[name].type, 'Play: the '+name+' (Hurled, js/play.js)' );	// type: its harm's (null: it does none)
 	// What's carried only in the hand (Ken, 8 Dec 2026: "door gets a 'bulky' flag - something you can
 	// carry in your hand slot, but not put in your pack. any time a bulk item would go in your pack, it
 	// simply is dropped just ahead of you"): picked up, it goes to the hand, what was held to the pack
@@ -1820,7 +1882,8 @@ Module.add('play',function() {
 			if( breath.seconds != AirFor || breath.swim != Physics.swim || breath.currentStep != Physics.currentStep ) throw new Error( 'Play: js/carve.js\'s Breath ('+JSON.stringify( breath )+') isn\'t AirFor ('+AirFor+') and js/body.js\'s Physics swim ('+Physics.swim+') and currentStep ('+Physics.currentStep+'): make it theirs' );
 			this.useMode = false;
 			this.handWasFull = false;	// something was held at the last showHand (the bare hand's Use mode outlives an empty hand only if tapped on empty)
-			this.wetUntil = 0;		// game time (js/time.js) one is wet till (wetLeft)
+			this.soaked = null;		// the wetness one is, or last was, soaked in (js/entities.js, Conditions wetness), till soakedUntil, game time (js/time.js): soak
+			this.soakedUntil = 0;
 			this.lastFrame = null;
 			this.fallsSeen = body.falls;	// the body's falls seen (frame: a long one drops one to a crawl)
 			this.combat = null;		// the fight (js/combat.js): new Combat( render, play, body ) sets it
@@ -2197,11 +2260,7 @@ Module.add('play',function() {
 			document.body.appendChild( this.skinEl );
 			this.deafUntil = 0;		// ears ringing from a blast of marsh gas, hearing nothing else till then (deafen)
 			this.ringEl = null;		// the ringing shown (deafen)
-			this.oiledUntil = 0;	// soaked in oil till then (oil), as an entity is (js/entities.js, Conditions oiled)
-			this.burningUntil = 0;	// burning till then (ignite), as an entity does (Conditions burning)
-			this.burnNext = 0;		// burning, when its next hurt comes
-			this.burnsLeft = 0;		// burning, its hurts still to come
-			this.washing = 0;		// seconds wholly under water so far, soaked (skinFrame)
+			this.hurting = {};		// the conditions that harm one, by name (js/entities.js, Conditions hurts: burning, bleeding): { until, lasts, next, left } (suffer)
 			this.skinShown = '';
 			this.hpEl = document.getElementById('playHp');
 			this.hpBars = { yellow: document.getElementById('playHpYellow'), green: document.getElementById('playHpGreen'), red: document.getElementById('playHpRed') };
@@ -2221,7 +2280,12 @@ Module.add('play',function() {
 			this.noticeEl = document.getElementById('playNotice');
 			// The statuses: each an icon, with a word or a clock in its middle.
 			this.statuses = {};
-			let all = [ ['hunger','food',false], ['air','air',true], ['wet','wet',true] ];
+			let all = [ ['hunger','food',false], ['air','air',true] ];
+			for( let name of Wetnesses ) if( !ConditionStatuses[name] ) throw new Error( 'Play: the wetness '+name+' (js/entities.js, Conditions) has no status (ConditionStatuses, js/play.js)' );
+			for( let name in ConditionStatuses ) {
+				if( !Conditions[name] ) throw new Error( 'Play: the status '+name+' (ConditionStatuses, js/play.js) is no condition (js/entities.js, Conditions)' );
+				all.push( [ name, ConditionStatuses[name].sprite, true ] );
+			}
 			for( let name in Diseases ) all.push( [ name, Diseases[name].sprite, true ] );
 			for( let [name,sprite,timed] of all ) {
 				let el = document.createElement('div');
@@ -2474,7 +2538,7 @@ Module.add('play',function() {
 			let clock = (s) => Math.floor(s/60)+':'+String( Math.floor(s%60) ).padStart(2,'0');
 			if( name == 'hunger' ) return 'Hungry: your stomach is '+Math.ceil( this.stomach/StomachFull*100 )+'% full. Empty, you move at half speed. Tap the pack\'s food, then tap it again to eat.';
 			if( name == 'air' ) return 'Out of breath: under water your air runs down. With none left, the current sweeps you downstream.';
-			if( name == 'wet' ) return 'Wet: you dry off in '+clock( this.wetLeft() )+' out of the water.';
+			if( ConditionStatuses[name] ) return ConditionStatuses[name].says+clock( this.conditionLeft( name ) )+'.';
 			let ill = this.ills[name], d = Diseases[name];
 			if( !d ) throw new Error( 'Play.describe: no status "'+name+'"' );
 			let now = gameTime();
@@ -2497,8 +2561,11 @@ Module.add('play',function() {
 			}
 			return out;
 		}
-		// Seconds of game time one stays wet.
-		wetLeft() { return Math.max( 0, this.wetUntil - gameTime() ); }
+		// Seconds of game time condition name (ConditionStatuses) has left on one: 0 if one isn't under it.
+		conditionLeft(name) {
+			let h = this.hurting[name], until = h ? h.until : this.soaked === name ? this.soakedUntil : 0;
+			return Math.max( 0, until - gameTime() );
+		}
 		// A disease caught (Diseases), unless one has it already.
 		sicken(name) {
 			let d = Diseases[name];
@@ -3946,23 +4013,36 @@ Module.add('play',function() {
 			if( this.hp <= 0 && was > 0 ) this.fallen();
 		}
 		// ---------- oil on one, and fire ----------
-		// Soaked in oil (Ken, 9 Dec 2026: "anyone in the spray gets covered in oil": js/fire.js, sprays), as a
-		// entity is (js/entities.js, Conditions oiled, for its time), till it washes off (skinFrame) or one
-		// catches fire: touching fire or a flame (js/fire.js, touch, inFlame, goutBurns, scorch), one burns as
-		// an entity does (ignite). Oil on one burning feeds it: it burns its whole time again.
-		oiledNow(t) { return t < this.oiledUntil; }
-		burningNow(t) { return t < this.burningUntil; }
-		oil(t) {
-			if( this.burningNow( t ) ) { this.ignited( t ); return; }
-			if( !this.oiledNow( t ) ) this.notice( 'You\'re soaked in oil: keep away from fire' );
-			this.oiledUntil = t + Conditions.oiled.for;
+		// Soaked (Ken, 9 Dec 2026: "anyone in the spray gets covered in oil": js/fire.js, sprays; in water or oil to the chest: js/body.js, coatedBy), as an
+		// entity is (js/entities.js, Conditions wetness), one liquid at a time, the newest in place of the last, for its time
+		// or till, in oil, one catches fire: touching fire or a flame (burned; js/fire.js, inFlame), one burns as
+		// an entity does (ignite). Oil on one burning feeds it: it burns that oil's whole time from then.
+		soakedIn(t) { return t < this.soakedUntil ? this.soaked : null; }
+		oiledNow(t) { let name = this.soakedIn( t ); return name !== null && Conditions[name].wetness.burns !== null; }
+		burningNow(t) { return this.hurting.burning !== undefined && t < this.hurting.burning.until; }
+		soak(name,t) {
+			let burns = Conditions[name].wetness.burns, oiled = this.oiledNow( t );
+			if( burns !== null && this.burningNow( t ) ) { this.suffer( 'burning', t, burns ); return; }
+			if( burns !== null && this.soakedIn( t ) !== name ) this.notice( 'You\'re '+name+': keep away from fire' );
+			if( burns === null && oiled ) this.notice( 'The oil washes off you' );
+			this.soaked = name;
+			this.soakedUntil = t + Conditions[name].for;
 		}
-		// Soaked, one catches fire (oil): it burns Conditions.burning's time, its hurts each its every.
+		// Soaked in oil, one catches fire: it burns as long as that oil does (Conditions, wetness burns).
 		ignite(t) {
 			if( !this.oiledNow( t ) ) return;
-			this.oiledUntil = 0;
-			this.ignited( t );
+			this.soakedUntil = 0;
+			this.suffer( 'burning', t, Conditions[this.soaked].wetness.burns );
 			this.notice( 'You catch fire! Water puts it out' );
+		}
+		// Fire's harm to one (a fire touched, a gout, a trap's, a blast's), says its notice, or null: hurt, and soaked in oil, one
+		// catches. Wet with water, that takes it whole, and one is dry (as an entity: js/entities.js, dried).
+		burned(hurt,t,says) {
+			let wet = this.soakedIn( t );
+			if( wet !== null && Conditions[wet].wetness.spares == 'burn' ) { this.soakedUntil = 0; this.notice( 'The fire dries you, and does no harm' ); return; }
+			if( says ) this.notice( says );
+			this.ignite( t );
+			this.hurt( hurt );
 		}
 		// Whether one at world point p touches an air vent: the block under one's feet, or one beside one's
 		// feet's block (js/dataBlocks.js, givesAir).
@@ -3987,28 +4067,31 @@ Module.add('play',function() {
 				this.combatNow().bubbles( [ ux+0.5 - from[0]*0.4, uy+0.5 - from[1]*0.4, uz + ( from[2] ? 0.05 : 0.5 ) ], 1, top );
 			}
 		}
-		// Burning from t its whole time: a hurt each its every, the last at its end.
-		ignited(t) {
-			let c = Conditions.burning;
-			this.burningUntil = t + c.for;
-			this.burnNext = t + c.hurts.every;
-			this.burnsLeft = Math.round( c.for/c.hurts.every );
+		// Under condition name (js/entities.js, Conditions with hurts) from t for seconds: a hurt each its every, the last at its
+		// end. Given again meanwhile, its next hurt still comes when it was due, so standing in a spray never puts it off.
+		suffer(name,t,seconds) {
+			let every = Conditions[name].hurts.every, was = this.hurting[name], next = was ? was.next : t + every, until = t + seconds;
+			this.hurting[name] = { until: until, lasts: seconds, next: next, left: Math.floor( ( until - next )/every + 1e-6 ) + 1 };
 		}
-		// Each frame: burning hurts; wholly under water that washes (js/dataBlocks.js, washes), the fire is
-		// out at once, and the oil off after WashFor (as an entity's: js/entities.js, waterStep); the view's
-		// edges say which (style/main.css, #playSkin).
-		skinFrame(t,dt) {
+		// What a blow of that damage type leaves on one it harmed (js/entities.js, Inflicts): a stab, bleeding.
+		inflicted(type) {
+			let name = Inflicts[type];
+			if( !name ) return;	// most types leave nothing
+			this.suffer( name, gameTime(), Conditions[name].for );
+			this.notice( 'You\'re '+name );
+		}
+		// Each frame: burning and bleeding hurt; wholly under water that washes (js/dataBlocks.js, washes), the fire is
+		// out at once (as an entity's: js/entities.js, waterStep); the view's edges say what's on one, oil or fire
+		// (style/main.css, #playSkin).
+		skinFrame(t) {
 			let b = this.body, p = b.pos, w = this.world;
 			let under = b.inFluid && !b.atSurface && w.getBlock( Math.floor(p.x), Math.floor(p.y), Math.floor(p.z) ).washes;
-			if( this.burnsLeft > 0 ) {
-				if( under ) { this.burningUntil = 0; this.burnsLeft = 0; this.notice( 'The water puts you out' ); }
-				else while( this.burnsLeft > 0 && this.burnNext <= t ) { this.burnNext += Conditions.burning.hurts.every; this.burnsLeft -= 1; this.hurt( Conditions.burning.hurts.damage ); }
+			if( under && this.burningNow( t ) ) { delete this.hurting.burning; this.notice( 'The water puts you out' ); }
+			for( let name in this.hurting ) {
+				let h = this.hurting[name], c = Conditions[name];
+				while( h.left > 0 && h.next <= t ) { h.next += c.hurts.every; h.left -= 1; this.hurt( c.hurts.damage ); }
+				if( h.left <= 0 && t >= h.until ) delete this.hurting[name];
 			}
-			if( this.oiledNow( t ) && under ) {
-				this.washing += dt;
-				if( this.washing >= WashFor ) { this.oiledUntil = 0; this.notice( 'The oil washes off you' ); }
-			}
-			else this.washing = 0;
 			let shown = this.burningNow( t ) ? 'burning' : this.oiledNow( t ) ? 'oiled' : '';
 			if( shown !== this.skinShown ) { this.skinShown = shown; this.skinEl.className = shown; }
 		}
@@ -4706,8 +4789,7 @@ Module.add('play',function() {
 			this.combatNow().struck();
 			if( !body.climb ) body.hop( Math.sin(way)*knock, Math.cos(way)*knock, 0.35 );
 			this.notice( 'The gas goes up round you!' );
-			this.hurt( hurt );
-			this.ignite( t );
+			this.burned( hurt, t, null );
 		}
 		// Ears ringing from a blast of marsh gas (js/gas.js, ring; Ken: "the sound *ringing* shows and no other
 		// sound comes through"; "duration tuned to the force of the explosion"): till until, the sound area shows
@@ -5382,8 +5464,8 @@ Module.add('play',function() {
 					says = 'The '+t.name+' gets in the '+m.kind+'\'s eyes!';
 					ms.afflict( m, 'clutching' );	// one with hands holds them over its eyes a moment
 				}
-				else if( h.splash && ms.afflict( m, h.splash ) ) says = h.splash == 'oiled' ? 'The '+t.name+' breaks over the '+m.kind+', soaking it' : 'The '+t.name+' burns the '+m.kind;
-				else if( h.washes && ms.wash( m, h.washes ) ) says = 'The '+t.name+' breaks over the '+m.kind+', putting it out';
+				else if( h.washes && ms.wash( m, h.washes ) ) { says = 'The '+t.name+' breaks over the '+m.kind+', putting it out'; if( h.splash ) ms.afflict( m, h.splash ); }	// and soaked besides
+				else if( h.splash && ms.afflict( m, h.splash ) ) says = Conditions[h.splash].wetness ? 'The '+t.name+' breaks over the '+m.kind+', soaking it' : 'The '+t.name+' burns the '+m.kind;
 				else if( h.spills ) says = 'The '+t.name+' does nothing to the '+m.kind;
 				if( !m.dead ) ms.angerOf( m, now, ms.you );	// it knows who threw it
 				this.shatter( t, at, Math.atan2( d[0], d[1] ), says, true );
@@ -5392,7 +5474,7 @@ Module.add('play',function() {
 			// Shrugged off (the ooze), it does no harm; else it harms, and a hit on the head (or anywhere, on
 			// a kind stunned anywhere: the bat) stuns; and a spear anywhere on one that flies. A spear stays stuck where it met; so does anything in
 			// a kind that engulfs (the ooze); else it drops.
-			let harmed = ms.struck( m, u.damage, h.shove, at, ms.you );
+			let harmed = ms.struck( m, u.damage, h.shove, at, ms.you, h.type );
 			// One that flies, hit anywhere by what grounds it (a spear), is knocked from the sky (Hurled, grounds).
 			if( harmed && h.onHead && !m.dead && ( ( met && met.head ) || ms.trait( m, 'stunnedAnywhere' ) ) ) ms.afflict( m, h.onHead );
 			else if( harmed && h.grounds && !m.dead && ms.trait( m, 'flies' ) ) ms.afflict( m, h.grounds );
@@ -5665,7 +5747,7 @@ Module.add('play',function() {
 			}
 			this.hiddenFrame();
 			this.ventsFrame( now );
-			this.skinFrame( now, dt );
+			this.skinFrame( now );
 			this.hpFrame( now );
 			if( this.body.downed && !this.body.crawl ) this.body.downed = false;	// forced down (forceCrawl), and up again
 			// Crawling, a bulky thing that drops (Bulky, crawl: the door) is set down (Ken, 8 Dec 2026: "the lid,
@@ -5723,7 +5805,8 @@ Module.add('play',function() {
 					if( near ) this.notice( near.what ? 'A blue teleporter to '+near.what : near.text );
 				}
 			}
-			if( feet.isFluid ) this.wetUntil = now + WetFor;
+			let coats = b.coatedBy();
+			if( coats ) this.soak( coats, now );
 			this.douseInWater();
 			b.pace = this.stomach <= 0 ? HungryPace : 1;
 			// What the treasures carried do (Treasures), and breath under water.
@@ -5750,7 +5833,10 @@ Module.add('play',function() {
 			this.showStatus( 'air', this.air < airFor, Math.round( this.air/airFor*360 ) );
 			let full = this.stomach / StomachFull;
 			this.showStatus( 'hunger', full <= HungryBelow, full <= 0 ? 'X' : Math.ceil(full*100)+'%' );
-			this.showStatus( 'wet', this.wetLeft() > 0, Math.round( this.wetLeft()/WetFor*360 ) );
+			for( let name in ConditionStatuses ) {
+				let left = this.conditionLeft( name );
+				this.showStatus( name, left > 0, Math.round( left/( this.hurting[name] ? this.hurting[name].lasts : Conditions[name].for === null ? 1 : Conditions[name].for )*360 ) );
+			}
 			// Diseases: the onset, then the disease, each till its time (illFrom); meanwhile leaps go awry.
 			b.awry = 0;
 			for( let name in Diseases ) {

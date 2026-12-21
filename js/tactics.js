@@ -8,6 +8,7 @@ Module.add('tactics',function() {
 	//
 	// A row: id, unique; about, what it concerns (a creature's kind as js/entities.js's Senses name it, or a hazard's
 	// name: 'fire gout', 'water', 'marsh gas'...); text, the tactic, one or two sentences, each true of the game as it is.
+	// What harms whom is taught by rows made from the lists themselves (teachDefences, below), never by hand.
 	// A tactic that stops being true is changed or taken out with the behaviour it describes.
 	let Tactics = [
 		// The ghoul
@@ -47,7 +48,6 @@ Module.add('tactics',function() {
 		{ id: 'bear-honey', about: 'cave bear', text: 'A bear will go a long way for food, and further for honey.' },
 		{ id: 'bear-daze', about: 'cave bear', text: 'A bear shakes off a blow to the head in half the time a man would.' },
 		// The ooze and the slug
-		{ id: 'ooze-blows', about: 'sewer ooze', text: 'Blades and fists do nothing to an ooze. Fire does.' },
 		{ id: 'ooze-salt', about: 'sewer ooze', text: 'Salt burns an ooze, and a line of salt it will not cross.' },
 		{ id: 'ooze-ceiling', about: 'sewer ooze', text: 'Oozes cling to ceilings and drop on those beneath. Look up before you pass under.' },
 		{ id: 'ooze-bars', about: 'sewer ooze', text: 'An ooze goes through bars and portcullises as if they were not there, and climbs any wall.' },
@@ -92,7 +92,8 @@ Module.add('tactics',function() {
 		{ id: 'air-pocket', about: 'water', text: 'Flooded places hide pockets of air above. Swim up to find them.' },
 		{ id: 'flame-water', about: 'water', text: 'A carried flame goes out when your head goes under, and will not light under water.' },
 		{ id: 'water-fire', about: 'water', text: 'Burning? Get under water, all of you, and the fire is out.' },
-		{ id: 'water-oil', about: 'water', text: 'Oil washes off under water, given a few heartbeats.' },
+		{ id: 'water-spares', about: 'water', text: 'Fire that finds you wet only dries you. The next one burns.' },
+		{ id: 'water-oil', about: 'water', text: 'Water washes oil off whoever steps into it.' },
 		// Fire and oil
 		{ id: 'flask-flame', about: 'oil', text: 'A flask of oil thrown into an open flame bursts into a great gout of fire.' },
 		{ id: 'flask-soak', about: 'oil', text: 'A flask of oil breaking over a creature soaks it. Then any flame sets it burning.' },
@@ -114,7 +115,28 @@ Module.add('tactics',function() {
 		TacticById[t.id] = t;
 	}
 
+	// What each class of creature shrugs off and what it dreads, taught from its own list (js/entities.js, ClassDefences),
+	// never written here (Ken, 20 Dec 2026: "I definitely warn you against writing such by hand"): a row for each of its
+	// outcomes, from these words. A class, an outcome or a type with no words here throws.
+	let ClassWords = { undead: 'the dead', skeleton: 'skeletons', ooze: 'oozes', demon: 'demons', construct: 'the made things of metal', plant: 'walking trees', lunar: 'the moon\'s children' };	// each of them many
+	let OutcomeWords = { immune: 'take no harm from', resistant: 'take but half the harm of', vulnerable: 'suffer doubly from' };
+	let TypeWords = { cut: 'blades', chop: 'axes', stab: 'spear points', bash: 'clubs, stones and fists', bite: 'teeth', claw: 'claws', burn: 'fire', corrode: 'salt', suffocate: 'drowning', rot: 'rot', freeze: 'frost', shock: 'lightning' };
+	let teachDefences = (defences) => {
+		let word = (words,key,table) => { if( !words[key] ) throw new Error( 'Tactics.teachDefences: '+table+' (js/tactics.js) has no words for '+key ); return words[key]; };
+		for( let cls in defences ) for( let outcome in defences[cls] ) {
+			let types = defences[cls][outcome].map( type => word( TypeWords, type, 'TypeWords' ) );
+			if( !types.length ) continue;	// an empty list: nothing to teach
+			let who = word( ClassWords, cls, 'ClassWords' ), what = word( OutcomeWords, outcome, 'OutcomeWords' );
+			let list = types.length == 1 ? types[0] : types.slice( 0, -1 ).join( ', ' )+' or '+types[types.length-1];
+			let row = { id: cls+'-'+outcome, about: cls, text: who[0].toUpperCase()+who.slice(1)+' '+what+' '+list+'.' };
+			if( TacticById[row.id] ) throw new Error( 'Tactics.teachDefences: two rows are '+row.id );
+			Tactics.push( row );
+			TacticById[row.id] = row;
+		}
+	};
+
 	return {
+		teachDefences: teachDefences,
 		Tactics: Tactics,
 		TacticById: TacticById,
 	};
